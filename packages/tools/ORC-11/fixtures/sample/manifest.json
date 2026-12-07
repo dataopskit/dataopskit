@@ -1,0 +1,2791 @@
+{
+  "metadata": {
+    "dbt_schema_version": "https://schemas.getdbt.com/dbt/manifest/v12.json",
+    "dbt_version": "1.10.4",
+    "generated_at": "2026-11-30T06:12:41.508312Z",
+    "invocation_id": "5f0c2a9e-31d4-4b7a-9c1e-8a2b6d4e7f10",
+    "invocation_started_at": "2026-11-30T06:06:58.112907Z",
+    "env": {},
+    "project_name": "lakeside_analytics",
+    "project_id": "f3e1d6c2b9a8475e8d0c1b2a39485766",
+    "user_id": null,
+    "send_anonymous_statistics": false,
+    "adapter_type": "postgres",
+    "quoting": {
+      "database": true,
+      "schema": true,
+      "identifier": true,
+      "column": null
+    }
+  },
+  "nodes": {
+    "seed.lakeside_analytics.store_regions": {
+      "database": "lakeside",
+      "schema": "analytics",
+      "name": "store_regions",
+      "resource_type": "seed",
+      "package_name": "lakeside_analytics",
+      "path": "store_regions.csv",
+      "original_file_path": "seeds/store_regions.csv",
+      "unique_id": "seed.lakeside_analytics.store_regions",
+      "fqn": [
+        "lakeside_analytics",
+        "store_regions"
+      ],
+      "alias": "store_regions",
+      "checksum": {
+        "name": "sha256",
+        "checksum": "b7c73980a5b7c73980a5b7c73980a5b7c73980a5b7c73980a5b7c73980a5"
+      },
+      "config": {
+        "enabled": true,
+        "materialized": "seed",
+        "tags": [],
+        "meta": {},
+        "on_schema_change": "ignore",
+        "contract": {
+          "enforced": false
+        }
+      },
+      "tags": [],
+      "description": "Maps each store to its sales region.",
+      "columns": {
+        "store_id": {
+          "name": "store_id",
+          "description": "Store key.",
+          "meta": {},
+          "data_type": null,
+          "constraints": [],
+          "quote": null,
+          "tags": [],
+          "granularity": null,
+          "doc_blocks": []
+        },
+        "region": {
+          "name": "region",
+          "description": "Sales region name.",
+          "meta": {},
+          "data_type": null,
+          "constraints": [],
+          "quote": null,
+          "tags": [],
+          "granularity": null,
+          "doc_blocks": []
+        }
+      },
+      "meta": {},
+      "group": null,
+      "docs": {
+        "show": true,
+        "node_color": null
+      },
+      "patch_path": "lakeside_analytics://seeds/_seeds__models.yml",
+      "build_path": null,
+      "unrendered_config": {
+        "materialized": "seed"
+      },
+      "created_at": 1764482801.7,
+      "relation_name": "\"lakeside\".\"analytics\".\"store_regions\"",
+      "raw_code": "",
+      "language": "sql",
+      "refs": [],
+      "sources": [],
+      "metrics": [],
+      "depends_on": {
+        "macros": [],
+        "nodes": []
+      },
+      "compiled_path": null,
+      "contract": {
+        "enforced": false,
+        "alias_types": true,
+        "checksum": null
+      },
+      "access": "protected",
+      "constraints": [],
+      "version": null,
+      "latest_version": null,
+      "deprecation_date": null
+    },
+    "snapshot.lakeside_analytics.customers_snapshot": {
+      "database": "lakeside",
+      "schema": "snapshots",
+      "name": "customers_snapshot",
+      "resource_type": "snapshot",
+      "package_name": "lakeside_analytics",
+      "path": "customers_snapshot.sql",
+      "original_file_path": "snapshots/customers_snapshot.sql",
+      "unique_id": "snapshot.lakeside_analytics.customers_snapshot",
+      "fqn": [
+        "lakeside_analytics",
+        "customers_snapshot"
+      ],
+      "alias": "customers_snapshot",
+      "checksum": {
+        "name": "sha256",
+        "checksum": "f80586f2a5f80586f2a5f80586f2a5f80586f2a5f80586f2a5f80586f2a5"
+      },
+      "config": {
+        "enabled": true,
+        "materialized": "snapshot",
+        "tags": [],
+        "meta": {},
+        "on_schema_change": "ignore",
+        "contract": {
+          "enforced": false
+        }
+      },
+      "tags": [],
+      "description": "Type 2 history of customer accounts.",
+      "columns": {},
+      "meta": {},
+      "group": null,
+      "docs": {
+        "show": true,
+        "node_color": null
+      },
+      "patch_path": "lakeside_analytics://snapshots/_snapshots__models.yml",
+      "build_path": null,
+      "unrendered_config": {
+        "materialized": "snapshot"
+      },
+      "created_at": 1764482801.7,
+      "relation_name": "\"lakeside\".\"analytics\".\"customers_snapshot\"",
+      "raw_code": "",
+      "language": "sql",
+      "refs": [],
+      "sources": [
+        [
+          "shop_db",
+          "customers"
+        ]
+      ],
+      "metrics": [],
+      "depends_on": {
+        "macros": [],
+        "nodes": [
+          "source.lakeside_analytics.shop_db.customers"
+        ]
+      },
+      "compiled_path": null,
+      "contract": {
+        "enforced": false,
+        "alias_types": true,
+        "checksum": null
+      },
+      "access": "protected",
+      "constraints": [],
+      "version": null,
+      "latest_version": null,
+      "deprecation_date": null
+    },
+    "model.lakeside_analytics.stg_shop__customers": {
+      "database": "lakeside",
+      "schema": "analytics",
+      "name": "stg_shop__customers",
+      "resource_type": "model",
+      "package_name": "lakeside_analytics",
+      "path": "staging/shop_db/stg_shop__customers.sql",
+      "original_file_path": "models/staging/shop_db/stg_shop__customers.sql",
+      "unique_id": "model.lakeside_analytics.stg_shop__customers",
+      "fqn": [
+        "lakeside_analytics",
+        "staging",
+        "shop_db",
+        "stg_shop__customers"
+      ],
+      "alias": "stg_shop__customers",
+      "checksum": {
+        "name": "sha256",
+        "checksum": "4af1634da54af1634da54af1634da54af1634da54af1634da54af1634da5"
+      },
+      "config": {
+        "enabled": true,
+        "materialized": "view",
+        "tags": [],
+        "meta": {},
+        "on_schema_change": "ignore",
+        "contract": {
+          "enforced": false
+        }
+      },
+      "tags": [],
+      "description": "Customers, renamed and typed.",
+      "columns": {
+        "customer_id": {
+          "name": "customer_id",
+          "description": "Customer key.",
+          "meta": {},
+          "data_type": null,
+          "constraints": [],
+          "quote": null,
+          "tags": [],
+          "granularity": null,
+          "doc_blocks": []
+        },
+        "email": {
+          "name": "email",
+          "description": "",
+          "meta": {},
+          "data_type": null,
+          "constraints": [],
+          "quote": null,
+          "tags": [],
+          "granularity": null,
+          "doc_blocks": []
+        },
+        "created_at": {
+          "name": "created_at",
+          "description": "When the account was created (UTC).",
+          "meta": {},
+          "data_type": null,
+          "constraints": [],
+          "quote": null,
+          "tags": [],
+          "granularity": null,
+          "doc_blocks": []
+        }
+      },
+      "meta": {},
+      "group": null,
+      "docs": {
+        "show": true,
+        "node_color": null
+      },
+      "patch_path": "lakeside_analytics://models/staging/shop_db/_shop_db__models.yml",
+      "build_path": null,
+      "unrendered_config": {
+        "materialized": "view"
+      },
+      "created_at": 1764482801.7,
+      "relation_name": "\"lakeside\".\"analytics\".\"stg_shop__customers\"",
+      "raw_code": "select id as customer_id, lower(email) as email, created_at from {{ source('shop_db', 'customers') }}",
+      "language": "sql",
+      "refs": [],
+      "sources": [
+        [
+          "shop_db",
+          "customers"
+        ]
+      ],
+      "metrics": [],
+      "depends_on": {
+        "macros": [],
+        "nodes": [
+          "source.lakeside_analytics.shop_db.customers"
+        ]
+      },
+      "compiled_path": null,
+      "contract": {
+        "enforced": false,
+        "alias_types": true,
+        "checksum": null
+      },
+      "access": "protected",
+      "constraints": [],
+      "version": null,
+      "latest_version": null,
+      "deprecation_date": null
+    },
+    "model.lakeside_analytics.stg_shop__orders": {
+      "database": "lakeside",
+      "schema": "analytics",
+      "name": "stg_shop__orders",
+      "resource_type": "model",
+      "package_name": "lakeside_analytics",
+      "path": "staging/shop_db/stg_shop__orders.sql",
+      "original_file_path": "models/staging/shop_db/stg_shop__orders.sql",
+      "unique_id": "model.lakeside_analytics.stg_shop__orders",
+      "fqn": [
+        "lakeside_analytics",
+        "staging",
+        "shop_db",
+        "stg_shop__orders"
+      ],
+      "alias": "stg_shop__orders",
+      "checksum": {
+        "name": "sha256",
+        "checksum": "11693dc5a511693dc5a511693dc5a511693dc5a511693dc5a511693dc5a5"
+      },
+      "config": {
+        "enabled": true,
+        "materialized": "view",
+        "tags": [],
+        "meta": {},
+        "on_schema_change": "ignore",
+        "contract": {
+          "enforced": false
+        }
+      },
+      "tags": [],
+      "description": "Orders, one row per order.",
+      "columns": {
+        "order_id": {
+          "name": "order_id",
+          "description": "Order key.",
+          "meta": {},
+          "data_type": null,
+          "constraints": [],
+          "quote": null,
+          "tags": [],
+          "granularity": null,
+          "doc_blocks": []
+        },
+        "customer_id": {
+          "name": "customer_id",
+          "description": "Who placed the order.",
+          "meta": {},
+          "data_type": null,
+          "constraints": [],
+          "quote": null,
+          "tags": [],
+          "granularity": null,
+          "doc_blocks": []
+        },
+        "status": {
+          "name": "status",
+          "description": "Order status.",
+          "meta": {},
+          "data_type": null,
+          "constraints": [],
+          "quote": null,
+          "tags": [],
+          "granularity": null,
+          "doc_blocks": []
+        },
+        "ordered_at": {
+          "name": "ordered_at",
+          "description": "",
+          "meta": {},
+          "data_type": null,
+          "constraints": [],
+          "quote": null,
+          "tags": [],
+          "granularity": null,
+          "doc_blocks": []
+        }
+      },
+      "meta": {},
+      "group": null,
+      "docs": {
+        "show": true,
+        "node_color": null
+      },
+      "patch_path": "lakeside_analytics://models/staging/shop_db/_shop_db__models.yml",
+      "build_path": null,
+      "unrendered_config": {
+        "materialized": "view"
+      },
+      "created_at": 1764482801.7,
+      "relation_name": "\"lakeside\".\"analytics\".\"stg_shop__orders\"",
+      "raw_code": "",
+      "language": "sql",
+      "refs": [],
+      "sources": [
+        [
+          "shop_db",
+          "orders"
+        ]
+      ],
+      "metrics": [],
+      "depends_on": {
+        "macros": [],
+        "nodes": [
+          "source.lakeside_analytics.shop_db.orders"
+        ]
+      },
+      "compiled_path": null,
+      "contract": {
+        "enforced": false,
+        "alias_types": true,
+        "checksum": null
+      },
+      "access": "protected",
+      "constraints": [],
+      "version": null,
+      "latest_version": null,
+      "deprecation_date": null
+    },
+    "model.lakeside_analytics.stg_shop__order_lines": {
+      "database": "lakeside",
+      "schema": "analytics",
+      "name": "stg_shop__order_lines",
+      "resource_type": "model",
+      "package_name": "lakeside_analytics",
+      "path": "staging/shop_db/stg_shop__order_lines.sql",
+      "original_file_path": "models/staging/shop_db/stg_shop__order_lines.sql",
+      "unique_id": "model.lakeside_analytics.stg_shop__order_lines",
+      "fqn": [
+        "lakeside_analytics",
+        "staging",
+        "shop_db",
+        "stg_shop__order_lines"
+      ],
+      "alias": "stg_shop__order_lines",
+      "checksum": {
+        "name": "sha256",
+        "checksum": "c5c85cc8a5c5c85cc8a5c5c85cc8a5c5c85cc8a5c5c85cc8a5c5c85cc8a5"
+      },
+      "config": {
+        "enabled": true,
+        "materialized": "view",
+        "tags": [],
+        "meta": {},
+        "on_schema_change": "ignore",
+        "contract": {
+          "enforced": false
+        }
+      },
+      "tags": [],
+      "description": "",
+      "columns": {},
+      "meta": {},
+      "group": null,
+      "docs": {
+        "show": true,
+        "node_color": null
+      },
+      "patch_path": null,
+      "build_path": null,
+      "unrendered_config": {
+        "materialized": "view"
+      },
+      "created_at": 1764482801.7,
+      "relation_name": "\"lakeside\".\"analytics\".\"stg_shop__order_lines\"",
+      "raw_code": "",
+      "language": "sql",
+      "refs": [],
+      "sources": [
+        [
+          "shop_db",
+          "order_lines"
+        ]
+      ],
+      "metrics": [],
+      "depends_on": {
+        "macros": [],
+        "nodes": [
+          "source.lakeside_analytics.shop_db.order_lines"
+        ]
+      },
+      "compiled_path": null,
+      "contract": {
+        "enforced": false,
+        "alias_types": true,
+        "checksum": null
+      },
+      "access": "protected",
+      "constraints": [],
+      "version": null,
+      "latest_version": null,
+      "deprecation_date": null
+    },
+    "model.lakeside_analytics.stg_payments__charges": {
+      "database": "lakeside",
+      "schema": "analytics",
+      "name": "stg_payments__charges",
+      "resource_type": "model",
+      "package_name": "lakeside_analytics",
+      "path": "staging/payments/stg_payments__charges.sql",
+      "original_file_path": "models/staging/payments/stg_payments__charges.sql",
+      "unique_id": "model.lakeside_analytics.stg_payments__charges",
+      "fqn": [
+        "lakeside_analytics",
+        "staging",
+        "payments",
+        "stg_payments__charges"
+      ],
+      "alias": "stg_payments__charges",
+      "checksum": {
+        "name": "sha256",
+        "checksum": "8557d84ca58557d84ca58557d84ca58557d84ca58557d84ca58557d84ca5"
+      },
+      "config": {
+        "enabled": true,
+        "materialized": "view",
+        "tags": [],
+        "meta": {},
+        "on_schema_change": "ignore",
+        "contract": {
+          "enforced": false
+        }
+      },
+      "tags": [],
+      "description": "Card charges in the store currency.",
+      "columns": {
+        "charge_id": {
+          "name": "charge_id",
+          "description": "Charge key.",
+          "meta": {},
+          "data_type": null,
+          "constraints": [],
+          "quote": null,
+          "tags": [],
+          "granularity": null,
+          "doc_blocks": []
+        },
+        "order_id": {
+          "name": "order_id",
+          "description": "The order charged.",
+          "meta": {},
+          "data_type": null,
+          "constraints": [],
+          "quote": null,
+          "tags": [],
+          "granularity": null,
+          "doc_blocks": []
+        },
+        "amount_cents": {
+          "name": "amount_cents",
+          "description": "",
+          "meta": {},
+          "data_type": null,
+          "constraints": [],
+          "quote": null,
+          "tags": [],
+          "granularity": null,
+          "doc_blocks": []
+        }
+      },
+      "meta": {},
+      "group": null,
+      "docs": {
+        "show": true,
+        "node_color": null
+      },
+      "patch_path": "lakeside_analytics://models/staging/payments/_payments__models.yml",
+      "build_path": null,
+      "unrendered_config": {
+        "materialized": "view"
+      },
+      "created_at": 1764482801.7,
+      "relation_name": "\"lakeside\".\"analytics\".\"stg_payments__charges\"",
+      "raw_code": "",
+      "language": "sql",
+      "refs": [],
+      "sources": [
+        [
+          "payments",
+          "charges"
+        ]
+      ],
+      "metrics": [],
+      "depends_on": {
+        "macros": [],
+        "nodes": [
+          "source.lakeside_analytics.payments.charges"
+        ]
+      },
+      "compiled_path": null,
+      "contract": {
+        "enforced": false,
+        "alias_types": true,
+        "checksum": null
+      },
+      "access": "protected",
+      "constraints": [],
+      "version": null,
+      "latest_version": null,
+      "deprecation_date": null
+    },
+    "model.lakeside_analytics.int_order_totals": {
+      "database": "lakeside",
+      "schema": "analytics",
+      "name": "int_order_totals",
+      "resource_type": "model",
+      "package_name": "lakeside_analytics",
+      "path": "intermediate/int_order_totals.sql",
+      "original_file_path": "models/intermediate/int_order_totals.sql",
+      "unique_id": "model.lakeside_analytics.int_order_totals",
+      "fqn": [
+        "lakeside_analytics",
+        "intermediate",
+        "int_order_totals"
+      ],
+      "alias": "int_order_totals",
+      "checksum": {
+        "name": "sha256",
+        "checksum": "cc5bafe7a5cc5bafe7a5cc5bafe7a5cc5bafe7a5cc5bafe7a5cc5bafe7a5"
+      },
+      "config": {
+        "enabled": true,
+        "materialized": "ephemeral",
+        "tags": [],
+        "meta": {},
+        "on_schema_change": "ignore",
+        "contract": {
+          "enforced": false
+        }
+      },
+      "tags": [],
+      "description": "",
+      "columns": {},
+      "meta": {},
+      "group": null,
+      "docs": {
+        "show": true,
+        "node_color": null
+      },
+      "patch_path": null,
+      "build_path": null,
+      "unrendered_config": {
+        "materialized": "ephemeral"
+      },
+      "created_at": 1764482801.7,
+      "relation_name": "\"lakeside\".\"analytics\".\"int_order_totals\"",
+      "raw_code": "",
+      "language": "sql",
+      "refs": [
+        {
+          "name": "stg_shop__orders",
+          "package": null,
+          "version": null
+        },
+        {
+          "name": "stg_shop__order_lines",
+          "package": null,
+          "version": null
+        },
+        {
+          "name": "stg_payments__charges",
+          "package": null,
+          "version": null
+        }
+      ],
+      "sources": [],
+      "metrics": [],
+      "depends_on": {
+        "macros": [],
+        "nodes": [
+          "model.lakeside_analytics.stg_shop__orders",
+          "model.lakeside_analytics.stg_shop__order_lines",
+          "model.lakeside_analytics.stg_payments__charges"
+        ]
+      },
+      "compiled_path": null,
+      "contract": {
+        "enforced": false,
+        "alias_types": true,
+        "checksum": null
+      },
+      "access": "protected",
+      "constraints": [],
+      "version": null,
+      "latest_version": null,
+      "deprecation_date": null
+    },
+    "model.lakeside_analytics.int_customer_lifetime": {
+      "database": "lakeside",
+      "schema": "analytics",
+      "name": "int_customer_lifetime",
+      "resource_type": "model",
+      "package_name": "lakeside_analytics",
+      "path": "intermediate/int_customer_lifetime.sql",
+      "original_file_path": "models/intermediate/int_customer_lifetime.sql",
+      "unique_id": "model.lakeside_analytics.int_customer_lifetime",
+      "fqn": [
+        "lakeside_analytics",
+        "intermediate",
+        "int_customer_lifetime"
+      ],
+      "alias": "int_customer_lifetime",
+      "checksum": {
+        "name": "sha256",
+        "checksum": "ee758c8da5ee758c8da5ee758c8da5ee758c8da5ee758c8da5ee758c8da5"
+      },
+      "config": {
+        "enabled": true,
+        "materialized": "table",
+        "tags": [],
+        "meta": {},
+        "on_schema_change": "ignore",
+        "contract": {
+          "enforced": false
+        }
+      },
+      "tags": [],
+      "description": "Lifetime order count and value per customer.",
+      "columns": {},
+      "meta": {},
+      "group": null,
+      "docs": {
+        "show": true,
+        "node_color": null
+      },
+      "patch_path": "lakeside_analytics://models/intermediate/_intermediate__models.yml",
+      "build_path": null,
+      "unrendered_config": {
+        "materialized": "table"
+      },
+      "created_at": 1764482801.7,
+      "relation_name": "\"lakeside\".\"analytics\".\"int_customer_lifetime\"",
+      "raw_code": "",
+      "language": "sql",
+      "refs": [
+        {
+          "name": "int_order_totals",
+          "package": null,
+          "version": null
+        },
+        {
+          "name": "stg_shop__customers",
+          "package": null,
+          "version": null
+        }
+      ],
+      "sources": [],
+      "metrics": [],
+      "depends_on": {
+        "macros": [],
+        "nodes": [
+          "model.lakeside_analytics.int_order_totals",
+          "model.lakeside_analytics.stg_shop__customers"
+        ]
+      },
+      "compiled_path": null,
+      "contract": {
+        "enforced": false,
+        "alias_types": true,
+        "checksum": null
+      },
+      "access": "protected",
+      "constraints": [],
+      "version": null,
+      "latest_version": null,
+      "deprecation_date": null
+    },
+    "model.lakeside_analytics.dim_customers": {
+      "database": "lakeside",
+      "schema": "analytics",
+      "name": "dim_customers",
+      "resource_type": "model",
+      "package_name": "lakeside_analytics",
+      "path": "marts/dim_customers.sql",
+      "original_file_path": "models/marts/dim_customers.sql",
+      "unique_id": "model.lakeside_analytics.dim_customers",
+      "fqn": [
+        "lakeside_analytics",
+        "marts",
+        "dim_customers"
+      ],
+      "alias": "dim_customers",
+      "checksum": {
+        "name": "sha256",
+        "checksum": "8c5bedbda58c5bedbda58c5bedbda58c5bedbda58c5bedbda58c5bedbda5"
+      },
+      "config": {
+        "enabled": true,
+        "materialized": "table",
+        "tags": [],
+        "meta": {},
+        "on_schema_change": "ignore",
+        "contract": {
+          "enforced": false
+        }
+      },
+      "tags": [],
+      "description": "One row per customer with lifetime value and home region.",
+      "columns": {
+        "customer_id": {
+          "name": "customer_id",
+          "description": "Customer key.",
+          "meta": {},
+          "data_type": null,
+          "constraints": [],
+          "quote": null,
+          "tags": [],
+          "granularity": null,
+          "doc_blocks": []
+        },
+        "lifetime_value": {
+          "name": "lifetime_value",
+          "description": "Sum of paid orders, in dollars.",
+          "meta": {},
+          "data_type": null,
+          "constraints": [],
+          "quote": null,
+          "tags": [],
+          "granularity": null,
+          "doc_blocks": []
+        },
+        "region": {
+          "name": "region",
+          "description": "",
+          "meta": {},
+          "data_type": null,
+          "constraints": [],
+          "quote": null,
+          "tags": [],
+          "granularity": null,
+          "doc_blocks": []
+        }
+      },
+      "meta": {},
+      "group": null,
+      "docs": {
+        "show": true,
+        "node_color": null
+      },
+      "patch_path": "lakeside_analytics://models/marts/_marts__models.yml",
+      "build_path": null,
+      "unrendered_config": {
+        "materialized": "table"
+      },
+      "created_at": 1764482801.7,
+      "relation_name": "\"lakeside\".\"analytics\".\"dim_customers\"",
+      "raw_code": "",
+      "language": "sql",
+      "refs": [
+        {
+          "name": "int_customer_lifetime",
+          "package": null,
+          "version": null
+        },
+        {
+          "name": "store_regions",
+          "package": null,
+          "version": null
+        }
+      ],
+      "sources": [],
+      "metrics": [],
+      "depends_on": {
+        "macros": [],
+        "nodes": [
+          "model.lakeside_analytics.int_customer_lifetime",
+          "seed.lakeside_analytics.store_regions"
+        ]
+      },
+      "compiled_path": null,
+      "contract": {
+        "enforced": false,
+        "alias_types": true,
+        "checksum": null
+      },
+      "access": "protected",
+      "constraints": [],
+      "version": null,
+      "latest_version": null,
+      "deprecation_date": null
+    },
+    "model.lakeside_analytics.fct_orders": {
+      "database": "lakeside",
+      "schema": "analytics",
+      "name": "fct_orders",
+      "resource_type": "model",
+      "package_name": "lakeside_analytics",
+      "path": "marts/fct_orders.sql",
+      "original_file_path": "models/marts/fct_orders.sql",
+      "unique_id": "model.lakeside_analytics.fct_orders",
+      "fqn": [
+        "lakeside_analytics",
+        "marts",
+        "fct_orders"
+      ],
+      "alias": "fct_orders",
+      "checksum": {
+        "name": "sha256",
+        "checksum": "23a23a54a523a23a54a523a23a54a523a23a54a523a23a54a523a23a54a5"
+      },
+      "config": {
+        "enabled": true,
+        "materialized": "incremental",
+        "tags": [],
+        "meta": {},
+        "on_schema_change": "ignore",
+        "contract": {
+          "enforced": false
+        }
+      },
+      "tags": [],
+      "description": "One row per order with totals, tax and payment status.",
+      "columns": {
+        "order_id": {
+          "name": "order_id",
+          "description": "Order key.",
+          "meta": {},
+          "data_type": null,
+          "constraints": [],
+          "quote": null,
+          "tags": [],
+          "granularity": null,
+          "doc_blocks": []
+        },
+        "customer_id": {
+          "name": "customer_id",
+          "description": "Who placed the order.",
+          "meta": {},
+          "data_type": null,
+          "constraints": [],
+          "quote": null,
+          "tags": [],
+          "granularity": null,
+          "doc_blocks": []
+        },
+        "order_total": {
+          "name": "order_total",
+          "description": "Total including tax, in dollars.",
+          "meta": {},
+          "data_type": null,
+          "constraints": [],
+          "quote": null,
+          "tags": [],
+          "granularity": null,
+          "doc_blocks": []
+        }
+      },
+      "meta": {},
+      "group": null,
+      "docs": {
+        "show": true,
+        "node_color": null
+      },
+      "patch_path": "lakeside_analytics://models/marts/_marts__models.yml",
+      "build_path": null,
+      "unrendered_config": {
+        "materialized": "incremental"
+      },
+      "created_at": 1764482801.7,
+      "relation_name": "\"lakeside\".\"analytics\".\"fct_orders\"",
+      "raw_code": "",
+      "language": "sql",
+      "refs": [
+        {
+          "name": "int_order_totals",
+          "package": null,
+          "version": null
+        },
+        {
+          "name": "stg_shop__customers",
+          "package": null,
+          "version": null
+        }
+      ],
+      "sources": [],
+      "metrics": [],
+      "depends_on": {
+        "macros": [],
+        "nodes": [
+          "model.lakeside_analytics.int_order_totals",
+          "model.lakeside_analytics.stg_shop__customers"
+        ]
+      },
+      "compiled_path": null,
+      "contract": {
+        "enforced": false,
+        "alias_types": true,
+        "checksum": null
+      },
+      "access": "protected",
+      "constraints": [],
+      "version": null,
+      "latest_version": null,
+      "deprecation_date": null
+    },
+    "model.lakeside_analytics.fct_daily_revenue": {
+      "database": "lakeside",
+      "schema": "analytics",
+      "name": "fct_daily_revenue",
+      "resource_type": "model",
+      "package_name": "lakeside_analytics",
+      "path": "marts/fct_daily_revenue.sql",
+      "original_file_path": "models/marts/fct_daily_revenue.sql",
+      "unique_id": "model.lakeside_analytics.fct_daily_revenue",
+      "fqn": [
+        "lakeside_analytics",
+        "marts",
+        "fct_daily_revenue"
+      ],
+      "alias": "fct_daily_revenue",
+      "checksum": {
+        "name": "sha256",
+        "checksum": "4bbacac9a54bbacac9a54bbacac9a54bbacac9a54bbacac9a54bbacac9a5"
+      },
+      "config": {
+        "enabled": true,
+        "materialized": "table",
+        "tags": [],
+        "meta": {},
+        "on_schema_change": "ignore",
+        "contract": {
+          "enforced": false
+        }
+      },
+      "tags": [],
+      "description": "Revenue per store per day.",
+      "columns": {},
+      "meta": {},
+      "group": null,
+      "docs": {
+        "show": true,
+        "node_color": null
+      },
+      "patch_path": "lakeside_analytics://models/marts/_marts__models.yml",
+      "build_path": null,
+      "unrendered_config": {
+        "materialized": "table"
+      },
+      "created_at": 1764482801.7,
+      "relation_name": "\"lakeside\".\"analytics\".\"fct_daily_revenue\"",
+      "raw_code": "",
+      "language": "sql",
+      "refs": [
+        {
+          "name": "fct_orders",
+          "package": null,
+          "version": null
+        }
+      ],
+      "sources": [],
+      "metrics": [],
+      "depends_on": {
+        "macros": [],
+        "nodes": [
+          "model.lakeside_analytics.fct_orders"
+        ]
+      },
+      "compiled_path": null,
+      "contract": {
+        "enforced": false,
+        "alias_types": true,
+        "checksum": null
+      },
+      "access": "protected",
+      "constraints": [],
+      "version": null,
+      "latest_version": null,
+      "deprecation_date": null
+    },
+    "model.lakeside_analytics.rpt_weekly_sales": {
+      "database": "lakeside",
+      "schema": "analytics",
+      "name": "rpt_weekly_sales",
+      "resource_type": "model",
+      "package_name": "lakeside_analytics",
+      "path": "reports/rpt_weekly_sales.sql",
+      "original_file_path": "models/reports/rpt_weekly_sales.sql",
+      "unique_id": "model.lakeside_analytics.rpt_weekly_sales",
+      "fqn": [
+        "lakeside_analytics",
+        "reports",
+        "rpt_weekly_sales"
+      ],
+      "alias": "rpt_weekly_sales",
+      "checksum": {
+        "name": "sha256",
+        "checksum": "ef351604a5ef351604a5ef351604a5ef351604a5ef351604a5ef351604a5"
+      },
+      "config": {
+        "enabled": true,
+        "materialized": "table",
+        "tags": [],
+        "meta": {},
+        "on_schema_change": "ignore",
+        "contract": {
+          "enforced": false
+        }
+      },
+      "tags": [],
+      "description": "",
+      "columns": {},
+      "meta": {},
+      "group": null,
+      "docs": {
+        "show": true,
+        "node_color": null
+      },
+      "patch_path": null,
+      "build_path": null,
+      "unrendered_config": {
+        "materialized": "table"
+      },
+      "created_at": 1764482801.7,
+      "relation_name": "\"lakeside\".\"analytics\".\"rpt_weekly_sales\"",
+      "raw_code": "",
+      "language": "sql",
+      "refs": [
+        {
+          "name": "fct_daily_revenue",
+          "package": null,
+          "version": null
+        },
+        {
+          "name": "store_regions",
+          "package": null,
+          "version": null
+        }
+      ],
+      "sources": [],
+      "metrics": [],
+      "depends_on": {
+        "macros": [],
+        "nodes": [
+          "model.lakeside_analytics.fct_daily_revenue",
+          "seed.lakeside_analytics.store_regions"
+        ]
+      },
+      "compiled_path": null,
+      "contract": {
+        "enforced": false,
+        "alias_types": true,
+        "checksum": null
+      },
+      "access": "protected",
+      "constraints": [],
+      "version": null,
+      "latest_version": null,
+      "deprecation_date": null
+    },
+    "test.lakeside_analytics.unique_stg_shop__customers_customer_id.1e1f5ff6a5": {
+      "database": "lakeside",
+      "schema": "analytics_dbt_test__audit",
+      "name": "unique_stg_shop__customers_customer_id",
+      "resource_type": "test",
+      "package_name": "lakeside_analytics",
+      "path": "unique_stg_shop__customers_customer_id.sql",
+      "original_file_path": "models/_schema.yml",
+      "unique_id": "test.lakeside_analytics.unique_stg_shop__customers_customer_id.1e1f5ff6a5",
+      "fqn": [
+        "lakeside_analytics",
+        "unique_stg_shop__customers_customer_id"
+      ],
+      "alias": "unique_stg_shop__customers_customer_id",
+      "checksum": {
+        "name": "none",
+        "checksum": ""
+      },
+      "config": {
+        "enabled": true,
+        "materialized": "test",
+        "severity": "ERROR",
+        "store_failures": null,
+        "warn_if": "!= 0",
+        "error_if": "!= 0",
+        "fail_calc": "count(*)",
+        "limit": null,
+        "where": null,
+        "tags": [],
+        "meta": {}
+      },
+      "tags": [],
+      "description": "",
+      "columns": {},
+      "meta": {},
+      "group": null,
+      "docs": {
+        "show": true,
+        "node_color": null
+      },
+      "patch_path": null,
+      "build_path": null,
+      "unrendered_config": {},
+      "created_at": 1764482802.1,
+      "relation_name": null,
+      "raw_code": "{{ test_unique(**_dbt_generic_test_kwargs) }}",
+      "language": "sql",
+      "refs": [
+        {
+          "name": "stg_shop__customers",
+          "package": null,
+          "version": null
+        }
+      ],
+      "sources": [],
+      "metrics": [],
+      "depends_on": {
+        "macros": [
+          "macro.dbt.test_unique"
+        ],
+        "nodes": [
+          "model.lakeside_analytics.stg_shop__customers"
+        ]
+      },
+      "compiled_path": null,
+      "contract": {
+        "enforced": false,
+        "alias_types": true,
+        "checksum": null
+      },
+      "column_name": "customer_id",
+      "file_key_name": "models.stg_shop__customers",
+      "attached_node": "model.lakeside_analytics.stg_shop__customers",
+      "test_metadata": {
+        "name": "unique",
+        "kwargs": {
+          "column_name": "customer_id",
+          "model": "{{ get_where_subquery(ref('stg_shop__customers')) }}"
+        },
+        "namespace": null
+      }
+    },
+    "test.lakeside_analytics.not_null_stg_shop__customers_customer_id.20bb41e2a5": {
+      "database": "lakeside",
+      "schema": "analytics_dbt_test__audit",
+      "name": "not_null_stg_shop__customers_customer_id",
+      "resource_type": "test",
+      "package_name": "lakeside_analytics",
+      "path": "not_null_stg_shop__customers_customer_id.sql",
+      "original_file_path": "models/_schema.yml",
+      "unique_id": "test.lakeside_analytics.not_null_stg_shop__customers_customer_id.20bb41e2a5",
+      "fqn": [
+        "lakeside_analytics",
+        "not_null_stg_shop__customers_customer_id"
+      ],
+      "alias": "not_null_stg_shop__customers_customer_id",
+      "checksum": {
+        "name": "none",
+        "checksum": ""
+      },
+      "config": {
+        "enabled": true,
+        "materialized": "test",
+        "severity": "ERROR",
+        "store_failures": null,
+        "warn_if": "!= 0",
+        "error_if": "!= 0",
+        "fail_calc": "count(*)",
+        "limit": null,
+        "where": null,
+        "tags": [],
+        "meta": {}
+      },
+      "tags": [],
+      "description": "",
+      "columns": {},
+      "meta": {},
+      "group": null,
+      "docs": {
+        "show": true,
+        "node_color": null
+      },
+      "patch_path": null,
+      "build_path": null,
+      "unrendered_config": {},
+      "created_at": 1764482802.1,
+      "relation_name": null,
+      "raw_code": "{{ test_not_null(**_dbt_generic_test_kwargs) }}",
+      "language": "sql",
+      "refs": [
+        {
+          "name": "stg_shop__customers",
+          "package": null,
+          "version": null
+        }
+      ],
+      "sources": [],
+      "metrics": [],
+      "depends_on": {
+        "macros": [
+          "macro.dbt.test_not_null"
+        ],
+        "nodes": [
+          "model.lakeside_analytics.stg_shop__customers"
+        ]
+      },
+      "compiled_path": null,
+      "contract": {
+        "enforced": false,
+        "alias_types": true,
+        "checksum": null
+      },
+      "column_name": "customer_id",
+      "file_key_name": "models.stg_shop__customers",
+      "attached_node": "model.lakeside_analytics.stg_shop__customers",
+      "test_metadata": {
+        "name": "not_null",
+        "kwargs": {
+          "column_name": "customer_id",
+          "model": "{{ get_where_subquery(ref('stg_shop__customers')) }}"
+        },
+        "namespace": null
+      }
+    },
+    "test.lakeside_analytics.unique_stg_shop__orders_order_id.839fd6eea5": {
+      "database": "lakeside",
+      "schema": "analytics_dbt_test__audit",
+      "name": "unique_stg_shop__orders_order_id",
+      "resource_type": "test",
+      "package_name": "lakeside_analytics",
+      "path": "unique_stg_shop__orders_order_id.sql",
+      "original_file_path": "models/_schema.yml",
+      "unique_id": "test.lakeside_analytics.unique_stg_shop__orders_order_id.839fd6eea5",
+      "fqn": [
+        "lakeside_analytics",
+        "unique_stg_shop__orders_order_id"
+      ],
+      "alias": "unique_stg_shop__orders_order_id",
+      "checksum": {
+        "name": "none",
+        "checksum": ""
+      },
+      "config": {
+        "enabled": true,
+        "materialized": "test",
+        "severity": "ERROR",
+        "store_failures": null,
+        "warn_if": "!= 0",
+        "error_if": "!= 0",
+        "fail_calc": "count(*)",
+        "limit": null,
+        "where": null,
+        "tags": [],
+        "meta": {}
+      },
+      "tags": [],
+      "description": "",
+      "columns": {},
+      "meta": {},
+      "group": null,
+      "docs": {
+        "show": true,
+        "node_color": null
+      },
+      "patch_path": null,
+      "build_path": null,
+      "unrendered_config": {},
+      "created_at": 1764482802.1,
+      "relation_name": null,
+      "raw_code": "{{ test_unique(**_dbt_generic_test_kwargs) }}",
+      "language": "sql",
+      "refs": [
+        {
+          "name": "stg_shop__orders",
+          "package": null,
+          "version": null
+        }
+      ],
+      "sources": [],
+      "metrics": [],
+      "depends_on": {
+        "macros": [
+          "macro.dbt.test_unique"
+        ],
+        "nodes": [
+          "model.lakeside_analytics.stg_shop__orders"
+        ]
+      },
+      "compiled_path": null,
+      "contract": {
+        "enforced": false,
+        "alias_types": true,
+        "checksum": null
+      },
+      "column_name": "order_id",
+      "file_key_name": "models.stg_shop__orders",
+      "attached_node": "model.lakeside_analytics.stg_shop__orders",
+      "test_metadata": {
+        "name": "unique",
+        "kwargs": {
+          "column_name": "order_id",
+          "model": "{{ get_where_subquery(ref('stg_shop__orders')) }}"
+        },
+        "namespace": null
+      }
+    },
+    "test.lakeside_analytics.not_null_stg_shop__orders_order_id.4c1ba4aa5c": {
+      "database": "lakeside",
+      "schema": "analytics_dbt_test__audit",
+      "name": "not_null_stg_shop__orders_order_id",
+      "resource_type": "test",
+      "package_name": "lakeside_analytics",
+      "path": "not_null_stg_shop__orders_order_id.sql",
+      "original_file_path": "models/_schema.yml",
+      "unique_id": "test.lakeside_analytics.not_null_stg_shop__orders_order_id.4c1ba4aa5c",
+      "fqn": [
+        "lakeside_analytics",
+        "not_null_stg_shop__orders_order_id"
+      ],
+      "alias": "not_null_stg_shop__orders_order_id",
+      "checksum": {
+        "name": "none",
+        "checksum": ""
+      },
+      "config": {
+        "enabled": true,
+        "materialized": "test",
+        "severity": "ERROR",
+        "store_failures": null,
+        "warn_if": "!= 0",
+        "error_if": "!= 0",
+        "fail_calc": "count(*)",
+        "limit": null,
+        "where": null,
+        "tags": [],
+        "meta": {}
+      },
+      "tags": [],
+      "description": "",
+      "columns": {},
+      "meta": {},
+      "group": null,
+      "docs": {
+        "show": true,
+        "node_color": null
+      },
+      "patch_path": null,
+      "build_path": null,
+      "unrendered_config": {},
+      "created_at": 1764482802.1,
+      "relation_name": null,
+      "raw_code": "{{ test_not_null(**_dbt_generic_test_kwargs) }}",
+      "language": "sql",
+      "refs": [
+        {
+          "name": "stg_shop__orders",
+          "package": null,
+          "version": null
+        }
+      ],
+      "sources": [],
+      "metrics": [],
+      "depends_on": {
+        "macros": [
+          "macro.dbt.test_not_null"
+        ],
+        "nodes": [
+          "model.lakeside_analytics.stg_shop__orders"
+        ]
+      },
+      "compiled_path": null,
+      "contract": {
+        "enforced": false,
+        "alias_types": true,
+        "checksum": null
+      },
+      "column_name": "order_id",
+      "file_key_name": "models.stg_shop__orders",
+      "attached_node": "model.lakeside_analytics.stg_shop__orders",
+      "test_metadata": {
+        "name": "not_null",
+        "kwargs": {
+          "column_name": "order_id",
+          "model": "{{ get_where_subquery(ref('stg_shop__orders')) }}"
+        },
+        "namespace": null
+      }
+    },
+    "test.lakeside_analytics.not_null_stg_shop__orders_customer_id.5763f1e2a5": {
+      "database": "lakeside",
+      "schema": "analytics_dbt_test__audit",
+      "name": "not_null_stg_shop__orders_customer_id",
+      "resource_type": "test",
+      "package_name": "lakeside_analytics",
+      "path": "not_null_stg_shop__orders_customer_id.sql",
+      "original_file_path": "models/_schema.yml",
+      "unique_id": "test.lakeside_analytics.not_null_stg_shop__orders_customer_id.5763f1e2a5",
+      "fqn": [
+        "lakeside_analytics",
+        "not_null_stg_shop__orders_customer_id"
+      ],
+      "alias": "not_null_stg_shop__orders_customer_id",
+      "checksum": {
+        "name": "none",
+        "checksum": ""
+      },
+      "config": {
+        "enabled": true,
+        "materialized": "test",
+        "severity": "ERROR",
+        "store_failures": null,
+        "warn_if": "!= 0",
+        "error_if": "!= 0",
+        "fail_calc": "count(*)",
+        "limit": null,
+        "where": null,
+        "tags": [],
+        "meta": {}
+      },
+      "tags": [],
+      "description": "",
+      "columns": {},
+      "meta": {},
+      "group": null,
+      "docs": {
+        "show": true,
+        "node_color": null
+      },
+      "patch_path": null,
+      "build_path": null,
+      "unrendered_config": {},
+      "created_at": 1764482802.1,
+      "relation_name": null,
+      "raw_code": "{{ test_not_null(**_dbt_generic_test_kwargs) }}",
+      "language": "sql",
+      "refs": [
+        {
+          "name": "stg_shop__orders",
+          "package": null,
+          "version": null
+        }
+      ],
+      "sources": [],
+      "metrics": [],
+      "depends_on": {
+        "macros": [
+          "macro.dbt.test_not_null"
+        ],
+        "nodes": [
+          "model.lakeside_analytics.stg_shop__orders"
+        ]
+      },
+      "compiled_path": null,
+      "contract": {
+        "enforced": false,
+        "alias_types": true,
+        "checksum": null
+      },
+      "column_name": "customer_id",
+      "file_key_name": "models.stg_shop__orders",
+      "attached_node": "model.lakeside_analytics.stg_shop__orders",
+      "test_metadata": {
+        "name": "not_null",
+        "kwargs": {
+          "column_name": "customer_id",
+          "model": "{{ get_where_subquery(ref('stg_shop__orders')) }}"
+        },
+        "namespace": null
+      }
+    },
+    "test.lakeside_analytics.relationships_stg_shop__orders_customer_id.6eb1c1cca5": {
+      "database": "lakeside",
+      "schema": "analytics_dbt_test__audit",
+      "name": "relationships_stg_shop__orders_customer_id",
+      "resource_type": "test",
+      "package_name": "lakeside_analytics",
+      "path": "relationships_stg_shop__orders_customer_id.sql",
+      "original_file_path": "models/_schema.yml",
+      "unique_id": "test.lakeside_analytics.relationships_stg_shop__orders_customer_id.6eb1c1cca5",
+      "fqn": [
+        "lakeside_analytics",
+        "relationships_stg_shop__orders_customer_id"
+      ],
+      "alias": "relationships_stg_shop__orders_customer_id",
+      "checksum": {
+        "name": "none",
+        "checksum": ""
+      },
+      "config": {
+        "enabled": true,
+        "materialized": "test",
+        "severity": "ERROR",
+        "store_failures": null,
+        "warn_if": "!= 0",
+        "error_if": "!= 0",
+        "fail_calc": "count(*)",
+        "limit": null,
+        "where": null,
+        "tags": [],
+        "meta": {}
+      },
+      "tags": [],
+      "description": "",
+      "columns": {},
+      "meta": {},
+      "group": null,
+      "docs": {
+        "show": true,
+        "node_color": null
+      },
+      "patch_path": null,
+      "build_path": null,
+      "unrendered_config": {},
+      "created_at": 1764482802.1,
+      "relation_name": null,
+      "raw_code": "{{ test_relationships(**_dbt_generic_test_kwargs) }}",
+      "language": "sql",
+      "refs": [
+        {
+          "name": "stg_shop__orders",
+          "package": null,
+          "version": null
+        },
+        {
+          "name": "stg_shop__customers",
+          "package": null,
+          "version": null
+        }
+      ],
+      "sources": [],
+      "metrics": [],
+      "depends_on": {
+        "macros": [
+          "macro.dbt.test_relationships"
+        ],
+        "nodes": [
+          "model.lakeside_analytics.stg_shop__orders",
+          "model.lakeside_analytics.stg_shop__customers"
+        ]
+      },
+      "compiled_path": null,
+      "contract": {
+        "enforced": false,
+        "alias_types": true,
+        "checksum": null
+      },
+      "column_name": "customer_id",
+      "file_key_name": "models.stg_shop__orders",
+      "attached_node": "model.lakeside_analytics.stg_shop__orders",
+      "test_metadata": {
+        "name": "relationships",
+        "kwargs": {
+          "column_name": "customer_id",
+          "model": "{{ get_where_subquery(ref('stg_shop__orders')) }}",
+          "to": "ref('stg_shop__customers')",
+          "field": "customer_id"
+        },
+        "namespace": null
+      }
+    },
+    "test.lakeside_analytics.accepted_values_stg_shop__orders_status.38e04651a5": {
+      "database": "lakeside",
+      "schema": "analytics_dbt_test__audit",
+      "name": "accepted_values_stg_shop__orders_status",
+      "resource_type": "test",
+      "package_name": "lakeside_analytics",
+      "path": "accepted_values_stg_shop__orders_status.sql",
+      "original_file_path": "models/_schema.yml",
+      "unique_id": "test.lakeside_analytics.accepted_values_stg_shop__orders_status.38e04651a5",
+      "fqn": [
+        "lakeside_analytics",
+        "accepted_values_stg_shop__orders_status"
+      ],
+      "alias": "accepted_values_stg_shop__orders_status",
+      "checksum": {
+        "name": "none",
+        "checksum": ""
+      },
+      "config": {
+        "enabled": true,
+        "materialized": "test",
+        "severity": "ERROR",
+        "store_failures": null,
+        "warn_if": "!= 0",
+        "error_if": "!= 0",
+        "fail_calc": "count(*)",
+        "limit": null,
+        "where": null,
+        "tags": [],
+        "meta": {}
+      },
+      "tags": [],
+      "description": "",
+      "columns": {},
+      "meta": {},
+      "group": null,
+      "docs": {
+        "show": true,
+        "node_color": null
+      },
+      "patch_path": null,
+      "build_path": null,
+      "unrendered_config": {},
+      "created_at": 1764482802.1,
+      "relation_name": null,
+      "raw_code": "{{ test_accepted_values(**_dbt_generic_test_kwargs) }}",
+      "language": "sql",
+      "refs": [
+        {
+          "name": "stg_shop__orders",
+          "package": null,
+          "version": null
+        }
+      ],
+      "sources": [],
+      "metrics": [],
+      "depends_on": {
+        "macros": [
+          "macro.dbt.test_accepted_values"
+        ],
+        "nodes": [
+          "model.lakeside_analytics.stg_shop__orders"
+        ]
+      },
+      "compiled_path": null,
+      "contract": {
+        "enforced": false,
+        "alias_types": true,
+        "checksum": null
+      },
+      "column_name": "status",
+      "file_key_name": "models.stg_shop__orders",
+      "attached_node": "model.lakeside_analytics.stg_shop__orders",
+      "test_metadata": {
+        "name": "accepted_values",
+        "kwargs": {
+          "column_name": "status",
+          "model": "{{ get_where_subquery(ref('stg_shop__orders')) }}",
+          "values": [
+            "placed",
+            "shipped",
+            "delivered",
+            "returned"
+          ]
+        },
+        "namespace": null
+      }
+    },
+    "test.lakeside_analytics.unique_stg_payments__charges_charge_id.39e61a5ba5": {
+      "database": "lakeside",
+      "schema": "analytics_dbt_test__audit",
+      "name": "unique_stg_payments__charges_charge_id",
+      "resource_type": "test",
+      "package_name": "lakeside_analytics",
+      "path": "unique_stg_payments__charges_charge_id.sql",
+      "original_file_path": "models/_schema.yml",
+      "unique_id": "test.lakeside_analytics.unique_stg_payments__charges_charge_id.39e61a5ba5",
+      "fqn": [
+        "lakeside_analytics",
+        "unique_stg_payments__charges_charge_id"
+      ],
+      "alias": "unique_stg_payments__charges_charge_id",
+      "checksum": {
+        "name": "none",
+        "checksum": ""
+      },
+      "config": {
+        "enabled": true,
+        "materialized": "test",
+        "severity": "warn",
+        "store_failures": null,
+        "warn_if": "!= 0",
+        "error_if": "!= 0",
+        "fail_calc": "count(*)",
+        "limit": null,
+        "where": null,
+        "tags": [],
+        "meta": {}
+      },
+      "tags": [],
+      "description": "",
+      "columns": {},
+      "meta": {},
+      "group": null,
+      "docs": {
+        "show": true,
+        "node_color": null
+      },
+      "patch_path": null,
+      "build_path": null,
+      "unrendered_config": {},
+      "created_at": 1764482802.1,
+      "relation_name": null,
+      "raw_code": "{{ test_unique(**_dbt_generic_test_kwargs) }}",
+      "language": "sql",
+      "refs": [
+        {
+          "name": "stg_payments__charges",
+          "package": null,
+          "version": null
+        }
+      ],
+      "sources": [],
+      "metrics": [],
+      "depends_on": {
+        "macros": [
+          "macro.dbt.test_unique"
+        ],
+        "nodes": [
+          "model.lakeside_analytics.stg_payments__charges"
+        ]
+      },
+      "compiled_path": null,
+      "contract": {
+        "enforced": false,
+        "alias_types": true,
+        "checksum": null
+      },
+      "column_name": "charge_id",
+      "file_key_name": "models.stg_payments__charges",
+      "attached_node": "model.lakeside_analytics.stg_payments__charges",
+      "test_metadata": {
+        "name": "unique",
+        "kwargs": {
+          "column_name": "charge_id",
+          "model": "{{ get_where_subquery(ref('stg_payments__charges')) }}"
+        },
+        "namespace": null
+      }
+    },
+    "test.lakeside_analytics.unique_dim_customers_customer_id.72f37806a5": {
+      "database": "lakeside",
+      "schema": "analytics_dbt_test__audit",
+      "name": "unique_dim_customers_customer_id",
+      "resource_type": "test",
+      "package_name": "lakeside_analytics",
+      "path": "unique_dim_customers_customer_id.sql",
+      "original_file_path": "models/_schema.yml",
+      "unique_id": "test.lakeside_analytics.unique_dim_customers_customer_id.72f37806a5",
+      "fqn": [
+        "lakeside_analytics",
+        "unique_dim_customers_customer_id"
+      ],
+      "alias": "unique_dim_customers_customer_id",
+      "checksum": {
+        "name": "none",
+        "checksum": ""
+      },
+      "config": {
+        "enabled": true,
+        "materialized": "test",
+        "severity": "ERROR",
+        "store_failures": null,
+        "warn_if": "!= 0",
+        "error_if": "!= 0",
+        "fail_calc": "count(*)",
+        "limit": null,
+        "where": null,
+        "tags": [],
+        "meta": {}
+      },
+      "tags": [],
+      "description": "",
+      "columns": {},
+      "meta": {},
+      "group": null,
+      "docs": {
+        "show": true,
+        "node_color": null
+      },
+      "patch_path": null,
+      "build_path": null,
+      "unrendered_config": {},
+      "created_at": 1764482802.1,
+      "relation_name": null,
+      "raw_code": "{{ test_unique(**_dbt_generic_test_kwargs) }}",
+      "language": "sql",
+      "refs": [
+        {
+          "name": "dim_customers",
+          "package": null,
+          "version": null
+        }
+      ],
+      "sources": [],
+      "metrics": [],
+      "depends_on": {
+        "macros": [
+          "macro.dbt.test_unique"
+        ],
+        "nodes": [
+          "model.lakeside_analytics.dim_customers"
+        ]
+      },
+      "compiled_path": null,
+      "contract": {
+        "enforced": false,
+        "alias_types": true,
+        "checksum": null
+      },
+      "column_name": "customer_id",
+      "file_key_name": "models.dim_customers",
+      "attached_node": "model.lakeside_analytics.dim_customers",
+      "test_metadata": {
+        "name": "unique",
+        "kwargs": {
+          "column_name": "customer_id",
+          "model": "{{ get_where_subquery(ref('dim_customers')) }}"
+        },
+        "namespace": null
+      }
+    },
+    "test.lakeside_analytics.not_null_dim_customers_customer_id.9c3e96aaa5": {
+      "database": "lakeside",
+      "schema": "analytics_dbt_test__audit",
+      "name": "not_null_dim_customers_customer_id",
+      "resource_type": "test",
+      "package_name": "lakeside_analytics",
+      "path": "not_null_dim_customers_customer_id.sql",
+      "original_file_path": "models/_schema.yml",
+      "unique_id": "test.lakeside_analytics.not_null_dim_customers_customer_id.9c3e96aaa5",
+      "fqn": [
+        "lakeside_analytics",
+        "not_null_dim_customers_customer_id"
+      ],
+      "alias": "not_null_dim_customers_customer_id",
+      "checksum": {
+        "name": "none",
+        "checksum": ""
+      },
+      "config": {
+        "enabled": true,
+        "materialized": "test",
+        "severity": "ERROR",
+        "store_failures": null,
+        "warn_if": "!= 0",
+        "error_if": "!= 0",
+        "fail_calc": "count(*)",
+        "limit": null,
+        "where": null,
+        "tags": [],
+        "meta": {}
+      },
+      "tags": [],
+      "description": "",
+      "columns": {},
+      "meta": {},
+      "group": null,
+      "docs": {
+        "show": true,
+        "node_color": null
+      },
+      "patch_path": null,
+      "build_path": null,
+      "unrendered_config": {},
+      "created_at": 1764482802.1,
+      "relation_name": null,
+      "raw_code": "{{ test_not_null(**_dbt_generic_test_kwargs) }}",
+      "language": "sql",
+      "refs": [
+        {
+          "name": "dim_customers",
+          "package": null,
+          "version": null
+        }
+      ],
+      "sources": [],
+      "metrics": [],
+      "depends_on": {
+        "macros": [
+          "macro.dbt.test_not_null"
+        ],
+        "nodes": [
+          "model.lakeside_analytics.dim_customers"
+        ]
+      },
+      "compiled_path": null,
+      "contract": {
+        "enforced": false,
+        "alias_types": true,
+        "checksum": null
+      },
+      "column_name": "customer_id",
+      "file_key_name": "models.dim_customers",
+      "attached_node": "model.lakeside_analytics.dim_customers",
+      "test_metadata": {
+        "name": "not_null",
+        "kwargs": {
+          "column_name": "customer_id",
+          "model": "{{ get_where_subquery(ref('dim_customers')) }}"
+        },
+        "namespace": null
+      }
+    },
+    "test.lakeside_analytics.unique_fct_orders_order_id.2334edf1a5": {
+      "database": "lakeside",
+      "schema": "analytics_dbt_test__audit",
+      "name": "unique_fct_orders_order_id",
+      "resource_type": "test",
+      "package_name": "lakeside_analytics",
+      "path": "unique_fct_orders_order_id.sql",
+      "original_file_path": "models/_schema.yml",
+      "unique_id": "test.lakeside_analytics.unique_fct_orders_order_id.2334edf1a5",
+      "fqn": [
+        "lakeside_analytics",
+        "unique_fct_orders_order_id"
+      ],
+      "alias": "unique_fct_orders_order_id",
+      "checksum": {
+        "name": "none",
+        "checksum": ""
+      },
+      "config": {
+        "enabled": true,
+        "materialized": "test",
+        "severity": "ERROR",
+        "store_failures": null,
+        "warn_if": "!= 0",
+        "error_if": "!= 0",
+        "fail_calc": "count(*)",
+        "limit": null,
+        "where": null,
+        "tags": [],
+        "meta": {}
+      },
+      "tags": [],
+      "description": "",
+      "columns": {},
+      "meta": {},
+      "group": null,
+      "docs": {
+        "show": true,
+        "node_color": null
+      },
+      "patch_path": null,
+      "build_path": null,
+      "unrendered_config": {},
+      "created_at": 1764482802.1,
+      "relation_name": null,
+      "raw_code": "{{ test_unique(**_dbt_generic_test_kwargs) }}",
+      "language": "sql",
+      "refs": [
+        {
+          "name": "fct_orders",
+          "package": null,
+          "version": null
+        }
+      ],
+      "sources": [],
+      "metrics": [],
+      "depends_on": {
+        "macros": [
+          "macro.dbt.test_unique"
+        ],
+        "nodes": [
+          "model.lakeside_analytics.fct_orders"
+        ]
+      },
+      "compiled_path": null,
+      "contract": {
+        "enforced": false,
+        "alias_types": true,
+        "checksum": null
+      },
+      "column_name": "order_id",
+      "file_key_name": "models.fct_orders",
+      "attached_node": "model.lakeside_analytics.fct_orders",
+      "test_metadata": {
+        "name": "unique",
+        "kwargs": {
+          "column_name": "order_id",
+          "model": "{{ get_where_subquery(ref('fct_orders')) }}"
+        },
+        "namespace": null
+      }
+    },
+    "test.lakeside_analytics.not_null_fct_orders_order_id.b685e2e5a5": {
+      "database": "lakeside",
+      "schema": "analytics_dbt_test__audit",
+      "name": "not_null_fct_orders_order_id",
+      "resource_type": "test",
+      "package_name": "lakeside_analytics",
+      "path": "not_null_fct_orders_order_id.sql",
+      "original_file_path": "models/_schema.yml",
+      "unique_id": "test.lakeside_analytics.not_null_fct_orders_order_id.b685e2e5a5",
+      "fqn": [
+        "lakeside_analytics",
+        "not_null_fct_orders_order_id"
+      ],
+      "alias": "not_null_fct_orders_order_id",
+      "checksum": {
+        "name": "none",
+        "checksum": ""
+      },
+      "config": {
+        "enabled": true,
+        "materialized": "test",
+        "severity": "ERROR",
+        "store_failures": null,
+        "warn_if": "!= 0",
+        "error_if": "!= 0",
+        "fail_calc": "count(*)",
+        "limit": null,
+        "where": null,
+        "tags": [],
+        "meta": {}
+      },
+      "tags": [],
+      "description": "",
+      "columns": {},
+      "meta": {},
+      "group": null,
+      "docs": {
+        "show": true,
+        "node_color": null
+      },
+      "patch_path": null,
+      "build_path": null,
+      "unrendered_config": {},
+      "created_at": 1764482802.1,
+      "relation_name": null,
+      "raw_code": "{{ test_not_null(**_dbt_generic_test_kwargs) }}",
+      "language": "sql",
+      "refs": [
+        {
+          "name": "fct_orders",
+          "package": null,
+          "version": null
+        }
+      ],
+      "sources": [],
+      "metrics": [],
+      "depends_on": {
+        "macros": [
+          "macro.dbt.test_not_null"
+        ],
+        "nodes": [
+          "model.lakeside_analytics.fct_orders"
+        ]
+      },
+      "compiled_path": null,
+      "contract": {
+        "enforced": false,
+        "alias_types": true,
+        "checksum": null
+      },
+      "column_name": "order_id",
+      "file_key_name": "models.fct_orders",
+      "attached_node": "model.lakeside_analytics.fct_orders",
+      "test_metadata": {
+        "name": "not_null",
+        "kwargs": {
+          "column_name": "order_id",
+          "model": "{{ get_where_subquery(ref('fct_orders')) }}"
+        },
+        "namespace": null
+      }
+    },
+    "test.lakeside_analytics.unique_store_regions_store_id.57a2d35ca5": {
+      "database": "lakeside",
+      "schema": "analytics_dbt_test__audit",
+      "name": "unique_store_regions_store_id",
+      "resource_type": "test",
+      "package_name": "lakeside_analytics",
+      "path": "unique_store_regions_store_id.sql",
+      "original_file_path": "models/_schema.yml",
+      "unique_id": "test.lakeside_analytics.unique_store_regions_store_id.57a2d35ca5",
+      "fqn": [
+        "lakeside_analytics",
+        "unique_store_regions_store_id"
+      ],
+      "alias": "unique_store_regions_store_id",
+      "checksum": {
+        "name": "none",
+        "checksum": ""
+      },
+      "config": {
+        "enabled": true,
+        "materialized": "test",
+        "severity": "ERROR",
+        "store_failures": null,
+        "warn_if": "!= 0",
+        "error_if": "!= 0",
+        "fail_calc": "count(*)",
+        "limit": null,
+        "where": null,
+        "tags": [],
+        "meta": {}
+      },
+      "tags": [],
+      "description": "",
+      "columns": {},
+      "meta": {},
+      "group": null,
+      "docs": {
+        "show": true,
+        "node_color": null
+      },
+      "patch_path": null,
+      "build_path": null,
+      "unrendered_config": {},
+      "created_at": 1764482802.1,
+      "relation_name": null,
+      "raw_code": "{{ test_unique(**_dbt_generic_test_kwargs) }}",
+      "language": "sql",
+      "refs": [
+        {
+          "name": "store_regions",
+          "package": null,
+          "version": null
+        }
+      ],
+      "sources": [],
+      "metrics": [],
+      "depends_on": {
+        "macros": [
+          "macro.dbt.test_unique"
+        ],
+        "nodes": [
+          "seed.lakeside_analytics.store_regions"
+        ]
+      },
+      "compiled_path": null,
+      "contract": {
+        "enforced": false,
+        "alias_types": true,
+        "checksum": null
+      },
+      "column_name": "store_id",
+      "file_key_name": "models.store_regions",
+      "attached_node": "seed.lakeside_analytics.store_regions",
+      "test_metadata": {
+        "name": "unique",
+        "kwargs": {
+          "column_name": "store_id",
+          "model": "{{ get_where_subquery(ref('store_regions')) }}"
+        },
+        "namespace": null
+      }
+    },
+    "test.lakeside_analytics.assert_daily_revenue_non_negative": {
+      "database": "lakeside",
+      "schema": "analytics_dbt_test__audit",
+      "name": "assert_daily_revenue_non_negative",
+      "resource_type": "test",
+      "package_name": "lakeside_analytics",
+      "path": "assert_daily_revenue_non_negative.sql",
+      "original_file_path": "tests/assert_daily_revenue_non_negative.sql",
+      "unique_id": "test.lakeside_analytics.assert_daily_revenue_non_negative",
+      "fqn": [
+        "lakeside_analytics",
+        "assert_daily_revenue_non_negative"
+      ],
+      "alias": "assert_daily_revenue_non_negative",
+      "checksum": {
+        "name": "sha256",
+        "checksum": "263b38e7a5263b38e7a5263b38e7a5263b38e7a5263b38e7a5263b38e7a5263b"
+      },
+      "config": {
+        "enabled": true,
+        "materialized": "test",
+        "severity": "ERROR",
+        "tags": [],
+        "meta": {}
+      },
+      "tags": [],
+      "description": "",
+      "columns": {},
+      "meta": {},
+      "depends_on": {
+        "macros": [],
+        "nodes": [
+          "model.lakeside_analytics.fct_daily_revenue"
+        ]
+      },
+      "raw_code": "select * from {{ ref('fct_daily_revenue') }} where revenue < 0",
+      "language": "sql",
+      "refs": [
+        {
+          "name": "fct_daily_revenue",
+          "package": null,
+          "version": null
+        }
+      ],
+      "sources": [],
+      "metrics": [],
+      "relation_name": null,
+      "created_at": 1764482802.2,
+      "column_name": null,
+      "file_key_name": null,
+      "attached_node": null
+    }
+  },
+  "sources": {
+    "source.lakeside_analytics.shop_db.customers": {
+      "database": "lakeside",
+      "schema": "raw_shop_db",
+      "name": "customers",
+      "resource_type": "source",
+      "package_name": "lakeside_analytics",
+      "path": "models/staging/shop_db/_shop_db__sources.yml",
+      "original_file_path": "models/staging/shop_db/_shop_db__sources.yml",
+      "unique_id": "source.lakeside_analytics.shop_db.customers",
+      "fqn": [
+        "lakeside_analytics",
+        "staging",
+        "shop_db",
+        "shop_db",
+        "customers"
+      ],
+      "source_name": "shop_db",
+      "source_description": "Replica of the online shop database.",
+      "loader": "",
+      "identifier": "customers",
+      "quoting": {
+        "database": null,
+        "schema": null,
+        "identifier": null,
+        "column": null
+      },
+      "loaded_at_field": null,
+      "freshness": {
+        "warn_after": {
+          "count": null,
+          "period": null
+        },
+        "error_after": {
+          "count": null,
+          "period": null
+        },
+        "filter": null
+      },
+      "external": null,
+      "description": "One row per customer account in the shop database.",
+      "columns": {
+        "id": {
+          "name": "id",
+          "description": "Customer key.",
+          "meta": {},
+          "data_type": null,
+          "constraints": [],
+          "quote": null,
+          "tags": [],
+          "granularity": null,
+          "doc_blocks": []
+        },
+        "email": {
+          "name": "email",
+          "description": "",
+          "meta": {},
+          "data_type": null,
+          "constraints": [],
+          "quote": null,
+          "tags": [],
+          "granularity": null,
+          "doc_blocks": []
+        }
+      },
+      "meta": {},
+      "source_meta": {},
+      "tags": [],
+      "config": {
+        "enabled": true,
+        "event_time": null
+      },
+      "patch_path": null,
+      "unrendered_config": {},
+      "relation_name": "\"lakeside\".\"raw_shop_db\".\"customers\"",
+      "created_at": 1764482801.4
+    },
+    "source.lakeside_analytics.shop_db.orders": {
+      "database": "lakeside",
+      "schema": "raw_shop_db",
+      "name": "orders",
+      "resource_type": "source",
+      "package_name": "lakeside_analytics",
+      "path": "models/staging/shop_db/_shop_db__sources.yml",
+      "original_file_path": "models/staging/shop_db/_shop_db__sources.yml",
+      "unique_id": "source.lakeside_analytics.shop_db.orders",
+      "fqn": [
+        "lakeside_analytics",
+        "staging",
+        "shop_db",
+        "shop_db",
+        "orders"
+      ],
+      "source_name": "shop_db",
+      "source_description": "Replica of the online shop database.",
+      "loader": "",
+      "identifier": "orders",
+      "quoting": {
+        "database": null,
+        "schema": null,
+        "identifier": null,
+        "column": null
+      },
+      "loaded_at_field": null,
+      "freshness": {
+        "warn_after": {
+          "count": null,
+          "period": null
+        },
+        "error_after": {
+          "count": null,
+          "period": null
+        },
+        "filter": null
+      },
+      "external": null,
+      "description": "Orders placed in the online shop.",
+      "columns": {},
+      "meta": {},
+      "source_meta": {},
+      "tags": [],
+      "config": {
+        "enabled": true,
+        "event_time": null
+      },
+      "patch_path": null,
+      "unrendered_config": {},
+      "relation_name": "\"lakeside\".\"raw_shop_db\".\"orders\"",
+      "created_at": 1764482801.4
+    },
+    "source.lakeside_analytics.shop_db.order_lines": {
+      "database": "lakeside",
+      "schema": "raw_shop_db",
+      "name": "order_lines",
+      "resource_type": "source",
+      "package_name": "lakeside_analytics",
+      "path": "models/staging/shop_db/_shop_db__sources.yml",
+      "original_file_path": "models/staging/shop_db/_shop_db__sources.yml",
+      "unique_id": "source.lakeside_analytics.shop_db.order_lines",
+      "fqn": [
+        "lakeside_analytics",
+        "staging",
+        "shop_db",
+        "shop_db",
+        "order_lines"
+      ],
+      "source_name": "shop_db",
+      "source_description": "Replica of the online shop database.",
+      "loader": "",
+      "identifier": "order_lines",
+      "quoting": {
+        "database": null,
+        "schema": null,
+        "identifier": null,
+        "column": null
+      },
+      "loaded_at_field": null,
+      "freshness": {
+        "warn_after": {
+          "count": null,
+          "period": null
+        },
+        "error_after": {
+          "count": null,
+          "period": null
+        },
+        "filter": null
+      },
+      "external": null,
+      "description": "",
+      "columns": {},
+      "meta": {},
+      "source_meta": {},
+      "tags": [],
+      "config": {
+        "enabled": true,
+        "event_time": null
+      },
+      "patch_path": null,
+      "unrendered_config": {},
+      "relation_name": "\"lakeside\".\"raw_shop_db\".\"order_lines\"",
+      "created_at": 1764482801.4
+    },
+    "source.lakeside_analytics.payments.charges": {
+      "database": "lakeside",
+      "schema": "raw_payments",
+      "name": "charges",
+      "resource_type": "source",
+      "package_name": "lakeside_analytics",
+      "path": "models/staging/payments/_payments__sources.yml",
+      "original_file_path": "models/staging/payments/_payments__sources.yml",
+      "unique_id": "source.lakeside_analytics.payments.charges",
+      "fqn": [
+        "lakeside_analytics",
+        "staging",
+        "payments",
+        "payments",
+        "charges"
+      ],
+      "source_name": "payments",
+      "source_description": "",
+      "loader": "",
+      "identifier": "charges",
+      "quoting": {
+        "database": null,
+        "schema": null,
+        "identifier": null,
+        "column": null
+      },
+      "loaded_at_field": null,
+      "freshness": {
+        "warn_after": {
+          "count": null,
+          "period": null
+        },
+        "error_after": {
+          "count": null,
+          "period": null
+        },
+        "filter": null
+      },
+      "external": null,
+      "description": "Card charges from the payment processor export.",
+      "columns": {},
+      "meta": {},
+      "source_meta": {},
+      "tags": [],
+      "config": {
+        "enabled": true,
+        "event_time": null
+      },
+      "patch_path": null,
+      "unrendered_config": {},
+      "relation_name": "\"lakeside\".\"raw_payments\".\"charges\"",
+      "created_at": 1764482801.4
+    }
+  },
+  "macros": {},
+  "docs": {},
+  "exposures": {
+    "exposure.lakeside_analytics.weekly_sales_dashboard": {
+      "name": "weekly_sales_dashboard",
+      "resource_type": "exposure",
+      "package_name": "lakeside_analytics",
+      "path": "marts/_exposures.yml",
+      "original_file_path": "models/marts/_exposures.yml",
+      "unique_id": "exposure.lakeside_analytics.weekly_sales_dashboard",
+      "fqn": [
+        "lakeside_analytics",
+        "marts",
+        "weekly_sales_dashboard"
+      ],
+      "type": "dashboard",
+      "owner": {
+        "email": "analytics@example.com",
+        "name": "Analytics team"
+      },
+      "description": "Weekly sales by region for store managers.",
+      "label": "Weekly sales",
+      "maturity": "high",
+      "meta": {},
+      "tags": [],
+      "config": {
+        "enabled": true
+      },
+      "unrendered_config": {},
+      "url": "https://bi.example.com/dashboards/weekly-sales",
+      "depends_on": {
+        "macros": [],
+        "nodes": [
+          "model.lakeside_analytics.rpt_weekly_sales",
+          "model.lakeside_analytics.dim_customers"
+        ]
+      },
+      "refs": [
+        {
+          "name": "rpt_weekly_sales",
+          "package": null,
+          "version": null
+        },
+        {
+          "name": "dim_customers",
+          "package": null,
+          "version": null
+        }
+      ],
+      "sources": [],
+      "metrics": [],
+      "created_at": 1764482802.4
+    }
+  },
+  "metrics": {},
+  "groups": {},
+  "selectors": {},
+  "disabled": {},
+  "parent_map": {
+    "seed.lakeside_analytics.store_regions": [],
+    "snapshot.lakeside_analytics.customers_snapshot": [
+      "source.lakeside_analytics.shop_db.customers"
+    ],
+    "model.lakeside_analytics.stg_shop__customers": [
+      "source.lakeside_analytics.shop_db.customers"
+    ],
+    "model.lakeside_analytics.stg_shop__orders": [
+      "source.lakeside_analytics.shop_db.orders"
+    ],
+    "model.lakeside_analytics.stg_shop__order_lines": [
+      "source.lakeside_analytics.shop_db.order_lines"
+    ],
+    "model.lakeside_analytics.stg_payments__charges": [
+      "source.lakeside_analytics.payments.charges"
+    ],
+    "model.lakeside_analytics.int_order_totals": [
+      "model.lakeside_analytics.stg_shop__orders",
+      "model.lakeside_analytics.stg_shop__order_lines",
+      "model.lakeside_analytics.stg_payments__charges"
+    ],
+    "model.lakeside_analytics.int_customer_lifetime": [
+      "model.lakeside_analytics.int_order_totals",
+      "model.lakeside_analytics.stg_shop__customers"
+    ],
+    "model.lakeside_analytics.dim_customers": [
+      "model.lakeside_analytics.int_customer_lifetime",
+      "seed.lakeside_analytics.store_regions"
+    ],
+    "model.lakeside_analytics.fct_orders": [
+      "model.lakeside_analytics.int_order_totals",
+      "model.lakeside_analytics.stg_shop__customers"
+    ],
+    "model.lakeside_analytics.fct_daily_revenue": [
+      "model.lakeside_analytics.fct_orders"
+    ],
+    "model.lakeside_analytics.rpt_weekly_sales": [
+      "model.lakeside_analytics.fct_daily_revenue",
+      "seed.lakeside_analytics.store_regions"
+    ],
+    "test.lakeside_analytics.unique_stg_shop__customers_customer_id.1e1f5ff6a5": [
+      "model.lakeside_analytics.stg_shop__customers"
+    ],
+    "test.lakeside_analytics.not_null_stg_shop__customers_customer_id.20bb41e2a5": [
+      "model.lakeside_analytics.stg_shop__customers"
+    ],
+    "test.lakeside_analytics.unique_stg_shop__orders_order_id.839fd6eea5": [
+      "model.lakeside_analytics.stg_shop__orders"
+    ],
+    "test.lakeside_analytics.not_null_stg_shop__orders_order_id.4c1ba4aa5c": [
+      "model.lakeside_analytics.stg_shop__orders"
+    ],
+    "test.lakeside_analytics.not_null_stg_shop__orders_customer_id.5763f1e2a5": [
+      "model.lakeside_analytics.stg_shop__orders"
+    ],
+    "test.lakeside_analytics.relationships_stg_shop__orders_customer_id.6eb1c1cca5": [
+      "model.lakeside_analytics.stg_shop__orders",
+      "model.lakeside_analytics.stg_shop__customers"
+    ],
+    "test.lakeside_analytics.accepted_values_stg_shop__orders_status.38e04651a5": [
+      "model.lakeside_analytics.stg_shop__orders"
+    ],
+    "test.lakeside_analytics.unique_stg_payments__charges_charge_id.39e61a5ba5": [
+      "model.lakeside_analytics.stg_payments__charges"
+    ],
+    "test.lakeside_analytics.unique_dim_customers_customer_id.72f37806a5": [
+      "model.lakeside_analytics.dim_customers"
+    ],
+    "test.lakeside_analytics.not_null_dim_customers_customer_id.9c3e96aaa5": [
+      "model.lakeside_analytics.dim_customers"
+    ],
+    "test.lakeside_analytics.unique_fct_orders_order_id.2334edf1a5": [
+      "model.lakeside_analytics.fct_orders"
+    ],
+    "test.lakeside_analytics.not_null_fct_orders_order_id.b685e2e5a5": [
+      "model.lakeside_analytics.fct_orders"
+    ],
+    "test.lakeside_analytics.unique_store_regions_store_id.57a2d35ca5": [
+      "seed.lakeside_analytics.store_regions"
+    ],
+    "test.lakeside_analytics.assert_daily_revenue_non_negative": [
+      "model.lakeside_analytics.fct_daily_revenue"
+    ],
+    "source.lakeside_analytics.shop_db.customers": [],
+    "source.lakeside_analytics.shop_db.orders": [],
+    "source.lakeside_analytics.shop_db.order_lines": [],
+    "source.lakeside_analytics.payments.charges": [],
+    "exposure.lakeside_analytics.weekly_sales_dashboard": [
+      "model.lakeside_analytics.rpt_weekly_sales",
+      "model.lakeside_analytics.dim_customers"
+    ],
+    "unit_test.lakeside_analytics.fct_orders.order_total_includes_tax": [
+      "model.lakeside_analytics.fct_orders"
+    ]
+  },
+  "child_map": {
+    "seed.lakeside_analytics.store_regions": [
+      "model.lakeside_analytics.dim_customers",
+      "model.lakeside_analytics.rpt_weekly_sales",
+      "test.lakeside_analytics.unique_store_regions_store_id.57a2d35ca5"
+    ],
+    "snapshot.lakeside_analytics.customers_snapshot": [],
+    "source.lakeside_analytics.shop_db.customers": [
+      "snapshot.lakeside_analytics.customers_snapshot",
+      "model.lakeside_analytics.stg_shop__customers"
+    ],
+    "model.lakeside_analytics.stg_shop__customers": [
+      "model.lakeside_analytics.int_customer_lifetime",
+      "model.lakeside_analytics.fct_orders",
+      "test.lakeside_analytics.unique_stg_shop__customers_customer_id.1e1f5ff6a5",
+      "test.lakeside_analytics.not_null_stg_shop__customers_customer_id.20bb41e2a5",
+      "test.lakeside_analytics.relationships_stg_shop__orders_customer_id.6eb1c1cca5"
+    ],
+    "model.lakeside_analytics.stg_shop__orders": [
+      "model.lakeside_analytics.int_order_totals",
+      "test.lakeside_analytics.unique_stg_shop__orders_order_id.839fd6eea5",
+      "test.lakeside_analytics.not_null_stg_shop__orders_order_id.4c1ba4aa5c",
+      "test.lakeside_analytics.not_null_stg_shop__orders_customer_id.5763f1e2a5",
+      "test.lakeside_analytics.relationships_stg_shop__orders_customer_id.6eb1c1cca5",
+      "test.lakeside_analytics.accepted_values_stg_shop__orders_status.38e04651a5"
+    ],
+    "source.lakeside_analytics.shop_db.orders": [
+      "model.lakeside_analytics.stg_shop__orders"
+    ],
+    "model.lakeside_analytics.stg_shop__order_lines": [
+      "model.lakeside_analytics.int_order_totals"
+    ],
+    "source.lakeside_analytics.shop_db.order_lines": [
+      "model.lakeside_analytics.stg_shop__order_lines"
+    ],
+    "model.lakeside_analytics.stg_payments__charges": [
+      "model.lakeside_analytics.int_order_totals",
+      "test.lakeside_analytics.unique_stg_payments__charges_charge_id.39e61a5ba5"
+    ],
+    "source.lakeside_analytics.payments.charges": [
+      "model.lakeside_analytics.stg_payments__charges"
+    ],
+    "model.lakeside_analytics.int_order_totals": [
+      "model.lakeside_analytics.int_customer_lifetime",
+      "model.lakeside_analytics.fct_orders"
+    ],
+    "model.lakeside_analytics.int_customer_lifetime": [
+      "model.lakeside_analytics.dim_customers"
+    ],
+    "model.lakeside_analytics.dim_customers": [
+      "test.lakeside_analytics.unique_dim_customers_customer_id.72f37806a5",
+      "test.lakeside_analytics.not_null_dim_customers_customer_id.9c3e96aaa5",
+      "exposure.lakeside_analytics.weekly_sales_dashboard"
+    ],
+    "model.lakeside_analytics.fct_orders": [
+      "model.lakeside_analytics.fct_daily_revenue",
+      "test.lakeside_analytics.unique_fct_orders_order_id.2334edf1a5",
+      "test.lakeside_analytics.not_null_fct_orders_order_id.b685e2e5a5",
+      "unit_test.lakeside_analytics.fct_orders.order_total_includes_tax"
+    ],
+    "model.lakeside_analytics.fct_daily_revenue": [
+      "model.lakeside_analytics.rpt_weekly_sales",
+      "test.lakeside_analytics.assert_daily_revenue_non_negative"
+    ],
+    "model.lakeside_analytics.rpt_weekly_sales": [
+      "exposure.lakeside_analytics.weekly_sales_dashboard"
+    ],
+    "test.lakeside_analytics.unique_stg_shop__customers_customer_id.1e1f5ff6a5": [],
+    "test.lakeside_analytics.not_null_stg_shop__customers_customer_id.20bb41e2a5": [],
+    "test.lakeside_analytics.unique_stg_shop__orders_order_id.839fd6eea5": [],
+    "test.lakeside_analytics.not_null_stg_shop__orders_order_id.4c1ba4aa5c": [],
+    "test.lakeside_analytics.not_null_stg_shop__orders_customer_id.5763f1e2a5": [],
+    "test.lakeside_analytics.relationships_stg_shop__orders_customer_id.6eb1c1cca5": [],
+    "test.lakeside_analytics.accepted_values_stg_shop__orders_status.38e04651a5": [],
+    "test.lakeside_analytics.unique_stg_payments__charges_charge_id.39e61a5ba5": [],
+    "test.lakeside_analytics.unique_dim_customers_customer_id.72f37806a5": [],
+    "test.lakeside_analytics.not_null_dim_customers_customer_id.9c3e96aaa5": [],
+    "test.lakeside_analytics.unique_fct_orders_order_id.2334edf1a5": [],
+    "test.lakeside_analytics.not_null_fct_orders_order_id.b685e2e5a5": [],
+    "test.lakeside_analytics.unique_store_regions_store_id.57a2d35ca5": [],
+    "test.lakeside_analytics.assert_daily_revenue_non_negative": [],
+    "exposure.lakeside_analytics.weekly_sales_dashboard": [],
+    "unit_test.lakeside_analytics.fct_orders.order_total_includes_tax": []
+  },
+  "group_map": {},
+  "saved_queries": {},
+  "semantic_models": {},
+  "unit_tests": {
+    "unit_test.lakeside_analytics.fct_orders.order_total_includes_tax": {
+      "model": "fct_orders",
+      "given": [],
+      "expect": {
+        "rows": [],
+        "format": "dict",
+        "fixture": null
+      },
+      "name": "order_total_includes_tax",
+      "resource_type": "unit_test",
+      "package_name": "lakeside_analytics",
+      "path": "marts/_marts__unit_tests.yml",
+      "original_file_path": "models/marts/_marts__unit_tests.yml",
+      "unique_id": "unit_test.lakeside_analytics.fct_orders.order_total_includes_tax",
+      "fqn": [
+        "lakeside_analytics",
+        "marts",
+        "fct_orders",
+        "order_total_includes_tax"
+      ],
+      "description": "",
+      "overrides": null,
+      "depends_on": {
+        "macros": [],
+        "nodes": [
+          "model.lakeside_analytics.fct_orders"
+        ]
+      },
+      "config": {
+        "tags": [],
+        "meta": {},
+        "enabled": true
+      },
+      "checksum": "5e735bf9a5",
+      "schema": "analytics",
+      "created_at": 1764482802.5,
+      "versions": null,
+      "version": null
+    }
+  }
+}

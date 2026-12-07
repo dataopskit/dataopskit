@@ -1,0 +1,9 @@
+[
+ {"name":"99.9 over 30d","target":"99.9","days":"30","ms":"2592000","human":"43m 12s","events":"1000"},
+ {"name":"99.99 over 365d","target":"99.99","days":"365","ms":"3153600","human":"52m 33.6s","events":"100"},
+ {"name":"five nines","target":"99.999","days":"30","ms":"25920","human":"25.92s","events":"10"},
+ {"name":"99.95 over one week","target":"99.95","days":"7","ms":"302400","human":"5m 2.4s","events":"500"},
+ {"name":"99 over 28 days","target":"99","days":"28","ms":"24192000","human":"6h 43m 12s","events":"10000"},
+ {"name":"precision boundary","target":"99.999999999","days":"1","ms":"0.000864","human":"0.000864 ms","events":"0"},
+ {"name":"minimum positive target","target":"0.000000001","days":"1","ms":"86399999.999136","human":"23h 59m 59.999999136s","events":"999999"}
+]

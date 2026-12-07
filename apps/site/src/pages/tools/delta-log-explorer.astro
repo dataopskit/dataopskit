@@ -1,0 +1,18 @@
+---
+import { createElement } from 'react';
+import { renderToString } from 'react-dom/server';
+import { dbx07Tool } from '@dataopskit/tool-dbx-07';
+import { Dbx07ToolUi } from '@dataopskit/tool-dbx-07/ui';
+import { Content as GuideContent } from '../../../../../packages/tools/DBX-07/guide.md';
+import ToolLayout from '../../layouts/ToolLayout.astro';
+import '../../styles/dbx-07.css';
+
+// Build-time SSR of the empty tool (no user input); hydrated by an external script.
+const initialHtml = renderToString(createElement(Dbx07ToolUi));
+---
+<ToolLayout tool={dbx07Tool}>
+  <div id="dbx-07-root" slot="tool" set:html={initialHtml} />
+  <GuideContent slot="guide" />
+</ToolLayout>
+
+<script src="../../scripts/mount-dbx-07.ts"></script>

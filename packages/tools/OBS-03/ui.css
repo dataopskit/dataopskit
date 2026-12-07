@@ -1,0 +1,33 @@
+.obs03-workbench > .tool-panel {
+  min-width: 0;
+}
+.obs03-header {
+  flex-wrap: wrap;
+}
+.obs03-reference {
+  width: 100%;
+  max-width: 100%;
+  overflow-x: auto;
+}
+.obs03-reference table {
+  min-width: 34rem;
+  width: 100%;
+  border-collapse: collapse;
+}
+.obs03-reference th,
+.obs03-reference td {
+  padding: 6px;
+  text-align: left;
+  vertical-align: top;
+}
+
+/* Burn-down and nines charts (#140). */
+.obs03-charts {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+}
+.obs03-charts h3,
+.obs03-charts .field-hint {
+  margin: 0;
+}

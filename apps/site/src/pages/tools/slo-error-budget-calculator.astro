@@ -1,0 +1,18 @@
+---
+import { createElement } from 'react';
+import { renderToString } from 'react-dom/server';
+import { obs03Tool } from '@dataopskit/tool-obs-03';
+import { Obs03ToolUi } from '@dataopskit/tool-obs-03/ui';
+import { Content as GuideContent } from '../../../../../packages/tools/OBS-03/guide.md';
+import ToolLayout from '../../layouts/ToolLayout.astro';
+import '../../styles/charts.css';
+import '../../../../../packages/tools/OBS-03/ui.css';
+
+const initialHtml = renderToString(createElement(Obs03ToolUi));
+---
+<ToolLayout tool={obs03Tool}>
+  <div id="obs-03-root" slot="tool" set:html={initialHtml} />
+  <GuideContent slot="guide" />
+</ToolLayout>
+
+<script src="../../scripts/mount-obs-03.ts"></script>

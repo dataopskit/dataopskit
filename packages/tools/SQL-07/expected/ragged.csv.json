@@ -1,0 +1,58 @@
+{
+  "snowflake": {
+    "sql": null,
+    "diagnostics": [
+      "RAGGED_ROW"
+    ],
+    "diagnosticDetails": [
+      {
+        "code": "RAGGED_ROW",
+        "record": 2,
+        "expected": 2,
+        "actual": 1
+      }
+    ]
+  },
+  "delta": {
+    "sql": null,
+    "diagnostics": [
+      "RAGGED_ROW"
+    ],
+    "diagnosticDetails": [
+      {
+        "code": "RAGGED_ROW",
+        "record": 2,
+        "expected": 2,
+        "actual": 1
+      }
+    ]
+  },
+  "teradata": {
+    "sql": null,
+    "diagnostics": [
+      "RAGGED_ROW"
+    ],
+    "diagnosticDetails": [
+      {
+        "code": "RAGGED_ROW",
+        "record": 2,
+        "expected": 2,
+        "actual": 1
+      }
+    ]
+  },
+  "postgres": {
+    "sql": null,
+    "diagnostics": [
+      "RAGGED_ROW"
+    ],
+    "diagnosticDetails": [
+      {
+        "code": "RAGGED_ROW",
+        "record": 2,
+        "expected": 2,
+        "actual": 1
+      }
+    ]
+  }
+}

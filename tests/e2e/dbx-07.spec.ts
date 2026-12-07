@@ -1,0 +1,121 @@
+/**
+ * DBX-07 Delta Lake transaction log explorer (#114): reads commit files in this tab only. The
+ * sample, a partial log with a checkpoint and a bad line, a whole folder, and the size lines.
+ */
+import { mkdirSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { expect, test, type Page } from '@playwright/test';
+import { buildSampleLog } from '../../packages/tools/DBX-07/sample.ts';
+import { cspViolations } from './data-studio.ts';
+
+const PATH = '/tools/delta-log-explorer/';
+
+test.beforeEach(async ({ page }) => {
+  await page.addInitScript(() => {
+    document.addEventListener('securitypolicyviolation', (e) => {
+      const w = window as unknown as { __cspViolations?: string[] };
+      (w.__cspViolations ??= []).push(`${e.violatedDirective} ${e.blockedURI}`);
+    });
+  });
+});
+
+/** Every request after the page settles: there should be none. */
+async function settle(page: Page) {
+  await page.goto(PATH, { waitUntil: 'networkidle' });
+  const requests: string[] = [];
+  page.on('request', (req) => requests.push(req.url()));
+  return requests;
+}
+
+const report = (page: Page) => page.getByRole('region', { name: 'Delta log report' });
+
+test('the sample replays 24 commits: history, schema change, protocol and small files, with no request', async ({ page }) => {
+  const requests = await settle(page);
+  await page.getByRole('button', { name: 'Try a sample', exact: true }).click();
+
+  const r = report(page);
+  await expect(r.locator('[data-field="versions"]')).toHaveText('0–23');
+  await expect(r.locator('[data-field="activeFiles"]')).toHaveText('35');
+  await expect(r.locator('[data-field="smallShare"]')).toHaveText('89%');
+  await expect(r.locator('[data-field="protocol"]')).toHaveText('3 / 7');
+  await expect(r.locator('[data-field="features"]')).toContainText('deletionVectors');
+  await expect(page.locator('[data-field="status"]')).toHaveText('Read 24 commits, versions 0 to 23.');
+
+  const history = r.getByRole('region', { name: 'Commit history table' });
+  await expect(history.locator('tbody tr')).toHaveCount(24);
+  await expect(history.locator('tbody tr').first()).toContainText('VACUUM END');
+  await expect(history.locator('tr[data-version="18"]')).toContainText('Files rearranged, data unchanged');
+  await expect(history.locator('tr[data-version="18"]')).toContainText('+2 / −62');
+
+  await expect(r.getByRole('heading', { name: 'Version 13' })).toBeVisible();
+  await expect(r.locator('[data-version="13"] li')).toHaveText([
+    'Added amount decimal(12,2)',
+    'Added device struct',
+    'Added device.os string',
+    'Added device.app_version string',
+  ]);
+
+  const chart = r.getByRole('img', { name: /^Active files by size:/ });
+  await expect(chart).toBeVisible();
+  await expect(chart.locator('rect.dbx07-bar-small')).toHaveCount(3);
+
+  expect(requests).toEqual([]);
+  expect(await cspViolations(page)).toEqual([]);
+});
+
+test('a partial log with a checkpoint and a bad line is read with warnings, and nothing leaves the page', async ({ page }) => {
+  const requests = await settle(page);
+  const files = buildSampleLog().slice(5);
+  const last = files[files.length - 1]!;
+  const upload = [
+    ...files.slice(0, -1).map((f) => ({ name: f.name.split('/').pop()!, mimeType: 'application/json', buffer: Buffer.from(f.text) })),
+    { name: last.name.split('/').pop()!, mimeType: 'application/json', buffer: Buffer.from(last.text + '{"add":{"path":"PRIVATE_SENTINEL",\n') },
+    { name: '00000000000000000010.checkpoint.parquet', mimeType: 'application/octet-stream', buffer: Buffer.from('PAR1') },
+  ];
+  await page.getByLabel('Commit files').setInputFiles(upload);
+
+  const r = report(page);
+  await expect(r.locator('[data-field="versions"]')).toHaveText('5–23');
+  await expect(r.locator('[data-code="PARTIAL_HISTORY"]')).toContainText('starts at version 5');
+  await expect(r.locator('[data-code="MALFORMED_LINE"]')).toContainText('00000000000000000023.json line 2');
+  await expect(r.locator('[data-code="UNMATCHED_REMOVE"]')).toBeVisible();
+  await expect(page.locator('[data-code="NOT_JSON"]')).toContainText('Left out 1 file');
+  await expect(r.getByText('Files from earlier versions are not counted.')).toBeVisible();
+
+  expect(requests).toEqual([]);
+  expect(await cspViolations(page)).toEqual([]);
+});
+
+test('a whole _delta_log folder can be chosen, and the size lines recount on Explore log', async ({ page }, testInfo) => {
+  const dir = testInfo.outputPath('_delta_log');
+  mkdirSync(dir, { recursive: true });
+  for (const f of buildSampleLog()) writeFileSync(join(dir, f.name.split('/').pop()!), f.text);
+  writeFileSync(join(dir, '00000000000000000010.crc'), '{}');
+
+  await page.goto(PATH);
+  await page.getByLabel('Or a whole _delta_log folder').setInputFiles(dir);
+  const r = report(page);
+  await expect(r.locator('[data-field="versions"]')).toHaveText('0–23');
+  await expect(page.locator('[data-code="NOT_JSON"]')).toContainText('Left out 1 file');
+
+  await page.getByLabel('Small-file size (MiB)').fill('4');
+  await page.getByLabel('Second size line (MiB)').fill('128');
+  await page.getByRole('button', { name: 'Explore log', exact: true }).click();
+  await expect(r.locator('[data-field="under4"]')).toHaveText('24 files (69%)');
+  await expect(r.locator('[data-field="under128"]')).toHaveText('35 files (100%)');
+
+  await page.getByLabel('Second size line (MiB)').fill('2');
+  await page.getByRole('button', { name: 'Explore log', exact: true }).click();
+  await expect(r.getByRole('alert')).toContainText('The second size must be larger than the small-file size.');
+});
+
+test('Explore log with nothing open asks for files, and Clear empties the report', async ({ page }) => {
+  await page.goto(PATH);
+  await page.getByRole('button', { name: 'Explore log', exact: true }).click();
+  await expect(page.locator('[data-field="status"]')).toHaveText('Choose commit files first, or try the sample.');
+  await page.getByRole('button', { name: 'Try a sample', exact: true }).click();
+  await expect(report(page).locator('[data-field="versions"]')).toBeVisible();
+  await page.getByRole('button', { name: 'Clear', exact: true }).click();
+  await expect(report(page).locator('[data-field="versions"]')).toHaveCount(0);
+  await expect(page.locator('[data-field="loaded"]')).toContainText('Up to 2,000 files');
+});

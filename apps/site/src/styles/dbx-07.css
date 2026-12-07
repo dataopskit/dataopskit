@@ -1,0 +1,126 @@
+/* DBX-07 Delta Lake transaction log explorer. Theme tokens from global.css only; no inline styles (CSP). */
+#dbx-07-root {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.dbx07 {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+  min-width: 0;
+}
+.dbx07-drop {
+  border-style: dashed;
+  transition: border-color 120ms ease, background-color 120ms ease;
+}
+.dbx07-drop-active {
+  border-color: var(--focus);
+  background: var(--info-bg);
+}
+.dbx07-pickers,
+.dbx07-options {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr));
+  gap: 12px;
+}
+.dbx07-file {
+  max-width: 100%;
+  font: inherit;
+  font-size: 14px;
+}
+.dbx07-number {
+  max-width: 10rem;
+}
+.dbx07-results {
+  min-width: 0;
+}
+.dbx07-section {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+  padding-top: 16px;
+  border-top: 1px solid var(--line);
+}
+.dbx07-heading {
+  margin: 0;
+  font-size: 1.15rem;
+}
+.dbx07-subheading {
+  margin: 6px 0 0;
+  font-size: 1rem;
+}
+.dbx07-table-wrap {
+  max-width: 100%;
+  max-height: 32rem;
+  overflow: auto;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface);
+}
+.dbx07-table-wrap:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+.dbx07-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+}
+.dbx07-table th,
+.dbx07-table td {
+  padding: 6px 10px;
+  border-bottom: 1px solid var(--line);
+  text-align: left;
+  vertical-align: top;
+  white-space: nowrap;
+}
+.dbx07-table td:last-child {
+  white-space: normal;
+  min-width: 12rem;
+}
+.dbx07-table thead th {
+  position: sticky;
+  top: 0;
+  background: var(--surface);
+  font-weight: 650;
+}
+.dbx07-engine {
+  display: block;
+  color: var(--muted);
+  font-size: 12px;
+}
+.dbx07-change-list {
+  margin: 4px 0 0;
+  padding-left: 20px;
+}
+.dbx07-histogram-frame {
+  max-width: 720px;
+  min-width: 0;
+}
+.dbx07-histogram {
+  display: block;
+  width: 100%;
+  max-width: 720px;
+  height: auto;
+}
+.dbx07-axis {
+  stroke: var(--line);
+  stroke-width: 1;
+}
+.dbx07-bar {
+  fill: var(--viz-1);
+}
+.dbx07-bar-small {
+  fill: var(--viz-2);
+}
+.dbx07-bar-count {
+  fill: var(--ink);
+  font-size: 13px;
+  font-family: var(--font-mono);
+}
+.dbx07-bar-label {
+  fill: var(--muted);
+  font-size: 12px;
+  font-family: var(--font-mono);
+}

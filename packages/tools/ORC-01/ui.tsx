@@ -1,0 +1,390 @@
+import { useEffect, useRef, useState, type FormEvent } from 'react';
+import {
+  decodeToolHash,
+  watchSharedLinks,
+  encodeToolHash,
+  sendHandoff,
+  sessionStore,
+  type ToolResult,
+} from '@dataopskit/core';
+import { ChartFrame } from '@dataopskit/charts';
+import {
+  heatLevel,
+  PROFILE_LABELS,
+  type Cadence,
+  type CronOptions,
+  type CronReport,
+  type Profile,
+} from './logic.ts';
+import { trustedWorker } from '@dataopskit/core/trusted-types';
+import { orc01Tool } from './tool.ts';
+// Vite builds the worker and gives its hashed /_astro/ URL; new Worker goes through the
+// Trusted Types policy (#115), so the literal new Worker(new URL(…)) pattern can't be used.
+import workerUrl from './worker.ts?worker&url';
+
+const examples: Record<Profile, string> = {
+  unix: '0 9 * * MON-FRI',
+  quartz: '0 0 9 ? * MON-FRI',
+  airflow: '0 9 * * MON-FRI',
+  snowflake: '0 9 * * MON-FRI',
+};
+function liveOptions(profile: Profile): CronOptions {
+  return {
+    profile,
+    after: new Date().toISOString(),
+    timezone: Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC',
+  };
+}
+
+/** Unix and Airflow cron expressions can go on to the Airflow explainer (#128). Its schedule is at most 256 characters. */
+const AIRFLOW_EXPLAINER = { id: 'ORC-02', slug: 'airflow-logical-date-explainer' };
+const canExplainInAirflow = (profile: Profile, expression: string) =>
+  (profile === 'unix' || profile === 'airflow') && expression.trim().length > 0 && expression.length <= 256;
+
+const CELL = 14;
+const LABEL_W = 34;
+const HEAT_BANDS = ['0', '1', '2–5', '6–15', '16+'];
+const hh = (h: number) => String(h).padStart(2, '0');
+
+/**
+ * Seven local days × 24 hours of runs (#140). Each cell's shade is a heat band; a dashed red
+ * outline marks an hour DST skips, a solid amber one an hour it repeats. Hover or arrow keys read
+ * day, hour and the exact count.
+ */
+function CadenceGrid({ cadence, timezone }: { cadence: Cadence; timezone: string }) {
+  const width = LABEL_W + 24 * CELL;
+  const height = 7 * CELL + 16;
+  const cells = cadence.days.flatMap((d, row) => d.hours.map((count, hour) => ({ d, row, hour, count, dst: d.dst[hour] ?? null })));
+  const items = cells.map(
+    (c) =>
+      `${c.d.weekday} ${c.d.date}, ${hh(c.hour)}:00–${hh(c.hour)}:59: ${c.count.toLocaleString('en-US')} ${c.count === 1 ? 'run' : 'runs'}` +
+      (c.dst === 'skipped' ? '. DST skips some or all of this hour.' : c.dst === 'repeated' ? '. DST repeats this hour.' : '.'),
+  );
+  const dstHours = cells.filter((c) => c.dst);
+  return (
+    <div className="orc01-cadence" data-field="cadence">
+      <h2>Weekly cadence</h2>
+      <p className="field-hint">
+        Runs per hour over the 7 days from {cadence.days[0]?.date} in {timezone}: {cadence.total.toLocaleString('en-US')} in all, at most{' '}
+        {cadence.peak.toLocaleString('en-US')} in one hour.
+      </p>
+      <ChartFrame
+        title={`Runs per hour, ${cadence.days[0]?.date} to ${cadence.days[6]?.date}`}
+        desc="Rows are days and columns are hours 00 to 23; darker cells run more often."
+        width={width}
+        height={height}
+        items={items}
+        grid
+      >
+        {(active, set) => (
+          <>
+            {cadence.days.map((d, row) => (
+              <text key={d.date} className="dok-viz-tick" x={0} y={row * CELL + CELL - 3}>
+                {d.weekday}
+              </text>
+            ))}
+            {[0, 6, 12, 18, 23].map((h) => (
+              <text key={h} className="dok-viz-tick" x={LABEL_W + h * CELL + CELL / 2} y={height - 3} textAnchor="middle">
+                {hh(h)}
+              </text>
+            ))}
+            {cells.map((c, i) => (
+              <rect
+                key={`${c.row}-${c.hour}`}
+                className={`orc01-heat orc01-heat-${heatLevel(c.count)}${c.dst ? ` orc01-dst-${c.dst}` : ''}${active === i ? ' dok-viz-active' : ''}`}
+                x={LABEL_W + c.hour * CELL + 1}
+                y={c.row * CELL + 1}
+                width={CELL - 2}
+                height={CELL - 2}
+                rx={2}
+                onPointerEnter={() => set(i)}
+              />
+            ))}
+          </>
+        )}
+      </ChartFrame>
+      <ul className="orc01-heat-legend" aria-label="Runs per hour">
+        {HEAT_BANDS.map((b, i) => (
+          <li key={b}>
+            <span className={`orc01-swatch orc01-heat-${i}`} aria-hidden="true" />
+            {b}
+          </li>
+        ))}
+        {dstHours.some((c) => c.dst === 'skipped') && (
+          <li>
+            <span className="orc01-swatch orc01-dst-skipped" aria-hidden="true" />
+            DST skips
+          </li>
+        )}
+        {dstHours.some((c) => c.dst === 'repeated') && (
+          <li>
+            <span className="orc01-swatch orc01-dst-repeated" aria-hidden="true" />
+            DST repeats
+          </li>
+        )}
+      </ul>
+    </div>
+  );
+}
+
+export function Orc01ToolUi() {
+  const [expression, setExpression] = useState(
+    orc01Tool.sample.input.expression,
+  );
+  const [options, setOptions] = useState<CronOptions>(orc01Tool.sample.options);
+  const [result, setResult] = useState<ToolResult<CronReport> | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [shareInput, setShareInput] = useState(false);
+  const [message, setMessage] = useState('');
+  const worker = useRef<Worker | null>(null);
+  /** Fills the form from a #state= link, or the sample's options when there is none. Never runs. */
+  function restoreLink(hash: string) {
+    const restored = decodeToolHash(orc01Tool, hash);
+    if (restored.ok) {
+      if (restored.input) setExpression(restored.input.expression);
+    } else setMessage(restored.message);
+    setOptions(restored.ok && restored.options ? restored.options : liveOptions(orc01Tool.sample.options.profile));
+  }
+  useEffect(() => {
+    restoreLink(location.hash);
+    // Another link pasted into this tab changes only the fragment, so the page doesn't reload (#172).
+    const unwatch = watchSharedLinks((hash) => {
+      cancel();
+      setResult(null);
+      setMessage('Loaded the new link. Nothing ran: run it when you are ready.');
+      restoreLink(hash);
+    });
+    return () => {
+      unwatch();
+      worker.current?.terminate();
+    };
+  }, []);
+  function cancel() {
+    worker.current?.terminate();
+    worker.current = null;
+    setBusy(false);
+  }
+  function run(expression: string, options: CronOptions) {
+    cancel();
+    setResult(null);
+    setMessage('');
+    setBusy(true);
+    const active = trustedWorker(workerUrl, { type: 'module' });
+    worker.current = active;
+    active.onmessage = (event: MessageEvent<ToolResult<CronReport>>) => {
+      if (worker.current !== active) return;
+      setResult(event.data);
+      cancel();
+    };
+    active.onerror = () => {
+      if (worker.current !== active) return;
+      setMessage(
+        'Could not start the local preview worker. Reload and try again.',
+      );
+      cancel();
+    };
+    active.postMessage({ input: { expression }, options });
+  }
+  async function copyLink() {
+    const state = encodeToolHash(
+      orc01Tool,
+      { input: { expression }, options },
+      { includeInput: shareInput },
+    );
+    if (!state.ok) {
+      setMessage(state.message);
+      return;
+    }
+    try {
+      await navigator.clipboard.writeText(
+        location.origin + location.pathname + state.hash,
+      );
+      setMessage('Link copied.');
+    } catch {
+      setMessage('Clipboard unavailable.');
+    }
+  }
+  function sendToAirflow() {
+    const sent = sendHandoff(sessionStore(), orc01Tool.id, AIRFLOW_EXPLAINER, {
+      input: { schedule: expression.trim() },
+      options: { timezone: options.timezone || 'UTC' },
+      what: `the cron expression from ${orc01Tool.name}`,
+    });
+    if (sent.ok) location.assign(sent.href);
+    else setMessage(sent.message);
+  }
+
+  return (
+    <div className="tool-panel">
+      <form onSubmit={(event: FormEvent) => {
+        event.preventDefault();
+        run(expression, options);
+      }}>
+        <div className="field-group">
+          <label htmlFor="cron-profile">Scheduler profile</label>
+          <select
+            className="text-input"
+            id="cron-profile"
+            value={options.profile}
+            onChange={(e) => {
+              cancel();
+              setResult(null);
+              setOptions({ ...options, profile: e.target.value as Profile });
+            }}
+          >
+            {Object.entries(PROFILE_LABELS).map(([key, label]) => (
+              <option key={key} value={key}>
+                {label}
+              </option>
+            ))}
+          </select>
+        </div>
+        <div className="field-group">
+          <label htmlFor="cron-expression">Cron expression</label>
+          <input
+            id="cron-expression"
+            className="text-input mono"
+            value={expression}
+            onChange={(e) => {
+              cancel();
+              setResult(null);
+              setExpression(e.target.value);
+            }}
+            maxLength={1024}
+            spellCheck={false}
+          />
+        </div>
+        <div className="field-group">
+          <label htmlFor="cron-zone">IANA timezone</label>
+          <input
+            id="cron-zone"
+            className="text-input"
+            value={options.timezone}
+            onChange={(e) => {
+              cancel();
+              setResult(null);
+              setOptions({ ...options, timezone: e.target.value });
+            }}
+            maxLength={128}
+          />
+        </div>
+        <div className="field-group">
+          <label htmlFor="cron-start">After (ISO instant with offset)</label>
+          <input
+            id="cron-start"
+            className="text-input mono"
+            value={options.after}
+            onChange={(e) => {
+              cancel();
+              setResult(null);
+              setOptions({ ...options, after: e.target.value });
+            }}
+            maxLength={80}
+          />
+        </div>
+        <div className="button-row">
+          <button className="btn btn-primary" disabled={busy}>
+            Explain and preview
+          </button>
+          <button
+            type="button"
+            className="btn"
+            onClick={() => {
+              const next = liveOptions(options.profile);
+              // Airflow preview supports UTC only.
+              if (next.profile === 'airflow') next.timezone = 'UTC';
+              const example = examples[next.profile];
+              setExpression(example);
+              setOptions(next);
+              run(example, next);
+            }}
+          >
+            Try a sample
+          </button>
+          <button
+            type="button"
+            className="btn"
+            onClick={() => {
+              cancel();
+              setResult(null);
+              setExpression('');
+            }}
+          >
+            Clear
+          </button>
+          {busy && (
+            <button type="button" className="btn" onClick={cancel}>
+              Cancel
+            </button>
+          )}
+        </div>
+      </form>
+      <label className="checkbox-row">
+        <input
+          type="checkbox"
+          checked={shareInput}
+          onChange={(e) => setShareInput(e.target.checked)}
+        />
+        Include my cron expression in shared link
+      </label>
+      <p className="field-hint">
+        Shared links include settings. Including the expression lets anyone with
+        the link read it.
+      </p>
+      <button type="button" className="btn" onClick={() => void copyLink()}>
+        Copy setup link
+      </button>
+      <p role="status">{busy ? 'Calculating locally…' : message}</p>
+      {result?.diagnostics.map((d) => (
+        <p key={d.code} role={d.level === 'error' ? 'alert' : 'status'}>
+          {d.message}
+        </p>
+      ))}
+      {result?.ok && (
+        <section aria-label="Cron explanation">
+          <h2>Field interpretation</h2>
+          <p>{result.output.dayRule}</p>
+          <dl>
+            {result.output.fields.map((f) => (
+              <div key={f.name}>
+                <dt>
+                  <strong>{f.name}</strong> <code>{f.source}</code>
+                </dt>
+                <dd>{f.meaning}</dd>
+              </div>
+            ))}
+          </dl>
+          <CadenceGrid cadence={result.output.cadence} timezone={options.timezone} />
+          <h2>Next schedule matches</h2>
+          <p>
+            Strictly after {options.after}. Each row shows UTC and the local
+            offset.
+          </p>
+          {result.output.matches.length ? (
+            <ol>
+              {result.output.matches.map((m) => (
+                <li key={m.utc}>
+                  <time dateTime={m.utc}>{m.utc}</time>
+                  {' → '}
+                  <span>{m.local}</span>
+                </li>
+              ))}
+            </ol>
+          ) : (
+            <p>No matches in the preview horizon.</p>
+          )}
+          {result.output.notes.map((note) => (
+            <p key={note}>{note}</p>
+          ))}
+          {canExplainInAirflow(options.profile, expression) && (
+            <div className="button-row">
+              <button type="button" className="btn btn-subtle" onClick={sendToAirflow}>
+                Explain in Airflow logical_date Explainer <span aria-hidden="true">→</span>
+              </button>
+            </div>
+          )}
+        </section>
+      )}
+    </div>
+  );
+}

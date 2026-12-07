@@ -1,0 +1,145 @@
+/* SQL-13 data type mapper. Only theme tokens from global.css; no inline styles (CSP). */
+#sql-13-root {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+/* One column: the mapped table and the matrix need the full width. */
+.sql13.tool-workbench {
+  grid-template-columns: minmax(0, 1fr);
+}
+.sql13-platforms {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 12px;
+}
+.sql13-platforms .field-group {
+  flex: 1 1 10rem;
+  min-width: 0;
+}
+.sql13-swap {
+  flex: 0 0 auto;
+}
+.sql13-platforms {
+  max-width: 40rem;
+}
+.sql13-input {
+  width: 100%;
+  min-height: 12rem;
+  resize: vertical;
+}
+.sql13-rating {
+  display: inline-block;
+  font-size: 12px;
+  font-weight: 700;
+  border: 1px solid var(--pill-border);
+  border-radius: 999px;
+  padding: 1px 8px;
+  white-space: nowrap;
+}
+.sql13-rating-exact {
+  background: var(--info-bg);
+  color: var(--info-ink);
+  border-color: var(--info-border);
+}
+.sql13-rating-precision-check,
+.sql13-rating-behavior-diff {
+  background: var(--warn-bg);
+  color: var(--warn-ink);
+  border-color: var(--warn-border);
+}
+.sql13-rating-unsupported {
+  background: var(--error-bg);
+  color: var(--error-ink);
+  border-color: var(--error-border);
+}
+.sql13-notes {
+  margin: 6px 0 0;
+  padding-left: 1.1rem;
+  display: grid;
+  gap: 4px;
+  font-size: 13px;
+}
+.sql13-note-info {
+  color: var(--muted);
+}
+.sql13-error {
+  margin: 0;
+  color: var(--error-ink);
+}
+/* position: relative keeps any visually hidden text clipped with the table at 320 px. */
+.sql13-table-wrap {
+  position: relative;
+  max-width: 100%;
+  max-height: 40rem;
+  overflow: auto;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface);
+}
+.sql13-table-wrap:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+.sql13-table {
+  border-collapse: collapse;
+  font-size: 13px;
+  min-width: 100%;
+}
+.sql13-table th,
+.sql13-table td {
+  overflow-wrap: normal;
+  border-bottom: 1px solid var(--line);
+  padding: 8px 10px;
+  text-align: left;
+  vertical-align: top;
+}
+.sql13-table thead th {
+  position: sticky;
+  top: 0;
+  background: var(--surface);
+  white-space: nowrap;
+}
+.sql13-table td:last-child {
+  min-width: 18rem;
+}
+.sql13-matrix .sql13-table td:last-child {
+  min-width: 9rem;
+}
+.sql13-matrix .sql13-table th[scope='row'] {
+  min-width: 12rem;
+}
+.sql13-type {
+  font-family: var(--font-mono);
+}
+.sql13-matrix .sql13-type {
+  white-space: nowrap;
+}
+.sql13-group {
+  display: block;
+  font-weight: 400;
+  font-size: 12px;
+  color: var(--muted);
+}
+.sql13-why {
+  margin-top: 4px;
+}
+.sql13-why summary {
+  cursor: pointer;
+  list-style-position: inside;
+}
+.sql13-why .sql13-notes {
+  min-width: 14rem;
+  max-width: 22rem;
+  white-space: normal;
+}
+.sql13-columns {
+  margin: 0;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface);
+  white-space: pre;
+  overflow-x: auto;
+  max-width: 100%;
+}

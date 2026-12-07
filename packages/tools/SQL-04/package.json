@@ -1,0 +1,28 @@
+{
+  "name": "@dataopskit/tool-sql-04",
+  "version": "0.1.0",
+  "license": "MIT",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./tool.ts",
+    "./logic": "./logic.ts",
+    "./ui": "./ui.tsx"
+  },
+  "dependencies": {
+    "@codemirror/autocomplete": "6.20.4",
+    "@codemirror/commands": "6.11.2",
+    "@codemirror/lang-sql": "6.10.0",
+    "@codemirror/language": "6.13.1",
+    "@codemirror/state": "6.7.6",
+    "@codemirror/view": "6.44.2",
+    "@dataopskit/charts": "*",
+    "@dataopskit/core": "*",
+    "@dataopskit/tool-dat-03": "*",
+    "@lezer/highlight": "1.2.5",
+    "zod": "4.6.7"
+  },
+  "peerDependencies": {
+    "react": "^19.0.0"
+  }
+}

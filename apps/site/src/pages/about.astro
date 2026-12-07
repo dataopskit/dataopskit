@@ -1,0 +1,141 @@
+---
+// /about/: what DataOpsKit is, how its privacy model works and how to check it, who built it,
+// and how to contribute (#63). Personal links come from lib/owner.ts, which the owner fills in.
+import BaseLayout from '../layouts/BaseLayout.astro';
+import { suggestToolUrl } from '../lib/feedback.ts';
+import { OWNER, REPO_URL, ownerLinks } from '../lib/owner.ts';
+import { LIVE_TOOLS } from '../lib/registry.ts';
+import { aboutJsonLd, pageTitle } from '../lib/seo.ts';
+
+const links = ownerLinks();
+const toolCount = LIVE_TOOLS.length;
+---
+<BaseLayout
+  title={pageTitle('About DataOpsKit: who built it and how your data stays private')}
+  description="What DataOpsKit is, why every tool runs in your browser, how to check that nothing you enter is uploaded, who built it and how to contribute."
+  canonicalPath="/about/"
+  jsonLd={aboutJsonLd({ name: OWNER.name, links: links.map((l) => l.url) })}
+>
+  <section class="hero" aria-labelledby="about-title">
+    <p class="eyebrow mono">About</p>
+    <h1 id="about-title">About DataOpsKit</h1>
+    <p class="hero-lead">
+      A local-first workbench for data and platform engineers: focused tools for the work that falls
+      between an IDE, a spreadsheet and a production console.
+    </p>
+  </section>
+
+  <div class="guide-article about-body">
+    <section aria-labelledby="what-heading">
+      <h2 id="what-heading">What it is</h2>
+      <p>
+        DataOpsKit has {toolCount} working tools today: open and query Parquet, CSV and JSON files with SQL,
+        profile columns, draft DDL and data tests, read cron schedules the way Airflow, Quartz or Snowflake do,
+        estimate idle Snowflake credits, decode JWTs, calculate subnets, and convert timestamps and encodings.
+      </p>
+      <p>
+        Only working, tested tools appear on the site. Ideas still being planned live in the{' '}
+        <a href={`${REPO_URL}/issues`} target="_blank" rel="noopener noreferrer">GitHub issues</a>, not as
+        placeholder pages.
+      </p>
+      <p id="tool-status">
+        Each tool is marked <strong>beta</strong> or <strong>stable</strong>. Both work, run only in your browser
+        and have automated tests. A beta tool may still change how it works; a stable one has also passed every
+        item of the{' '}
+        <a href={`${REPO_URL}/blob/main/CONTRIBUTING.md#release-checklist`} target="_blank" rel="noopener noreferrer">release
+        checklist</a>.
+      </p>
+    </section>
+
+    <section aria-labelledby="privacy-heading">
+      <h2 id="privacy-heading">Your data stays on your machine</h2>
+      <p>
+        Every tool runs in your browser tab. Files you drop, text you paste and queries you write are processed
+        by code that has already loaded on the page, including DuckDB compiled to WebAssembly for SQL. There is
+        no server that receives them, no account and no sign-in.
+      </p>
+      <ul>
+        <li>
+          Pages load only the site's own files: scripts, workers and WebAssembly, pinned at build time. The
+          Content Security Policy blocks requests to any other site, and the SQL engine has remote reads and
+          extension downloads turned off.
+        </li>
+        <li>
+          Shared links leave your input out unless you tick the box to include it. Identity tools, such as the
+          JWT Inspector, never put it in a link.
+        </li>
+        <li>
+          The site keeps preferences, such as the theme, in this browser only. <strong>Clear preferences and offline copy</strong>{' '}
+          in the footer removes them.
+        </li>
+        <li>
+          When we measure site traffic, we use aggregate page-view counts from Cloudflare’s edge. Tool input and
+          output stay in your browser.
+        </li>
+      </ul>
+      <p>
+        Running in the browser does not override your employer's data policy. If your company restricts where
+        its data may be opened, that still applies here.
+      </p>
+    </section>
+
+    <section aria-labelledby="verify-heading">
+      <h2 id="verify-heading">Check it yourself</h2>
+      <ol>
+        <li>
+          <strong>Watch the network.</strong> Open your browser's developer tools, go to the Network tab, then
+          use any tool with its sample or your own file. You will see only the site's own files load, and no
+          request carries what you entered.
+        </li>
+        <li>
+          <strong>Go offline.</strong> Open <strong>Offline</strong> in the header, choose{' '}
+          <strong>Make available offline</strong> and wait for <strong>Ready</strong>. Turn off Wi-Fi, reload,
+          and every tool still works.
+        </li>
+        <li>
+          <strong>Read the code.</strong> The <a href={REPO_URL} target="_blank" rel="noopener noreferrer">source
+          is on GitHub</a> under the MIT license, including the automated tests that record every request a tool
+          page makes.
+        </li>
+      </ol>
+    </section>
+
+    <section aria-labelledby="who-heading">
+      <h2 id="who-heading">Who built it</h2>
+      <p>
+        DataOpsKit is built and maintained by {OWNER.name}.{OWNER.bio ? ` ${OWNER.bio}` : ''}
+      </p>
+      {links.length > 0 && (
+        <ul class="about-links" aria-label={`${OWNER.name} elsewhere`}>
+          {links.map((l) => (
+            <li><a href={l.url} target="_blank" rel="noopener noreferrer me">{l.label}</a></li>
+          ))}
+        </ul>
+      )}
+    </section>
+
+    <section aria-labelledby="contribute-heading">
+      <h2 id="contribute-heading">Contribute or report a problem</h2>
+      <ul>
+        <li>
+          <a href={suggestToolUrl} target="_blank" rel="noreferrer">Suggest a tool</a>, or use{' '}
+          <strong>Report a problem</strong> at the bottom of any tool page. Please use synthetic examples, never
+          real data or secrets.
+        </li>
+        <li>
+          Code, fixtures and reviews are welcome. Start with{' '}
+          <a href={`${REPO_URL}/blob/main/CONTRIBUTING.md`} target="_blank" rel="noopener noreferrer">CONTRIBUTING.md</a>.
+        </li>
+        <li>
+          Found a way for input to leave the page, or another security problem? Please don't open a public
+          issue: follow <a href={`${REPO_URL}/blob/main/SECURITY.md`} target="_blank" rel="noopener noreferrer">SECURITY.md</a>.
+        </li>
+      </ul>
+    </section>
+
+    <p class="about-notices">
+      DataOpsKit is open source under the MIT license. Bundled libraries are listed in the{' '}
+      <a href="/notices/">third-party notices</a>.
+    </p>
+  </div>
+</BaseLayout>

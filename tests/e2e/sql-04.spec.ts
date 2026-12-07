@@ -1,0 +1,380 @@
+import { expect, test, type Page } from '@playwright/test';
+import { z } from 'zod';
+import { encodeToolHash } from '../../packages/core/src/url-state.ts';
+import { chooseFile, cspViolations, downloadFrom, dropFile, expectCleanNetwork, fixture, watch } from './data-studio.ts';
+
+const PAGE = '/tools/sql-studio/';
+const HEAVY = 'SELECT sum(a.range * b.range) FROM range(1000000) a, range(1000000) b';
+const sqlEditor = (page: Page) => page.locator('.cm-content').and(page.getByRole('textbox', { name: 'SQL query' }));
+
+async function enterSql(page: Page, sql: string) {
+  const editor = sqlEditor(page);
+  await editor.press('ControlOrMeta+a');
+  await page.keyboard.insertText(sql);
+  await expect(editor).toHaveText(sql);
+}
+
+async function runSql(page: Page, sql: string) {
+  await enterSql(page, sql);
+  await page.getByRole('button', { name: 'Run', exact: true }).click();
+}
+
+const results = (page: Page) => page.locator('.studio-sql .studio-table-wrap');
+
+test.describe('SQL-04 SQL Studio', () => {
+  test('runs one read-only query at a time on the file; blocks the rest; no request carries input', { tag: '@smoke' }, async ({ page, context, request, baseURL }) => {
+    const w = await watch(page, context);
+    await page.goto(PAGE, { waitUntil: 'networkidle' });
+    expect(w.requests.some((r) => r.url.includes('/duckdb/'))).toBe(false);
+    await expect(page.locator('.limits-box')).toContainText('One read-only query per Run, 1,000 displayed rows, 30 seconds.');
+    await expect(page.getByRole('button', { name: 'Run', exact: true })).toBeDisabled();
+    w.inputStarted();
+
+    await dropFile(page, '.studio-dropzone', 'PRIVATE_SENTINEL.parquet', fixture('orders-snappy.parquet'));
+    await expect(page.locator('.studio-status')).toContainText('PRIVATE_SENTINEL.parquet: 3 records');
+
+    // Exact HUGEINT with its binder type, via the keyboard shortcut.
+    await enterSql(page, `SELECT sum(id) AS total, 'PRIVATE_QUERY' AS tag FROM "input"`);
+    await sqlEditor(page).press('ControlOrMeta+Enter');
+    await expect(results(page)).toContainText('9007199254740993');
+    await expect(results(page)).toContainText('HUGEINT');
+
+    await runSql(page, 'SELECT 1; SELECT 2');
+    await expect(page.getByRole('alert')).toContainText('MULTIPLE_STATEMENTS');
+    await expect(results(page)).toHaveCount(0); // the previous result is cleared
+
+    await runSql(page, "COPY \"input\" TO '/user/out.csv'");
+    await expect(page.getByRole('alert')).toContainText('STATEMENT_BLOCKED');
+
+    await runSql(page, "SELECT * FROM read_csv('https://example.invalid/PRIVATE_QUERY.csv')");
+    await expect(page.getByRole('alert')).toContainText('STATEMENT_BLOCKED');
+
+    // #145: /user/./../ steps around allowed_directories, so the gate refuses the reader itself.
+    await runSql(page, "SELECT * FROM glob('/user/./../*')");
+    await expect(page.getByRole('alert')).toContainText('STATEMENT_BLOCKED');
+    await runSql(page, "SELECT * FROM '/user/./../x.csv'");
+    await expect(page.getByRole('alert')).toContainText('STATEMENT_BLOCKED');
+
+    await runSql(page, 'SELECT i FROM range(1001) AS t(i) ORDER BY i');
+    await expect(page.getByRole('status').filter({ hasText: 'ROW_LIMIT' })).toBeVisible();
+    await expect(results(page)).toContainText('1,000 rows shown (more were returned)');
+
+    // An empty valid table is queryable.
+    await chooseFile(page, 'header.csv', fixture('header.csv'), 'text/csv');
+    await runSql(page, 'SELECT count(*) AS n FROM "input"');
+    await expect(results(page).getByRole('cell', { name: '0', exact: true })).toBeVisible();
+
+    expect(await cspViolations(page)).toEqual([]);
+    expect(w.consoleErrors).toEqual([]);
+    await expectCleanNetwork(request, baseURL, w, ['PRIVATE_SENTINEL', 'PRIVATE_QUERY', 'example.invalid']);
+  });
+
+  test('labels a previous run, exports its query, and warns before sharing a query link', async ({ page }) => {
+    await page.goto(PAGE, { waitUntil: 'networkidle' });
+    const share = page.getByRole('checkbox', { name: 'Include the query in the link' });
+    await expect(share).not.toBeChecked();
+    await expect(share).toHaveAccessibleDescription(/browser history or chat logs/);
+    await expect(page.getByText(/Anyone with a link that includes the query/)).toBeVisible();
+
+    await chooseFile(page, 'first.csv', Buffer.from('amount\n17\n'), 'text/csv');
+    const previousRun = page.getByText('Previous run', { exact: true });
+    const firstQuery = 'SELECT amount AS first FROM "input"';
+    const nextQuery = 'SELECT amount + 1 AS second FROM "input"';
+    await runSql(page, firstQuery);
+    await expect(results(page)).toContainText('17');
+    await expect(previousRun).toHaveCount(0);
+
+    await enterSql(page, nextQuery);
+    await expect(previousRun).toBeVisible();
+    await expect(results(page)).toContainText('17');
+    const csv = await downloadFrom(page, 'CSV');
+    expect(csv.fileName).toBe('first-query.csv');
+    expect(csv.text).toBe('first\n17\n');
+
+    await enterSql(page, firstQuery);
+    await expect(previousRun).toHaveCount(0);
+    await runSql(page, nextQuery);
+    await expect(results(page)).toContainText('18');
+    await expect(previousRun).toHaveCount(0);
+
+    await chooseFile(page, 'second.csv', Buffer.from('amount\n29\n'), 'text/csv');
+    await expect(page.locator('.studio-status')).toContainText('second.csv: 1 record');
+    await expect(results(page)).toHaveCount(0);
+    await expect(previousRun).toHaveCount(0);
+  });
+
+  test('downloads the full result in every format and copies Markdown; nothing is sent', async ({ page, context, request, baseURL, browserName }) => {
+    test.skip(browserName !== 'chromium', 'Reading the clipboard back needs clipboard permissions, which Playwright grants only in Chromium.');
+    await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+    const w = await watch(page, context);
+    await page.goto(PAGE, { waitUntil: 'networkidle' });
+    await expect(page.locator('.limits-box')).toContainText('Downloads hold the full result, not only the rows shown, up to 1,000,000 rows');
+    w.inputStarted();
+    await dropFile(page, '.studio-dropzone', 'PRIVATE_SENTINEL.parquet', fixture('orders-snappy.parquet'));
+    await expect(page.locator('.studio-status')).toContainText('PRIVATE_SENTINEL.parquet: 3 records');
+
+    // 1,500 rows: more than the 1,000 shown. Exact HUGEINT, NULL vs empty text, a line break.
+    const query = `SELECT i, i::HUGEINT * 9007199254740993 AS "PRIVATE_QUERY", CASE WHEN i % 2 = 0 THEN NULL WHEN i = 1 THEN 'a,"b"' || chr(10) || 'c' ELSE '' END AS t FROM range(1500) r(i) ORDER BY i; -- trailing comment`;
+    await runSql(page, query);
+    await expect(results(page)).toContainText('1,000 rows shown (more were returned)');
+
+    const csv = await downloadFrom(page, 'CSV');
+    expect(csv.fileName).toBe('PRIVATE_SENTINEL-query.csv');
+    expect(csv.text.split('\n').slice(0, 5)).toEqual(['i,PRIVATE_QUERY,t', '0,0,', '1,9007199254740993,"a,""b""', 'c"', '2,18014398509481986,']);
+    expect(csv.text).toContain('\n3,27021597764222979,""\n');
+    expect(csv.text).toContain('\n1499,13501791682856748507,""\n');
+    await expect(page.getByRole('status').filter({ hasText: 'Saved PRIVATE_SENTINEL-query.csv: 1,500 rows' })).toBeVisible();
+
+    const json = await downloadFrom(page, 'JSON');
+    expect(json.fileName).toBe('PRIVATE_SENTINEL-query.json');
+    expect(json.text).toContain('"PRIVATE_QUERY":9007199254740993');
+    const parsed = JSON.parse(json.text) as Array<{ t: unknown }>;
+    expect(parsed).toHaveLength(1500);
+    expect(parsed.slice(0, 4).map((r) => r.t)).toEqual([null, 'a,"b"\nc', null, '']);
+
+    const ndjson = await downloadFrom(page, 'NDJSON');
+    expect(ndjson.text.trimEnd().split('\n')).toHaveLength(1500);
+    expect(ndjson.text.trimEnd().split('\n').map((line) => JSON.parse(line) as unknown)).toHaveLength(1500);
+    expect(ndjson.text.split('\n')[1]).toBe('{"i":1,"PRIVATE_QUERY":9007199254740993,"t":"a,\\"b\\"\\nc"}');
+
+    const parquet = await downloadFrom(page, 'Parquet');
+    expect(parquet.fileName).toBe('PRIVATE_SENTINEL-query.parquet');
+    expect(parquet.bytes.subarray(0, 4).toString()).toBe('PAR1');
+
+    // Markdown of the first 20 rows, for a ticket.
+    await page.getByRole('button', { name: 'Copy first 20 rows as Markdown' }).click();
+    const markdown = await page.evaluate(() => navigator.clipboard.readText());
+    expect(markdown.split('\n').slice(0, 4)).toEqual(['| i | PRIVATE\\_QUERY | t |', '| --- | --- | --- |', '| 0 | 0 | *NULL* |', '| 1 | 9007199254740993 | a,"b"<br>c |']);
+    expect(markdown.trimEnd().split('\n')).toHaveLength(22);
+
+    // The Parquet file opens again with exact, typed values: HUGEINT became DECIMAL(38,0).
+    await chooseFile(page, 'PRIVATE_SENTINEL-query.parquet', parquet.bytes);
+    await expect(page.locator('.studio-status')).toContainText('PRIVATE_SENTINEL-query.parquet: 1,500 records, 3 columns.');
+    await runSql(page, 'SELECT any_value(typeof("PRIVATE_QUERY")) AS ty, max("PRIVATE_QUERY")::VARCHAR AS top FROM "input"');
+    await expect(results(page)).toContainText('DECIMAL(38,0)');
+    await expect(results(page)).toContainText('13501791682856748507');
+
+    expect(await cspViolations(page)).toEqual([]);
+    expect(w.consoleErrors).toEqual([]);
+    await expectCleanNetwork(request, baseURL, w, ['PRIVATE_SENTINEL', 'PRIVATE_QUERY']);
+  });
+
+  test('refuses a download over 1,000,000 rows or JSON holding NaN, and COPY in the editor stays blocked', async ({ page }) => {
+    await page.goto(PAGE, { waitUntil: 'networkidle' });
+    await page.getByRole('button', { name: 'Try a sample', exact: true }).click();
+    await expect(page.locator('.studio-status')).toContainText('orders.csv: 6 records');
+    await expect(results(page).getByRole('columnheader', { name: /orders/ })).toBeVisible();
+    await runSql(page, 'SELECT * FROM range(1000001)');
+    await page.getByRole('button', { name: 'Download CSV', exact: true }).click();
+    await expect(page.getByRole('alert')).toContainText('EXPORT_LIMIT');
+    // JSON has no NaN: refused with the column named, while CSV keeps it.
+    await runSql(page, 'SELECT 0.0 / 0.0 AS ratio FROM "input"');
+    await page.getByRole('button', { name: 'Download JSON', exact: true }).click();
+    await expect(page.getByRole('alert')).toContainText('JSON_NONFINITE');
+    await expect(page.getByRole('alert')).toContainText('Column "ratio" holds NaN or Infinity');
+    expect((await downloadFrom(page, 'CSV')).text).toMatch(/^ratio\n(-?nan\n){6}$/); // NaN's sign depends on the CPU
+    await runSql(page, "COPY (SELECT 1) TO '/user/export-1.csv'");
+    await expect(page.getByRole('alert')).toContainText('STATEMENT_BLOCKED');
+    await expect(page.getByRole('button', { name: 'Download CSV', exact: true })).toHaveCount(0);
+  });
+
+  test('cancels a running query from outside the engine, and the next Run works', async ({ page }) => {
+    await page.goto(PAGE, { waitUntil: 'networkidle' });
+    await page.getByRole('button', { name: 'Try a sample', exact: true }).click();
+    await expect(page.locator('.studio-status')).toContainText('orders.csv: 6 records');
+    await expect(results(page).getByRole('columnheader', { name: /orders/ })).toBeVisible();
+    await runSql(page, HEAVY);
+    await expect(page.getByRole('button', { name: 'Running…' })).toBeVisible();
+    await page.getByRole('button', { name: 'Cancel' }).click();
+    await expect(page.getByRole('alert')).toContainText('CANCELLED');
+    await runSql(page, 'SELECT count(*) AS n FROM "input"');
+    await expect(results(page).getByRole('cell', { name: '6', exact: true })).toBeVisible();
+  });
+
+  test('stops a query at the 30-second deadline, and the next Run works', async ({ page }) => {
+    test.setTimeout(120_000);
+    await page.goto(PAGE, { waitUntil: 'networkidle' });
+    await page.getByRole('button', { name: 'Try a sample', exact: true }).click();
+    await expect(page.locator('.studio-status')).toContainText('orders.csv: 6 records');
+    await expect(results(page).getByRole('columnheader', { name: /orders/ })).toBeVisible();
+    const started = Date.now();
+    await runSql(page, HEAVY);
+    await expect(page.getByRole('alert')).toContainText('TIME_LIMIT', { timeout: 60_000 });
+    expect(Date.now() - started).toBeGreaterThanOrEqual(29_000);
+    await runSql(page, 'SELECT count(*) AS n FROM "input"');
+    await expect(results(page).getByRole('cell', { name: '6', exact: true })).toBeVisible();
+  });
+
+  test('a shared link or a dropped .sql file fills the editor and runs nothing', async ({ page, context }) => {
+    const w = await watch(page, context);
+    const link = encodeToolHash({ id: 'SQL-04', shareInput: 'opt-in', optionsSchema: z.object({ delimiter: z.string() }), inputSchema: z.object({ sql: z.string() }) }, { options: { delimiter: 'auto' }, input: { sql: 'SELECT 42 AS answer' } }, { includeInput: true });
+    if (!link.ok) throw new Error(link.message);
+    await page.goto(`${PAGE}${link.hash}`, { waitUntil: 'networkidle' });
+    await expect(sqlEditor(page)).toHaveText('SELECT 42 AS answer');
+    await expect(page.getByRole('status').filter({ hasText: 'Opened the query from the link' })).toBeVisible();
+
+    await dropFile(page, '.studio-dropzone', 'report.sql', Buffer.from('SELECT 7 AS seven'));
+    await expect(sqlEditor(page)).toHaveText('SELECT 7 AS seven');
+    await expect(page.getByRole('tab', { name: 'SQL', exact: true })).toHaveAttribute('aria-selected', 'true');
+
+    await page.waitForTimeout(500);
+    expect(w.requests.some((r) => r.url.includes('/duckdb/'))).toBe(false); // the engine never started
+    await expect(results(page)).toHaveCount(0);
+
+    await chooseFile(page, 'ordinary.csv', Buffer.from('amount\n17\n'), 'text/csv');
+    await expect(page.locator('.studio-status')).toContainText('ordinary.csv: 1 record');
+    await expect(results(page)).toHaveCount(0);
+    await page.getByRole('button', { name: 'Try a sample', exact: true }).click();
+    await expect(results(page).getByRole('columnheader', { name: /orders/ })).toBeVisible();
+    await expect(sqlEditor(page)).toContainText('GROUP BY region');
+  });
+});
+
+
+test('SQL editor loads on demand and completes DuckDB keywords and local schema under CSP', async ({
+  page, context, request, baseURL,
+}) => {
+  const w = await watch(page, context);
+  await page.goto('/tools/parquet-csv-json-viewer/', { waitUntil: 'networkidle' });
+  const editor = sqlEditor(page);
+  const editorRequests = () => w.requests.filter((r) => /\/_astro\/editor\.[^/]+\.js$/.test(new URL(r.url).pathname));
+  expect(editorRequests()).toHaveLength(0);
+  w.inputStarted();
+  await chooseFile(page, 'PRIVATE_SCHEMA.csv', Buffer.from('qty,order total\n3,10\n4,20\n'), 'text/csv');
+  await expect(page.locator('.studio-status')).toContainText('2 records, 2 columns');
+  await page.getByRole('tab', { name: 'SQL', exact: true }).click();
+  await expect(editor).toBeVisible();
+  expect(editorRequests()).toHaveLength(1);
+
+  await enterSql(page, 'SELECT qty FROM inp');
+  await editor.press('Control+Space');
+  await page.getByRole('option', { name: 'input', exact: true }).click();
+  await expect(editor).toHaveText('SELECT qty FROM "input"');
+
+  await enterSql(page, 'SELECT "input".ord');
+  await editor.press('Control+Space');
+  await page.getByRole('option', { name: 'order total', exact: true }).click();
+  await expect(editor).toHaveText('SELECT "input"."order total"');
+
+  await enterSql(page, 'QUALI');
+  await editor.press('Control+Space');
+  await page.getByRole('option', { name: 'QUALIFY', exact: true }).click();
+  await expect(editor).toHaveText('QUALIFY');
+  await expect.poll(() => page.evaluate(() => CSS.highlights.get('dok-sql-keyword')?.size ?? 0)).toBeGreaterThan(0);
+
+  await enterSql(page, 'SELECT (qty)');
+  await editor.press('End');
+  await expect(page.locator('.cm-matchingBracket')).toHaveCount(2);
+
+  await enterSql(page, 'SELECT qty FROM "input"');
+  await editor.press('End');
+  await page.keyboard.insertText('x'.repeat(100_001));
+  await expect(editor).toHaveText('SELECT qty FROM "input"');
+  await editor.press('ControlOrMeta+Enter');
+  await expect(results(page)).toContainText('4');
+  await editor.press('Tab');
+  await expect(editor).not.toBeFocused();
+
+  await chooseFile(page, 'refresh.csv', Buffer.from('updated_qty\n8\n9\n'), 'text/csv');
+  await expect(page.locator('.studio-status')).toContainText('refresh.csv: 2 records');
+  await enterSql(page, 'SELECT updated_');
+  await editor.press('Control+Space');
+  await expect(page.getByRole('option', { name: 'updated_qty', exact: true })).toBeVisible();
+
+  expect(await cspViolations(page)).toEqual([]);
+  expect(w.consoleErrors).toEqual([]);
+  await expectCleanNetwork(request, baseURL, w, ['PRIVATE_SCHEMA']);
+});
+
+// #143: the Table | Chart view of a result.
+test.describe('SQL-04 Chart view', () => {
+  const chart = (page: Page) => page.locator('.sql04-chart');
+  const readout = (page: Page) => chart(page).locator('.dok-viz-readout');
+
+  test('charts the sample, follows the controls, downloads an SVG, and keeps labels as text', async ({ page, context, request, baseURL }) => {
+    const w = await watch(page, context);
+    await page.goto(PAGE, { waitUntil: 'networkidle' });
+    w.inputStarted();
+    await page.getByRole('button', { name: 'Try a sample', exact: true }).click();
+    await expect(results(page)).toContainText('3 rows');
+    const view = page.getByRole('group', { name: 'Result view' });
+    await expect(view.getByRole('button', { name: 'Table' })).toHaveAttribute('aria-pressed', 'true');
+    await expect(chart(page)).toHaveCount(0);
+
+    // The sample groups by region: bars of orders.
+    await view.getByRole('button', { name: 'Chart' }).click();
+    await expect(results(page)).toHaveCount(0);
+    await expect(chart(page).getByRole('img', { name: 'orders by region' })).toBeVisible();
+    await expect(chart(page).locator('.dok-viz-bargroup')).toHaveCount(3);
+    await chart(page).getByRole('img').focus();
+    await page.keyboard.press('ArrowRight');
+    await expect(readout(page)).toHaveText(/^(AMER|APAC|EMEA): orders \d+$/);
+
+    await page.getByLabel('Y column').selectOption('units');
+    await expect(chart(page).getByRole('img', { name: 'units by region' })).toBeVisible();
+    await page.getByLabel('Chart type').selectOption('hbar');
+    await expect(chart(page).locator('.dok-viz-bargroup')).toHaveCount(3);
+    await page.getByLabel('Chart type').selectOption('scatter');
+    await expect(chart(page).getByRole('img', { name: /against/ })).toBeVisible();
+    await expect(chart(page).locator('circle.dok-viz-scatter')).toHaveCount(3);
+    await expect(page.getByLabel('X column')).toHaveValue('1');
+    // Each chart type is drawn to the frame's width (#163), also after the chart remounts.
+    const fit = await chart(page).locator('figure').evaluate((f) => ({
+      content: f.clientWidth - parseFloat(getComputedStyle(f).paddingLeft) - parseFloat(getComputedStyle(f).paddingRight),
+      svg: Number(f.querySelector('svg')!.getAttribute('width')),
+    }));
+    expect(Math.abs(fit.svg - Math.floor(fit.content))).toBeLessThanOrEqual(1);
+
+    const svg = await downloadFrom(page, 'SVG');
+    expect(svg.fileName).toMatch(/-against-.*\.svg$/);
+    expect(svg.text).toContain('xmlns="http://www.w3.org/2000/svg"');
+    expect(svg.text).not.toMatch(/<script|<foreignObject|javascript:/i);
+
+    // A date and two numbers: a line per number, readouts in the table's exact text.
+    await runSql(page, `SELECT DATE '2026-11-01' + i::INTEGER AS day, i * 1.25 AS revenue, i AS orders FROM range(5) r(i) ORDER BY day DESC`);
+    await expect(chart(page).getByRole('img', { name: 'revenue and orders by day' })).toBeVisible();
+    await expect(chart(page).locator('.dok-viz-line')).toHaveCount(2);
+    await chart(page).getByRole('img').focus();
+    await page.keyboard.press('Home');
+    await expect(readout(page)).toHaveText('day 2026-11-01, revenue 0.00');
+    await page.getByRole('checkbox', { name: 'orders' }).uncheck();
+    await expect(chart(page).locator('.dok-viz-line')).toHaveCount(1);
+    expect(await chart(page).locator('[style]').count()).toBe(0);
+
+    // Labels from the data render as text, never as markup.
+    await runSql(page, `SELECT '<img src=x onerror=alert(1)>' AS PRIVATE_LABEL, 2 AS n UNION ALL SELECT NULL, NULL`);
+    await expect(chart(page).locator('.dok-viz-label')).toHaveText('<img src=x oner…');
+    await chart(page).getByRole('img').focus();
+    await page.keyboard.press('ArrowRight');
+    await expect(readout(page)).toHaveText('<img src=x onerror=alert(1)>: n 2');
+    await expect(chart(page).locator('img')).toHaveCount(0);
+    await expect(chart(page)).toContainText('1 value was left out');
+
+    // Nothing to chart: the reason, and Table is one click away.
+    await runSql(page, `SELECT 'a' AS t`);
+    await expect(page.locator('.sql04-chart-none')).toContainText('needs a numeric column');
+    await view.getByRole('button', { name: 'Table' }).click();
+    await expect(results(page)).toContainText('1 row');
+
+    expect(await cspViolations(page)).toEqual([]);
+    expect(w.consoleErrors).toEqual([]);
+    await expectCleanNetwork(request, baseURL, w, ['PRIVATE_LABEL']);
+  });
+
+  for (const colorScheme of ['light', 'dark'] as const) {
+    test(`reflows at 320 px (${colorScheme})`, async ({ page }, info) => {
+      await page.emulateMedia({ colorScheme });
+      await page.setViewportSize({ width: 320, height: 900 });
+      await page.goto(PAGE, { waitUntil: 'networkidle' });
+      await page.getByRole('button', { name: 'Try a sample', exact: true }).click();
+      await page.getByRole('group', { name: 'Result view' }).getByRole('button', { name: 'Chart' }).click();
+      await expect(chart(page).getByRole('img')).toBeVisible();
+      const { width, scrollWidth } = await page.evaluate(async () => {
+        await document.fonts.ready;
+        return { width: document.documentElement.clientWidth, scrollWidth: document.documentElement.scrollWidth };
+      });
+      expect(scrollWidth, `SQL-04 chart overflows at ${width}px`).toBeLessThanOrEqual(width);
+      await chart(page).screenshot({ path: info.outputPath(`sql04-chart-${colorScheme}.png`) });
+    });
+  }
+});

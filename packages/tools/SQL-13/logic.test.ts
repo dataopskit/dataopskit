@@ -1,0 +1,421 @@
+import { describe, expect, it } from 'vitest';
+import {
+  CONCEPTS,
+  MAX_INPUT_BYTES,
+  MAX_LINES,
+  mapSpec,
+  mapTypes,
+  matrixRow,
+  parseType,
+  PLATFORMS,
+  RATINGS,
+  searchConcepts,
+  type Mapped,
+  type Platform,
+} from './logic.ts';
+import { SQL13_SAMPLE_TYPES, sql13Tool } from './tool.ts';
+
+/** Map one type, failing the test if it does not parse. */
+function map(source: Platform, type: string, target: Platform): Mapped {
+  const parsed = parseType(source, type);
+  if (!parsed.ok) throw new Error(`${source} ${type}: ${parsed.message}`);
+  return mapSpec(parsed.parsed, source, target);
+}
+const codes = (m: Mapped) => m.notes.map((n) => n.code);
+
+/** One spelling per type family, as each platform writes it. */
+const SPELLINGS: Record<Platform, string[]> = {
+  snowflake: ['INT', 'NUMBER(12,2)', 'NUMBER', 'FLOAT', 'BOOLEAN', 'VARCHAR(100)', 'VARCHAR', 'CHAR(2)', 'BINARY', 'DATE', 'TIME', 'TIMESTAMP', 'TIMESTAMP_NTZ(9)', 'TIMESTAMP_LTZ', 'TIMESTAMP_TZ(3)', 'INTERVAL YEAR TO MONTH', 'INTERVAL DAY TO SECOND', 'VARIANT', 'OBJECT', 'ARRAY', 'ARRAY(INT)'],
+  delta: ['TINYINT', 'SMALLINT', 'INT', 'BIGINT', 'DECIMAL(38,10)', 'DECIMAL', 'FLOAT', 'DOUBLE', 'BOOLEAN', 'STRING', 'VARCHAR(20)', 'CHAR(3)', 'BINARY', 'DATE', 'TIME', 'TIMESTAMP', 'TIMESTAMP_NTZ', 'INTERVAL YEAR TO MONTH', 'INTERVAL DAY TO SECOND', 'VARIANT', 'ARRAY<STRUCT<a: INT, b: STRING>>', 'MAP<STRING, BIGINT>'],
+  bigquery: ['INT64', 'NUMERIC', 'NUMERIC(20,4)', 'BIGNUMERIC', 'BIGNUMERIC(50,20)', 'FLOAT64', 'BOOL', 'STRING', 'STRING(10)', 'BYTES', 'DATE', 'TIME', 'DATETIME', 'TIMESTAMP', 'INTERVAL', 'JSON', 'ARRAY<INT64>', 'STRUCT<id INT64, tags ARRAY<STRING>>'],
+  postgres: ['smallint', 'integer', 'bigint', 'bigserial', 'numeric', 'numeric(12,2)', 'numeric(60,10)', 'real', 'double precision', 'float(10)', 'boolean', 'text', 'varchar(50)', 'character(4)', 'bytea', 'date', 'time(3)', 'timetz', 'timestamp', 'timestamptz', 'timestamp(3) with time zone', 'interval', 'interval year to month', 'json', 'jsonb', 'uuid', 'integer[]', 'text[][]'],
+  teradata: ['BYTEINT', 'SMALLINT', 'INTEGER', 'BIGINT', 'DECIMAL(18,2)', 'DECIMAL', 'NUMBER', 'NUMBER(10,2)', 'FLOAT', 'CHAR(2)', 'VARCHAR(200) CHARACTER SET UNICODE NOT CASESPECIFIC', 'VARCHAR(40000)', 'CLOB', 'BYTE(16)', 'VARBYTE(100)', 'BLOB', 'DATE', 'TIME(0)', 'TIME(6) WITH TIME ZONE', 'TIMESTAMP(0)', 'TIMESTAMP(6) WITH TIME ZONE', 'INTERVAL YEAR(4) TO MONTH', 'INTERVAL DAY(4) TO SECOND(6)', 'JSON'],
+  duckdb: ['TINYINT', 'SMALLINT', 'INTEGER', 'BIGINT', 'HUGEINT', 'UTINYINT', 'UINTEGER', 'UBIGINT', 'UHUGEINT', 'DECIMAL', 'DECIMAL(38,6)', 'FLOAT', 'DOUBLE', 'BOOLEAN', 'VARCHAR', 'BLOB', 'DATE', 'TIME', 'TIMETZ', 'TIMESTAMP', 'TIMESTAMP_S', 'TIMESTAMP_MS', 'TIMESTAMP_NS', 'TIMESTAMPTZ', 'INTERVAL', 'JSON', 'UUID', 'INTEGER[]', 'STRUCT(a INTEGER, b VARCHAR)', 'MAP(VARCHAR, DOUBLE)'],
+};
+
+describe('every dialect pair', () => {
+  for (const source of PLATFORMS) {
+    for (const target of PLATFORMS) {
+      if (source === target) continue;
+      it(`${source} → ${target}: every spelling maps to a rated type`, () => {
+        for (const type of SPELLINGS[source]) {
+          const m = map(source, type, target);
+          expect(m.sql, `${type}`).toMatch(/^[A-Z]/);
+          expect(RATINGS).toContain(m.rating);
+          // A rating above exact always says why.
+          if (m.rating !== 'exact') expect(m.notes.some((n) => n.level === m.rating), `${type} → ${m.sql}`).toBe(true);
+        }
+      });
+    }
+  }
+
+  it('mapping a type to its own platform is exact for the plain types', () => {
+    for (const p of PLATFORMS) {
+      for (const type of SPELLINGS[p].filter((t) => /^(SMALLINT|smallint|INT64|DATE|date|BIGINT|bigint)$/.test(t))) {
+        expect(map(p, type, p).rating, `${p} ${type}`).toBe('exact');
+      }
+    }
+  });
+});
+
+describe('integers', () => {
+  it('Snowflake INT is NUMBER(38,0): elsewhere a 38-digit decimal, with a hint to check for BIGINT', () => {
+    const m = map('snowflake', 'INT', 'delta');
+    expect(m.sql).toBe('DECIMAL(38,0)');
+    expect(m.rating).toBe('exact');
+    expect(codes(m)).toEqual(['SNOWFLAKE_INT', 'NUMBER_38_0']);
+    expect(map('snowflake', 'BIGINT', 'bigquery').sql).toBe('BIGNUMERIC(38,0)');
+  });
+
+  it('HUGEINT needs 39 digits: PostgreSQL holds it, the 38-digit platforms are flagged', () => {
+    expect(map('duckdb', 'HUGEINT', 'postgres')).toMatchObject({ sql: 'NUMERIC(39,0)', rating: 'exact' });
+    for (const [target, sql] of [['snowflake', 'NUMBER(38,0)'], ['delta', 'DECIMAL(38,0)'], ['teradata', 'DECIMAL(38,0)'], ['bigquery', 'BIGNUMERIC(38,0)']] as const) {
+      const m = map('duckdb', 'HUGEINT', target);
+      expect(m).toMatchObject({ sql, rating: 'precision-check' });
+      expect(codes(m)).toContain('HUGEINT_RANGE');
+    }
+  });
+
+  it('unsigned integers widen to the next signed type, and UBIGINT to a decimal', () => {
+    expect(map('duckdb', 'UTINYINT', 'delta').sql).toBe('SMALLINT');
+    expect(map('duckdb', 'UINTEGER', 'teradata').sql).toBe('BIGINT');
+    expect(map('duckdb', 'UBIGINT', 'delta').sql).toBe('DECIMAL(20,0)');
+    expect(map('duckdb', 'UBIGINT', 'bigquery').sql).toBe('NUMERIC(20,0)');
+    expect(map('duckdb', 'UBIGINT', 'snowflake').sql).toBe('NUMBER(20,0)');
+  });
+
+  it('a 1-byte integer becomes BYTEINT in Teradata and SMALLINT in PostgreSQL', () => {
+    expect(map('delta', 'TINYINT', 'teradata').sql).toBe('BYTEINT');
+    expect(map('delta', 'TINYINT', 'postgres').sql).toBe('SMALLINT');
+    expect(map('teradata', 'BYTEINT', 'bigquery').sql).toBe('INT64');
+  });
+});
+
+describe('decimals', () => {
+  it('bare DECIMAL means a different precision on each platform', () => {
+    expect(map('duckdb', 'DECIMAL', 'snowflake').sql).toBe('NUMBER(18,3)');
+    expect(map('delta', 'DECIMAL', 'snowflake').sql).toBe('NUMBER(10,0)');
+    expect(map('teradata', 'DECIMAL', 'snowflake').sql).toBe('NUMBER(5,0)');
+    expect(map('snowflake', 'NUMBER', 'delta').sql).toBe('DECIMAL(38,0)');
+    expect(map('bigquery', 'NUMERIC', 'delta').sql).toBe('DECIMAL(38,9)');
+    for (const [p, t] of [['duckdb', 'DECIMAL'], ['delta', 'DECIMAL'], ['bigquery', 'NUMERIC']] as const) {
+      expect(codes(map(p, t, 'postgres')).some((c) => c.startsWith('BARE_'))).toBe(true);
+    }
+  });
+
+  it('PostgreSQL numeric without precision needs a precision and scale elsewhere, and NaN is flagged', () => {
+    const m = map('postgres', 'numeric', 'snowflake');
+    expect(m).toMatchObject({ sql: 'NUMBER(38,9)', rating: 'precision-check' });
+    expect(codes(m)).toEqual(['UNCONSTRAINED_NUMERIC', 'UNCONSTRAINED_DECIMAL', 'NUMERIC_SPECIALS']);
+    expect(map('postgres', 'numeric', 'postgres')).toMatchObject({ sql: 'NUMERIC', rating: 'exact' });
+  });
+
+  it('a decimal wider than the target keeps its fraction where it can', () => {
+    expect(map('postgres', 'numeric(40,20)', 'snowflake')).toMatchObject({ sql: 'NUMBER(38,18)', rating: 'precision-check' });
+    expect(map('postgres', 'numeric(60,10)', 'delta')).toMatchObject({ sql: 'DECIMAL(38,9)', rating: 'precision-check' });
+    expect(map('postgres', 'numeric(60,10)', 'postgres').sql).toBe('NUMERIC(60,10)');
+  });
+
+  it('BigQuery picks NUMERIC or BIGNUMERIC by its parameter rules', () => {
+    expect(map('snowflake', 'NUMBER(12,2)', 'bigquery').sql).toBe('NUMERIC(12,2)');
+    expect(map('snowflake', 'NUMBER(38,0)', 'bigquery').sql).toBe('BIGNUMERIC(38,0)');
+    expect(map('snowflake', 'NUMBER(38,10)', 'bigquery')).toMatchObject({ sql: 'BIGNUMERIC(38,10)', rating: 'exact' });
+    expect(map('postgres', 'numeric(100,2)', 'bigquery')).toMatchObject({ sql: 'BIGNUMERIC(40,2)', rating: 'precision-check' });
+    expect(parseType('bigquery', 'NUMERIC(40,2)')).toMatchObject({ ok: false });
+    expect(parseType('bigquery', 'NUMERIC(20,10)')).toMatchObject({ ok: false });
+    expect(parseType('bigquery', 'BIGNUMERIC(76,38)')).toMatchObject({ ok: true });
+    expect(parseType('bigquery', 'BIGNUMERIC(77,38)')).toMatchObject({ ok: false });
+  });
+});
+
+describe('floating point and boolean', () => {
+  it('Databricks FLOAT is 4 bytes; Snowflake FLOAT is 8', () => {
+    expect(map('snowflake', 'FLOAT', 'delta').sql).toBe('DOUBLE');
+    expect(map('snowflake', 'REAL', 'postgres').sql).toBe('DOUBLE PRECISION');
+    const m = map('delta', 'FLOAT', 'snowflake');
+    expect(m).toMatchObject({ sql: 'FLOAT', rating: 'exact' });
+    expect(codes(m)).toContain('FLOAT_WIDENED');
+    expect(map('postgres', 'float(10)', 'delta').sql).toBe('FLOAT');
+    expect(map('postgres', 'float', 'delta').sql).toBe('DOUBLE');
+  });
+
+  it('Teradata has no BOOLEAN', () => {
+    const m = map('postgres', 'boolean', 'teradata');
+    expect(m).toMatchObject({ sql: 'BYTEINT', rating: 'unsupported' });
+    expect(codes(m)).toEqual(['NO_BOOLEAN']);
+    expect(map('duckdb', 'BOOLEAN', 'bigquery').sql).toBe('BOOL');
+  });
+});
+
+describe('text and binary', () => {
+  it('Teradata text is case-insensitive in Teradata mode; CASESPECIFIC turns that off', () => {
+    const notCs = map('teradata', 'VARCHAR(200) CHARACTER SET UNICODE NOT CASESPECIFIC', 'snowflake');
+    expect(notCs).toMatchObject({ sql: 'VARCHAR(200)', rating: 'behavior-diff' });
+    expect(notCs.notes[0]!.message).toMatch(/^NOT CASESPECIFIC/);
+    expect(map('teradata', 'VARCHAR(200)', 'delta').rating).toBe('behavior-diff');
+    const cs = map('teradata', 'VARCHAR(200) CASESPECIFIC', 'delta');
+    expect(cs.rating).toBe('exact');
+    expect(codes(cs)).not.toContain('CASE_INSENSITIVE');
+    expect(map('teradata', 'VARCHAR(200)', 'teradata').rating).toBe('exact');
+  });
+
+  it('blank-padded CHAR is flagged where the target does not pad', () => {
+    expect(map('postgres', 'character(4)', 'snowflake')).toMatchObject({ sql: 'VARCHAR(4)', rating: 'behavior-diff' });
+    expect(map('postgres', 'character(4)', 'teradata')).toMatchObject({ sql: 'CHAR(4) CHARACTER SET UNICODE', rating: 'exact' });
+    expect(map('teradata', 'CHAR(2) CHARACTER SET LATIN', 'postgres').sql).toBe('CHAR(2)');
+    // Snowflake CHAR does not pad, so it is not fixed.
+    expect(map('snowflake', 'CHAR(2)', 'delta').rating).toBe('exact');
+  });
+
+  it('text without a length needs one in Teradata; long text becomes CLOB', () => {
+    expect(map('delta', 'STRING', 'teradata')).toMatchObject({ sql: 'VARCHAR(256) CHARACTER SET UNICODE', rating: 'precision-check' });
+    expect(map('teradata', 'VARCHAR(40000)', 'teradata').sql).toBe('CLOB CHARACTER SET UNICODE');
+    expect(map('snowflake', 'VARCHAR(20000000)', 'postgres')).toMatchObject({ sql: 'TEXT', rating: 'precision-check' });
+    expect(map('snowflake', 'VARCHAR(MAX)', 'postgres').sql).toBe('TEXT');
+    expect(codes(map('snowflake', 'VARCHAR', 'postgres'))).toContain('NUL_CHARACTER');
+    expect(parseType('teradata', 'VARCHAR')).toMatchObject({ ok: false, message: expect.stringContaining('needs a length') });
+  });
+
+  it('binary and UUID', () => {
+    expect(map('postgres', 'bytea', 'bigquery').sql).toBe('BYTES');
+    expect(map('teradata', 'VARBYTE(100)', 'snowflake').sql).toBe('BINARY(100)');
+    expect(map('duckdb', 'BLOB', 'teradata')).toMatchObject({ sql: 'VARBYTE(64000)', rating: 'precision-check' });
+    expect(map('postgres', 'uuid', 'duckdb').sql).toBe('UUID');
+    expect(map('postgres', 'uuid', 'teradata').sql).toBe('CHAR(36) CHARACTER SET LATIN');
+  });
+});
+
+describe('dates and times', () => {
+  it('wall-clock timestamps: TIMESTAMP_NTZ, DATETIME, TIMESTAMP WITHOUT TIME ZONE', () => {
+    expect(map('snowflake', 'TIMESTAMP_NTZ(6)', 'bigquery').sql).toBe('DATETIME');
+    expect(map('bigquery', 'DATETIME', 'postgres').sql).toBe('TIMESTAMP(6) WITHOUT TIME ZONE');
+    const delta = map('postgres', 'timestamp', 'delta');
+    expect(delta).toMatchObject({ sql: 'TIMESTAMP_NTZ', rating: 'exact' });
+    expect(codes(delta)).toContain('NTZ_FEATURE');
+  });
+
+  it('points in time: TIMESTAMPTZ, Delta TIMESTAMP, BigQuery TIMESTAMP', () => {
+    expect(map('postgres', 'timestamptz', 'delta')).toMatchObject({ sql: 'TIMESTAMP', rating: 'exact' });
+    expect(map('delta', 'TIMESTAMP', 'bigquery')).toMatchObject({ sql: 'TIMESTAMP', rating: 'exact' });
+    expect(map('bigquery', 'TIMESTAMP', 'snowflake').sql).toBe('TIMESTAMP_TZ(6)');
+    expect(map('snowflake', 'TIMESTAMP_LTZ(6)', 'postgres').sql).toBe('TIMESTAMP(6) WITH TIME ZONE');
+  });
+
+  it('a kept offset is dropped by PostgreSQL, Delta, BigQuery and DuckDB', () => {
+    for (const target of ['postgres', 'delta', 'bigquery', 'duckdb'] as const) {
+      const m = map('snowflake', 'TIMESTAMP_TZ(6)', target);
+      expect(m.rating, target).toBe('behavior-diff');
+      expect(codes(m)).toContain('OFFSET_DROPPED');
+    }
+    expect(map('teradata', 'TIMESTAMP(6) WITH TIME ZONE', 'snowflake')).toMatchObject({ sql: 'TIMESTAMP_TZ(6)', rating: 'exact' });
+  });
+
+  it('Snowflake defaults to nanoseconds; microsecond targets cut the extra digits', () => {
+    const m = map('snowflake', 'TIMESTAMP_NTZ', 'postgres');
+    expect(m).toMatchObject({ sql: 'TIMESTAMP(6) WITHOUT TIME ZONE', rating: 'precision-check' });
+    expect(codes(m)).toContain('FRACTION_TRUNCATED');
+    expect(map('snowflake', 'TIMESTAMP_NTZ', 'duckdb')).toMatchObject({ sql: 'TIMESTAMP_NS', rating: 'exact' });
+    expect(map('duckdb', 'TIMESTAMP_NS', 'snowflake')).toMatchObject({ sql: 'TIMESTAMP_NTZ(9)', rating: 'exact' });
+    expect(map('snowflake', 'TIME', 'postgres')).toMatchObject({ sql: 'TIME(6)', rating: 'precision-check' });
+    expect(map('duckdb', 'TIMESTAMP_MS', 'postgres').sql).toBe('TIMESTAMP(3) WITHOUT TIME ZONE');
+  });
+
+  it('bare Snowflake TIMESTAMP depends on TIMESTAMP_TYPE_MAPPING', () => {
+    const m = map('snowflake', 'TIMESTAMP', 'delta');
+    expect(m.rating).toBe('behavior-diff');
+    expect(codes(m)[0]).toBe('TIMESTAMP_MAPPING');
+    // On Snowflake itself the setting is the same, so only info notes stay.
+    expect(map('snowflake', 'TIMESTAMP', 'snowflake').rating).toBe('exact');
+  });
+
+  it('a time with a zone loses it where TIME has none', () => {
+    expect(map('postgres', 'timetz', 'snowflake')).toMatchObject({ sql: 'TIME(6)', rating: 'behavior-diff' });
+    expect(map('postgres', 'timetz', 'teradata').sql).toBe('TIME(6) WITH TIME ZONE');
+    expect(map('postgres', 'time(3)', 'delta').sql).toBe('TIME');
+  });
+
+  it('precision above the platform maximum is a parse error', () => {
+    expect(parseType('postgres', 'timestamp(9)')).toMatchObject({ ok: false });
+    expect(parseType('snowflake', 'TIMESTAMP_NTZ(9)')).toMatchObject({ ok: true });
+  });
+});
+
+describe('intervals', () => {
+  it('a PostgreSQL interval mixes months and seconds, which split elsewhere', () => {
+    const m = map('postgres', 'interval', 'snowflake');
+    expect(m).toMatchObject({ sql: 'INTERVAL DAY TO SECOND', rating: 'behavior-diff' });
+    expect(codes(m)).toContain('INTERVAL_FIELDS');
+    expect(map('postgres', 'interval year to month', 'delta')).toMatchObject({ sql: 'INTERVAL YEAR TO MONTH', rating: 'exact' });
+    expect(map('teradata', 'INTERVAL DAY(4) TO SECOND(6)', 'duckdb')).toMatchObject({ sql: 'INTERVAL', rating: 'exact' });
+    expect(map('delta', 'INTERVAL DAY TO SECOND', 'teradata')).toMatchObject({ sql: 'INTERVAL DAY(4) TO SECOND(6)', rating: 'precision-check' });
+    expect(parseType('delta', 'INTERVAL YEAR TO SECOND')).toMatchObject({ ok: false });
+  });
+});
+
+describe('semi-structured', () => {
+  it('JSON becomes VARIANT, JSONB or JSON, with each target’s caveat', () => {
+    expect(map('postgres', 'jsonb', 'snowflake')).toMatchObject({ sql: 'VARIANT', rating: 'exact' });
+    expect(codes(map('snowflake', 'VARIANT', 'delta'))).toContain('VARIANT_FEATURE');
+    expect(codes(map('bigquery', 'JSON', 'postgres'))).toContain('JSONB');
+    expect(map('teradata', 'JSON', 'bigquery').sql).toBe('JSON');
+  });
+
+  it('nested types keep their element types where the target has them', () => {
+    expect(map('delta', 'ARRAY<STRUCT<a: INT, b: STRING>>', 'bigquery').sql).toBe('ARRAY<STRUCT<a INT64, b STRING>>');
+    expect(map('bigquery', 'STRUCT<id INT64, tags ARRAY<STRING>>', 'duckdb').sql).toBe('STRUCT(id BIGINT, tags VARCHAR[])');
+    expect(map('duckdb', 'STRUCT(a INTEGER, b VARCHAR)', 'delta').sql).toBe('STRUCT<a: INT, b: STRING>');
+    expect(map('postgres', 'integer[]', 'delta').sql).toBe('ARRAY<INT>');
+    expect(map('duckdb', 'MAP(VARCHAR, DOUBLE)', 'delta').sql).toBe('MAP<STRING, DOUBLE>');
+  });
+
+  it('Snowflake ARRAY and OBJECT do not check element types', () => {
+    const m = map('delta', 'ARRAY<BIGINT>', 'snowflake');
+    expect(m).toMatchObject({ sql: 'ARRAY', rating: 'behavior-diff' });
+    expect(codes(m)).toContain('SEMI_STRUCTURED');
+  });
+
+  it('BigQuery has no MAP and no array of arrays', () => {
+    expect(map('delta', 'MAP<STRING, BIGINT>', 'bigquery')).toMatchObject({ sql: 'ARRAY<STRUCT<key STRING, value INT64>>', rating: 'behavior-diff' });
+    expect(map('postgres', 'text[][]', 'bigquery')).toMatchObject({ sql: 'ARRAY<STRUCT<inner ARRAY<STRING>>>', rating: 'unsupported' });
+  });
+
+  it('Teradata and PostgreSQL hold structs and maps as JSON', () => {
+    expect(map('delta', 'MAP<STRING, BIGINT>', 'teradata')).toMatchObject({ sql: 'JSON CHARACTER SET UNICODE', rating: 'behavior-diff' });
+    expect(map('delta', 'STRUCT<a: INT>', 'postgres')).toMatchObject({ sql: 'JSONB', rating: 'behavior-diff' });
+  });
+});
+
+describe('agrees with SQL-07 (Schema to DDL) for DuckDB types', () => {
+  // packages/tools/SQL-07/logic.ts SCALARS, written out.
+  const SQL07: Record<string, Record<'snowflake' | 'delta' | 'teradata' | 'postgres', string>> = {
+    BIGINT: { snowflake: 'NUMBER(19,0)', delta: 'BIGINT', teradata: 'BIGINT', postgres: 'BIGINT' },
+    INTEGER: { snowflake: 'NUMBER(10,0)', delta: 'INT', teradata: 'INTEGER', postgres: 'INTEGER' },
+    SMALLINT: { snowflake: 'NUMBER(5,0)', delta: 'SMALLINT', teradata: 'SMALLINT', postgres: 'SMALLINT' },
+    TINYINT: { snowflake: 'NUMBER(3,0)', delta: 'TINYINT', teradata: 'BYTEINT', postgres: 'SMALLINT' },
+    DOUBLE: { snowflake: 'FLOAT', delta: 'DOUBLE', teradata: 'FLOAT', postgres: 'DOUBLE PRECISION' },
+    FLOAT: { snowflake: 'FLOAT', delta: 'FLOAT', teradata: 'FLOAT', postgres: 'REAL' },
+    VARCHAR: { snowflake: 'VARCHAR', delta: 'STRING', teradata: 'VARCHAR(256) CHARACTER SET UNICODE', postgres: 'TEXT' },
+    DATE: { snowflake: 'DATE', delta: 'DATE', teradata: 'DATE', postgres: 'DATE' },
+    TIMESTAMP: { snowflake: 'TIMESTAMP_NTZ(6)', delta: 'TIMESTAMP_NTZ', teradata: 'TIMESTAMP(6)', postgres: 'TIMESTAMP(6) WITHOUT TIME ZONE' },
+    TIMESTAMPTZ: { snowflake: 'TIMESTAMP_TZ(6)', delta: 'TIMESTAMP', teradata: 'TIMESTAMP(6) WITH TIME ZONE', postgres: 'TIMESTAMP(6) WITH TIME ZONE' },
+    'DECIMAL(12,2)': { snowflake: 'NUMBER(12,2)', delta: 'DECIMAL(12,2)', teradata: 'DECIMAL(12,2)', postgres: 'NUMERIC(12,2)' },
+  };
+  for (const [type, targets] of Object.entries(SQL07)) {
+    it(type, () => {
+      for (const [target, sql] of Object.entries(targets)) expect(map('duckdb', type, target as Platform).sql, target).toBe(sql);
+    });
+  }
+});
+
+describe('parsing', () => {
+  it('reads aliases, spacing and case', () => {
+    expect(map('postgres', 'Character  Varying ( 30 )', 'bigquery').sql).toBe('STRING(30)');
+    expect(map('postgres', 'TIMESTAMP(3) WITH TIME ZONE', 'snowflake').sql).toBe('TIMESTAMP_TZ(3)');
+    expect(map('delta', 'long', 'postgres').sql).toBe('BIGINT');
+  });
+
+  it('names what it cannot read', () => {
+    expect(parseType('snowflake', 'GEOGRAPHY')).toMatchObject({ ok: false, message: 'GEOGRAPHY is not a Snowflake type this tool knows.' });
+    expect(parseType('delta', 'DECIMAL(10,2')).toMatchObject({ ok: false });
+    expect(parseType('delta', 'ARRAY<INT')).toMatchObject({ ok: false });
+    expect(parseType('delta', 'DECIMAL(39,0)')).toMatchObject({ ok: false });
+    expect(parseType('delta', 'DECIMAL(5,6)')).toMatchObject({ ok: false });
+    expect(parseType('delta', '')).toMatchObject({ ok: false, message: 'The type is empty.' });
+    expect(parseType('delta', 'INT; DROP')).toMatchObject({ ok: false });
+    expect(parseType('delta', 'STRUCT<>')).toMatchObject({ ok: false });
+  });
+});
+
+describe('mapTypes: column lists', () => {
+  it('maps the sample: Teradata to Snowflake', () => {
+    const r = mapTypes({ types: SQL13_SAMPLE_TYPES }, { source: 'teradata', target: 'snowflake' });
+    if (!r.ok) throw new Error('sample failed');
+    expect(r.output.lines.map((l) => [l.column, l.sql, l.rating])).toEqual([
+      ['customer_id', 'NUMBER(10,0)', 'exact'],
+      ['customer_name', 'VARCHAR(200)', 'behavior-diff'],
+      ['country_code', 'VARCHAR(2)', 'behavior-diff'],
+      ['balance', 'NUMBER(18,2)', 'exact'],
+      ['credit_score', 'NUMBER(38,9)', 'precision-check'],
+      ['is_active', 'NUMBER(3,0)', 'exact'],
+      ['opened_at', 'TIMESTAMP_NTZ(6)', 'exact'],
+      ['updated_at', 'TIMESTAMP_TZ(6)', 'exact'],
+      ['tenure', 'INTERVAL DAY TO SECOND', 'exact'],
+      ['preferences', 'VARIANT', 'exact'],
+    ]);
+    expect(r.output.counts).toEqual({ exact: 7, 'precision-check': 1, 'behavior-diff': 2, unsupported: 0 });
+    expect(r.output.columnList.split('\n')[0]).toBe('customer_id NUMBER(10,0),');
+    expect(r.output.columnList.endsWith('preferences VARIANT')).toBe(true);
+    expect(r.diagnostics).toEqual([]);
+  });
+
+  it('reads a CREATE TABLE, skipping constraints, comments and table clauses', () => {
+    const ddl = `CREATE TABLE sales.orders (
+  "Order Id" bigint NOT NULL,   -- key
+  amount numeric(12,2) DEFAULT 0,
+  note text COLLATE "C",
+  created timestamp with time zone,
+  location text,
+  cluster_id int,
+  PRIMARY KEY ("Order Id")
+)
+PARTITION BY RANGE (created);`;
+    const r = mapTypes({ types: ddl }, { source: 'postgres', target: 'delta' });
+    if (!r.ok) throw new Error('failed');
+    expect(r.output.lines.map((l) => [l.column, l.sourceType, l.sql])).toEqual([
+      ['Order Id', 'bigint', 'BIGINT'],
+      ['amount', 'numeric(12,2)', 'DECIMAL(12,2)'],
+      ['note', 'text', 'STRING'],
+      ['created', 'timestamp with time zone', 'TIMESTAMP'],
+      ['location', 'text', 'STRING'],
+      ['cluster_id', 'int', 'INT'],
+    ]);
+  });
+
+  it('bare types get numbered names in the column list, and bad lines are reported', () => {
+    const r = mapTypes({ types: 'INT64\nmystery TYPEX\nSTRING' }, { source: 'bigquery', target: 'postgres' });
+    if (!r.ok) throw new Error('failed');
+    expect(r.output.lines[1]).toMatchObject({ ok: false, column: 'mystery', error: 'TYPEX is not a BigQuery type this tool knows.' });
+    expect(r.output.failed).toBe(1);
+    expect(r.output.columnList).toBe('column_1 BIGINT,\ncolumn_2 TEXT');
+    expect(r.diagnostics.map((d) => d.code)).toEqual(['UNREADABLE_TYPES']);
+  });
+
+  it('limits: empty, too large, too many lines', () => {
+    expect(mapTypes({ types: '  \n' }, { source: 'delta', target: 'postgres' })).toMatchObject({ ok: false, diagnostics: [{ code: 'NO_TYPES' }] });
+    expect(mapTypes({ types: 'x'.repeat(MAX_INPUT_BYTES + 1) }, { source: 'delta', target: 'postgres' })).toMatchObject({ ok: false, diagnostics: [{ code: 'INPUT_TOO_LARGE' }] });
+    const many = mapTypes({ types: Array.from({ length: MAX_LINES + 5 }, (_, i) => `c${i} INT`).join('\n') }, { source: 'delta', target: 'postgres' });
+    if (!many.ok) throw new Error('failed');
+    expect(many.output.lines).toHaveLength(MAX_LINES);
+    expect(many.diagnostics.map((d) => d.code)).toEqual(['TOO_MANY_LINES']);
+  });
+});
+
+describe('matrix', () => {
+  it('every concept renders on every platform, and ratings above exact say why', () => {
+    for (const c of CONCEPTS) {
+      const row = matrixRow(c);
+      for (const p of PLATFORMS) {
+        expect(row[p].sql, `${c.id} ${p}`).toMatch(/^[A-Z]/);
+        if (row[p].rating !== 'exact') expect(row[p].notes.some((n) => n.level === row[p].rating)).toBe(true);
+      }
+    }
+    expect(new Set(CONCEPTS.map((c) => c.id)).size).toBe(CONCEPTS.length);
+  });
+
+  it('search matches labels, groups and any platform’s spelling', () => {
+    expect(searchConcepts('').length).toBe(CONCEPTS.length);
+    expect(searchConcepts('datetime').map((c) => c.id)).toEqual(['ts-ntz', 'ts-ns']);
+    expect(searchConcepts('bignumeric').map((c) => c.id)).toEqual(['int128', 'dec-38-0', 'dec-38-10']);
+    expect(searchConcepts('interval day').map((c) => c.id)).toEqual(['interval-dt']);
+    expect(searchConcepts('nothing like this')).toEqual([]);
+  });
+});
+
+describe('tool definition', () => {
+  it('runs the sample through the schemas', async () => {
+    expect(sql13Tool.optionsSchema.safeParse(sql13Tool.sample.options).success).toBe(true);
+    expect(sql13Tool.optionsSchema.safeParse({ source: 'oracle', target: 'delta' }).success).toBe(false);
+    const r = await sql13Tool.run(sql13Tool.sample.input, sql13Tool.sample.options, {} as never);
+    expect(r.ok).toBe(true);
+  });
+});

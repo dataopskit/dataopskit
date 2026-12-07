@@ -1,0 +1,155 @@
+{
+  "valid": [
+    {
+      "name": "standard /24 with host bits normalized",
+      "input": { "cidr": "10.42.5.17/24" },
+      "options": { "includeBinary": false },
+      "expected": {
+        "network": "10.42.5.0/24",
+        "netmask": "255.255.255.0",
+        "wildcardMask": "0.0.0.255",
+        "firstAddress": "10.42.5.0",
+        "lastAddress": "10.42.5.255",
+        "broadcast": "10.42.5.255",
+        "totalAddresses": 256,
+        "usableHosts": 254,
+        "usableRange": "10.42.5.1 – 10.42.5.254"
+      },
+      "diagnosticCodes": ["HOST_BITS_NORMALIZED"]
+    },
+    {
+      "name": "full IPv4 space /0",
+      "input": { "cidr": "0.0.0.0/0" },
+      "options": { "includeBinary": true },
+      "expected": {
+        "network": "0.0.0.0/0",
+        "netmask": "0.0.0.0",
+        "wildcardMask": "255.255.255.255",
+        "firstAddress": "0.0.0.0",
+        "lastAddress": "255.255.255.255",
+        "broadcast": "255.255.255.255",
+        "totalAddresses": 4294967296,
+        "usableHosts": 4294967294,
+        "usableRange": "0.0.0.1 – 255.255.255.254",
+        "binaryNetmask": "00000000.00000000.00000000.00000000"
+      },
+      "diagnosticCodes": []
+    },
+    {
+      "name": "RFC 3021 /31 point-to-point link",
+      "input": { "cidr": "192.168.10.2/31" },
+      "options": { "includeBinary": false },
+      "expected": {
+        "network": "192.168.10.2/31",
+        "netmask": "255.255.255.254",
+        "wildcardMask": "0.0.0.1",
+        "firstAddress": "192.168.10.2",
+        "lastAddress": "192.168.10.3",
+        "broadcast": null,
+        "totalAddresses": 2,
+        "usableHosts": 2,
+        "usableRange": "192.168.10.2 – 192.168.10.3"
+      },
+      "diagnosticCodes": []
+    },
+    {
+      "name": "single host /32 route",
+      "input": { "cidr": "203.0.113.42/32" },
+      "options": { "includeBinary": true },
+      "expected": {
+        "network": "203.0.113.42/32",
+        "netmask": "255.255.255.255",
+        "wildcardMask": "0.0.0.0",
+        "firstAddress": "203.0.113.42",
+        "lastAddress": "203.0.113.42",
+        "broadcast": null,
+        "totalAddresses": 1,
+        "usableHosts": 1,
+        "usableRange": "203.0.113.42 – 203.0.113.42",
+        "binaryNetmask": "11111111.11111111.11111111.11111111"
+      },
+      "diagnosticCodes": []
+    },
+    {
+      "name": "high-bit IPv4 >= 128.0.0.0 avoids signed 32-bit overflow",
+      "input": { "cidr": "192.168.1.130/25" },
+      "options": { "includeBinary": false },
+      "expected": {
+        "network": "192.168.1.128/25",
+        "netmask": "255.255.255.128",
+        "wildcardMask": "0.0.0.127",
+        "firstAddress": "192.168.1.128",
+        "lastAddress": "192.168.1.255",
+        "broadcast": "192.168.1.255",
+        "totalAddresses": 128,
+        "usableHosts": 126,
+        "usableRange": "192.168.1.129 – 192.168.1.254"
+      },
+      "diagnosticCodes": ["HOST_BITS_NORMALIZED"]
+    },
+    {
+      "name": "trimmed surrounding whitespace",
+      "input": { "cidr": "  172.16.0.0/12  " },
+      "options": { "includeBinary": false },
+      "expected": {
+        "network": "172.16.0.0/12",
+        "netmask": "255.240.0.0",
+        "wildcardMask": "0.15.255.255",
+        "firstAddress": "172.16.0.0",
+        "lastAddress": "172.31.255.255",
+        "broadcast": "172.31.255.255",
+        "totalAddresses": 1048576,
+        "usableHosts": 1048574,
+        "usableRange": "172.16.0.1 – 172.31.255.254"
+      },
+      "diagnosticCodes": []
+    }
+  ],
+  "invalid": [
+    {
+      "name": "empty string",
+      "input": { "cidr": "   " },
+      "expectedCode": "EMPTY_INPUT"
+    },
+    {
+      "name": "missing prefix",
+      "input": { "cidr": "10.0.0.1" },
+      "expectedCode": "INVALID_CIDR_FORMAT"
+    },
+    {
+      "name": "prefix greater than 32",
+      "input": { "cidr": "10.0.0.1/33" },
+      "expectedCode": "INVALID_CIDR_FORMAT"
+    },
+    {
+      "name": "prefix with leading zero",
+      "input": { "cidr": "10.0.0.1/08" },
+      "expectedCode": "INVALID_CIDR_FORMAT"
+    },
+    {
+      "name": "negative prefix",
+      "input": { "cidr": "10.0.0.1/-1" },
+      "expectedCode": "INVALID_CIDR_FORMAT"
+    },
+    {
+      "name": "octet greater than 255",
+      "input": { "cidr": "10.256.0.1/24" },
+      "expectedCode": "OCTET_OUT_OF_RANGE"
+    },
+    {
+      "name": "leading zero in octet",
+      "input": { "cidr": "010.0.0.1/24" },
+      "expectedCode": "INVALID_IPV4_FORMAT"
+    },
+    {
+      "name": "IPv6 address rejected",
+      "input": { "cidr": "2001:db8::/32" },
+      "expectedCode": "INVALID_IPV4_FORMAT"
+    },
+    {
+      "name": "extra slash segment",
+      "input": { "cidr": "10.0.0.1/24/8" },
+      "expectedCode": "INVALID_CIDR_FORMAT"
+    }
+  ]
+}

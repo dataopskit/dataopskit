@@ -1,0 +1,320 @@
+[
+  {
+    "name": "Unix weekdays",
+    "expression": "0 9 * * MON-FRI",
+    "profile": "unix",
+    "after": "2026-12-04T09:00:00Z",
+    "timezone": "UTC",
+    "first": [
+      "2026-12-07T09:00:00Z",
+      "2026-12-08T09:00:00Z"
+    ]
+  },
+  {
+    "name": "Quartz seconds first",
+    "expression": "10 0 9 ? * MON-FRI",
+    "profile": "quartz",
+    "after": "2026-12-04T09:00:00Z",
+    "timezone": "UTC",
+    "first": [
+      "2026-12-04T09:00:10Z",
+      "2026-12-07T09:00:10Z"
+    ]
+  },
+  {
+    "name": "Quartz Sunday is 1",
+    "expression": "0 0 9 ? * 1",
+    "profile": "quartz",
+    "after": "2026-12-04T00:00:00Z",
+    "timezone": "UTC",
+    "first": [
+      "2026-12-06T09:00:00Z"
+    ]
+  },
+  {
+    "name": "Unix Sunday is 7",
+    "expression": "0 9 * * 7",
+    "profile": "unix",
+    "after": "2026-12-04T00:00:00Z",
+    "timezone": "UTC",
+    "first": [
+      "2026-12-06T09:00:00Z"
+    ]
+  },
+  {
+    "name": "Restricted day OR",
+    "expression": "0 9 1 * MON",
+    "profile": "unix",
+    "after": "2026-12-04T00:00:00Z",
+    "timezone": "UTC",
+    "first": [
+      "2026-12-07T09:00:00Z"
+    ]
+  },
+  {
+    "name": "Snowflake restricted day OR",
+    "expression": "0 9 1 * MON",
+    "profile": "snowflake",
+    "after": "2026-12-04T00:00:00Z",
+    "timezone": "UTC",
+    "first": [
+      "2026-12-07T09:00:00Z"
+    ]
+  },
+  {
+    "name": "Last day of month",
+    "expression": "0 9 L * *",
+    "profile": "snowflake",
+    "after": "2028-02-01T00:00:00Z",
+    "timezone": "UTC",
+    "first": [
+      "2028-02-29T09:00:00Z",
+      "2028-03-31T09:00:00Z"
+    ]
+  },
+  {
+    "name": "Last Friday",
+    "expression": "0 9 * * 5L",
+    "profile": "snowflake",
+    "after": "2026-12-04T00:00:00Z",
+    "timezone": "UTC",
+    "first": [
+      "2026-12-25T09:00:00Z"
+    ]
+  },
+  {
+    "name": "Quartz last Friday",
+    "expression": "0 0 9 ? * 6L",
+    "profile": "quartz",
+    "after": "2026-12-04T00:00:00Z",
+    "timezone": "UTC",
+    "first": [
+      "2026-12-25T09:00:00Z"
+    ]
+  },
+  {
+    "name": "First Monday",
+    "expression": "0 9 * * MON#1",
+    "profile": "airflow",
+    "after": "2026-12-04T00:00:00Z",
+    "timezone": "UTC",
+    "first": [
+      "2026-12-07T09:00:00Z",
+      "2027-01-04T09:00:00Z"
+    ]
+  },
+  {
+    "name": "Airflow Sunday nth alias",
+    "expression": "0 9 * * 7#1",
+    "profile": "airflow",
+    "after": "2026-12-04T00:00:00Z",
+    "timezone": "UTC",
+    "first": [
+      "2026-12-06T09:00:00Z"
+    ]
+  },
+  {
+    "name": "Quartz second Wednesday",
+    "expression": "0 0 9 ? * WED#2",
+    "profile": "quartz",
+    "after": "2026-12-04T00:00:00Z",
+    "timezone": "UTC",
+    "first": [
+      "2026-12-09T09:00:00Z"
+    ]
+  },
+  {
+    "name": "Step resets by field",
+    "expression": "0 */5 * * *",
+    "profile": "unix",
+    "after": "2026-12-04T19:59:00Z",
+    "timezone": "UTC",
+    "first": [
+      "2026-12-04T20:00:00Z",
+      "2026-12-05T00:00:00Z"
+    ]
+  },
+  {
+    "name": "Leap day search",
+    "expression": "0 0 29 FEB *",
+    "profile": "unix",
+    "after": "2026-12-04T00:00:00Z",
+    "timezone": "UTC",
+    "first": [
+      "2028-02-29T00:00:00Z"
+    ]
+  },
+  {
+    "name": "Spring missing time",
+    "expression": "30 2 * * *",
+    "profile": "unix",
+    "after": "2026-03-08T00:00:00Z",
+    "timezone": "America/New_York",
+    "first": [
+      "2026-03-09T06:30:00Z"
+    ]
+  },
+  {
+    "name": "Fall repeated time",
+    "expression": "30 1 * * *",
+    "profile": "unix",
+    "after": "2026-11-01T00:00:00Z",
+    "timezone": "America/New_York",
+    "first": [
+      "2026-11-01T05:30:00Z",
+      "2026-11-01T06:30:00Z"
+    ]
+  },
+  {
+    "name": "Inside fall repeated hour",
+    "expression": "0,30 1 * * *",
+    "profile": "unix",
+    "after": "2026-11-01T05:40:00Z",
+    "timezone": "America/New_York",
+    "first": [
+      "2026-11-01T06:00:00Z",
+      "2026-11-01T06:30:00Z"
+    ]
+  },
+  {
+    "name": "Noninteger offset",
+    "expression": "0 9 * * *",
+    "profile": "snowflake",
+    "after": "2026-12-04T00:00:00Z",
+    "timezone": "Asia/Kathmandu",
+    "first": [
+      "2026-12-04T03:15:00Z"
+    ]
+  },
+  {
+    "name": "Preset expansion",
+    "expression": "@daily",
+    "profile": "airflow",
+    "after": "2026-12-04T00:00:00Z",
+    "timezone": "UTC",
+    "first": [
+      "2026-12-05T00:00:00Z"
+    ]
+  },
+  {
+    "name": "Explicit year",
+    "expression": "0 0 0 1 JAN ? 2027",
+    "profile": "quartz",
+    "after": "2026-12-04T00:00:00Z",
+    "timezone": "UTC",
+    "first": [
+      "2027-01-01T00:00:00Z"
+    ]
+  },
+  {
+    "name": "No possible date",
+    "expression": "0 0 31 FEB *",
+    "profile": "unix",
+    "after": "2026-12-04T00:00:00Z",
+    "timezone": "UTC",
+    "first": []
+  },
+  {
+    "name": "Month step is anchored each year",
+    "expression": "0 0 1 4-12/3 *",
+    "profile": "unix",
+    "after": "2026-10-01T00:00:00Z",
+    "timezone": "UTC",
+    "first": [
+      "2027-04-01T00:00:00Z",
+      "2027-07-01T00:00:00Z"
+    ]
+  },
+  {
+    "name": "Lord Howe half-hour fold",
+    "expression": "45 1 * * *",
+    "profile": "unix",
+    "after": "2026-04-04T00:00:00Z",
+    "timezone": "Australia/Lord_Howe",
+    "first": [
+      "2026-04-04T14:45:00Z",
+      "2026-04-04T15:15:00Z"
+    ]
+  },
+  {
+    "name": "Airflow stepped DOM uses OR",
+    "expression": "0 0 */2 * 1",
+    "profile": "airflow",
+    "after": "2026-12-04T00:00:00Z",
+    "timezone": "UTC",
+    "first": [
+      "2026-12-05T00:00:00Z",
+      "2026-12-07T00:00:00Z",
+      "2026-12-09T00:00:00Z",
+      "2026-12-11T00:00:00Z",
+      "2026-12-13T00:00:00Z"
+    ]
+  },
+  {
+    "name": "Cronie stepped DOM retains AND",
+    "expression": "0 0 */2 * 1",
+    "profile": "unix",
+    "after": "2026-12-04T00:00:00Z",
+    "timezone": "UTC",
+    "first": [
+      "2026-12-07T00:00:00Z",
+      "2026-12-21T00:00:00Z",
+      "2027-01-11T00:00:00Z"
+    ]
+  },
+  {
+    "name": "Airflow stepped DOW uses OR",
+    "expression": "0 0 1 * */2",
+    "profile": "airflow",
+    "after": "2026-12-04T00:00:00Z",
+    "timezone": "UTC",
+    "first": [
+      "2026-12-05T00:00:00Z",
+      "2026-12-06T00:00:00Z"
+    ]
+  },
+  {
+    "name": "Airflow bare star list controls weekday",
+    "expression": "0 0 *,15 * 1",
+    "profile": "airflow",
+    "after": "2026-12-04T00:00:00Z",
+    "timezone": "UTC",
+    "first": [
+      "2026-12-07T00:00:00Z",
+      "2026-12-14T00:00:00Z"
+    ]
+  },
+  {
+    "name": "Airflow full stepped day is still restricted",
+    "expression": "0 0 */1 * 1",
+    "profile": "airflow",
+    "after": "2026-12-04T00:00:00Z",
+    "timezone": "UTC",
+    "first": [
+      "2026-12-05T00:00:00Z",
+      "2026-12-06T00:00:00Z"
+    ]
+  },
+  {
+    "name": "Quartz seconds step",
+    "expression": "5/15 * * ? * *",
+    "profile": "quartz",
+    "after": "2026-12-04T00:00:00Z",
+    "timezone": "UTC",
+    "first": [
+      "2026-12-04T00:00:05Z",
+      "2026-12-04T00:00:20Z"
+    ]
+  },
+  {
+    "name": "Airflow single-value step",
+    "expression": "5/15 * * * *",
+    "profile": "airflow",
+    "after": "2026-12-04T00:00:00Z",
+    "timezone": "UTC",
+    "first": [
+      "2026-12-04T00:05:00Z",
+      "2026-12-04T00:20:00Z"
+    ]
+  }
+]

@@ -1,0 +1,495 @@
+/* Data Studio lite: shared by every Data Studio tool page (DAT-03, DAT-01, SQL-07, SQL-04, DAT-12). */
+.data-studio {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.studio-dropzone {
+  padding: 16px;
+  border: 1px dashed var(--line);
+  border-radius: var(--radius);
+  background: var(--surface);
+  transition: border-color 120ms ease, background-color 120ms ease;
+}
+.studio-dropzone-active {
+  border-color: var(--focus);
+  background: var(--info-bg);
+}
+.studio-drop-title {
+  margin: 0 0 10px;
+}
+.studio-file-input {
+  display: none;
+}
+.studio-delimiter {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 12px;
+}
+.studio-delimiter .text-input {
+  width: auto;
+}
+/* Preview: the per-column CSV type picker (issue #55). */
+.studio-type-select {
+  width: auto;
+  padding-block: 2px;
+  font-size: 13px;
+}
+.studio-type-changed {
+  color: var(--muted);
+  font-size: 12px;
+}
+.studio-status {
+  margin: 0;
+  min-height: 1.4em;
+}
+.studio-format {
+  color: var(--muted);
+}
+/* First-start engine download (#188): a native <progress>, styled here; no inline width. */
+.engine-download {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  max-width: 420px;
+}
+.engine-download-bar {
+  flex: 1;
+  height: 8px;
+  appearance: none;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--surface-alt);
+  overflow: hidden;
+}
+.engine-download-bar::-webkit-progress-bar {
+  background: var(--surface-alt);
+}
+.engine-download-bar::-webkit-progress-value {
+  background: var(--accent);
+}
+.engine-download-bar::-moz-progress-bar {
+  background: var(--accent);
+}
+.engine-download-percent {
+  min-width: 4ch;
+  color: var(--muted);
+  font-size: 12px;
+  text-align: right;
+}
+/* No byte count yet: a moving segment, so the page never looks stuck. */
+.engine-download-bar:indeterminate {
+  background: linear-gradient(90deg, transparent 0 35%, var(--accent) 35% 65%, transparent 65%) var(--surface-alt);
+  background-size: 200% 100%;
+  animation: engine-download-slide 1.4s linear infinite;
+}
+.engine-download-bar:indeterminate::-webkit-progress-bar {
+  background: transparent;
+}
+.engine-download-bar:indeterminate::-moz-progress-bar {
+  background: transparent;
+}
+@keyframes engine-download-slide {
+  from {
+    background-position: 100% 0;
+  }
+  to {
+    background-position: -100% 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .engine-download-bar:indeterminate {
+    animation: none;
+    background-position: 50% 0;
+  }
+}
+@media (forced-colors: active) {
+  .engine-download-bar {
+    appearance: auto;
+  }
+}
+.studio-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  border-bottom: 1px solid var(--line);
+}
+.studio-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 12px;
+  border: 1px solid transparent;
+  border-bottom: none;
+  border-radius: 8px 8px 0 0;
+  background: transparent;
+  color: var(--muted);
+  font: inherit;
+  cursor: pointer;
+}
+.studio-tab[aria-selected='true'] {
+  border-color: var(--line);
+  background: var(--surface);
+  color: var(--ink);
+  font-weight: 650;
+  margin-bottom: -1px;
+}
+.studio-tab:focus-visible,
+.studio-panel:focus-visible,
+.studio-table-wrap:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+.studio-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+}
+.studio-panel[hidden] {
+  display: none;
+}
+.studio-table-wrap {
+  max-width: 100%;
+  max-height: 32rem;
+  overflow: auto;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface);
+}
+.studio-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-variant-numeric: tabular-nums;
+  font-size: 14px;
+}
+.studio-table caption {
+  caption-side: top;
+  text-align: start;
+  padding: 8px 10px;
+  color: var(--muted);
+}
+.studio-table th,
+.studio-table td {
+  text-align: start;
+  vertical-align: top;
+  padding: 6px 10px;
+  border-bottom: 1px solid var(--line);
+}
+.studio-table thead th {
+  position: sticky;
+  top: 0;
+  background: var(--surface-alt);
+  color: var(--ink);
+}
+.studio-rownum {
+  color: var(--muted);
+  width: 1%;
+}
+.dv-colname {
+  display: block;
+  white-space: pre;
+}
+.dv-coltype {
+  display: block;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 400;
+}
+.dv-text {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.dv-nested {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font-size: 13px;
+}
+.dv-null,
+.dv-empty {
+  font-style: italic;
+  color: var(--muted);
+  font-size: 12px;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  padding: 0 4px;
+}
+.studio-format-grid code,
+.studio-metadata code {
+  overflow-wrap: anywhere;
+}
+.studio-codecs,
+.studio-metadata {
+  margin: 0;
+  padding-inline-start: 1.2em;
+}
+.studio-format-grid .kv-item dd {
+  overflow-wrap: anywhere;
+}
+
+/* DAT-01 Profile */
+.studio-profile-table th[scope='row'] {
+  text-align: start;
+  font-weight: 600;
+  min-width: 7rem;
+  max-width: 16rem;
+  overflow-wrap: break-word;
+}
+.profile-top {
+  margin: 0;
+  padding-inline-start: 1.2em;
+}
+.profile-top li {
+  white-space: nowrap;
+}
+/* Values get room to read; long text wraps at a sensible width instead of per character. */
+.studio-profile-table td {
+  min-width: 7rem;
+}
+.studio-profile-table td:nth-child(6),
+.studio-profile-table td:nth-child(7),
+.studio-profile-table td:nth-child(8) {
+  min-width: 12rem;
+  max-width: 24rem;
+}
+.studio-profile-table .mono {
+  white-space: nowrap;
+}
+.studio-profile-table .profile-top li .dv-text,
+.studio-profile-table .profile-top li .dv-nested {
+  white-space: pre-wrap;
+}
+
+/* SQL-07 DDL */
+.ddl-targets {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 18px;
+  margin: 0 0 12px;
+  padding: 0;
+  border: 0;
+}
+.ddl-targets legend {
+  margin-bottom: 6px;
+}
+.ddl-target {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+}
+.ddl-editor {
+  width: 100%;
+  min-height: 10rem;
+  font-size: 13px;
+  line-height: 1.5;
+  white-space: pre;
+  resize: vertical;
+}
+
+/* SQL-04 SQL */
+.sql-editor {
+  width: 100%;
+  min-height: 8rem;
+  font-size: 13px;
+  line-height: 1.5;
+  resize: vertical;
+  tab-size: 2;
+}
+.studio-sql .button-row {
+  align-items: center;
+  margin: 10px 0 4px;
+}
+
+/* DAT-12 rules */
+.rules-options {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr));
+  gap: 12px 18px;
+  margin: 0 0 12px;
+}
+.rules-limit {
+  max-width: 8rem;
+}
+.rules-list {
+  margin: 12px 0;
+  padding: 0;
+  border: 0;
+  min-width: 0;
+}
+.rules-list ul,
+.rules-skipped ul {
+  list-style: none;
+  margin: 8px 0 0;
+  padding: 0;
+}
+.rules-item {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 8px 0;
+  border-top: 1px solid var(--line);
+  min-width: 0;
+}
+.rules-check {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 8px;
+  cursor: pointer;
+}
+.rules-column {
+  font-weight: 650;
+  overflow-wrap: anywhere;
+}
+.rules-detail,
+.rules-reason {
+  padding-left: 26px;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+.rules-detail {
+  font-size: 13px;
+}
+.rules-skipped {
+  margin: 0 0 12px;
+}
+.rules-skipped li {
+  padding: 4px 0;
+  overflow-wrap: anywhere;
+}
+
+/* Downloads (issue #58) */
+.studio-download .button-row {
+  align-items: center;
+  gap: 6px 8px;
+}
+.studio-download-status {
+  min-height: 1.25em;
+  margin: 4px 0 0;
+}
+/* DAT-01 column shapes (#142). */
+.dat01-shapes {
+  margin: 12px 0 16px;
+}
+.dat01-shapes h2 {
+  margin: 0 0 6px;
+}
+.dat01-shape-legend {
+  margin: 0 0 4px;
+}
+.dat01-shape-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 264px), 1fr));
+  gap: 12px;
+}
+.dat01-shape {
+  display: grid;
+  align-content: start;
+  gap: 6px;
+  min-width: 0;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--surface);
+}
+.dat01-shape-name {
+  margin: 0;
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+.dat01-shape .dok-viz-legend {
+  display: none;
+}
+/* One hint for the section; a card's readout shows only while its chart is hovered or focused. */
+.dat01-shape .dok-viz-readout {
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.dat01-shape .dok-viz-frame:not(:hover, :focus-within) .dok-viz-readout {
+  visibility: hidden;
+}
+.dat01-shape .dok-viz-frame {
+  gap: 2px;
+}
+.dat01-shape-hint {
+  margin: 0 0 10px;
+  font-size: 13px;
+}
+.dat01-shape-note {
+  margin: 0;
+  font-size: 13px;
+}
+/* Completeness: present in the accent, NULL as an error, empty text as muted. */
+.dat01-shapes .dat01-complete .dok-viz-c2,
+.dat01-shape-legend .dok-viz-c2 {
+  --dok-viz-color: var(--viz-err);
+}
+.dat01-shapes .dat01-complete .dok-viz-c3,
+.dat01-shape-legend .dok-viz-c3 {
+  --dok-viz-color: var(--viz-muted);
+}
+
+/* DAT-07 diff composition and column drift (#142). */
+.diff-visuals {
+  display: grid;
+  gap: 12px;
+  margin: 12px 0;
+}
+.diff-composition .dok-viz-c1 {
+  --dok-viz-color: var(--viz-muted);
+}
+.diff-composition .dok-viz-c2 {
+  --dok-viz-color: var(--viz-warn);
+}
+.diff-composition .dok-viz-c3 {
+  --dok-viz-color: var(--viz-err);
+}
+.diff-composition .dok-viz-c4 {
+  --dok-viz-color: var(--viz-ok);
+}
+.diff-drift .dok-viz-mark {
+  --dok-viz-color: var(--viz-warn);
+}
+
+/* SQL-04 Table | Chart view (#143). */
+.sql04-view {
+  margin: 8px 0;
+}
+.sql04-chart {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+}
+.sql04-chart-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 10px 16px;
+}
+.sql04-chart-controls .text-input {
+  width: auto;
+  max-width: 100%;
+}
+.sql04-chart-series {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  min-width: 0;
+}
+.sql04-chart-series legend {
+  margin-bottom: 6px;
+}
+.sql04-chart-note,
+.sql04-chart-none {
+  margin: 0;
+}

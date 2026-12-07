@@ -1,0 +1,130 @@
+{
+  "fixedNowEpochSeconds": 1796290000,
+  "valid": [
+    {
+      "name": "future expiry and past nbf with placeholder signature",
+      "token": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiJzeW50aGV0aWMtdXNlciIsImlzcyI6Imh0dHBzOi8vZXhhbXBsZS5pbnZhbGlkIiwiYXVkIjoic2FtcGxlLW9ubHkiLCJuYmYiOjE3OTYyODAwMDAsImV4cCI6MTg5MzQ1NjAwMH0.synthetic_placeholder_sig0",
+      "expected": {
+        "signatureVerified": false,
+        "signaturePresent": true,
+        "expiry": "2030-01-01T00:00:00.000Z",
+        "notBefore": "2026-12-03T06:40:00.000Z",
+        "expiryObservation": "Expiry timestamp is in the future",
+        "notBeforeObservation": "Not-before timestamp is in the past"
+      },
+      "diagnosticCodes": ["SIGNATURE_NOT_VERIFIED"]
+    },
+    {
+      "name": "expired token with future nbf check",
+      "token": "eyJhbGciOiJub25lIiwidHlwIjoiSldUIn0.eyJzdWIiOiJzeW50aGV0aWMtZXhwaXJlZCIsImV4cCI6MTcwMDAwMDAwMCwibmJmIjoxODkzNDU2MDAwfQ.",
+      "expected": {
+        "signatureVerified": false,
+        "signaturePresent": false,
+        "expiry": "2023-11-14T22:13:20.000Z",
+        "notBefore": "2030-01-01T00:00:00.000Z",
+        "expiryObservation": "Expiry timestamp is in the past",
+        "notBeforeObservation": "Not-before timestamp is in the future"
+      },
+      "diagnosticCodes": ["SIGNATURE_NOT_VERIFIED"]
+    },
+    {
+      "name": "token at exact expiry boundary counts as past (now >= exp)",
+      "token": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiJzeW50aGV0aWMtYm91bmRhcnkiLCJleHAiOjE3OTYyOTAwMDB9.placeholder",
+      "expected": {
+        "signatureVerified": false,
+        "signaturePresent": true,
+        "expiry": "2026-12-03T09:26:40.000Z",
+        "notBefore": "Not present",
+        "expiryObservation": "Expiry timestamp is in the past",
+        "notBeforeObservation": "No usable not-before claim"
+      },
+      "diagnosticCodes": ["SIGNATURE_NOT_VERIFIED"]
+    },
+    {
+      "name": "UTF-8 claims and missing exp/nbf",
+      "token": "eyJhbGciOiJSUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiJzeW50aGV0aWMt5pel5pys6KqeIiwibGFiZWwiOiLDqXRpcXVldHRlIn0.placeholder_sig",
+      "expected": {
+        "signatureVerified": false,
+        "signaturePresent": true,
+        "expiry": "Not present",
+        "notBefore": "Not present",
+        "expiryObservation": "No usable expiry claim",
+        "notBeforeObservation": "No usable not-before claim",
+        "claims": {
+          "sub": "synthetic-日本語",
+          "label": "étiquette"
+        }
+      },
+      "diagnosticCodes": ["SIGNATURE_NOT_VERIFIED"]
+    },
+    {
+      "name": "non-numeric exp and out-of-range nbf produce warnings",
+      "token": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiJzeW50aGV0aWMtaW52YWxpZC10cyIsImV4cCI6IjIwMzAtMDEtMDEiLCJuYmYiOjFlMjB9.placeholder",
+      "expected": {
+        "signatureVerified": false,
+        "expiry": "Invalid NumericDate (must be a finite number of seconds)",
+        "notBefore": "Outside supported date range",
+        "expiryObservation": "No usable expiry claim",
+        "notBeforeObservation": "No usable not-before claim"
+      },
+      "diagnosticCodes": ["SIGNATURE_NOT_VERIFIED", "INVALID_NUMERIC_DATE", "INVALID_NUMERIC_DATE"]
+    }
+  ],
+  "invalid": [
+    {
+      "name": "empty string",
+      "token": "   ",
+      "expectedCode": "EMPTY_INPUT"
+    },
+    {
+      "name": "encrypted 5-part JWE rejected",
+      "token": "eyJhbGciOiJSU0EtT0FFUCJ9.synthetic_key.synthetic_iv.synthetic_ct.synthetic_tag",
+      "expectedCode": "JWE_NOT_SUPPORTED"
+    },
+    {
+      "name": "2-part string rejected",
+      "token": "eyJhbGciOiJub25lIn0.eyJzdWIiOiJ0ZXN0In0",
+      "expectedCode": "INVALID_JWT_FORMAT"
+    },
+    {
+      "name": "non-base64url characters in signature",
+      "token": "eyJhbGciOiJub25lIn0.eyJzdWIiOiJ0ZXN0In0.bad+sig/=",
+      "expectedCode": "INVALID_SIGNATURE_ENCODING"
+    },
+    {
+      "name": "impossible 1-character base64url signature length (len % 4 == 1)",
+      "token": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiJzeW50aGV0aWMifQ.x",
+      "expectedCode": "INVALID_SIGNATURE_ENCODING"
+    },
+    {
+      "name": "impossible 5-character base64url signature length (len % 4 == 1)",
+      "token": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiJzeW50aGV0aWMifQ.abcde",
+      "expectedCode": "INVALID_SIGNATURE_ENCODING"
+    },
+    {
+      "name": "invalid base64url length mod 4 == 1 in header",
+      "token": "abcde.eyJzdWIiOiJ0ZXN0In0.sig",
+      "expectedCode": "INVALID_BASE64URL"
+    },
+    {
+      "name": "invalid UTF-8 byte sequence in payload (0xff 0xfe)",
+      "token": "eyJhbGciOiJub25lIn0.__4.sig",
+      "expectedCode": "INVALID_UTF8"
+    },
+    {
+      "name": "non-JSON payload",
+      "token": "eyJhbGciOiJub25lIn0.bm90LWpzb24.sig",
+      "expectedCode": "INVALID_JSON"
+    },
+    {
+      "name": "array claims rejected as non-object",
+      "token": "eyJhbGciOiJub25lIn0.WzEsMl0.sig",
+      "expectedCode": "NON_OBJECT_SEGMENT"
+    },
+    {
+      "name": "null header rejected as non-object",
+      "token": "bnVsbA.eyJzdWIiOiJ0ZXN0In0.sig",
+      "expectedCode": "NON_OBJECT_SEGMENT"
+    }
+  ]
+}

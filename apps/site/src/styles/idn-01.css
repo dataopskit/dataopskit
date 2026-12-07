@@ -1,0 +1,42 @@
+/* IDN-01 token strips (#140). Theme tokens only; no inline styles (CSP). */
+.idn01-strip {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+.idn01-segment {
+  cursor: pointer;
+}
+.idn01-track {
+  fill: var(--viz-grid);
+}
+.idn01-mark line {
+  stroke: var(--viz-axis);
+  stroke-width: 1.5;
+}
+.idn01-mark-now line {
+  stroke: var(--ink);
+  stroke-width: 2;
+}
+.idn01-mark-exp line {
+  stroke: var(--viz-err);
+}
+.idn01-mark.dok-viz-active line {
+  stroke-width: 3;
+}
+.idn01-life-note {
+  margin: 0;
+  font-size: 13px;
+}
+[data-state='expired'] .idn01-life-note {
+  color: var(--error-ink);
+}
+[data-state='not-yet-valid'] .idn01-life-note {
+  color: var(--warn-ink);
+}
+#idn01-header:focus-visible,
+#idn01-claims:focus-visible,
+#idn01-signature:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}

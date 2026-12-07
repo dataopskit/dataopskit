@@ -1,0 +1,32 @@
+{
+  "output": {
+    "rows": 0,
+    "columns": {
+      "id": {
+        "missing": 0,
+        "empty": 0,
+        "distinct": 0,
+        "top": [],
+        "min": null,
+        "max": null,
+        "mean": null,
+        "median": null,
+        "stddev": null
+      },
+      "name": {
+        "missing": 0,
+        "empty": 0,
+        "distinct": 0,
+        "top": [],
+        "min": null,
+        "max": null,
+        "mean": null,
+        "median": null,
+        "stddev": null
+      }
+    }
+  },
+  "diagnostics": [
+    "EMPTY_TABLE"
+  ]
+}

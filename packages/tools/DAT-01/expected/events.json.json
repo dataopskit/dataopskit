@@ -1,0 +1,62 @@
+{
+  "output": {
+    "rows": 2,
+    "columns": {
+      "id": {
+        "missing": 0,
+        "empty": 0,
+        "distinct": 2,
+        "top": [
+          [
+            "1",
+            1
+          ],
+          [
+            "2",
+            1
+          ]
+        ],
+        "min": "1",
+        "max": "2",
+        "mean": "1.5",
+        "median": "1.5",
+        "stddev": "0.707107"
+      },
+      "meta": {
+        "missing": 1,
+        "empty": 0,
+        "distinct": 1,
+        "top": [
+          [
+            {
+              "tag": "a"
+            },
+            1
+          ]
+        ],
+        "min": null,
+        "max": null,
+        "mean": null,
+        "median": null,
+        "stddev": null
+      },
+      "extra": {
+        "missing": 1,
+        "empty": 0,
+        "distinct": 1,
+        "top": [
+          [
+            "x",
+            1
+          ]
+        ],
+        "min": "x",
+        "max": "x",
+        "mean": null,
+        "median": null,
+        "stddev": null
+      }
+    }
+  },
+  "diagnostics": []
+}

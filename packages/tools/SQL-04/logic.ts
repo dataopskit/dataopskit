@@ -1,0 +1,313 @@
+/**
+ * SQL-04 · Local SQL Studio (spec.md). Runs one explicitly submitted, read-only SELECT against
+ * the relation "input" in the locked engine (D-016).
+ *
+ * The statement policy is checked with the engine's own parser before anything runs:
+ * json_serialize_sql (pinned JSON extension) serializes SELECT statements only, so a write, a
+ * COPY, LOAD, ATTACH, SET, PRAGMA, CALL or EXPLAIN fails closed, a parse error is reported as
+ * written, and more than one statement is refused before any of them runs. Semicolons inside
+ * strings, quoted names and comments stay data, because the parser decides the boundaries.
+ * The engine's lockdown (no network, no files outside /user/, locked configuration) still applies
+ * underneath. On top of it, the parsed statement is walked for functions that read or list files,
+ * run SQL from a string or change the engine's state, and for file paths used as tables, because
+ * DuckDB's allowed_directories check can be stepped around with /user/./../ (issue #145).
+ */
+import type { QueryEngine, QueryResult } from '@dataopskit/core';
+import { ensureInput, rowArrays, type DataDiagnostic, type ImportedTable } from '@dataopskit/tool-dat-03/logic';
+import { sqlString } from '@dataopskit/tool-dat-03/types';
+import {
+  cappedSelect,
+  EXPORT_ROW_CAP,
+  exportChecked,
+  exportDiagnostic,
+  trimStatementEnd,
+  type ExportEngine,
+  type ExportFormat,
+  type ExportOutcome,
+} from '@dataopskit/tool-dat-03/export';
+
+/** Rows shown per Run. One more is read to detect truncation. */
+export const MAX_ROWS = 1000;
+/** The deadline per Run, enforced from outside the engine's worker. */
+export const TIME_LIMIT_MS = 30_000;
+/** Queries longer than this are refused before parsing. */
+export const MAX_SQL_CHARS = 100_000;
+/** What the editor holds before the user types. */
+export const DEFAULT_QUERY = 'SELECT * FROM "input" LIMIT 100';
+
+export interface QueryOutput {
+  /** Column name and DuckDB type, as the engine's binder reports it (e.g. sum(BIGINT) → HUGEINT). */
+  schema: Array<[string, string]>;
+  rows: unknown[][];
+}
+
+export type RunOutcome = { ok: true; output: QueryOutput; diagnostics: DataDiagnostic[] } | { ok: false; diagnostics: DataDiagnostic[] };
+
+const error = (code: string, message: string): DataDiagnostic => ({ level: 'error', code, message });
+
+const firstLine = (text: string) => text.split('\n')[0]!.trim();
+
+/** "Parser Error: syntax error at or near …" → the readable part, without the engine's prefix. */
+function engineMessage(e: unknown): string {
+  const message = e instanceof Error ? e.message : String(e);
+  return firstLine(message.replace(/^(?:EngineError: )?/, ''));
+}
+
+/** Maps a failed Run to the spec's diagnostics. */
+export function queryDiagnostic(e: unknown): DataDiagnostic {
+  const code = (e as { code?: string }).code;
+  const message = engineMessage(e);
+  if (code === 'CANCELLED') return error('CANCELLED', 'The query was cancelled. No result is shown; the next Run starts fresh.');
+  if (code === 'TIMEOUT') {
+    return error('TIME_LIMIT', `The query ran for more than ${TIME_LIMIT_MS / 1000} seconds and was stopped. No result is shown; the next Run starts fresh.`);
+  }
+  if (/out of memory|failed to allocate|could not allocate/i.test(message)) {
+    return error('MEMORY_LIMIT', `The query needed more memory than this tab allows: ${message}`);
+  }
+  if (/^Permission Error/i.test(message)) {
+    return error('ACCESS_DENIED', `Only the file you opened can be read. Network reads and other paths are disabled. (${message})`);
+  }
+  if (code === 'QUERY_FAILED' || code === undefined) return error('QUERY_ERROR', message);
+  return error('ENGINE_ERROR', `The local engine stopped: ${message}`);
+}
+
+/** Functions refused by name, whatever their arguments: files, dynamic SQL and engine state. */
+const BLOCKED_FUNCTIONS = new Set([
+  'glob',
+  'sniff_csv',
+  'checkpoint',
+  'force_checkpoint',
+  'enable_logging',
+  'disable_logging',
+  'write_log',
+  'truncate_duckdb_logs',
+  'query',
+  'query_table',
+  'json_execute_serialized_sql',
+  'getenv',
+]);
+/** File and external readers: read_csv, read_text, parquet_metadata, arrow_scan, sqlite_scan… */
+const BLOCKED_FUNCTION = /^(?:read_|parquet_|arrow_|iceberg_|delta_|sqlite_|postgres_|mysql_)|_scan$/;
+/** A table name DuckDB would read as a file (a replacement scan): it has a path, a scheme or an extension. */
+const FILE_LIKE_TABLE = /[/\\:.]/;
+/**
+ * Table macros whose first argument (named `source`) is a table name that DuckDB resolves at bind
+ * time through query_table, replacement scans included: histogram('/user/f1.csv', a) reads a file
+ * by path (#173). They stay usable on "input", but only with the name written out, as a string or
+ * a plain name, and never one that looks like a file.
+ */
+export const TABLE_NAME_FUNCTIONS: ReadonlySet<string> = new Set(['histogram', 'histogram_values']);
+
+/** The table-name argument of a TABLE_NAME_FUNCTIONS call: the one named `source`, else the first. */
+function tableNameArgument(children: unknown): unknown {
+  if (!Array.isArray(children)) return undefined;
+  const named = children.find((c) => (c as { alias?: unknown } | null)?.alias === 'source');
+  return named ?? children.find((c) => !(c as { alias?: unknown } | null)?.alias);
+}
+
+/**
+ * The table name a TABLE_NAME_FUNCTIONS argument spells out, or null when it is computed
+ * (a concatenation, a function call, a subquery…), which this check can't read.
+ */
+function writtenTableName(arg: unknown): string | null {
+  if (arg === null || typeof arg !== 'object') return null;
+  const node = arg as Record<string, unknown>;
+  if (node.class === 'CONSTANT') {
+    const value = node.value as { is_null?: unknown; value?: unknown } | undefined;
+    return value?.is_null === false && typeof value.value === 'string' ? value.value : null;
+  }
+  if (node.class === 'COLUMN_REF' && Array.isArray(node.column_names) && node.column_names.every((p) => typeof p === 'string')) {
+    return (node.column_names as string[]).join('.');
+  }
+  return null;
+}
+
+export type BlockedReference = { kind: 'function' | 'table' | 'table-argument'; name: string };
+
+/**
+ * The first blocked function, file-like table or unreadable table-name argument in a
+ * json_serialize_sql tree, or null. Only FUNCTION nodes (function_name) and BASE_TABLE nodes
+ * count, so a string constant such as LIKE '%/../%' is never mistaken for a path.
+ */
+export function blockedReference(node: unknown): BlockedReference | null {
+  if (Array.isArray(node)) {
+    for (const item of node) {
+      const found = blockedReference(item);
+      if (found) return found;
+    }
+    return null;
+  }
+  if (node === null || typeof node !== 'object') return null;
+  const record = node as Record<string, unknown>;
+  if (typeof record.function_name === 'string') {
+    const name = record.function_name.toLowerCase();
+    if (BLOCKED_FUNCTIONS.has(name) || BLOCKED_FUNCTION.test(name)) return { kind: 'function', name };
+    if (TABLE_NAME_FUNCTIONS.has(name)) {
+      const table = writtenTableName(tableNameArgument(record.children));
+      if (table === null) return { kind: 'table-argument', name };
+      if (FILE_LIKE_TABLE.test(table)) return { kind: 'table', name: table };
+    }
+  }
+  if (record.type === 'BASE_TABLE' && typeof record.table_name === 'string' && FILE_LIKE_TABLE.test(record.table_name)) {
+    return { kind: 'table', name: record.table_name };
+  }
+  for (const value of Object.values(record)) {
+    const found = blockedReference(value);
+    if (found) return found;
+  }
+  return null;
+}
+
+/** The statement's first word, after any leading comments. */
+function firstKeyword(sql: string): string {
+  const body = sql.replace(/^(?:\s+|--[^\n]*(?:\n|$)|\/\*[\s\S]*?\*\/)*/, '');
+  return /^[A-Za-z]+/.exec(body)?.[0]?.toUpperCase() ?? '';
+}
+
+interface Serialized {
+  error?: boolean;
+  error_type?: string;
+  error_message?: string;
+  statements?: unknown[];
+}
+
+/**
+ * Checks the statement policy with the engine's parser. Returns null when `sql` is exactly one
+ * read-only SELECT (including WITH, VALUES, FROM-first, DESCRIBE and SUMMARIZE of a query).
+ */
+export async function checkStatement(engine: QueryEngine, sql: string, signal?: AbortSignal): Promise<DataDiagnostic | null> {
+  if (sql.length > MAX_SQL_CHARS) return error('QUERY_ERROR', `The query is longer than ${MAX_SQL_CHARS.toLocaleString('en-US')} characters.`);
+  // The parser would report "unterminated quoted string", which hides the cause.
+  if (sql.includes('\0')) return error('QUERY_ERROR', 'The query holds a NUL character (code 0), which SQL can\'t contain. Remove it and run again.');
+  const result = await engine.query(`SELECT json_serialize_sql(${sqlString(sql)}) AS j`, { maxRows: 1, timeoutMs: 10_000, signal });
+  const raw = result.rows[0]?.j;
+  let parsed: Serialized;
+  try {
+    parsed = JSON.parse(String(raw)) as Serialized;
+  } catch {
+    return error('STATEMENT_BLOCKED', 'The statement could not be checked, so it was not run.');
+  }
+  if (parsed.error) {
+    if (parsed.error_type === 'parser') return error('QUERY_ERROR', `Syntax error: ${firstLine(parsed.error_message ?? 'the query could not be parsed.')}`);
+    const keyword = firstKeyword(sql);
+    if (keyword === 'PIVOT' || keyword === 'UNPIVOT') {
+      return error(
+        'STATEMENT_BLOCKED',
+        `The ${keyword} statement form isn't a SELECT, so it can't run here. Write it as a query instead: FROM "input" ${keyword} (…), for example FROM "input" PIVOT (sum(amount) FOR region IN ('east', 'west')).`,
+      );
+    }
+    return error(
+      'STATEMENT_BLOCKED',
+      'Only one read-only SELECT can run here. Writes, COPY, LOAD, ATTACH, SET, PRAGMA, CALL and EXPLAIN are blocked, even where the engine would accept them.',
+    );
+  }
+  const count = parsed.statements?.length ?? 0;
+  if (count === 0) return error('QUERY_ERROR', 'There is no query to run.');
+  if (count > 1) return error('MULTIPLE_STATEMENTS', `The editor holds ${count} statements. Run one at a time: none of them ran.`);
+  const blocked = blockedReference(parsed.statements);
+  if (blocked?.kind === 'function') {
+    return error(
+      'STATEMENT_BLOCKED',
+      `${blocked.name}() is blocked here. Queries read only the file you opened, as "input": functions that read or list files, run SQL from text or change the engine are disabled.`,
+    );
+  }
+  if (blocked?.kind === 'table-argument') {
+    return error(
+      'STATEMENT_BLOCKED',
+      `${blocked.name}() needs its table written out, as in ${blocked.name}('input', amount): a table name built by an expression can't be checked, so it isn't run.`,
+    );
+  }
+  if (blocked?.kind === 'table') {
+    return error(
+      'STATEMENT_BLOCKED',
+      `"${blocked.name}" looks like a file path, and only the file you opened can be read. Query it as "input".`,
+    );
+  }
+  return null;
+}
+
+/** Column types from the binder (DESCRIBE), falling back to the result's own types. */
+async function columnTypes(engine: QueryEngine, sql: string, result: QueryResult, signal?: AbortSignal): Promise<string[]> {
+  const fallback = result.columns.map((c) => c.type);
+  try {
+    const described = await engine.query(`DESCRIBE ${sql}`, { maxRows: 10_000, timeoutMs: 10_000, signal });
+    const types = described.rows.map((r) => String(r.column_type));
+    return types.length === fallback.length ? types : fallback;
+  } catch (e) {
+    if ((e as { code?: string }).code === 'CANCELLED') throw e;
+    // DESCRIBE of DESCRIBE or SUMMARIZE is not valid SQL; their result types are plain.
+    return fallback;
+  }
+}
+
+/**
+ * One Run: check the statement, recreate "input" if the engine restarted, run with the row cap
+ * and deadline, and return the capped rows. Errors never carry partial output.
+ */
+export async function runQuery(engine: QueryEngine, table: ImportedTable, sql: string, signal?: AbortSignal): Promise<RunOutcome> {
+  try {
+    const blocked = await checkStatement(engine, sql, signal);
+    if (blocked) return { ok: false, diagnostics: [blocked] };
+    await ensureInput(engine, table, signal);
+    const result = await engine.query(sql, { maxRows: MAX_ROWS + 1, timeoutMs: TIME_LIMIT_MS, signal });
+    const types = await columnTypes(engine, sql, result, signal);
+    if (signal?.aborted) return { ok: false, diagnostics: [queryDiagnostic({ code: 'CANCELLED' })] };
+    const rows = rowArrays(result);
+    const diagnostics: DataDiagnostic[] = [];
+    if (rows.length > MAX_ROWS) {
+      rows.length = MAX_ROWS;
+      diagnostics.push({
+        level: 'warning',
+        code: 'ROW_LIMIT',
+        message: `The query returned more than ${MAX_ROWS.toLocaleString('en-US')} rows. The first ${MAX_ROWS.toLocaleString('en-US')} are shown; add LIMIT or an aggregate to see the rest.`,
+      });
+    }
+    return { ok: true, output: { schema: result.columns.map((c, i) => [c.name, types[i]!]), rows }, diagnostics };
+  } catch (e) {
+    return { ok: false, diagnostics: [queryDiagnostic(e)] };
+  }
+}
+
+/** A dropped .sql file only fills the editor. Returns its text, or a diagnostic. */
+export function sqlFromFile(name: string, bytes: Uint8Array): { ok: true; sql: string } | { ok: false; diagnostic: DataDiagnostic } {
+  let text: string;
+  try {
+    text = new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+  } catch {
+    return { ok: false, diagnostic: error('INVALID_FORMAT', `${name} is not UTF-8 text.`) };
+  }
+  if (text.length > MAX_SQL_CHARS) {
+    return { ok: false, diagnostic: error('QUERY_ERROR', `${name} is longer than ${MAX_SQL_CHARS.toLocaleString('en-US')} characters.`) };
+  }
+  return { ok: true, sql: text.replace(/^﻿/, '') };
+}
+
+export const claimsSqlFile = (fileName: string) => /\.sql$/i.test(fileName);
+
+/**
+ * Downloads the full result of a query (issue #58), up to EXPORT_ROW_CAP rows. The statement
+ * policy is the Run's, unchanged: `sql` must pass checkStatement. The tool then wraps it as
+ * `SELECT * FROM (<sql>) LIMIT <cap + 1>`, checks that again, and hands it to the engine, which
+ * writes it with its own fixed COPY to a generated /user/ path. The user never runs COPY.
+ */
+export async function exportQuery(
+  engine: ExportEngine,
+  table: ImportedTable,
+  sql: string,
+  format: ExportFormat,
+  options: { signal?: AbortSignal; cap?: number } = {},
+): Promise<ExportOutcome> {
+  const { signal } = options;
+  try {
+    const blocked = await checkStatement(engine, sql, signal);
+    if (blocked) return { ok: false, diagnostics: [blocked] };
+    const capped = cappedSelect(trimStatementEnd(sql), options.cap ?? EXPORT_ROW_CAP);
+    if (await checkStatement(engine, capped, signal)) {
+      return { ok: false, diagnostics: [error('EXPORT_UNAVAILABLE', 'This query runs, but it cannot be wrapped for a download. Rewrite it as a plain SELECT.')] };
+    }
+    await ensureInput(engine, table, signal);
+    return await exportChecked(engine, capped, format, options);
+  } catch (e) {
+    return { ok: false, diagnostics: [exportDiagnostic(e)] };
+  }
+}

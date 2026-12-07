@@ -1,0 +1,90 @@
+---
+import BaseLayout from '../layouts/BaseLayout.astro';
+import { REPO_URL } from '../lib/owner.ts';
+import { LIVE_TOOLS } from '../lib/registry.ts';
+import { CHANGELOG_PATH, RSS_PATH, releaseNotes } from '../lib/release-notes.ts';
+
+const tools = new Map<string, (typeof LIVE_TOOLS)[number]>(LIVE_TOOLS.map((tool) => [tool.id, tool]));
+const formatDate = new Intl.DateTimeFormat('en-US', { dateStyle: 'long', timeZone: 'UTC' });
+---
+<BaseLayout
+  title="What’s new | DataOpsKit"
+  description="New tools and notable changes in DataOpsKit, with an RSS feed."
+  canonicalPath={CHANGELOG_PATH}
+>
+  <section class="hero" aria-labelledby="changelog-heading">
+    <h1 id="changelog-heading">What’s new</h1>
+    <p class="hero-lead">New DataOpsKit tools and changes to the local workbench.</p>
+    <p class="field-hint changelog-baseline">
+      Entries marked <strong>Before launch</strong> shipped before the public launch, and their tools are the
+      launch catalog. A <strong>New</strong> badge marks only tools added since then, for 30 days.
+    </p>
+    <a href={RSS_PATH} class="btn">Subscribe via RSS</a>
+  </section>
+  <ol class="release-notes" aria-label="Recent changes">
+    {releaseNotes.map((entry) => (
+      <li>
+        <article id={entry.id}>
+          <p class="release-meta">
+            <time class="field-hint" datetime={entry.published}>{formatDate.format(new Date(entry.published))}</time>
+            {entry.launch && <span class="badge" data-launch-entry>Before launch</span>}
+          </p>
+          <h2>{entry.title}</h2>
+          <p>{entry.detail}</p>
+          {entry.tools && (
+            <ul class="release-links" aria-label="New tools">
+              {entry.tools.flatMap((id) => {
+                const tool = tools.get(id);
+                return tool ? [<li><a href={`/tools/${tool.slug}/`}>{tool.name}</a></li>] : [];
+              })}
+            </ul>
+          )}
+          {entry.pullRequests && (
+            <ul class="release-links" aria-label="Pull requests">
+              {entry.pullRequests.map((number) => (
+                <li><a href={`${REPO_URL}/pull/${number}`}>PR #{number}</a></li>
+              ))}
+            </ul>
+          )}
+        </article>
+      </li>
+    ))}
+  </ol>
+</BaseLayout>
+<style>
+  .release-notes,
+  .release-links {
+    list-style: none;
+    padding: 0;
+    margin: 0;
+  }
+  .release-notes {
+    display: grid;
+    gap: 16px;
+  }
+  article {
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    background: var(--surface);
+    padding: 18px;
+  }
+  h2 {
+    margin: 4px 0 8px;
+  }
+  .changelog-baseline {
+    margin: 0 0 16px;
+    max-width: 70ch;
+  }
+  .release-meta {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    margin: 0;
+  }
+  .release-links {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px 16px;
+  }
+</style>

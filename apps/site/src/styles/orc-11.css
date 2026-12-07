@@ -1,0 +1,273 @@
+/* ORC-11 dbt artifact analyzer. Only theme tokens from global.css; no inline styles (CSP). */
+#orc-11-root {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.orc11 {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+  min-width: 0;
+}
+.orc11-drop {
+  border-style: dashed;
+  transition: border-color 120ms ease, background-color 120ms ease;
+}
+.orc11-drop-active {
+  border-color: var(--focus);
+  background: var(--info-bg);
+}
+.orc11-files {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr));
+  gap: 12px;
+}
+.orc11-file {
+  max-width: 100%;
+  font: inherit;
+  font-size: 14px;
+}
+.orc11-remove {
+  margin-left: 4px;
+  padding: 2px 8px;
+  font-size: 12px;
+}
+.orc11-empty {
+  margin: 0;
+}
+.orc11-results {
+  min-width: 0;
+}
+.orc11-section {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+}
+.orc11-section:first-of-type {
+  border-top: 0;
+  padding-top: 0;
+}
+.orc11-section:focus {
+  outline: none;
+}
+.orc11-section:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 4px;
+}
+.orc11-heading {
+  margin: 0;
+  font-size: 1.15rem;
+}
+.orc11-subheading {
+  margin: 6px 0 0;
+  font-size: 1rem;
+}
+.orc11-short {
+  max-width: 22rem;
+}
+.orc11-controls {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  align-items: flex-start;
+}
+.orc11-controls > .field-group {
+  min-width: 0;
+}
+.orc11-grow {
+  flex: 1 1 260px;
+}
+.orc11-table-wrap {
+  position: relative;
+  max-width: 100%;
+  overflow-x: auto;
+}
+.orc11-table-wrap:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+.orc11-table {
+  border-collapse: collapse;
+  font-size: 13px;
+  min-width: 100%;
+}
+.orc11-table th,
+.orc11-table td {
+  border-bottom: 1px solid var(--line);
+  padding: 6px 10px 6px 0;
+  text-align: left;
+  vertical-align: top;
+  overflow-wrap: anywhere;
+}
+.orc11-table thead th {
+  color: var(--muted);
+  white-space: nowrap;
+}
+.orc11-table tbody th {
+  font-weight: 600;
+  min-width: 8rem;
+}
+.orc11-num {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.orc11-sub {
+  display: block;
+  margin-top: 2px;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 400;
+}
+.orc11-sub-inline,
+.orc11-type {
+  color: var(--muted);
+  font-size: 12px;
+}
+.orc11-type {
+  padding: 0 6px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+}
+.orc11-status {
+  display: inline-block;
+  padding: 1px 8px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 650;
+  white-space: nowrap;
+}
+.orc11-status-error,
+.orc11-status-fail {
+  color: var(--error-ink);
+  background: var(--error-bg);
+  border-color: var(--error-border);
+}
+.orc11-status-warn {
+  color: var(--warn-ink);
+  background: var(--warn-bg);
+  border-color: var(--warn-border);
+}
+.orc11-status-skipped,
+.orc11-status-other {
+  color: var(--info-ink);
+  background: var(--info-bg);
+  border-color: var(--info-border);
+}
+.orc11-message {
+  margin: 0;
+  max-height: 12rem;
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font-size: 12px;
+  color: var(--ink);
+}
+.orc11-failures,
+.orc11-cause {
+  margin: 0 0 4px;
+  font-weight: 600;
+}
+.orc11-link {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--accent);
+  font: inherit;
+  text-align: left;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}
+.orc11-link:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+.orc11-list,
+.orc11-path {
+  margin: 0;
+  padding-left: 1.4rem;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.orc11-trees {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr));
+  gap: 16px;
+}
+.orc11-tree-box {
+  min-width: 0;
+}
+.orc11-tree {
+  margin: 4px 0 0;
+  padding-left: 1.1rem;
+  list-style: disc;
+}
+.orc11-tree .orc11-tree {
+  border-left: 1px solid var(--line);
+  margin-left: 2px;
+  list-style: circle;
+}
+.orc11-tree li {
+  margin: 3px 0;
+}
+.orc11-mark {
+  color: var(--muted);
+  font-size: 12px;
+  font-style: italic;
+}
+.orc11-mark-cycle {
+  color: var(--warn-ink);
+}
+
+/* #141: lineage graph, timing chart and coverage strips. */
+.orc11-shape {
+  margin: 4px 0 12px;
+}
+.orc11-graph {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+}
+/* A wide graph scrolls inside its frame instead of shrinking its labels; the readout and
+   Download SVG stay in view on the left. */
+.orc11-graph .dok-viz-frame {
+  grid-template-columns: minmax(0, 1fr);
+  overflow-x: auto;
+}
+.orc11-graph .dok-viz-svg {
+  max-width: none;
+}
+.orc11-graph .dok-viz-bar {
+  position: sticky;
+  left: 0;
+}
+.orc11-timing-chart {
+  margin: 8px 0 12px;
+}
+.orc11-coverage-strip {
+  margin-top: 6px;
+}
+.orc11-coverage-strip .dok-viz-legend {
+  display: none;
+}
+.orc11-coverage-strip .dok-viz-c2 {
+  --dok-viz-color: var(--viz-muted);
+}
+/* Each strip's readout shows only while it is hovered or focused, on one line. */
+.orc11-coverage-strip .dok-viz-readout {
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.orc11-coverage-strip:not(:hover, :focus-within) .dok-viz-readout {
+  visibility: hidden;
+}

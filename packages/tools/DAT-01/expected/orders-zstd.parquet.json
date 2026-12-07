@@ -1,0 +1,139 @@
+{
+  "output": {
+    "rows": 3,
+    "columns": {
+      "id": {
+        "missing": 2,
+        "empty": 0,
+        "distinct": 1,
+        "top": [
+          [
+            "9007199254740993",
+            1
+          ]
+        ],
+        "min": "9007199254740993",
+        "max": "9007199254740993",
+        "mean": "9007199254740993",
+        "median": "9007199254740993",
+        "stddev": null
+      },
+      "amount": {
+        "missing": 1,
+        "empty": 0,
+        "distinct": 2,
+        "top": [
+          [
+            "12.50",
+            1
+          ],
+          [
+            "0.50",
+            1
+          ]
+        ],
+        "min": "0.50",
+        "max": "12.50",
+        "mean": "6.5",
+        "median": "6.5",
+        "stddev": "8.485281"
+      },
+      "day": {
+        "missing": 2,
+        "empty": 0,
+        "distinct": 1,
+        "top": [
+          [
+            "2024-02-29",
+            1
+          ]
+        ],
+        "min": "2024-02-29",
+        "max": "2024-02-29",
+        "mean": null,
+        "median": null,
+        "stddev": null
+      },
+      "local_time": {
+        "missing": 2,
+        "empty": 0,
+        "distinct": 1,
+        "top": [
+          [
+            "2024-02-29T12:30:00",
+            1
+          ]
+        ],
+        "min": "2024-02-29T12:30:00",
+        "max": "2024-02-29T12:30:00",
+        "mean": null,
+        "median": null,
+        "stddev": null
+      },
+      "instant": {
+        "missing": 2,
+        "empty": 0,
+        "distinct": 1,
+        "top": [
+          [
+            "2024-02-29T12:30:00Z",
+            1
+          ]
+        ],
+        "min": "2024-02-29T12:30:00Z",
+        "max": "2024-02-29T12:30:00Z",
+        "mean": null,
+        "median": null,
+        "stddev": null
+      },
+      "items": {
+        "missing": 1,
+        "empty": 0,
+        "distinct": 2,
+        "top": [
+          [
+            [
+              "a",
+              "b"
+            ],
+            1
+          ],
+          [
+            [],
+            1
+          ]
+        ],
+        "min": null,
+        "max": null,
+        "mean": null,
+        "median": null,
+        "stddev": null
+      },
+      "detail": {
+        "missing": 1,
+        "empty": 0,
+        "distinct": 2,
+        "top": [
+          [
+            {
+              "tag": "x"
+            },
+            1
+          ],
+          [
+            {
+              "tag": null
+            },
+            1
+          ]
+        ],
+        "min": null,
+        "max": null,
+        "mean": null,
+        "median": null,
+        "stddev": null
+      }
+    }
+  },
+  "diagnostics": []
+}

@@ -1,0 +1,16 @@
+---
+import { createElement } from 'react';
+import { renderToString } from 'react-dom/server';
+import { orc04Tool } from '@dataopskit/tool-orc-04';
+import { Orc04ToolUi } from '@dataopskit/tool-orc-04/ui';
+import { Content as GuideContent } from '../../../../../packages/tools/ORC-04/guide.md';
+import ToolLayout from '../../layouts/ToolLayout.astro';
+
+const initialHtml = renderToString(createElement(Orc04ToolUi));
+---
+<ToolLayout tool={orc04Tool}>
+  <div id="orc-04-root" slot="tool" set:html={initialHtml} />
+  <GuideContent slot="guide" />
+</ToolLayout>
+
+<script src="../../scripts/mount-orc-04.ts"></script>

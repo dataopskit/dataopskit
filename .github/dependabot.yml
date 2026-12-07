@@ -1,0 +1,50 @@
+# Dependabot version updates (#61). Kept quiet to save Actions minutes on the free plan:
+# monthly, grouped into few PRs, and at most a couple open at a time. Security updates for
+# known advisories come separately whenever Dependabot security updates are enabled in the
+# repository settings; they ignore the schedule but still count against the open-PR limit.
+# Dependencies stay pinned: exact versions in package.json, and full commit SHAs with a version
+# comment for GitHub Actions (#147). Dependabot moves both the SHA and the comment.
+version: 2
+updates:
+  - package-ecosystem: npm
+    # The root workspace: one package-lock.json covers apps/site, packages/core,
+    # packages/engines and every packages/tools/* workspace.
+    directory: /
+    schedule:
+      interval: monthly
+    open-pull-requests-limit: 3
+    commit-message:
+      prefix: chore(deps)
+    # The workspace's own packages are not on npm: never look them up there.
+    ignore:
+      - dependency-name: '@dataopskit/*'
+      # apache-arrow must match the major version @duckdb/duckdb-wasm depends on (1.32.0 needs
+      # ^17.0.0). Another major installs a second copy whose types don't match the engine's.
+      # Move it together with duckdb-wasm, by hand.
+      - dependency-name: apache-arrow
+        update-types: ['version-update:semver-major']
+      # astro check (part of npm run typecheck) refuses TypeScript 7.0 and asks for TypeScript 6.
+      # TypeScript 6 updates still come through. Lift this when Astro supports TypeScript 7.
+      - dependency-name: typescript
+        versions: ['>= 7']
+    groups:
+      # Minor and patch updates of dev tooling (Vitest, Playwright, TypeScript, wrangler, …): one PR.
+      dev-minor-patch:
+        dependency-type: development
+        update-types: [minor, patch]
+      # Minor and patch updates of what ships in the site (Astro, React, …): one PR.
+      prod-minor-patch:
+        dependency-type: production
+        update-types: [minor, patch]
+      # Major updates still get one PR each, so a breaking change can be reviewed on its own.
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly
+    open-pull-requests-limit: 1
+    commit-message:
+      prefix: chore(ci)
+    groups:
+      actions:
+        patterns: ['*']

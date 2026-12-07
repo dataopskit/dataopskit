@@ -1,0 +1,29 @@
+{
+  "output": {
+    "format": {
+      "kind": "CSV",
+      "delimiter": "\t",
+      "quote": "\"",
+      "bom": false
+    },
+    "schema": [
+      [
+        "x",
+        "BIGINT"
+      ],
+      [
+        "y",
+        "BIGINT"
+      ]
+    ],
+    "rowCount": 1,
+    "sampleCount": 1,
+    "sample": [
+      [
+        "1",
+        "2"
+      ]
+    ]
+  },
+  "diagnostics": []
+}

@@ -1,0 +1,15 @@
+---
+/**
+ * A tool's status (beta or stable) with what it means (#124): a tooltip for pointer users, and the
+ * same words as hidden text, because screen readers don't reliably read a title on a plain span.
+ */
+import { STATUS_NOTES, statusTitle } from '../lib/tool-status.ts';
+
+interface Props {
+  status: string;
+}
+
+const { status } = Astro.props;
+const note = STATUS_NOTES[status];
+---
+<span class="badge badge-live" data-status={status} title={statusTitle(status) || undefined}>{status}{note && <span class="visually-hidden"> ({note})</span>}</span>

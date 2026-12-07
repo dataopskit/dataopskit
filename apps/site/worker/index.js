@@ -1,0 +1,98 @@
+// Cloudflare Worker in front of Workers Static Assets.
+// Based on the verified Q-009 spike (docs/spikes/Q-009-duckdb-wasm.md).
+//
+// run_worker_first covers /duckdb/* only (Q-009 design rule 7, settled in #15). Other assets
+// are served without the Worker and get the same headers from dist/_headers, generated from
+// security-headers.js. The Worker also runs for any path that has no asset (404s).
+//
+// 1. Applies the security headers (SECURITY.md, privacy model) to every response it produces.
+// 2. Serves /duckdb/**/*.wasm from the pre-compressed .br or .gz asset with Content-Encoding
+//    and encodeBody: "manual", so the 32.66 MiB engine stays under the 25 MiB per-file limit.
+// 3. Serves only canonical engine paths: the .br/.gz files themselves are not addressable.
+// 4. Answers every path that has no asset with the 404 page (dist/404.html), status 404 and
+//    Cache-Control: no-store. wrangler.jsonc sets not_found_handling to "none" for this: with
+//    "404-page" the assets layer answers misses without the Worker, under dist/_headers rules
+//    such as /_astro/* immutable (#61).
+import { ERROR_CACHE_CONTROL, applySecurity, cacheControlFor } from './security-headers.js';
+
+function plain(status, text, extra = {}) {
+  return new Response(text, {
+    status,
+    headers: applySecurity(
+      new Headers({ 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': ERROR_CACHE_CONTROL, ...extra }),
+    ),
+  });
+}
+
+async function serveWasm(request, env, url) {
+  if (request.method !== 'GET' && request.method !== 'HEAD') {
+    return plain(405, 'Method not allowed', { Allow: 'GET, HEAD' });
+  }
+
+  const accept = request.headers.get('Accept-Encoding') || '';
+  const encoding = /\bbr\b/.test(accept) ? 'br' : /\bgzip\b/.test(accept) ? 'gzip' : null;
+  if (!encoding) {
+    return plain(406, 'This file is only available compressed (br or gzip).');
+  }
+
+  const suffix = encoding === 'br' ? '.br' : '.gz';
+  // Forward HEAD as HEAD, so no body is opened that nobody reads.
+  const asset = await env.ASSETS.fetch(new Request(new URL(url.pathname + suffix, url), { method: request.method }));
+  if (!asset.ok) {
+    await asset.body?.cancel();
+    return plain(404, 'Not found');
+  }
+
+  const headers = applySecurity(new Headers());
+  headers.set('Content-Type', 'application/wasm');
+  headers.set('Content-Encoding', encoding);
+  headers.set('Vary', 'Accept-Encoding');
+  headers.set('Cache-Control', cacheControlFor(url.pathname) ?? 'public, max-age=0, must-revalidate');
+  // The body is already compressed: tell the runtime not to encode it again.
+  return new Response(asset.body, { status: 200, headers, encodeBody: 'manual' });
+}
+
+// The built 404 page. Assets serve dist/404.html at /404 (html_handling redirects /404.html there).
+const NOT_FOUND_PAGE = '/404';
+
+async function notFoundPage(request, env, url) {
+  const method = request.method === 'HEAD' ? 'HEAD' : 'GET';
+  const page = await env.ASSETS.fetch(new Request(new URL(NOT_FOUND_PAGE, url), { method }));
+  if (!page.ok) {
+    await page.body?.cancel();
+    return plain(404, 'Not found');
+  }
+  const headers = applySecurity(new Headers(page.headers));
+  headers.set('Cache-Control', ERROR_CACHE_CONTROL);
+  // Validators belong to /404, not to the missing path.
+  headers.delete('ETag');
+  headers.delete('Last-Modified');
+  return new Response(page.body, { status: 404, statusText: 'Not Found', headers });
+}
+
+export default {
+  async fetch(request, env) {
+    const url = new URL(request.url);
+    if (url.pathname.startsWith('/duckdb/')) {
+      if (/\.(br|gz)$/.test(url.pathname)) return plain(404, 'Not found');
+      if (url.pathname.endsWith('.wasm')) return serveWasm(request, env, url);
+    }
+
+    const res = await env.ASSETS.fetch(request);
+    if (res.status === 404) {
+      await res.body?.cancel();
+      return notFoundPage(request, env, url);
+    }
+    const headers = applySecurity(new Headers(res.headers));
+    if (res.status >= 400) {
+      // A missing /_astro/* or /duckdb/<version>/* path must not get its rule's year-long
+      // immutable caching: the 404 page would stick if a later deploy adds the file.
+      headers.set('Cache-Control', ERROR_CACHE_CONTROL);
+    } else if (res.ok || res.status === 304) {
+      // 304 too: its headers refresh the cached copy, so they must match the 200's.
+      const cache = cacheControlFor(url.pathname);
+      if (cache) headers.set('Cache-Control', cache);
+    }
+    return new Response(res.body, { status: res.status, statusText: res.statusText, headers });
+  },
+};

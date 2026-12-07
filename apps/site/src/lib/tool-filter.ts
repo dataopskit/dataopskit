@@ -1,0 +1,251 @@
+/**
+ * Tool filter for the homepage quick-jump (scripts/home.ts) and the quick-open dialog on every
+ * page (scripts/quick-open.ts). Pure functions with no DOM access, so they are unit tested in Vitest.
+ */
+
+export interface FilterableTool {
+  id: string;
+  name: string;
+  summary: string;
+  category: string;
+  categoryLabel: string;
+  roles: readonly string[];
+  /** Search synonyms from the tool definition (ToolDef.keywords). */
+  keywords?: readonly string[];
+}
+
+export interface FilterState {
+  query: string;
+  /** Category key, or '' for all categories. */
+  category: string;
+  /** Role key, or '' for all roles. */
+  role: string;
+}
+
+/** Lower-cased text a query is matched against: ID, name, category, summary and keywords. */
+export function searchText(tool: FilterableTool): string {
+  return [tool.id, tool.name, tool.category, tool.categoryLabel, tool.summary, ...(tool.keywords ?? [])]
+    .join(' ')
+    .toLowerCase();
+}
+
+function normalize(s: string): string {
+  return s.trim().toLowerCase().replace(/\s+/g, ' ');
+}
+
+/**
+ * True when every whitespace-separated query term appears in the tool's search text,
+ * and the tool matches the selected category and role chips.
+ * IDs also match without the hyphen ("snf01" finds SNF-01).
+ */
+export function matchesTool(
+  text: string,
+  category: string,
+  roles: readonly string[],
+  state: FilterState,
+  typos = false,
+): boolean {
+  if (state.category && category !== state.category) return false;
+  if (state.role && !roles.includes(state.role)) return false;
+  const q = normalize(state.query);
+  if (!q) return true;
+  const compact = text.replace(/-/g, '');
+  const list = typos ? words(text) : [];
+  return q
+    .split(' ')
+    .every(
+      (term) =>
+        text.includes(term) ||
+        compact.includes(term.replace(/-/g, '')) ||
+        (typos && term.length >= TYPO_MIN_LENGTH && termDistance(term, list, 1) <= 1),
+    );
+}
+
+/** Indexes of matching tools, in registry order. */
+export function filterTools(tools: readonly FilterableTool[], state: FilterState): number[] {
+  return searchTools(tools.map(searchItem), state).matches;
+}
+
+/** What searchTools() matches: a tool's searchText() and its chip fields. */
+export interface SearchItem {
+  search: string;
+  category: string;
+  roles: readonly string[];
+}
+
+export const searchItem = (tool: FilterableTool): SearchItem => ({
+  search: searchText(tool),
+  category: tool.category,
+  roles: tool.roles,
+});
+
+export interface SearchResult {
+  /** Indexes of the matching tools, in registry order. */
+  matches: number[];
+  /** True when nothing matched exactly and `matches` allows one typo per word. */
+  typo: boolean;
+  /** When nothing matches: up to three close tools for "Did you mean", ignoring the chips. */
+  suggestions: number[];
+}
+
+/**
+ * Exact matches first. With none, words of four or more letters may be one typo away (an extra,
+ * missing, wrong or swapped letter: "crontba" finds crontab). With still none, suggest the closest
+ * tools: the chips' matches dropped, then up to two edits per word.
+ */
+export function searchTools(items: readonly SearchItem[], state: FilterState): SearchResult {
+  const pick = (typos: boolean, s: FilterState = state) =>
+    items.flatMap((item, i) => (matchesTool(item.search, item.category, item.roles, s, typos) ? [i] : []));
+  const exact = pick(false);
+  if (exact.length || !normalize(state.query)) return { matches: exact, typo: false, suggestions: [] };
+  const typo = pick(true);
+  if (typo.length) return { matches: typo, typo: true, suggestions: [] };
+  return { matches: [], typo: false, suggestions: suggestTools(items, state.query) };
+}
+
+/** Up to `limit` tools closest to the query, ignoring chips; [] when none is within two edits a word. */
+export function suggestTools(items: readonly SearchItem[], query: string, limit = 3): number[] {
+  const all: FilterState = { query, category: '', role: '' };
+  for (const typos of [false, true]) {
+    const found = items.flatMap((item, i) => (matchesTool(item.search, '', [], all, typos) ? [i] : []));
+    if (found.length) return found.slice(0, limit);
+  }
+  const terms = normalize(query).split(' ').filter(Boolean);
+  return items
+    .map((item, i) => {
+      const list = words(item.search);
+      let total = 0;
+      for (const term of terms) {
+        const d = item.search.includes(term) ? 0 : term.length < TYPO_MIN_LENGTH ? 3 : termDistance(term, list, 2);
+        if (d > 2) return { i, total: -1 };
+        total += d;
+      }
+      return { i, total };
+    })
+    .filter((r) => r.total >= 0)
+    .sort((a, b) => a.total - b.total || a.i - b.i)
+    .slice(0, limit)
+    .map((r) => r.i);
+}
+
+/** Shortest query word that may carry a typo: shorter ones ("sql", "dbt") must match exactly. */
+const TYPO_MIN_LENGTH = 4;
+
+const words = (text: string): string[] => [...new Set(text.split(/[^a-z0-9_]+/).filter(Boolean))];
+
+/**
+ * Fewest edits from `term` to a word of the text, or to the start of one (a word still being typed:
+ * "timestmp" finds "timestamp"). Stops counting above `max`.
+ */
+function termDistance(term: string, list: readonly string[], max: number): number {
+  let best = max + 1;
+  for (const word of list) {
+    best = Math.min(best, editDistance(term, word, max));
+    for (let n = term.length - 1; n <= term.length + 1; n++) {
+      if (n > 0 && n < word.length) best = Math.min(best, editDistance(term, word.slice(0, n), max));
+    }
+    if (best === 0) break;
+  }
+  return best;
+}
+
+/**
+ * Damerau-Levenshtein distance, optimal string alignment variant: insertions, deletions,
+ * substitutions and swaps of two neighbouring letters each cost 1. Returns `max + 1` as soon as
+ * the distance must exceed `max`.
+ */
+export function editDistance(a: string, b: string, max = Infinity): number {
+  if (Math.abs(a.length - b.length) > max) return max + 1;
+  let prev2: number[] = [];
+  let prev = Array.from({ length: b.length + 1 }, (_, j) => j);
+  for (let i = 1; i <= a.length; i++) {
+    const row = [i];
+    let rowMin = i;
+    for (let j = 1; j <= b.length; j++) {
+      const cost = a[i - 1] === b[j - 1] ? 0 : 1;
+      let d = Math.min(prev[j]! + 1, row[j - 1]! + 1, prev[j - 1]! + cost);
+      if (i > 1 && j > 1 && a[i - 1] === b[j - 2] && a[i - 2] === b[j - 1]) d = Math.min(d, prev2[j - 2]! + 1);
+      row.push(d);
+      rowMin = Math.min(rowMin, d);
+    }
+    if (rowMin > max) return max + 1;
+    prev2 = prev;
+    prev = row;
+  }
+  return Math.min(prev[b.length]!, max + 1);
+}
+
+/** Unique values in first-seen order, so chips follow registry order and never need hardcoding. */
+export function uniqueInOrder<T>(values: Iterable<T>): T[] {
+  return [...new Set(values)];
+}
+
+/** Status line for the screen-reader live region and the visible count. */
+export function resultLabel(shown: number, total: number): string {
+  if (shown === total) return `Showing all ${total} tools`;
+  if (shown === 0) return `No tools match (${total} available)`;
+  return `Showing ${shown} of ${total} tools`;
+}
+
+/** What quick-open ranks: the ID, the name, the searchText() and the keywords of one tool. */
+export interface RankableTool {
+  id: string;
+  name: string;
+  search: string;
+  /** The tool's keywords, lower-cased and space-joined. */
+  keywords?: string;
+}
+
+const compact = (s: string): string => s.toLowerCase().replace(/[\s-]+/g, '');
+
+/**
+ * How well a tool matches a quick-open query; lower is better, -1 is no match.
+ * 0 the exact ID ("sql04", "SQL-04"), 1 an ID prefix ("sql"), 2 a name prefix, 3 a word of the
+ * name starts with the query, 4 every term is in the keywords ("unix time"), 5 any other match of
+ * every term (category, summary).
+ */
+export function quickOpenScore(tool: RankableTool, query: string): number {
+  const q = normalize(query);
+  if (!q) return 5;
+  if (!matchesTool(tool.search, '', [], { query: q, category: '', role: '' })) return -1;
+  const id = compact(tool.id);
+  const cq = compact(q);
+  if (id === cq) return 0;
+  if (id.startsWith(cq)) return 1;
+  const name = tool.name.toLowerCase();
+  if (name.startsWith(q)) return 2;
+  if (name.split(/[^a-z0-9]+/).some((word) => word && word.startsWith(q))) return 3;
+  const keywords = tool.keywords ?? '';
+  if (keywords && q.split(' ').every((term) => keywords.includes(term))) return 4;
+  return 5;
+}
+
+/** Indexes of the tools that match, best first; ties keep registry order. */
+export function rankTools(tools: readonly RankableTool[], query: string): number[] {
+  return tools
+    .map((tool, i) => ({ i, score: quickOpenScore(tool, query) }))
+    .filter((r) => r.score >= 0)
+    .sort((a, b) => a.score - b.score || a.i - b.i)
+    .map((r) => r.i);
+}
+
+/**
+ * Quick-open's list: rankTools() matches, best first. With none, the one-typo matches, then the
+ * "Did you mean" suggestions (`suggested: true`), both in registry order.
+ */
+export function quickOpenResults(tools: readonly RankableTool[], query: string): { shown: number[]; suggested: boolean } {
+  const ranked = rankTools(tools, query);
+  if (ranked.length || !normalize(query)) return { shown: ranked, suggested: false };
+  const result = searchTools(
+    tools.map((tool) => ({ search: tool.search, category: '', roles: [] })),
+    { query, category: '', role: '' },
+  );
+  return result.matches.length
+    ? { shown: result.matches, suggested: false }
+    : { shown: result.suggestions, suggested: result.suggestions.length > 0 };
+}
+
+/** Status line when nothing matches but some tools are close. */
+export function suggestionLabel(names: readonly string[]): string {
+  return `No tools match. Did you mean ${names.join(', ')}?`;
+}

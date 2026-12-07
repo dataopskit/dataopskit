@@ -1,0 +1,198 @@
+---
+import BaseLayout from '../layouts/BaseLayout.astro';
+import ToolCard from '../components/ToolCard.astro';
+import '../styles/tool-preferences.css';
+import { suggestToolUrl } from '../lib/feedback.ts';
+import CategoryIcon from '../components/CategoryIcon.astro';
+import { CATEGORY_LABELS, LIVE_TOOLS, ROLE_LABELS } from '../lib/registry.ts';
+import { newToolIds, releaseNotes } from '../lib/release-notes.ts';
+import { resultLabel, searchText, uniqueInOrder } from '../lib/tool-filter.ts';
+import { dropCatalog } from '../lib/home-drop.ts';
+import { FEATURED, HOME_DESCRIPTION, HOME_TITLE, websiteJsonLd } from '../lib/seo.ts';
+
+type CategoryKey = keyof typeof CATEGORY_LABELS;
+type RoleKey = keyof typeof ROLE_LABELS;
+
+const categoryLabel = (c: string): string => CATEGORY_LABELS[c as CategoryKey] ?? c;
+const roleLabel = (r: string): string => ROLE_LABELS[r as RoleKey] ?? r;
+
+// Chips come from the live registry, so a tool added in a new category or role shows up
+// without touching this page.
+const categories = uniqueInOrder(LIVE_TOOLS.map((t) => t.category as string)).map((key) => ({
+  key,
+  label: categoryLabel(key),
+  count: LIVE_TOOLS.filter((t) => t.category === key).length,
+}));
+const roleOrder: string[] = Object.keys(ROLE_LABELS);
+const roles = uniqueInOrder(LIVE_TOOLS.flatMap((t) => [...t.roles] as string[]))
+  .sort((a, b) => roleOrder.indexOf(a) - roleOrder.indexOf(b))
+  .map((key) => ({ key, label: roleLabel(key) }));
+
+// The catalog leads with the flagship tools (lib/seo.ts FEATURED), each with a screenshot, then
+// the rest in registry order. One grid introduces every tool once; favorites and recently used
+// tools still move to the front (scripts/tool-preferences.ts), and the chips and filter still apply.
+const features = new Map(FEATURED.map((f) => [f.id, f]));
+const catalog = [
+  ...FEATURED.flatMap((f) => LIVE_TOOLS.filter((t) => t.id === f.id)),
+  ...LIVE_TOOLS.filter((t) => !features.has(t.id)),
+];
+
+const total = LIVE_TOOLS.length;
+const newlyAdded = newToolIds(releaseNotes, new Date());
+
+// The drop zone's detection rules (issue #62), built into the page so the home script loads no tool code.
+const dropTools = dropCatalog(LIVE_TOOLS);
+---
+<BaseLayout
+  title={HOME_TITLE}
+  description={HOME_DESCRIPTION}
+  canonicalPath="/"
+  jsonLd={websiteJsonLd()}
+>
+  <section class="hero home-hero" aria-labelledby="home-title">
+    <p class="eyebrow mono">Local-first · open source · works offline</p>
+    <h1 id="home-title">Browser tools for data and platform engineers.{' '}<br />Your data never leaves your machine.</h1>
+    <p class="hero-lead">
+      Query a Parquet or CSV file with SQL, read a cron expression the way your scheduler does, or find
+      the Snowflake credits your warehouses spend idle. Every tool runs in this tab: no account, no
+      backend, no uploads.
+    </p>
+    {/* On a phone this reads as one line: "Runs in your browser · 0 uploads · Works offline". */}
+    <ul class="hero-facts" aria-label="Privacy guarantees">
+      <li class="local-indicator">
+        <span class="local-dot" aria-hidden="true"></span>
+        Runs in your browser
+      </li>
+      <li><span class="mono">0</span> uploads<span class="hero-fact-more"> · same-origin assets only</span></li>
+      <li class="hero-fact-wide">Verify in DevTools → Network</li>
+      <li>Works offline</li>
+    </ul>
+  </section>
+
+  <section class="home-drop" id="home-drop" aria-labelledby="home-drop-heading" data-catalog={JSON.stringify(dropTools)}>
+    <div class="home-drop-zone" id="home-drop-zone">
+      <svg class="home-drop-icon" width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">
+        <path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"></path>
+        <path d="M14 3v5h5"></path>
+        <path d="M12 18v-6"></path>
+        <path d="m9 15 3-3 3 3"></path>
+      </svg>
+      <div class="home-drop-body">
+        <h2 id="home-drop-heading" class="home-drop-title">Drop a file to find the right tool</h2>
+        <p class="home-drop-lead">
+          CSV, TSV, JSON, NDJSON, Parquet, SQL, a JWT, a dbt manifest or a Snowflake metering export. Drop it anywhere on
+          this page, or choose one. It's read in this tab and never uploaded.
+        </p>
+      </div>
+      <button type="button" class="btn btn-primary" id="home-drop-choose">Choose a file</button>
+      <input type="file" id="home-drop-input" class="home-drop-input" tabindex="-1" aria-hidden="true" />
+    </div>
+    <p id="home-drop-status" class="home-drop-status" role="status" aria-live="polite"></p>
+    <ul id="home-drop-offers" class="home-drop-offers" aria-label="Tools that can open this file" hidden></ul>
+    <div id="home-drop-unknown" class="home-drop-unknown" hidden>
+      <p>Tell us what you'd do with this kind of file. Describe it; please don't attach the file or paste its contents.</p>
+      <a class="btn btn-subtle" href={suggestToolUrl} target="_blank" rel="noreferrer">Suggest a tool</a>
+    </div>
+  </section>
+
+  <section class="home-workbench" id="home-workbench" aria-labelledby="home-workbench-title" hidden>
+    <div class="home-workbench-head">
+      <h2 id="home-workbench-title" class="home-workbench-title" tabindex="-1"></h2>
+      <span class="home-workbench-actions">
+        <a id="home-workbench-link" class="home-workbench-link" href="/">Tool page and guide</a>
+        <button type="button" class="btn btn-subtle" id="home-workbench-close">Close file</button>
+      </span>
+    </div>
+    <div id="home-tool-root"></div>
+  </section>
+
+  <section class="tools-section" aria-labelledby="available-tools-heading">
+    <div class="tools-head">
+      <h2 id="available-tools-heading" class="section-heading">Available tools</h2>
+      <p id="tool-filter-status" class="filter-status mono" role="status" aria-live="polite">{resultLabel(total, total)}</p>
+    </div>
+
+    <div class="tool-filters" id="tool-filters" hidden>
+      <div class="tool-search">
+        <svg class="tool-search-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true" focusable="false">
+          <circle cx="11" cy="11" r="7"></circle>
+          <path d="m20 20-3.5-3.5"></path>
+        </svg>
+        <label class="visually-hidden" for="tool-filter">Filter tools</label>
+        <input
+          type="search"
+          id="tool-filter"
+          class="tool-search-input"
+          placeholder="Filter by name, task or keyword"
+          autocomplete="off"
+          spellcheck="false"
+          aria-describedby="tool-filter-hint"
+          aria-keyshortcuts="/ Control+K Meta+K"
+        />
+        <kbd class="kbd" aria-hidden="true">/</kbd>
+      </div>
+      <p id="tool-filter-hint" class="visually-hidden">Press slash or Control K to focus. Enter opens the first match.</p>
+
+      <div class="chip-rows">
+        <div class="chip-row" role="group" aria-label="Filter by category">
+          <button type="button" class="chip" data-chip="category" data-value="" aria-pressed="true">All</button>
+          {categories.map((c) => (
+            <button type="button" class="chip" data-chip="category" data-value={c.key} aria-pressed="false">
+              <CategoryIcon category={c.key} size={14} />
+              {c.label}
+              <span class="chip-count mono" aria-hidden="true">{c.count}</span>
+            </button>
+          ))}
+        </div>
+        <div class="chip-row" role="group" aria-label="Filter by role">
+          <span class="chip-row-label mono" aria-hidden="true">Role</span>
+          <button type="button" class="chip" data-chip="role" data-value="" aria-pressed="true">Any role</button>
+          {roles.map((r) => (
+            <button type="button" class="chip" data-chip="role" data-value={r.key} aria-pressed="false">
+              {r.label}
+            </button>
+          ))}
+        </div>
+      </div>
+    </div>
+
+    <div class="card-grid" id="tool-grid">
+      {catalog.map((tool) => (
+        <ToolCard
+          tool={tool}
+          feature={features.get(tool.id)}
+          isNew={newlyAdded.has(tool.id)}
+          data-tool-card=""
+          data-search={searchText({ ...tool, categoryLabel: categoryLabel(tool.category) })}
+          data-category={tool.category}
+          data-roles={tool.roles.join(' ')}
+        />
+      ))}
+    </div>
+
+    <div class="filter-empty" id="tool-filter-empty" hidden>
+      <p>No tools match these filters.</p>
+      <p id="tool-filter-suggest" class="filter-suggest" hidden></p>
+      <span class="filter-empty-actions">
+        <button type="button" class="btn btn-subtle" id="tool-filter-clear">Clear filters</button>
+        <a class="btn btn-subtle" href={suggestToolUrl} target="_blank" rel="noreferrer">Suggest a tool</a>
+      </span>
+    </div>
+  </section>
+  {/* Utilities, kept out of the way of the catalog. The preference controls show once the home
+       script runs; they move only tool IDs (scripts/tool-preferences.ts). */}
+  <div class="home-utility">
+    <div class="tool-preferences" id="tool-preferences" hidden>
+      <span class="field-hint">Starred and recent tools come first. This browser stores tool IDs only.</span>
+      <span class="tool-preferences-actions">
+        <button type="button" class="btn btn-subtle" data-export-preferences>Export tool preferences</button>
+        <button type="button" class="btn btn-subtle" data-import-preferences>Import tool preferences</button>
+      </span>
+      <input type="file" accept=".json,application/json" hidden />
+      <p class="field-hint tool-preferences-status" role="status"></p>
+    </div>
+    <a class="btn btn-subtle" href={suggestToolUrl} target="_blank" rel="noreferrer">Suggest a tool</a>
+  </div>
+</BaseLayout>
+
+<script src="../scripts/home.ts"></script>

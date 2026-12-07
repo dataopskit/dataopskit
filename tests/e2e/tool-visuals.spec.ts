@@ -1,0 +1,205 @@
+import { expect, test, type Page } from '@playwright/test';
+import { cspViolations } from './data-studio.ts';
+
+// #140: visuals for ORC-01, ORC-02, OBS-03, IDN-01 and SNF-01, on each tool's sample.
+
+const field = (page: Page, name: string) => page.locator(`[data-field="${name}"]`);
+const trySample = (page: Page) => page.getByRole('button', { name: 'Try a sample', exact: true }).click();
+
+async function noOverflow(page: Page, what: string) {
+  const { width, scrollWidth } = await page.evaluate(async () => {
+    await document.fonts.ready;
+    return { width: document.documentElement.clientWidth, scrollWidth: document.documentElement.scrollWidth };
+  });
+  expect(scrollWidth, `${what} overflows at ${width}px`).toBeLessThanOrEqual(width);
+}
+
+async function clean(page: Page, visual: string) {
+  expect(await cspViolations(page)).toEqual([]);
+  expect(await field(page, visual).locator('[style]').count()).toBe(0);
+}
+
+test.describe('#140 tool visuals', () => {
+  test('ORC-01 draws a 7 × 24 cadence grid and marks DST hours', async ({ page }) => {
+    await page.goto('/tools/scheduler-cron-lab/', { waitUntil: 'networkidle' });
+    await page.getByLabel('IANA timezone').fill('UTC');
+    await page.getByLabel('After (ISO instant with offset)').fill('2026-12-07T00:00:00Z');
+    await page.getByLabel('Cron expression', { exact: true }).fill('0 9 * * MON-FRI');
+    await page.getByRole('button', { name: 'Explain and preview' }).click();
+    const grid = field(page, 'cadence');
+    await expect(grid.locator('rect.orc01-heat')).toHaveCount(168);
+    await expect(grid.locator('rect.orc01-heat-1')).toHaveCount(5);
+    await expect(grid).toContainText('5 in all, at most 1 in one hour');
+    await grid.getByRole('img').focus();
+    await page.keyboard.press('Home');
+    await expect(grid.locator('.dok-viz-readout')).toHaveText('Mon 2026-12-07, 00:00–00:59: 0 runs.');
+    for (let i = 0; i < 9; i++) await page.keyboard.press('ArrowRight');
+    await expect(grid.locator('.dok-viz-readout')).toHaveText('Mon 2026-12-07, 09:00–09:59: 1 run.');
+
+    // Every minute: every cell in the top band.
+    await page.getByLabel('Cron expression', { exact: true }).fill('* * * * *');
+    await page.getByRole('button', { name: 'Explain and preview' }).click();
+    await expect(grid.locator('rect.orc01-heat-4')).toHaveCount(168);
+
+    // Spring forward in New York: 02:30 does not exist on 8 March.
+    await page.getByLabel('Cron expression', { exact: true }).fill('30 2 * * *');
+    await page.getByLabel('IANA timezone').fill('America/New_York');
+    await page.getByLabel('After (ISO instant with offset)').fill('2026-03-07T12:00:00Z');
+    await page.getByRole('button', { name: 'Explain and preview' }).click();
+    await expect(grid.locator('rect.orc01-dst-skipped')).toHaveCount(1);
+    await expect(grid.locator('rect.orc01-dst-skipped.orc01-heat-0')).toHaveCount(1);
+    await expect(grid.getByText('DST skips', { exact: true })).toBeVisible();
+    await clean(page, 'cadence');
+  });
+
+  test('ORC-02 timeline rows select a run for the Jinja table', async ({ page }) => {
+    await page.goto('/tools/airflow-logical-date-explainer/', { waitUntil: 'networkidle' });
+    await trySample(page);
+    const timeline = page.getByRole('group', { name: /Timeline of \d+ DAG runs/ });
+    const rows = timeline.locator('g[role="button"]');
+    await expect(rows.first()).toHaveAttribute('aria-pressed', 'true');
+    await expect(timeline.locator('g[role="button"][tabindex="0"]')).toHaveCount(1);
+    const table = page.getByRole('region', { name: 'DAG run table' });
+
+    await rows.nth(1).click();
+    await expect(rows.nth(1)).toHaveAttribute('aria-pressed', 'true');
+    await expect(table.getByRole('button', { name: 'Run 2' })).toHaveAttribute('aria-pressed', 'true');
+    const ds2 = await page.locator('.orc02-templates').innerText();
+
+    // Keyboard: Home, then Enter keeps run 1; ArrowDown moves on.
+    await rows.nth(1).focus();
+    await page.keyboard.press('Home');
+    await expect(rows.first()).toBeFocused();
+    await expect(table.getByRole('button', { name: 'Run 1' })).toHaveAttribute('aria-pressed', 'true');
+    expect(await page.locator('.orc02-templates').innerText()).not.toBe(ds2);
+    await page.keyboard.press('ArrowDown');
+    await expect(rows.nth(1)).toBeFocused();
+    await expect.poll(() => page.locator('.orc02-templates').innerText()).toBe(ds2);
+
+    // Selecting in the table moves the timeline's selection too.
+    await table.getByRole('button', { name: 'Run 1' }).click();
+    await expect(rows.first()).toHaveAttribute('aria-pressed', 'true');
+    expect(await cspViolations(page)).toEqual([]);
+  });
+
+  test('OBS-03 draws burn-down curves and a nines bar with the target marked', async ({ page }) => {
+    await page.goto('/tools/slo-error-budget-calculator/', { waitUntil: 'networkidle' });
+    await trySample(page);
+    const charts = field(page, 'budgetCharts');
+    await expect(charts.getByRole('img', { name: /Error budget left over 30 days/ })).toBeVisible();
+    await expect(charts.locator('.dok-viz-line')).toHaveCount(4);
+    await expect(field(page, 'exhaustion-days')).toContainText('14.4× empties it in 2.08 days');
+    const nines = charts.getByRole('img', { name: 'Allowed downtime per 30 days at common SLO targets' });
+    await nines.focus();
+    await page.keyboard.press('ArrowRight');
+    await expect(charts.locator('.obs03-nines .dok-viz-readout')).toHaveText('99%: 432 minutes per 30 days');
+    await expect(charts.locator('.obs03-nines .dok-viz-legend')).toContainText('Your target');
+
+    // A burn rate of your own adds a fifth curve.
+    await page.getByLabel('Current burn rate (optional)').fill('3');
+    await page.getByRole('button', { name: 'Calculate budget' }).click();
+    await expect(charts.locator('.dok-viz-line')).toHaveCount(5);
+    await expect(field(page, 'exhaustion-days')).toContainText('Your rate 3× empties it in 10 days');
+    await clean(page, 'budgetCharts');
+  });
+
+  test('IDN-01 draws the token parts and its lifetime; a part jumps to its section', async ({ page }) => {
+    await page.goto('/tools/jwt-inspector/', { waitUntil: 'networkidle' });
+    await trySample(page);
+    const segments = field(page, 'segments');
+    await expect(segments.locator('rect[data-segment]')).toHaveCount(3);
+    await segments.locator('rect[data-segment="payload"]').click();
+    await expect(page.locator('#idn01-claims')).toBeFocused();
+    await segments.getByRole('img').focus();
+    await page.keyboard.press('ArrowRight');
+    await expect(segments.locator('.dok-viz-readout')).toHaveText(/^Header: \d+ characters/);
+    await page.keyboard.press('Enter');
+    await expect(page.locator('#idn01-header')).toBeFocused();
+
+    // The sample expires in 2030, so it is valid now.
+    const life = field(page, 'lifetime');
+    await expect(life).toHaveAttribute('data-state', 'valid');
+    await expect(field(page, 'lifetimeState')).toContainText('of the lifetime has passed');
+
+    // An expired token, built here: header {"alg":"none"}, claims iat 1000 and exp 2000.
+    const b64 = (o: object) => Buffer.from(JSON.stringify(o)).toString('base64url');
+    await page.getByLabel('JWT / JWS token (3-part dot-separated)').fill(`${b64({ alg: 'none' })}.${b64({ iat: 1000, exp: 2000 })}.`);
+    await page.getByRole('button', { name: 'Decode locally' }).click();
+    await expect(life).toHaveAttribute('data-state', 'expired');
+    await expect(life.locator('.dok-viz-negative')).toHaveCount(1);
+    await expect(segments.locator('rect[data-segment]')).toHaveCount(2);
+
+    // No exp: no lifetime strip.
+    await page.getByLabel('JWT / JWS token (3-part dot-separated)').fill(`${b64({ alg: 'none' })}.${b64({ iat: 1000 })}.`);
+    await page.getByRole('button', { name: 'Decode locally' }).click();
+    await expect(field(page, 'claims')).toContainText('"iat": 1000');
+    await expect(life).toHaveCount(0);
+
+    // The token never reaches the URL or storage.
+    expect(page.url()).not.toContain('#');
+    expect(await page.evaluate(() => Object.values(localStorage).join('') + Object.values(sessionStorage).join(''))).not.toContain(b64({ iat: 1000 }));
+    await clean(page, 'segments');
+  });
+
+  test('SNF-01 ranks warehouses by active and idle credits', async ({ page }) => {
+    await page.goto('/tools/snowflake-warehouse-idle-credits/', { waitUntil: 'networkidle' });
+    await trySample(page);
+    const chart = field(page, 'warehouseCredits');
+    await expect(chart.getByRole('img', { name: /Active and idle credits, top \d+ warehouses by total/ })).toBeVisible();
+    await expect(chart.locator('.dok-viz-legend')).toContainText('Idle (no query)');
+    await expect(field(page, 'biggestIdle')).toContainText('Most idle:');
+    await expect(field(page, 'biggestIdle')).not.toContainText('$');
+    await page.getByLabel('Your price per credit').fill('3');
+    await expect(field(page, 'biggestIdle')).toContainText('($');
+    await chart.getByRole('img').focus();
+    await page.keyboard.press('ArrowRight');
+    await expect(chart.locator('.dok-viz-readout')).toHaveText(/: [\d.,]+ credits$/);
+    expect(await cspViolations(page)).toEqual([]);
+  });
+});
+
+test('#163 SNF-01 charts fill their frames, and value ticks never overlap at 320 px', async ({ page }) => {
+  const fits = (selector: string) =>
+    page.locator(selector).evaluate((f) => {
+      const css = getComputedStyle(f);
+      const content = f.clientWidth - parseFloat(css.paddingLeft) - parseFloat(css.paddingRight);
+      return Math.abs(Number(f.querySelector('svg')!.getAttribute('width')) - Math.floor(content)) <= 1;
+    });
+  for (const width of [1280, 320]) {
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto('/tools/snowflake-warehouse-idle-credits/', { waitUntil: 'networkidle' });
+    await trySample(page);
+    await expect(field(page, 'warehouseCredits').getByRole('img')).toBeVisible();
+    expect(await fits('.snf-chart-frame'), `trend at ${width}px`).toBe(true);
+    expect(await fits('[data-field="warehouseCredits"] figure'), `warehouse chart at ${width}px`).toBe(true);
+    const boxes = await field(page, 'warehouseCredits').locator('.dok-viz-tick').evaluateAll((ts) =>
+      ts.map((t) => t.getBoundingClientRect()).map((r) => [r.left, r.right] as const),
+    );
+    expect(boxes.length, `value ticks at ${width}px`).toBeGreaterThanOrEqual(2);
+    for (let i = 1; i < boxes.length; i++) expect(boxes[i]![0], `ticks ${i - 1} and ${i} overlap at ${width}px`).toBeGreaterThan(boxes[i - 1]![1]);
+  }
+});
+
+for (const colorScheme of ['light', 'dark'] as const) {
+  test(`#140 visuals reflow at 320 px (${colorScheme})`, async ({ page }, info) => {
+    await page.emulateMedia({ colorScheme });
+    await page.setViewportSize({ width: 320, height: 900 });
+    const pages: [string, string][] = [
+      ['/tools/scheduler-cron-lab/', 'cadence'],
+      ['/tools/slo-error-budget-calculator/', 'budgetCharts'],
+      ['/tools/jwt-inspector/', 'segments'],
+      ['/tools/snowflake-warehouse-idle-credits/', 'warehouseCredits'],
+    ];
+    for (const [path, visual] of pages) {
+      await page.goto(path, { waitUntil: 'networkidle' });
+      await trySample(page);
+      await expect(field(page, visual)).toBeVisible();
+      await noOverflow(page, `${path} ${visual}`);
+      await field(page, visual).screenshot({ path: info.outputPath(`${visual}-${colorScheme}.png`) });
+    }
+    await page.goto('/tools/airflow-logical-date-explainer/', { waitUntil: 'networkidle' });
+    await trySample(page);
+    await expect(page.locator('.orc02-timeline')).toBeVisible();
+    await noOverflow(page, 'ORC-02 timeline');
+  });
+}

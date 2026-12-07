@@ -1,0 +1,26 @@
+## How to use
+
+1. Run `dbt build` (or `run`, `test`, `seed`, `snapshot`). dbt writes `manifest.json` and `run_results.json` to `target/`.
+2. Drop both files on the page, or choose them. Each file is routed by its `dbt_schema_version`, so the order doesn't matter. `run_results.json` is optional.
+3. Read the report top-down: failures and warnings, timing and the critical path, test and documentation coverage, then lineage. Select any resource name to see what it reads from and what reads from it.
+4. Lineage opens as a **Graph** on a wide screen: upstream to the left, downstream to the right. Borders show each resource's run status: red for an error or failure, amber for a warning, grey for a skip, green for success. Select a node, or focus the graph and press Enter on one, to center the lineage on it. Tick **Highlight the critical path** to trace it, and click **Download SVG** to save the picture. **Tree** lists every resource.
+
+## Worked example
+
+- **Input:** the sample, a synthetic `dbt build` of an invented shop project.
+- **Result:** `int_customer_lifetime` errored (division by zero), so `dim_customers` and its two tests were skipped. An `accepted_values` test on `stg_shop__orders.status` failed with 3 rows, and a warn-severity `unique` test returned 2. `fct_orders` took 4 min 09 s, and the critical path runs from `stg_shop__orders` to `rpt_weekly_sales`. Four of ten models have no tests.
+
+## Gotchas
+
+- **Ephemeral models** have no run result, so they show no time, but they still sit on the critical path.
+- **The graph draws the 60 nearest resources.** A bigger lineage says how many are left out; the Tree lists them all. A cycle draws as an edge that loops back below the nodes.
+- **Coverage** counts only the root project's models, not installed packages.
+- **catalog.json** also opens with `metadata` and `nodes`; the home page may offer this tool for it, and the tool names the file as a catalog.
+
+## FAQ
+
+**Does this tool upload my artifacts?**
+No. Both files are read and analyzed in this tab. Artifacts hold compiled SQL and paths, so share links never include them.
+
+**Which dbt versions work?**
+Manifest v12 and run_results v6, written by dbt 1.8 to 2.0. Older artifacts back to dbt 1.3 are read with a warning.

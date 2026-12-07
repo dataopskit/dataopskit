@@ -1,0 +1,80 @@
+{
+  "output": {
+    "rows": 5,
+    "columns": {
+      "id": {
+        "missing": 0,
+        "empty": 0,
+        "distinct": 5,
+        "top": [
+          [
+            "001",
+            1
+          ],
+          [
+            "002",
+            1
+          ],
+          [
+            "003",
+            1
+          ]
+        ],
+        "min": "001",
+        "max": "005",
+        "mean": null,
+        "median": null,
+        "stddev": null
+      },
+      "étiquette": {
+        "missing": 1,
+        "empty": 1,
+        "distinct": 4,
+        "top": [
+          [
+            "a\n\"b\"",
+            1
+          ],
+          [
+            "",
+            1
+          ],
+          [
+            "NULL",
+            1
+          ]
+        ],
+        "min": "",
+        "max": "a\n\"b\"",
+        "mean": null,
+        "median": null,
+        "stddev": null
+      },
+      "select": {
+        "missing": 0,
+        "empty": 0,
+        "distinct": 3,
+        "top": [
+          [
+            "2",
+            3
+          ],
+          [
+            "4",
+            1
+          ],
+          [
+            "0",
+            1
+          ]
+        ],
+        "min": "0",
+        "max": "4",
+        "mean": "2",
+        "median": "2",
+        "stddev": "1.414214"
+      }
+    }
+  },
+  "diagnostics": []
+}

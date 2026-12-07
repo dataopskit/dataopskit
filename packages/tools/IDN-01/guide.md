@@ -1,0 +1,39 @@
+## How to use
+
+1. Paste a 3-part JWS/JWT token (`header.payload.signature`) into the input box, or click **Try a sample** to load a synthetic token. A leading `Bearer ` or `Authorization: Bearer ` copied from a request header is removed for you, and the result notes it.
+2. Click **Decode locally** (or press `Cmd/Ctrl + Enter`) to inspect the decoded JSON header, claims, and timestamp fields (`exp`, `nbf`, `iat`).
+3. Review the timestamp observations (`Expiry timestamp is in the past` or `in the future`) against your local browser clock.
+4. Click **Clear** when finished to remove the token and decoded claims from the page.
+
+**Strips.** One strip shows the header, payload and signature by length: select a part to jump to it. When the token has `exp` and `iat` or `nbf`, a second strip shows where now falls in its lifetime: elapsed, remaining, or red past expiry. Only lengths and times are drawn; the token stays in the text box.
+
+## Worked examples
+
+### 1. Checking an unexpired service token
+- **Header:** `{"alg": "HS256", "typ": "JWT"}`
+- **Claims:** `{"sub": "synthetic-user-001", "iss": "https://example.invalid", "exp": 1893456000}`
+- **Result:** Displays `Expiry: 2030-01-01T00:00:00.000Z` (`Expiry timestamp is in the future`) alongside the **Signature NOT verified** warning.
+
+### 2. Spotting an expired or not-yet-valid token
+- When `exp` is in the past (or equal to the current timestamp), the inspector reports `Expiry timestamp is in the past`.
+- When `nbf` (not-before) is in the future, it reports `Not-before timestamp is in the future`, which often explains sudden `401` errors caused by clock skew between identity providers and workers.
+
+### 3. Detecting an encrypted JWE token
+- A 5-part dot-separated token (`header.encrypted_key.iv.ciphertext.tag`) is an encrypted **JWE**, not a signed JWS. The inspector rejects it explicitly with `JWE_NOT_SUPPORTED` instead of showing garbled output.
+
+## Common gotchas
+
+- **Decoding is not verification:** Anyone can forge a syntactically valid JWT with `alg: "none"` or an arbitrary future `exp` timestamp. Never treat decoded claims as authenticated or authorized without verifying the cryptographic signature, `iss`, `aud`, and `exp` on a trusted backend or identity provider.
+- **Invalid `NumericDate` types:** RFC 7519 defines `exp`, `nbf`, and `iat` as numbers of seconds since the Unix epoch (not millisecond timestamps or ISO date strings). String dates produce an `INVALID_NUMERIC_DATE` warning.
+- **Employer security policy:** Even though the inspector runs 100% locally and never stores or transmits tokens, prefer synthetic or redacted tokens and follow your organization's secret-handling policy.
+
+## FAQ
+
+**Does the JWT Inspector ever upload my JWT or put it in a shared link?**
+No. It runs entirely in your browser with `shareInput: "never"`. Tokens are never sent over the network, never placed in the URL `#hash`, and never written to browser storage.
+
+**Why does the JWT Inspector refuse to verify signatures?**
+Safe signature verification requires trusted JWKS/key handling, algorithm allowlists, and a dedicated security review. The inspector stays strictly decode-only so it never gives false confidence.
+
+**What happens if I paste a token with invalid UTF-8 or non-object JSON?**
+The inspector uses strict base64url validation and fatal UTF-8 decoding, returning a structured error (`INVALID_BASE64URL`, `INVALID_UTF8`, `INVALID_JSON`, or `NON_OBJECT_SEGMENT`) without rendering unsafe markup.

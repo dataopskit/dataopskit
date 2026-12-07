@@ -1,0 +1,134 @@
+import { expect, test } from '@playwright/test';
+import { classifyRequests, type RecordedRequest } from '../../packages/core/src/netcheck.ts';
+import { startOfflineCopy } from './harness/offline.ts';
+
+interface OfflineManifest {
+  assets: Array<{ url: string }>;
+}
+
+const SYNTHETIC_SENTINEL_JWT =
+  'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiJzZW50aW5lbC11c2VyLTk4NzY1IiwiZXhwIjoxODkzNDU2MDAwfQ.synthetic_sentinel_sig_98765';
+
+test.describe('IDN-01 JWT Inspector — privacy, headers, and offline checks', () => {
+  test('only exact allowlisted same-origin assets load and token never leaves or persists', { tag: '@smoke' }, async ({
+    browser,
+    request,
+    baseURL,
+  }) => {
+    const origin = new URL(baseURL!).origin;
+    const manifestRes = await request.get('/offline-manifest.json');
+    expect(manifestRes.status()).toBe(200);
+    const manifest = (await manifestRes.json()) as OfflineManifest;
+    const allowedPaths = manifest.assets.map((a) => a.url);
+
+    const context = await browser.newContext();
+    const requests: RecordedRequest[] = [];
+    const consoleErrors: string[] = [];
+    let inputStarted = false;
+
+    context.on('request', (req) => {
+      requests.push({
+        url: req.url(),
+        method: req.method(),
+        type: req.resourceType(),
+        hasBody: Boolean(req.postDataBuffer()),
+        afterInput: inputStarted,
+      });
+    });
+
+    const page = await context.newPage();
+    page.on('console', (msg) => {
+      if (msg.type() === 'error') consoleErrors.push(msg.text());
+    });
+    page.on('pageerror', (err) => consoleErrors.push(err.message));
+
+    await page.addInitScript(() => {
+      document.addEventListener('securitypolicyviolation', (e) => {
+        (window as unknown as { __cspViolations?: string[] }).__cspViolations ??= [];
+        (window as unknown as { __cspViolations: string[] }).__cspViolations.push(
+          `${e.violatedDirective} ${e.blockedURI}`,
+        );
+      });
+    });
+
+    await page.goto('/tools/jwt-inspector/', { waitUntil: 'networkidle' });
+
+    // Page template, warning, and shareInput: "never" checks
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText('JWT Inspector');
+    await expect(page.getByText(/Decoded only — signature is NOT verified/i)).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Limits' })).toBeVisible();
+    await expect(page.getByText('Your input never leaves this page.')).toBeVisible();
+    await expect(page.getByLabel(/Include my input in link/i)).toHaveCount(0);
+    await expect(page.getByRole('link', { name: /Open IPv4 CIDR Calculator/i })).toBeVisible();
+
+    inputStarted = true;
+
+    const textarea = page.getByLabel(/JWT \/ JWS token/i);
+    const decodeBtn = page.getByRole('button', { name: 'Decode locally' });
+
+    // 1. Sample run
+    await page.getByRole('button', { name: 'Try a sample' }).click();
+    await expect(page.locator('[data-field="claims"]')).toContainText('synthetic-user-001');
+    await expect(page.locator('[data-field="signatureVerified"]')).toContainText('NOT VERIFIED');
+
+    // 2. Sentinel synthetic JWT
+    await textarea.fill(SYNTHETIC_SENTINEL_JWT);
+    await decodeBtn.click();
+    await expect(page.locator('[data-field="claims"]')).toContainText('sentinel-user-98765');
+    await expect(page.locator('[data-field="expiry"]')).toHaveText('2030-01-01T00:00:00.000Z');
+
+    // 3. 5-part JWE rejected cleanly
+    await textarea.fill('eyJhbGciOiJSU0EtT0FFUCJ9.k.i.c.t');
+    await decodeBtn.click();
+    await expect(page.getByRole('alert')).toContainText('JWE_NOT_SUPPORTED');
+
+    // Verify token never touched URL hash or browser storage
+    const storageCheck = await page.evaluate(() => ({
+      hash: window.location.hash,
+      local: JSON.stringify(window.localStorage),
+      session: JSON.stringify(window.sessionStorage),
+      cspViolations: (window as unknown as { __cspViolations?: string[] }).__cspViolations ?? [],
+    }));
+
+    expect(storageCheck.hash).toBe('');
+    expect(storageCheck.local).not.toContain('sentinel-user-98765');
+    expect(storageCheck.session).not.toContain('sentinel-user-98765');
+    expect(storageCheck.cspViolations).toEqual([]);
+    expect(consoleErrors).toEqual([]);
+
+    const audit = classifyRequests({
+      origin,
+      requests,
+      allowedPaths,
+      allowedLazyAssetPaths: [],
+      disallowQueryStrings: true,
+      inputTokens: ['sentinel-user-98765', 'synthetic_sentinel_sig_98765'],
+    });
+    expect(audit.passed, JSON.stringify(audit, null, 2)).toBe(true);
+
+    await context.close();
+  });
+
+  test('works offline in a fresh profile after Make available offline on homepage', async ({
+    browser,
+  }) => {
+    const context = await browser.newContext();
+    const page = await context.newPage();
+
+    await page.goto('/', { waitUntil: 'networkidle' });
+    await startOfflineCopy(page);
+    await expect(page.locator('.offline-badge[data-state="ready"]')).toHaveText('Ready', {
+      timeout: 20_000,
+    });
+
+    await context.setOffline(true);
+    await page.goto('/tools/jwt-inspector/', { waitUntil: 'domcontentloaded' });
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText('JWT Inspector');
+
+    await page.getByLabel(/JWT \/ JWS token/i).fill(SYNTHETIC_SENTINEL_JWT);
+    await page.getByRole('button', { name: 'Decode locally' }).click();
+    await expect(page.locator('[data-field="claims"]')).toContainText('sentinel-user-98765');
+
+    await context.close();
+  });
+});

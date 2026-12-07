@@ -1,0 +1,186 @@
+import { autocompletion, closeBrackets, closeBracketsKeymap } from '@codemirror/autocomplete';
+import { defaultKeymap, history, historyKeymap } from '@codemirror/commands';
+import { sql, SQLDialect } from '@codemirror/lang-sql';
+import { bracketMatching, syntaxTree } from '@codemirror/language';
+import { Annotation, Compartment, EditorState, Transaction } from '@codemirror/state';
+import { EditorView, keymap, ViewPlugin } from '@codemirror/view';
+import { highlightTree, tagHighlighter, tags } from '@lezer/highlight';
+import type { Column } from '@dataopskit/tool-dat-03/logic';
+import { quoteIdent } from '@dataopskit/tool-dat-03/types';
+import { duckdbKeywords } from './keywords.ts';
+import { MAX_SQL_CHARS } from './logic.ts';
+
+const dialect = SQLDialect.define({
+  keywords: duckdbKeywords,
+  caseInsensitiveIdentifiers: true,
+  doubleDollarQuotedStrings: true,
+  operatorChars: '*+-%<>!=&|~^/:',
+});
+
+const highlights = {
+  'dok-sql-keyword': 'var(--info-ink)',
+  'dok-sql-string': 'var(--accent)',
+  'dok-sql-literal': 'var(--warn-ink)',
+  'dok-sql-comment': 'var(--muted)',
+};
+
+const highlighter = tagHighlighter([
+  { tag: tags.keyword, class: 'dok-sql-keyword' },
+  { tag: [tags.string, tags.special(tags.string)], class: 'dok-sql-string' },
+  { tag: [tags.number, tags.bool, tags.null], class: 'dok-sql-literal' },
+  { tag: tags.comment, class: 'dok-sql-comment' },
+]);
+
+// Native editing can copy a token span's computed colors into a style attribute.
+// Paint parsed token ranges through the CSS Custom Highlight API instead.
+const syntaxColors = ViewPlugin.fromClass(class {
+  constructor(view: EditorView) {
+    this.refresh(view);
+  }
+
+  update({ view }: { view: EditorView }) {
+    this.refresh(view);
+  }
+
+  refresh(view: EditorView) {
+    if (typeof Highlight === 'undefined' || !CSS.highlights) return;
+    view.requestMeasure({
+      key: this,
+      read(view) {
+        const colors = new Map<string, Highlight>();
+        for (const { from, to } of view.visibleRanges) {
+          highlightTree(syntaxTree(view.state), highlighter, (start, end, names) => {
+            const first = view.domAtPos(start);
+            const last = view.domAtPos(end);
+            const range = view.dom.ownerDocument.createRange();
+            range.setStart(first.node, first.offset);
+            range.setEnd(last.node, last.offset);
+            for (const name of names.split(' ')) {
+              const group = colors.get(name) ?? new Highlight();
+              group.add(range);
+              colors.set(name, group);
+            }
+          }, from, to);
+        }
+        return colors;
+      },
+      write(colors) {
+        for (const name of Object.keys(highlights)) {
+          const group = colors.get(name);
+          if (group) CSS.highlights.set(name, group);
+          else CSS.highlights.delete(name);
+        }
+      },
+    });
+  }
+
+  destroy() {
+    for (const name of Object.keys(highlights)) CSS.highlights?.delete(name);
+  }
+});
+
+const theme = EditorView.theme({
+  '&': {
+    backgroundColor: 'var(--surface)',
+    color: 'var(--ink)',
+    border: '1px solid var(--line)',
+    borderRadius: 'var(--radius)',
+    // 16px on phones and touch screens (global.css), so iOS Safari does not zoom on focus (#180).
+    fontSize: 'var(--editor-font-size, 13px)',
+  },
+  '&.cm-focused': { outline: '2px solid var(--focus)', outlineOffset: '2px' },
+  '.cm-scroller': { overflow: 'auto', minHeight: '8rem', maxHeight: '28rem', lineHeight: '1.5' },
+  '.cm-content': { caretColor: 'var(--ink)', padding: '8px' },
+  '.cm-tooltip': { color: 'var(--ink)', backgroundColor: 'var(--surface)', borderColor: 'var(--line)' },
+  '.cm-tooltip-autocomplete > ul > li[aria-selected]': { color: 'var(--info-ink)', backgroundColor: 'var(--info-bg)' },
+  '.cm-matchingBracket': { backgroundColor: 'var(--info-bg)', outline: '1px solid var(--focus)' },
+  ...Object.fromEntries(Object.entries(highlights).map(([name, color]) => [`::highlight(${name})`, { color }])),
+});
+
+const parentUpdate = Annotation.define<boolean>();
+
+function language(columns: readonly Column[] | undefined) {
+  return sql({
+    dialect,
+    upperCaseKeywords: true,
+    schema: columns && {
+      input: {
+        self: { label: 'input', apply: '"input"', type: 'type' },
+        children: columns.map(({ name }) => ({
+          label: name.replaceAll('"', '""'),
+          apply: quoteIdent(name),
+          type: 'property',
+        })),
+      },
+    },
+    defaultTable: columns ? 'input' : undefined,
+  });
+}
+
+export function mountSqlEditor(
+  host: HTMLDivElement,
+  value: string,
+  columns: readonly Column[] | undefined,
+  change: (value: string) => void,
+  run: (sql: string) => void,
+) {
+  // style-mod adopts CodeMirror's stylesheets in a shadow root. Mounting in the
+  // document would insert an inline style element and violate style-src 'self'.
+  const root = host.shadowRoot ?? host.attachShadow({ mode: 'open' });
+  const schema = new Compartment();
+  const runQuery = (view: EditorView) => {
+    run(view.state.doc.toString());
+    return true;
+  };
+  const view = new EditorView({
+    root,
+    parent: root,
+    doc: value,
+    extensions: [
+      schema.of(language(columns)),
+      theme,
+      syntaxColors,
+      bracketMatching(),
+      closeBrackets(),
+      history(),
+      autocompletion(),
+      EditorView.lineWrapping,
+      EditorState.tabSize.of(2),
+      EditorView.contentAttributes.of({ 'aria-label': 'SQL query', spellcheck: 'false' }),
+      keymap.of([
+        { key: 'Ctrl-Enter', run: runQuery },
+        { key: 'Cmd-Enter', run: runQuery },
+        ...closeBracketsKeymap,
+        ...defaultKeymap,
+        ...historyKeymap,
+      ]),
+      EditorState.changeFilter.of((transaction) => transaction.newDoc.length <= MAX_SQL_CHARS),
+      EditorView.updateListener.of((update) => {
+        if (update.docChanged && !update.transactions.some((tr) => tr.annotation(parentUpdate))) {
+          change(update.state.doc.toString());
+        }
+      }),
+    ],
+  });
+
+  return {
+    update(nextValue: string, nextColumns: readonly Column[] | undefined) {
+      if (columns !== nextColumns) {
+        columns = nextColumns;
+        view.dispatch({ effects: schema.reconfigure(language(columns)) });
+      }
+      if (nextValue !== value) {
+        value = nextValue;
+        const doc = view.state.toText(value);
+        if (!doc.eq(view.state.doc)) {
+          view.dispatch({
+            changes: { from: 0, to: view.state.doc.length, insert: doc },
+            annotations: [parentUpdate.of(true), Transaction.addToHistory.of(false)],
+          });
+        }
+      }
+    },
+    focus() { view.focus(); },
+    destroy() { view.destroy(); },
+  };
+}

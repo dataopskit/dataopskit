@@ -1,0 +1,429 @@
+import { useEffect, useId, useRef, useState, type FormEvent, type KeyboardEvent } from 'react';
+import { ProportionStrip } from '@dataopskit/charts';
+import {
+  decodeToolHash,
+  watchSharedLinks,
+  encodeToolHash,
+  executeTool,
+  sendHandoff,
+  sessionStore,
+  type ToolResult,
+} from '@dataopskit/core';
+import { net01Tool } from './tool.ts';
+
+/** The subnet planner takes the network as its block to split (#128). */
+const SUBNET_PLANNER = { id: 'NET-03', slug: 'cidr-overlap-subnet-planner' };
+import { bitmaskView, type BitmaskView, type CidrOutput } from './logic.ts';
+
+/**
+ * The 32 address bits, network bits filled (#139). One tab stop: arrow keys, Home and End move
+ * between bits, and Enter, Space or a click ends the prefix at that bit.
+ */
+function BitStrip({ view, onPick }: { view: BitmaskView; onPick: (prefix: number) => void }) {
+  const headingId = useId();
+  const refs = useRef<(HTMLButtonElement | null)[]>([]);
+  const [focus, setFocus] = useState(Math.max(0, view.prefix - 1));
+  useEffect(() => setFocus(Math.max(0, view.prefix - 1)), [view.prefix]);
+
+  function onKeyDown(e: KeyboardEvent<HTMLButtonElement>, i: number) {
+    const next =
+      e.key === 'ArrowRight' || e.key === 'ArrowDown'
+        ? Math.min(31, i + 1)
+        : e.key === 'ArrowLeft' || e.key === 'ArrowUp'
+          ? Math.max(0, i - 1)
+          : e.key === 'Home'
+            ? 0
+            : e.key === 'End'
+              ? 31
+              : null;
+    if (next === null) return;
+    e.preventDefault();
+    setFocus(next);
+    refs.current[next]?.focus();
+  }
+
+  return (
+    <div className="net01-bitmask" data-field="bitmask">
+      <h3 className="net01-heading" id={headingId}>
+        Address bits
+      </h3>
+      <p className="field-hint">
+        The first {view.prefix} {view.prefix === 1 ? 'bit is' : 'bits are'} the network. Select a bit to end the prefix there.
+      </p>
+      <div className="net01-bits" role="group" aria-labelledby={headingId}>
+        {view.octets.map((o) => (
+          <div key={o.index} className="net01-octet">
+            <div className="net01-octet-bits">
+              {o.bits.map((b) => (
+                <button
+                  key={b.index}
+                  ref={(el) => {
+                    refs.current[b.index] = el;
+                  }}
+                  type="button"
+                  className={`net01-bit mono${b.network ? ' is-network' : ''}${b.index === view.prefix - 1 ? ' is-edge' : ''}`}
+                  tabIndex={b.index === focus ? 0 : -1}
+                  aria-label={`Bit ${b.index + 1}: ${b.value}, ${b.network ? 'network' : 'host'}. Set prefix to /${b.index + 1}`}
+                  aria-current={b.index + 1 === view.prefix ? 'true' : undefined}
+                  data-bit={b.index + 1}
+                  onFocus={() => setFocus(b.index)}
+                  onKeyDown={(e) => onKeyDown(e, b.index)}
+                  onClick={() => onPick(b.index + 1)}
+                >
+                  {b.value}
+                </button>
+              ))}
+            </div>
+            <span className="net01-octet-value mono" aria-hidden="true">
+              {o.value}
+            </span>
+          </div>
+        ))}
+      </div>
+      <ProportionStrip
+        title={`How the /${view.prefix} block divides`}
+        desc={view.parts.map((p) => `${p.label}: ${p.count.toLocaleString('en-US')} (${p.first} to ${p.last})`).join('. ')}
+        className="net01-parts"
+        height={14}
+        segments={view.parts.map((p) => ({ key: p.kind, label: p.label, value: p.count }))}
+      />
+    </div>
+  );
+}
+
+export function Net01ToolUi() {
+  const inputId = useId();
+  const binaryId = useId();
+  const shareInputId = useId();
+
+  const [cidr, setCidr] = useState<string>(net01Tool.sample.input.cidr);
+  const [includeBinary, setIncludeBinary] = useState<boolean>(
+    net01Tool.sample.options.includeBinary ?? false,
+  );
+  const [includeInputInLink, setIncludeInputInLink] = useState<boolean>(false);
+  const [result, setResult] = useState<ToolResult<CidrOutput> | null>(null);
+  const [copyMessage, setCopyMessage] = useState<string>('');
+  /** What opening a #state= link did: filled the form (info), or could not be read (error). */
+  const [linkNotice, setLinkNotice] = useState<{ kind: 'info' | 'error'; text: string } | null>(null);
+
+  async function runCalculation(nextCidr: string, nextBinary: boolean) {
+    setCopyMessage('');
+    setLinkNotice(null);
+    const res = await executeTool(
+      net01Tool,
+      { cidr: nextCidr },
+      { includeBinary: nextBinary },
+    );
+    setResult(res);
+  }
+
+  /** Fills the form from a #state= link and returns true, or returns false when there is none. Never runs. */
+  function restoreLink(hash: string): boolean {
+    const decoded = decodeToolHash(net01Tool, hash);
+    if (!decoded.ok) {
+      setLinkNotice({ kind: 'error', text: `${decoded.message} Nothing was run. Enter a CIDR block or click Try a sample.` });
+      return true;
+    }
+    if (decoded.input || decoded.options) {
+      setIncludeBinary((current) => decoded.options?.includeBinary ?? current);
+      if (decoded.input) setCidr(decoded.input.cidr);
+      setLinkNotice({ kind: 'info', text: 'Loaded from a shared link. Select Calculate locally to run it.' });
+      return true;
+    }
+    return false;
+  }
+
+  useEffect(() => {
+    // A shared #state= link fills the form but never runs on its own (D-012, #146), and a link
+    // that can't be read says so instead of quietly showing the sample.
+    if (!restoreLink(window.location.hash)) void runCalculation(net01Tool.sample.input.cidr, false);
+    // Another link pasted into this tab changes only the fragment, so the page doesn't reload (#172).
+    return watchSharedLinks((hash) => {
+      setResult(null);
+      setCopyMessage('');
+      restoreLink(hash);
+    });
+    // Run once on mount: restore the link's state, or show the sample's output.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  function handleSubmit(e: FormEvent) {
+    e.preventDefault();
+    void runCalculation(cidr, includeBinary);
+  }
+
+  function handleTrySample() {
+    const sampleCidr = net01Tool.sample.input.cidr;
+    const sampleBinary = net01Tool.sample.options.includeBinary ?? false;
+    setCidr(sampleCidr);
+    setIncludeBinary(sampleBinary);
+    void runCalculation(sampleCidr, sampleBinary);
+  }
+
+  function handleClear() {
+    setCidr('');
+    setResult(null);
+    setCopyMessage('');
+    setLinkNotice(null);
+  }
+
+  async function handleCopyJson() {
+    if (!result || !result.ok) return;
+    try {
+      await navigator.clipboard.writeText(JSON.stringify(result.output, null, 2));
+      setCopyMessage('Copied JSON result to clipboard.');
+    } catch {
+      setCopyMessage('Clipboard unavailable. Select and copy the JSON output manually.');
+    }
+  }
+
+  async function handleCopyLink() {
+    const encoded = encodeToolHash(
+      net01Tool,
+      {
+        options: { includeBinary },
+        input: includeInputInLink ? { cidr } : undefined,
+      },
+      { includeInput: includeInputInLink },
+    );
+    if (!encoded.ok) {
+      setCopyMessage(encoded.message);
+      return;
+    }
+    const shareUrl = `${window.location.origin}${window.location.pathname}${encoded.hash}`;
+    try {
+      await navigator.clipboard.writeText(shareUrl);
+      setCopyMessage(
+        encoded.includesInput
+          ? 'Copied link (includes your CIDR input in #hash — never sent to a server).'
+          : 'Copied link (options only — your input is excluded).',
+      );
+    } catch {
+      setCopyMessage('Clipboard unavailable. Share URL: ' + shareUrl);
+    }
+  }
+
+  /** A bit in the strip was chosen: keep the address as typed, end the prefix at that bit. */
+  function pickPrefix(output: CidrOutput, prefix: number) {
+    const next = `${output.inputAddress}/${prefix}`;
+    setCidr(next);
+    void runCalculation(next, includeBinary);
+  }
+
+  function sendNetwork(output: CidrOutput) {
+    const block = output.network; // Already in CIDR form, such as 10.42.5.0/24.
+    const sent = sendHandoff(sessionStore(), net01Tool.id, SUBNET_PLANNER, {
+      // Split into four by default: two more prefix bits, capped at /32.
+      input: { block, list: '', hosts: '' },
+      options: { mode: 'split', splitBy: 'prefix', prefix: Math.min(output.prefixLength + 2, 32) },
+      what: `${block} from ${net01Tool.name}`,
+    });
+    if (sent.ok) location.assign(sent.href);
+    else setCopyMessage(sent.message);
+  }
+
+  return (
+    <div className="tool-workbench" data-tool-id="NET-01">
+      <form className="tool-panel" onSubmit={handleSubmit} noValidate>
+        <div className="field-group">
+          <label className="field-label" htmlFor={inputId}>
+            IPv4 address / prefix
+          </label>
+          <input
+            id={inputId}
+            name="cidr"
+            type="text"
+            className="text-input mono"
+            value={cidr}
+            onChange={(e) => setCidr(e.target.value)}
+            placeholder="10.42.5.17/24"
+            spellCheck={false}
+            autoComplete="off"
+            inputMode="url"
+          />
+          <p className="field-hint">
+            Enter IPv4/prefix from /0 to /32. Host bits are normalized to the network boundary.
+          </p>
+        </div>
+
+        <label className="checkbox-row" htmlFor={binaryId}>
+          <input
+            id={binaryId}
+            type="checkbox"
+            checked={includeBinary}
+            onChange={(e) => {
+              const next = e.target.checked;
+              setIncludeBinary(next);
+              if (cidr.trim()) {
+                void runCalculation(cidr, next);
+              }
+            }}
+          />
+          <span>Show 32-bit binary netmask</span>
+        </label>
+
+        <div className="button-row">
+          <button type="submit" className="btn btn-primary">
+            Calculate locally
+          </button>
+          <button type="button" className="btn" onClick={handleTrySample}>
+            Try a sample
+          </button>
+          <button type="button" className="btn" onClick={handleClear}>
+            Clear
+          </button>
+        </div>
+
+        <div className="share-box">
+          <div className="share-row">
+            <button type="button" className="btn btn-subtle" onClick={handleCopyLink}>
+              Copy share link
+            </button>
+            <label className="checkbox-row checkbox-small" htmlFor={shareInputId}>
+              <input
+                id={shareInputId}
+                type="checkbox"
+                checked={includeInputInLink}
+                onChange={(e) => setIncludeInputInLink(e.target.checked)}
+              />
+              <span>Include my input in link</span>
+            </label>
+          </div>
+          {includeInputInLink ? (
+            <p className="share-warning">
+              Warning: anyone with the link will see your input. Links can also appear in browser history and chat logs.
+            </p>
+          ) : (
+            <p className="field-hint">
+              Shared links store options in the URL #hash and exclude your input by default.
+            </p>
+          )}
+        </div>
+      </form>
+
+      <section className="tool-panel result-panel" aria-label="Calculation result">
+        <div className="result-header">
+          <h2 className="panel-title">Local result</h2>
+          <button
+            type="button"
+            className="btn btn-subtle"
+            onClick={handleCopyJson}
+            disabled={!result?.ok}
+          >
+            Copy JSON
+          </button>
+        </div>
+
+        {!result && linkNotice?.kind === 'error' && (
+          <div className="diagnostic-list" role="alert">
+            <div className="diagnostic diagnostic-error">
+              <strong className="mono">INVALID_HASH</strong>: {linkNotice.text}
+            </div>
+          </div>
+        )}
+
+        {!result && linkNotice?.kind !== 'error' && (
+          <p className="muted-copy" role="status" aria-live="polite">
+            {linkNotice?.text ?? 'Enter an IPv4 CIDR block or click Try a sample.'}
+          </p>
+        )}
+
+        {result && !result.ok && (
+          <div className="diagnostic-list" role="alert">
+            {result.diagnostics.map((d, idx) => (
+              <div key={`${d.code}-${idx}`} className="diagnostic diagnostic-error">
+                <strong className="mono">{d.code}</strong>: {d.message}
+              </div>
+            ))}
+          </div>
+        )}
+
+        {result && result.ok && (
+          <div className="result-content" role="status" aria-live="polite">
+            {result.diagnostics.length > 0 && (
+              <div className="diagnostic-list">
+                {result.diagnostics.map((d, idx) => (
+                  <div key={`${d.code}-${idx}`} className={`diagnostic diagnostic-${d.level}`}>
+                    <strong className="mono">{d.code}</strong>: {d.message}
+                  </div>
+                ))}
+              </div>
+            )}
+
+            <dl className="kv-grid">
+              <div className="kv-item">
+                <dt>Network</dt>
+                <dd className="mono" data-field="network">{result.output.network}</dd>
+                <dd className="kv-action">
+                  <button type="button" className="btn btn-subtle" onClick={() => sendNetwork(result.output)}>
+                    Split in Subnet Planner <span aria-hidden="true">→</span>
+                  </button>
+                </dd>
+              </div>
+              <div className="kv-item">
+                <dt>Netmask</dt>
+                <dd className="mono" data-field="netmask">{result.output.netmask}</dd>
+              </div>
+              <div className="kv-item">
+                <dt>Wildcard mask</dt>
+                <dd className="mono" data-field="wildcardMask">{result.output.wildcardMask}</dd>
+              </div>
+              <div className="kv-item">
+                <dt>Broadcast</dt>
+                <dd className="mono" data-field="broadcast">{result.output.broadcastNote}</dd>
+              </div>
+              <div className="kv-item">
+                <dt>First address</dt>
+                <dd className="mono" data-field="firstAddress">{result.output.firstAddress}</dd>
+              </div>
+              <div className="kv-item">
+                <dt>Last address</dt>
+                <dd className="mono" data-field="lastAddress">{result.output.lastAddress}</dd>
+              </div>
+              <div className="kv-item">
+                <dt>Total addresses</dt>
+                <dd className="mono" data-field="totalAddresses">
+                  {result.output.totalAddresses.toLocaleString('en-US')}
+                </dd>
+              </div>
+              <div className="kv-item">
+                <dt>Usable hosts</dt>
+                <dd className="mono" data-field="usableHosts">
+                  {result.output.usableHosts.toLocaleString('en-US')}
+                </dd>
+              </div>
+              <div className="kv-item kv-wide">
+                <dt>Usable host range</dt>
+                <dd className="mono" data-field="usableRange">{result.output.usableRange}</dd>
+              </div>
+              {result.output.binaryNetmask && (
+                <div className="kv-item kv-wide">
+                  <dt>Binary netmask</dt>
+                  <dd className="mono" data-field="binaryNetmask">{result.output.binaryNetmask}</dd>
+                </div>
+              )}
+            </dl>
+
+            {(() => {
+              const view = bitmaskView(result.output.inputAddress, result.output.prefixLength);
+              return view && <BitStrip view={view} onPick={(p) => pickPrefix(result.output, p)} />;
+            })()}
+
+            <p className="result-note">{result.output.note}</p>
+
+            <details className="raw-json">
+              <summary>Raw JSON output</summary>
+              <pre className="code-block mono">{JSON.stringify(result.output, null, 2)}</pre>
+            </details>
+          </div>
+        )}
+
+        <p className="toast-status" role="status" aria-live="polite">
+          {copyMessage}
+        </p>
+      </section>
+    </div>
+  );
+}
+
+export default Net01ToolUi;

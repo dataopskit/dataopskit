@@ -1,0 +1,18 @@
+---
+import { createElement } from 'react';
+import { renderToString } from 'react-dom/server';
+import { snf01Tool } from '@dataopskit/tool-snf-01';
+import { Snf01ToolUi } from '@dataopskit/tool-snf-01/ui';
+import { Content as GuideContent } from '../../../../../packages/tools/SNF-01/guide.md';
+import ToolLayout from '../../layouts/ToolLayout.astro';
+import '../../styles/charts.css';
+import '../../styles/snf-01.css';
+
+const initialHtml = renderToString(createElement(Snf01ToolUi));
+---
+<ToolLayout tool={snf01Tool}>
+  <div id="snf-01-root" slot="tool" set:html={initialHtml} />
+  <GuideContent slot="guide" />
+</ToolLayout>
+
+<script src="../../scripts/mount-snf-01.ts"></script>

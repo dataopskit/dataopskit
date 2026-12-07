@@ -1,0 +1,18 @@
+---
+import { createElement } from 'react';
+import { renderToString } from 'react-dom/server';
+import { orc02Tool } from '@dataopskit/tool-orc-02';
+import { Orc02ToolUi } from '@dataopskit/tool-orc-02/ui';
+import { Content as GuideContent } from '../../../../../packages/tools/ORC-02/guide.md';
+import ToolLayout from '../../layouts/ToolLayout.astro';
+import '../../styles/orc-02.css';
+
+// Build-time SSR of the synthetic sample (no user input); hydrated by an external script.
+const initialHtml = renderToString(createElement(Orc02ToolUi));
+---
+<ToolLayout tool={orc02Tool}>
+  <div id="orc-02-root" slot="tool" set:html={initialHtml} />
+  <GuideContent slot="guide" />
+</ToolLayout>
+
+<script src="../../scripts/mount-orc-02.ts"></script>

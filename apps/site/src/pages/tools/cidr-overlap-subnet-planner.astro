@@ -1,0 +1,19 @@
+---
+import { createElement } from 'react';
+import { renderToString } from 'react-dom/server';
+import { net03Tool } from '@dataopskit/tool-net-03';
+import { Net03ToolUi } from '@dataopskit/tool-net-03/ui';
+import { Content as GuideContent } from '../../../../../packages/tools/NET-03/guide.md';
+import ToolLayout from '../../layouts/ToolLayout.astro';
+import '../../styles/charts.css';
+import '../../styles/net-03.css';
+
+// Build-time SSR of the synthetic sample (no user input); hydrated by an external script.
+const initialHtml = renderToString(createElement(Net03ToolUi));
+---
+<ToolLayout tool={net03Tool}>
+  <div id="net-03-root" slot="tool" set:html={initialHtml} />
+  <GuideContent slot="guide" />
+</ToolLayout>
+
+<script src="../../scripts/mount-net-03.ts"></script>

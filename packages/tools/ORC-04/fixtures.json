@@ -1,0 +1,90 @@
+[
+  {
+    "name": "negative one seconds",
+    "value": "-1",
+    "direction": "epoch-to-iso",
+    "unit": "seconds",
+    "isoUtc": "1969-12-31T23:59:59.000Z",
+    "nanoseconds": "-1000000000"
+  },
+  {
+    "name": "negative one milliseconds",
+    "value": "-1",
+    "direction": "epoch-to-iso",
+    "unit": "milliseconds",
+    "isoUtc": "1969-12-31T23:59:59.999Z",
+    "nanoseconds": "-1000000"
+  },
+  {
+    "name": "negative one microseconds",
+    "value": "-1",
+    "direction": "epoch-to-iso",
+    "unit": "microseconds",
+    "isoUtc": "1969-12-31T23:59:59.999999Z",
+    "nanoseconds": "-1000"
+  },
+  {
+    "name": "negative one nanoseconds",
+    "value": "-1",
+    "direction": "epoch-to-iso",
+    "unit": "nanoseconds",
+    "isoUtc": "1969-12-31T23:59:59.999999999Z",
+    "nanoseconds": "-1"
+  },
+  {
+    "name": "zero",
+    "value": "0",
+    "direction": "epoch-to-iso",
+    "unit": "seconds",
+    "isoUtc": "1970-01-01T00:00:00.000Z",
+    "nanoseconds": "0"
+  },
+  {
+    "name": "Y2038 maximum",
+    "value": "2147483647",
+    "direction": "epoch-to-iso",
+    "unit": "seconds",
+    "isoUtc": "2038-01-19T03:14:07.000Z",
+    "nanoseconds": "2147483647000000000"
+  },
+  {
+    "name": "Y2038 next second",
+    "value": "2147483648",
+    "direction": "epoch-to-iso",
+    "unit": "seconds",
+    "isoUtc": "2038-01-19T03:14:08.000Z",
+    "nanoseconds": "2147483648000000000"
+  },
+  {
+    "name": "leap nanoseconds",
+    "value": "2024-02-29T12:34:56.123456789Z",
+    "direction": "iso-to-epoch",
+    "unit": "seconds",
+    "isoUtc": "2024-02-29T12:34:56.123456789Z",
+    "nanoseconds": "1709210096123456789"
+  },
+  {
+    "name": "numeric offset",
+    "value": "1970-01-01T05:30:00.000000001+05:30",
+    "direction": "iso-to-epoch",
+    "unit": "seconds",
+    "isoUtc": "1970-01-01T00:00:00.000000001Z",
+    "nanoseconds": "1"
+  },
+  {
+    "name": "year zero",
+    "value": "0000-01-01T00:00:00Z",
+    "direction": "iso-to-epoch",
+    "unit": "seconds",
+    "isoUtc": "0000-01-01T00:00:00.000Z",
+    "nanoseconds": "-62167219200000000000"
+  },
+  {
+    "name": "upper boundary",
+    "value": "9999-12-31T23:59:59.999999999Z",
+    "direction": "iso-to-epoch",
+    "unit": "seconds",
+    "isoUtc": "9999-12-31T23:59:59.999999999Z",
+    "nanoseconds": "253402300799999999999"
+  }
+]

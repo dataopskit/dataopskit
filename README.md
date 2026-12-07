@@ -1,0 +1,72 @@
+# DataOpsKit
+
+Browser tools for data and platform engineers. Open a CSV, Parquet or JSON file, paste a token or a cron expression, and work on it in the page. Everything runs in your browser: there is no login and no backend, and your input is never uploaded.
+
+## Your data stays on your machine
+
+Tool pages load only the site's own files. A strict Content Security Policy blocks requests to other origins, and automated tests check that no request carries anything you typed or opened. You can check this yourself: open DevTools → Network and use a tool. You'll see the site's own files and nothing else. Once a page is saved for offline use, it works with Wi-Fi off. [SECURITY.md](SECURITY.md) describes the full privacy model.
+
+## Tools
+
+**Data Studio lite.** Open a local CSV, Parquet or JSON file once, then preview, profile, model, query and test it in the same tab, with DuckDB-WASM running in your browser.
+
+| ID | Tool | Status |
+|---|---|---|
+| DAT-03 | Parquet, CSV and JSON viewer | beta |
+| DAT-01 | Column profiler | beta |
+| SQL-07 | Schema → DDL (Snowflake, Databricks Delta, Teradata, PostgreSQL) | beta |
+| SQL-04 | SQL Studio: one read-only query at a time on your file | beta |
+| DAT-12 | Data quality rule generator (dbt tests, SodaCL, Great Expectations) | beta |
+
+**Data diff.** Compare two local files by key: schema changes, added, removed and changed rows, with NULL rules and numeric tolerance. Same DuckDB-WASM engine and import checks as Data Studio.
+
+| ID | Tool | Status |
+|---|---|---|
+| DAT-07 | Data diff and reconciliation (CSV, Parquet, JSON) | beta |
+
+**Analyzers and utilities.**
+
+| ID | Tool | Status |
+|---|---|---|
+| SNF-01 | Snowflake warehouse idle-credit report (bring your own `WAREHOUSE_METERING_HISTORY` export) | beta |
+| ORC-01 | Scheduler-aware cron lab (Unix, Quartz, Airflow, Snowflake Tasks) | beta |
+| ORC-02 | Airflow `logical_date` and data-interval explainer | beta |
+| ORC-03 | UTC and timezone converter | stable |
+| ORC-04 | Unix epoch converter | stable |
+| NET-01 | IPv4 CIDR calculator | stable |
+| NET-02 | IPv4 address classifier | stable |
+| NET-03 | CIDR overlap and VPC subnet planner (IPv4 and IPv6) | beta |
+| IDN-01 | JWT inspector (decode and expiry check; no signature verification) | stable |
+| DAT-02 | JSON formatter and validator | stable |
+| OBS-03 | SLO and error budget calculator | stable |
+| SWE-01 | Base64 and URL encoder/decoder | stable |
+| SQL-12 | Date format string translator (Snowflake, Spark, Java, Python, BigQuery, PostgreSQL) | beta |
+| ORC-11 | dbt artifact analyzer (failures, timing, coverage, lineage) | beta |
+| DBX-07 | Delta Lake transaction log explorer (commit history, schema changes, small files) | beta |
+| SQL-13 | Warehouse data type mapper (Snowflake, Databricks, BigQuery, PostgreSQL, Teradata, DuckDB) | beta |
+
+Open work is in the [issues](https://github.com/dataopskit/dataopskit/issues).
+
+## Run it locally
+
+You need Node.js 22 or later. Build the site and start its local Cloudflare Worker preview. No Cloudflare account is needed.
+
+```bash
+npm ci
+npm run build
+npm --workspace @dataopskit/site run preview
+```
+
+Then open http://127.0.0.1:8787. For hot reload and the test commands, see [CONTRIBUTING.md](CONTRIBUTING.md#development-setup).
+
+## Browser support
+
+Current Chrome, Edge and Firefox, and Safari 16.4 or later. Data Studio and offline mode also need WebAssembly and service workers, which all of these have.
+
+## Contributing
+
+See [CONTRIBUTING.md](CONTRIBUTING.md) and the [code of conduct](CODE_OF_CONDUCT.md). Report security problems privately, as [SECURITY.md](SECURITY.md) describes.
+
+## License
+
+[MIT](LICENSE)

@@ -1,0 +1,13 @@
+[
+ {"plain":"","base64":""},
+ {"plain":"f","base64":"Zg=="},
+ {"plain":"fo","base64":"Zm8="},
+ {"plain":"foo","base64":"Zm9v"},
+ {"plain":"foob","base64":"Zm9vYg=="},
+ {"plain":"fooba","base64":"Zm9vYmE="},
+ {"plain":"foobar","base64":"Zm9vYmFy"},
+ {"plain":"😀","base64":"8J+YgA=="},
+ {"plain":"中文","base64":"5Lit5paH"},
+ {"plain":"﻿","base64":"77u/"},
+ {"plain":"￿","base64":"77+/"}
+]

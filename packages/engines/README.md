@@ -1,0 +1,46 @@
+# @dataopskit/engines
+
+The browser `QueryEngine` (D-016) for Data Studio lite: DuckDB-WASM 1.32.0 (`eh` bundle, DuckDB v1.4.3) in a Web Worker, with DuckDB's `parquet` and `json` extensions served from our own site (D-024, D-025). Every engine and extension file is hash-pinned: the build checks its SHA-256 against `duckdb.pins.json`. The extensions also carry DuckDB's own signature, which DuckDB checks on `LOAD` because `allow_unsigned_extensions` stays `false`.
+
+```ts
+import { DuckDBEngine, EngineError } from '@dataopskit/engines';
+
+const engine = new DuckDBEngine();          // files load from this page's origin
+await engine.ready();                       // keep engine actions disabled until this resolves
+const file = await engine.registerFile(picked.name, picked);   // → { path: '/user/f1.csv', … }
+const result = await engine.query(`SELECT * FROM read_csv('${file.path}', delim = ',')`, {
+  maxRows: 100,
+  timeoutMs: 10_000,
+  signal: ctx.signal,
+});
+```
+
+## What it guarantees
+
+- **Startup order** (issue #15): `custom_extension_repository` → `LOAD parquet`, `LOAD json` → `memory_limit` → autoinstall and autoload off → `allowed_directories = ['/user/']` → `enable_external_access = false` → `lock_configuration = true`. The settings are then read back, and the engine is offered only if every one matches. See `src/duckdb/lockdown.ts`.
+- **Files** get a generated path under `/user/` (`/user/f1.csv`). The user's file name never reaches a path or SQL; only a lowercase extension is kept, so DuckDB can detect the format. Only `File`, `Blob` and `Uint8Array` are accepted: a `File` is read through `BROWSER_FILEREADER`, read-only (Q-013 rule 4).
+- **Exact values**: BIGINT, UBIGINT, HUGEINT and DECIMAL come back as decimal strings (`"9007199254740993"`, `"12.50"`). `castBigIntToDouble` stays off. TIMESTAMP is ISO 8601 with up to microseconds (`"2024-02-29T12:30:00"`); TIMESTAMPTZ ends in `Z`. See `src/duckdb/arrow.ts` for every type.
+- **Cancel and time limit** are enforced from outside the worker. The busy worker is terminated, and a new one boots and locks down. Only then are the registered files registered again, at the same paths. Errors are always `EngineError` with a `code`: `CANCELLED`, `TIMEOUT`, `QUERY_FAILED`, `ENGINE_FAILED`, `ENGINE_CLOSED` or `INVALID_ARGUMENT`.
+
+## Tests in Node
+
+`@dataopskit/engines/node` exports `NodeDuckDBEngine`, a `QueryEngine` for Vitest. It runs the same pinned DuckDB through its Node build, with the same startup statements, the same lock check and the same Arrow conversion. DuckDB downloads its `parquet` and `json` extensions through `XMLHttpRequest`; while the lockdown runs, an in-memory stand-in answers only the pinned extension URLs, with bytes checked against their SHA-256 pins (from `vendor/`, downloaded on first use). Tools use it to test their real SQL against the fixtures.
+
+It is test only. The Node build is blocking, so a running query can't be cancelled or timed out there; `restart()` stands in for the browser engine's restart after a cancel (files come back at the same paths, tables and views are gone).
+
+## Build
+
+`scripts/duckdb-assets.mjs` runs in the site build (`apps/site` `npm run build`).
+- It checks every pinned file in `duckdb.pins.json` against its SHA-256 and fails the build on a mismatch.
+- It writes `dist/duckdb/`: the worker script, plus `.br` and `.gz` copies of the `.wasm` and of each extension.
+- Extensions are downloaded once into `vendor/`, which is git-ignored and cached by CI keyed on the pin file.
+- The output must be exactly the pinned set; anything else fails the build.
+
+To upgrade DuckDB-WASM, re-pin every entry in `duckdb.pins.json`. The extensions are tied to the DuckDB revision (Q-013 rule 3).
+
+## Limits
+
+- **Writes:** `COPY … TO '/user/…'` still writes, to the engine's in-memory file system. SQL-04 must refuse statements other than one read-only query itself, before calling `query()`.
+- **HUGEINT type name:** DuckDB exports HUGEINT through Arrow as `DECIMAL(38,0)`, so its column type reads `DECIMAL(38,0)`. The value is still exact. Use `DESCRIBE` when a tool needs DuckDB's own type names.
+- **Dev server:** `astro dev` does not serve the engine files. Use `npm run build` and `npm --workspace @dataopskit/site run preview`.
+- **Browsers:** every pull request tests the engine in Chrome. The DAT-03 and SQL-04 `@smoke` journeys also run it in Firefox and WebKit in the nightly CI run (AGENTS.md, workflow rule 9).

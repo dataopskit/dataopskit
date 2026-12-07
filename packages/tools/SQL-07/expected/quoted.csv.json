@@ -1,0 +1,22 @@
+{
+  "snowflake": {
+    "sql": "CREATE TABLE quoted (\n  id VARCHAR,\n  \"étiquette\" VARCHAR,\n  \"select\" NUMBER(19,0)\n);",
+    "diagnostics": [
+      "QUOTED_CASE"
+    ]
+  },
+  "delta": {
+    "sql": "CREATE TABLE `quoted` (\n  `id` STRING,\n  `étiquette` STRING,\n  `select` BIGINT\n) USING DELTA;",
+    "diagnostics": []
+  },
+  "teradata": {
+    "sql": "CREATE MULTISET TABLE quoted (\n  id VARCHAR(256) CHARACTER SET UNICODE,\n  \"étiquette\" VARCHAR(256) CHARACTER SET UNICODE,\n  \"select\" BIGINT\n) NO PRIMARY INDEX;",
+    "diagnostics": [
+      "CHECK_TEXT_WIDTH"
+    ]
+  },
+  "postgres": {
+    "sql": "CREATE TABLE \"quoted\" (\n  \"id\" TEXT,\n  \"étiquette\" TEXT,\n  \"select\" BIGINT\n);",
+    "diagnostics": []
+  }
+}

@@ -1,0 +1,261 @@
+---
+import '../styles/global.css';
+import { OWNER, REPO_URL } from '../lib/owner.ts';
+import { serializeJsonLd } from '../lib/seo.ts';
+import { CATEGORY_LABELS, LIVE_TOOLS } from '../lib/registry.ts';
+import { resultLabel, searchText } from '../lib/tool-filter.ts';
+import { suggestToolUrl } from '../lib/feedback.ts';
+import { CHANGELOG_PATH, RSS_PATH } from '../lib/release-notes.ts';
+// The hashed /_astro/ URL of the UI font, the same file global.css's @font-face loads.
+import interFontUrl from '../fonts/inter-latin-wght.woff2?url';
+
+interface Props {
+  title: string;
+  description: string;
+  canonicalPath?: string;
+  /** For pages that must not be indexed (the 404 page): no canonical link, no og:url. */
+  noindex?: boolean;
+  /** schema.org structured data (lib/seo.ts), rendered as a JSON data block, not a script. */
+  jsonLd?: Record<string, unknown>;
+}
+
+const { title, description, canonicalPath = '/', noindex = false, jsonLd } = Astro.props;
+const site = Astro.site ?? new URL('https://dataopskit.com');
+const canonicalUrl = new URL(canonicalPath, site).toString();
+// Link previews (LinkedIn, Slack, X). The image is a same-origin static file; crawlers fetch it,
+// never the page's visitors' input. Regenerate it with scripts/render-og-image.mjs.
+const ogImage = {
+  url: new URL('/og/default.png', site).toString(),
+  width: 1200,
+  height: 630,
+  alt: 'DataOpsKit: local-first tools for data and platform engineers. Your input never leaves your machine.',
+};
+// Quick-open (scripts/quick-open.ts) filters this server-rendered list by each option's data-search:
+// ID, name, category, summary and keywords (#187). Built from the registry at build time, so opening
+// it needs no fetch and no storage.
+const quickOpenTools = LIVE_TOOLS.map((tool) => {
+  const categoryLabel = CATEGORY_LABELS[tool.category];
+  return { ...tool, categoryLabel, search: searchText({ ...tool, categoryLabel }) };
+});
+---
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="description" content={description} />
+    <meta name="theme-color" content="#141715" media="(prefers-color-scheme: light)" />
+    <meta name="theme-color" content="#090b0d" media="(prefers-color-scheme: dark)" />
+    <link rel="preload" href={interFontUrl} as="font" type="font/woff2" crossorigin />
+    {noindex ? <meta name="robots" content="noindex" /> : <link rel="canonical" href={canonicalUrl} />}
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="DataOpsKit" />
+    <meta property="og:title" content={title} />
+    <meta property="og:description" content={description} />
+    {!noindex && <meta property="og:url" content={canonicalUrl} />}
+    <meta property="og:image" content={ogImage.url} />
+    <meta property="og:image:type" content="image/png" />
+    <meta property="og:image:width" content={String(ogImage.width)} />
+    <meta property="og:image:height" content={String(ogImage.height)} />
+    <meta property="og:image:alt" content={ogImage.alt} />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content={title} />
+    <meta name="twitter:description" content={description} />
+    <meta name="twitter:image" content={ogImage.url} />
+    <meta name="twitter:image:alt" content={ogImage.alt} />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png" />
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <link rel="alternate" type="application/rss+xml" title="DataOpsKit updates" href={RSS_PATH} />
+    <title>{title}</title>
+    {/* A data block: browsers never run it, so script-src and Trusted Types don't apply. */}
+    {jsonLd && <script is:inline type="application/ld+json" set:html={serializeJsonLd(jsonLd)} />}
+    <!-- Classic and parser-blocking on purpose: sets the theme and the offline hint before layout. -->
+    <script is:inline src="/header-boot.js"></script>
+  </head>
+  <body>
+    <a class="skip-link" href="#main-content">Skip to content</a>
+
+    <header class="site-header">
+      <div class="header-inner">
+        <a class="brand" href="/">
+          <span class="brand-mark mono" aria-hidden="true">DK</span>
+          <span>DataOpsKit</span>
+        </a>
+
+        <nav class="header-nav" aria-label="Primary">
+          <a href="/">Tools</a>
+          <!-- Hidden on narrow screens to keep the header to one row: the footer links to both, and below
+               440 px the whole nav hides, since the brand links to the same page as Tools. -->
+          <a class="nav-wide" href="https://sqlcrack.com/" target="_blank" rel="noopener noreferrer">SQL Crack</a>
+          <a class="nav-wide" href={REPO_URL} target="_blank" rel="noopener noreferrer">GitHub</a>
+        </nav>
+
+        <div class="header-controls">
+          <!-- Opens the quick-open tool search below. The visible "Search" is part of the accessible name. -->
+          <button
+            type="button"
+            id="quick-open-toggle"
+            class="btn-header quick-open-toggle"
+            aria-label="Search tools"
+            aria-haspopup="dialog"
+            aria-controls="quick-open"
+            aria-keyshortcuts="/ Control+K Meta+K"
+          >
+            <svg aria-hidden="true" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round">
+              <circle cx="11" cy="11" r="7"></circle>
+              <path d="m20 20-3.5-3.5"></path>
+            </svg>
+            <span class="quick-open-toggle-label">Search</span>
+            <kbd class="quick-open-toggle-kbd" aria-hidden="true">/</kbd>
+          </button>
+          <!-- The offline control (scripts/offline-control.ts). One fixed-width button whatever the
+               state, so nothing in the header shifts while the startup check runs; the dot shows the
+               state, and header-boot.js colours it from <head> when an offline copy exists. The panel
+               is a disclosure, not an ARIA menu: it holds status text as well as buttons. -->
+          <div class="offline-control" id="offline-control" data-offline-state="checking">
+            <button
+              type="button"
+              class="btn-header offline-toggle"
+              id="offline-toggle"
+              aria-expanded="false"
+              aria-controls="offline-panel"
+              aria-describedby="offline-toggle-state"
+            >
+              <span class="offline-dot" aria-hidden="true"></span>
+              <span>Offline</span>
+              <svg class="offline-caret" aria-hidden="true" viewBox="0 0 10 6" width="10" height="6">
+                <path d="M1 1l4 4 4-4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"></path>
+              </svg>
+            </button>
+            <span id="offline-toggle-state" hidden>Checking whether this site is available offline</span>
+            <div class="offline-panel" id="offline-panel" tabindex="-1" hidden>
+              <p class="offline-panel-head">
+                <span class="offline-badge" data-state="checking" data-offline-badge>Checking…</span>
+              </p>
+              <p class="offline-explain">
+                Saves every tool in this browser so it works with no network. Nothing you enter is saved.
+              </p>
+              <p class="offline-meta" data-offline-size hidden></p>
+              <div class="offline-progress" data-offline-progress hidden>
+                <progress max="1" value="0" aria-labelledby="offline-progress-text"></progress>
+                <span id="offline-progress-text" data-offline-progress-text></span>
+              </div>
+              <p class="offline-error" role="alert" data-offline-error hidden></p>
+              <div class="offline-actions">
+                <button type="button" class="btn btn-primary" data-offline-action="make" hidden>Make available offline</button>
+                <button type="button" class="btn btn-primary" data-offline-action="update" hidden>Update offline copy</button>
+                <button
+                  type="button"
+                  class="btn"
+                  data-offline-action="remove"
+                  title="Unregister the service worker and delete the offline caches. Preferences are kept."
+                  hidden
+                >Remove offline copy</button>
+              </div>
+            </div>
+            <span class="visually-hidden" role="status" aria-live="polite" data-offline-announce></span>
+          </div>
+          <button
+            type="button"
+            id="theme-toggle"
+            class="btn-header theme-toggle"
+            aria-pressed="false"
+          >
+            <!-- Both labels, so the button has its final width before chrome.ts runs; CSS shows the one
+                 that matches data-theme. On narrow screens the label is visually hidden and an icon
+                 shows instead, so the header stays one row. -->
+            <svg class="theme-icon" data-theme-label="light" aria-hidden="true" viewBox="0 0 20 20" width="16" height="16">
+              <path d="M15.5 12.6A6.5 6.5 0 0 1 7.4 4.5a6.5 6.5 0 1 0 8.1 8.1z" fill="currentColor"></path>
+            </svg>
+            <svg class="theme-icon" data-theme-label="dark" aria-hidden="true" viewBox="0 0 20 20" width="16" height="16">
+              <circle cx="10" cy="10" r="3.6" fill="currentColor"></circle>
+              <path d="M10 1.5v2.2M10 16.3v2.2M1.5 10h2.2M16.3 10h2.2M4 4l1.6 1.6M14.4 14.4L16 16M4 16l1.6-1.6M14.4 5.6L16 4" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"></path>
+            </svg>
+            <span class="theme-label" data-theme-label="light">Dark theme</span><span class="theme-label" data-theme-label="dark">Light theme</span>
+          </button>
+        </div>
+      </div>
+    </header>
+
+    <main id="main-content">
+      <div class="container">
+        <slot />
+      </div>
+    </main>
+
+    <footer class="site-footer">
+      <div class="container footer-inner">
+        <div>
+          <strong>DataOpsKit</strong> · Local-first engineering workbench. Your input never leaves your machine.{' '}
+          {/* Explicit spaces: Astro's HTML compression drops a line break next to a tag. */}
+          <a class="footer-byline" href="/about/">Built by {OWNER.name}</a>
+          <span id="clear-local-status" role="status" aria-live="polite"></span>
+        </div>
+        <div class="footer-links">
+          <button type="button" id="clear-local-data" class="btn btn-subtle">
+            Clear preferences and offline copy
+          </button>
+          <a href={CHANGELOG_PATH}>What’s new</a>
+          <a href="/notices/">Third-party notices</a>
+          <a href="https://sqlcrack.com/" target="_blank" rel="noopener noreferrer">SQL Crack</a>
+          <a href={REPO_URL} target="_blank" rel="noopener noreferrer">Source (MIT)</a>
+        </div>
+      </div>
+    </footer>
+
+    <!-- Quick-open tool search (scripts/quick-open.ts): a modal dialog with a combobox and a listbox of
+         links. The script ranks and hides options; it never builds markup from input. -->
+    <dialog id="quick-open" class="quick-open" aria-labelledby="quick-open-title">
+      <div class="quick-open-box">
+        <div class="quick-open-head">
+          <label id="quick-open-title" class="quick-open-title" for="quick-open-input">Search tools</label>
+          <button type="button" class="btn btn-subtle quick-open-close" id="quick-open-close">Close</button>
+        </div>
+        <input
+          type="text"
+          id="quick-open-input"
+          class="quick-open-input"
+          role="combobox"
+          aria-expanded="true"
+          aria-controls="quick-open-list"
+          aria-autocomplete="list"
+          aria-describedby="quick-open-hint"
+          placeholder="Name, task or keyword"
+          autocomplete="off"
+          autocapitalize="off"
+          spellcheck="false"
+          autofocus
+        />
+        <p id="quick-open-status" class="quick-open-status mono" role="status">{resultLabel(LIVE_TOOLS.length, LIVE_TOOLS.length)}</p>
+        <p id="quick-open-suggest" class="quick-open-suggest" hidden>Did you mean…</p>
+        <ul id="quick-open-list" class="quick-open-list" role="listbox" aria-label="Tools">
+          {quickOpenTools.map((tool) => (
+            <li role="none">
+              <a
+                role="option"
+                id={`quick-open-${tool.id}`}
+                href={`/tools/${tool.slug}/`}
+                tabindex="-1"
+                aria-selected="false"
+                data-search={tool.search}
+                data-keywords={(tool.keywords ?? []).join(' ').toLowerCase()}
+              >
+                <span class="id-pill mono">{tool.id}</span>
+                <span class="quick-open-name">{tool.name}</span>
+                <span class="quick-open-cat">{tool.categoryLabel}</span>
+              </a>
+            </li>
+          ))}
+        </ul>
+        <p id="quick-open-empty" class="quick-open-empty" hidden>
+          <span id="quick-open-empty-text">No tools match.</span>
+          <a id="quick-open-suggest-tool" href={suggestToolUrl} target="_blank" rel="noreferrer">Suggest a tool</a>
+        </p>
+        <p id="quick-open-hint" class="quick-open-hint">↑ ↓ to move · Enter to open · Esc to close</p>
+      </div>
+    </dialog>
+
+    <script src="../scripts/chrome.ts"></script>
+  </body>
+</html>

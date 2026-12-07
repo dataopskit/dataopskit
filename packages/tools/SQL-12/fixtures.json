@@ -1,0 +1,572 @@
+[
+  {
+    "name": "Snowflake ISO timestamp with offset",
+    "from": "snowflake",
+    "pattern": "YYYY-MM-DD\"T\"HH24:MI:SS.FF3TZH:TZM",
+    "sample": "2024-03-07T15:04:05.123-05:00",
+    "targets": {
+      "spark": {
+        "pattern": "yyyy-MM-dd'T'HH:mm:ss.SSSxxx",
+        "status": "exact",
+        "sample": "2024-03-07T15:04:05.123-05:00"
+      },
+      "java": {
+        "pattern": "yyyy-MM-dd'T'HH:mm:ss.SSSxxx",
+        "status": "exact",
+        "sample": "2024-03-07T15:04:05.123-05:00"
+      },
+      "python": {
+        "pattern": "%Y-%m-%dT%H:%M:%S.%f%:z",
+        "status": "lossy",
+        "sample": "2024-03-07T15:04:05.123456-05:00"
+      },
+      "bigquery": {
+        "pattern": "%Y-%m-%dT%H:%M:%E3S%Ez",
+        "status": "exact",
+        "sample": "2024-03-07T15:04:05.123-05:00"
+      },
+      "postgresql": {
+        "pattern": "YYYY-MM-DD\"T\"HH24:MI:SS.MSTZH:TZM",
+        "status": "exact",
+        "sample": "2024-03-07T15:04:05.123-05:00"
+      },
+      "iso8601": {
+        "pattern": "YYYY-MM-DDThh:mm:ss.sss±hh:mm",
+        "status": "exact",
+        "sample": "2024-03-07T15:04:05.123-05:00"
+      }
+    }
+  },
+  {
+    "name": "Snowflake date only",
+    "from": "snowflake",
+    "pattern": "YYYY-MM-DD",
+    "sample": "2024-03-07",
+    "targets": {
+      "spark": {
+        "pattern": "yyyy-MM-dd",
+        "status": "exact",
+        "sample": "2024-03-07"
+      },
+      "java": {
+        "pattern": "yyyy-MM-dd",
+        "status": "exact",
+        "sample": "2024-03-07"
+      },
+      "python": {
+        "pattern": "%Y-%m-%d",
+        "status": "exact",
+        "sample": "2024-03-07"
+      },
+      "bigquery": {
+        "pattern": "%Y-%m-%d",
+        "status": "exact",
+        "sample": "2024-03-07"
+      },
+      "postgresql": {
+        "pattern": "YYYY-MM-DD",
+        "status": "exact",
+        "sample": "2024-03-07"
+      },
+      "iso8601": {
+        "pattern": "YYYY-MM-DD",
+        "status": "exact",
+        "sample": "2024-03-07"
+      }
+    }
+  },
+  {
+    "name": "Snowflake US date with 12-hour time",
+    "from": "snowflake",
+    "pattern": "MM/DD/YYYY HH12:MI:SS AM",
+    "sample": "03/07/2024 03:04:05 PM",
+    "targets": {
+      "spark": {
+        "pattern": "MM/dd/yyyy hh:mm:ss a",
+        "status": "exact",
+        "sample": "03/07/2024 03:04:05 PM"
+      },
+      "java": {
+        "pattern": "MM/dd/yyyy hh:mm:ss a",
+        "status": "exact",
+        "sample": "03/07/2024 03:04:05 PM"
+      },
+      "python": {
+        "pattern": "%m/%d/%Y %I:%M:%S %p",
+        "status": "exact",
+        "sample": "03/07/2024 03:04:05 PM"
+      },
+      "bigquery": {
+        "pattern": "%m/%d/%Y %I:%M:%S %p",
+        "status": "exact",
+        "sample": "03/07/2024 03:04:05 PM"
+      },
+      "postgresql": {
+        "pattern": "MM/DD/YYYY HH12:MI:SS AM",
+        "status": "exact",
+        "sample": "03/07/2024 03:04:05 PM"
+      },
+      "iso8601": {
+        "pattern": "MM/DD/YYYY :mm:ss ",
+        "status": "incomplete",
+        "sample": "03/07/2024 :04:05 "
+      }
+    }
+  },
+  {
+    "name": "Snowflake month name",
+    "from": "snowflake",
+    "pattern": "DY, DD MON YYYY",
+    "sample": "Thu, 07 Mar 2024",
+    "targets": {
+      "spark": {
+        "pattern": "EEE, dd MMM yyyy",
+        "status": "exact",
+        "sample": "Thu, 07 Mar 2024"
+      },
+      "java": {
+        "pattern": "EEE, dd MMM yyyy",
+        "status": "exact",
+        "sample": "Thu, 07 Mar 2024"
+      },
+      "python": {
+        "pattern": "%a, %d %b %Y",
+        "status": "exact",
+        "sample": "Thu, 07 Mar 2024"
+      },
+      "bigquery": {
+        "pattern": "%a, %d %b %Y",
+        "status": "exact",
+        "sample": "Thu, 07 Mar 2024"
+      },
+      "postgresql": {
+        "pattern": "Dy, DD Mon YYYY",
+        "status": "exact",
+        "sample": "Thu, 07 Mar 2024"
+      },
+      "iso8601": {
+        "pattern": ", DD  YYYY",
+        "status": "incomplete",
+        "sample": ", 07  2024"
+      }
+    }
+  },
+  {
+    "name": "Spark timestamp",
+    "from": "spark",
+    "pattern": "yyyy-MM-dd HH:mm:ss",
+    "sample": "2024-03-07 15:04:05",
+    "targets": {
+      "snowflake": {
+        "pattern": "YYYY-MM-DD HH24:MI:SS",
+        "status": "exact",
+        "sample": "2024-03-07 15:04:05"
+      },
+      "java": {
+        "pattern": "yyyy-MM-dd HH:mm:ss",
+        "status": "exact",
+        "sample": "2024-03-07 15:04:05"
+      },
+      "python": {
+        "pattern": "%Y-%m-%d %H:%M:%S",
+        "status": "exact",
+        "sample": "2024-03-07 15:04:05"
+      },
+      "bigquery": {
+        "pattern": "%Y-%m-%d %H:%M:%S",
+        "status": "exact",
+        "sample": "2024-03-07 15:04:05"
+      },
+      "postgresql": {
+        "pattern": "YYYY-MM-DD HH24:MI:SS",
+        "status": "exact",
+        "sample": "2024-03-07 15:04:05"
+      },
+      "iso8601": {
+        "pattern": "YYYY-MM-DD hh:mm:ss",
+        "status": "exact",
+        "sample": "2024-03-07 15:04:05"
+      }
+    }
+  },
+  {
+    "name": "Spark microseconds",
+    "from": "spark",
+    "pattern": "yyyy-MM-dd'T'HH:mm:ss.SSSSSS",
+    "sample": "2024-03-07T15:04:05.123456",
+    "targets": {
+      "snowflake": {
+        "pattern": "YYYY-MM-DD\"T\"HH24:MI:SS.FF6",
+        "status": "exact",
+        "sample": "2024-03-07T15:04:05.123456"
+      },
+      "java": {
+        "pattern": "yyyy-MM-dd'T'HH:mm:ss.SSSSSS",
+        "status": "exact",
+        "sample": "2024-03-07T15:04:05.123456"
+      },
+      "python": {
+        "pattern": "%Y-%m-%dT%H:%M:%S.%f",
+        "status": "exact",
+        "sample": "2024-03-07T15:04:05.123456"
+      },
+      "bigquery": {
+        "pattern": "%Y-%m-%dT%H:%M:%E6S",
+        "status": "exact",
+        "sample": "2024-03-07T15:04:05.123456"
+      },
+      "postgresql": {
+        "pattern": "YYYY-MM-DD\"T\"HH24:MI:SS.US",
+        "status": "exact",
+        "sample": "2024-03-07T15:04:05.123456"
+      },
+      "iso8601": {
+        "pattern": "YYYY-MM-DDThh:mm:ss.ssssss",
+        "status": "exact",
+        "sample": "2024-03-07T15:04:05.123456"
+      }
+    }
+  },
+  {
+    "name": "Java ISO offset",
+    "from": "java",
+    "pattern": "yyyy-MM-dd'T'HH:mm:ss.SSSXXX",
+    "sample": "2024-03-07T15:04:05.123-05:00",
+    "targets": {
+      "snowflake": {
+        "pattern": "YYYY-MM-DD\"T\"HH24:MI:SS.FF3TZH:TZM",
+        "status": "lossy",
+        "sample": "2024-03-07T15:04:05.123-05:00"
+      },
+      "spark": {
+        "pattern": "yyyy-MM-dd'T'HH:mm:ss.SSSXXX",
+        "status": "exact",
+        "sample": "2024-03-07T15:04:05.123-05:00"
+      },
+      "python": {
+        "pattern": "%Y-%m-%dT%H:%M:%S.%f%:z",
+        "status": "lossy",
+        "sample": "2024-03-07T15:04:05.123456-05:00"
+      },
+      "bigquery": {
+        "pattern": "%Y-%m-%dT%H:%M:%E3S%Ez",
+        "status": "lossy",
+        "sample": "2024-03-07T15:04:05.123-05:00"
+      },
+      "postgresql": {
+        "pattern": "YYYY-MM-DD\"T\"HH24:MI:SS.MSTZH:TZM",
+        "status": "lossy",
+        "sample": "2024-03-07T15:04:05.123-05:00"
+      },
+      "iso8601": {
+        "pattern": "YYYY-MM-DDThh:mm:ss.sss±hh:mm",
+        "status": "exact",
+        "sample": "2024-03-07T15:04:05.123-05:00"
+      }
+    }
+  },
+  {
+    "name": "Java compact",
+    "from": "java",
+    "pattern": "yyyyMMddHHmmss",
+    "sample": "20240307150405",
+    "targets": {
+      "snowflake": {
+        "pattern": "YYYYMMDDHH24MISS",
+        "status": "exact",
+        "sample": "20240307150405"
+      },
+      "spark": {
+        "pattern": "yyyyMMddHHmmss",
+        "status": "exact",
+        "sample": "20240307150405"
+      },
+      "python": {
+        "pattern": "%Y%m%d%H%M%S",
+        "status": "exact",
+        "sample": "20240307150405"
+      },
+      "bigquery": {
+        "pattern": "%Y%m%d%H%M%S",
+        "status": "exact",
+        "sample": "20240307150405"
+      },
+      "postgresql": {
+        "pattern": "YYYYMMDDHH24MISS",
+        "status": "exact",
+        "sample": "20240307150405"
+      },
+      "iso8601": {
+        "pattern": "YYYYMMDDhhmmss",
+        "status": "exact",
+        "sample": "20240307150405"
+      }
+    }
+  },
+  {
+    "name": "Python log timestamp",
+    "from": "python",
+    "pattern": "%Y-%m-%d %H:%M:%S,%f",
+    "sample": "2024-03-07 15:04:05,123456",
+    "targets": {
+      "snowflake": {
+        "pattern": "YYYY-MM-DD HH24:MI:SS,FF6",
+        "status": "exact",
+        "sample": "2024-03-07 15:04:05,123456"
+      },
+      "spark": {
+        "pattern": "yyyy-MM-dd HH:mm:ss,SSSSSS",
+        "status": "exact",
+        "sample": "2024-03-07 15:04:05,123456"
+      },
+      "java": {
+        "pattern": "yyyy-MM-dd HH:mm:ss,SSSSSS",
+        "status": "exact",
+        "sample": "2024-03-07 15:04:05,123456"
+      },
+      "bigquery": {
+        "pattern": "%Y-%m-%d %H:%M:%S,",
+        "status": "incomplete",
+        "sample": "2024-03-07 15:04:05,"
+      },
+      "postgresql": {
+        "pattern": "YYYY-MM-DD HH24:MI:SS,US",
+        "status": "exact",
+        "sample": "2024-03-07 15:04:05,123456"
+      },
+      "iso8601": {
+        "pattern": "YYYY-MM-DD hh:mm:ss,ssssss",
+        "status": "exact",
+        "sample": "2024-03-07 15:04:05,123456"
+      }
+    }
+  },
+  {
+    "name": "Python RFC 2822 style",
+    "from": "python",
+    "pattern": "%a, %d %b %Y %H:%M:%S %z",
+    "sample": "Thu, 07 Mar 2024 15:04:05 -0500",
+    "targets": {
+      "snowflake": {
+        "pattern": "DY, DD MON YYYY HH24:MI:SS TZHTZM",
+        "status": "exact",
+        "sample": "Thu, 07 Mar 2024 15:04:05 -0500"
+      },
+      "spark": {
+        "pattern": "EEE, dd MMM yyyy HH:mm:ss xx",
+        "status": "exact",
+        "sample": "Thu, 07 Mar 2024 15:04:05 -0500"
+      },
+      "java": {
+        "pattern": "EEE, dd MMM yyyy HH:mm:ss xx",
+        "status": "exact",
+        "sample": "Thu, 07 Mar 2024 15:04:05 -0500"
+      },
+      "bigquery": {
+        "pattern": "%a, %d %b %Y %H:%M:%S %z",
+        "status": "exact",
+        "sample": "Thu, 07 Mar 2024 15:04:05 -0500"
+      },
+      "postgresql": {
+        "pattern": "Dy, DD Mon YYYY HH24:MI:SS TZHTZM",
+        "status": "exact",
+        "sample": "Thu, 07 Mar 2024 15:04:05 -0500"
+      },
+      "iso8601": {
+        "pattern": ", DD  YYYY hh:mm:ss ±hhmm",
+        "status": "incomplete",
+        "sample": ", 07  2024 15:04:05 -0500"
+      }
+    }
+  },
+  {
+    "name": "BigQuery ISO with microseconds",
+    "from": "bigquery",
+    "pattern": "%Y-%m-%dT%H:%M:%E6S%Ez",
+    "sample": "2024-03-07T15:04:05.123456-05:00",
+    "targets": {
+      "snowflake": {
+        "pattern": "YYYY-MM-DD\"T\"HH24:MI:SS.FF6TZH:TZM",
+        "status": "exact",
+        "sample": "2024-03-07T15:04:05.123456-05:00"
+      },
+      "spark": {
+        "pattern": "yyyy-MM-dd'T'HH:mm:ss.SSSSSSxxx",
+        "status": "exact",
+        "sample": "2024-03-07T15:04:05.123456-05:00"
+      },
+      "java": {
+        "pattern": "yyyy-MM-dd'T'HH:mm:ss.SSSSSSxxx",
+        "status": "exact",
+        "sample": "2024-03-07T15:04:05.123456-05:00"
+      },
+      "python": {
+        "pattern": "%Y-%m-%dT%H:%M:%S.%f%:z",
+        "status": "exact",
+        "sample": "2024-03-07T15:04:05.123456-05:00"
+      },
+      "postgresql": {
+        "pattern": "YYYY-MM-DD\"T\"HH24:MI:SS.USTZH:TZM",
+        "status": "exact",
+        "sample": "2024-03-07T15:04:05.123456-05:00"
+      },
+      "iso8601": {
+        "pattern": "YYYY-MM-DDThh:mm:ss.ssssss±hh:mm",
+        "status": "exact",
+        "sample": "2024-03-07T15:04:05.123456-05:00"
+      }
+    }
+  },
+  {
+    "name": "BigQuery %F %T composite",
+    "from": "bigquery",
+    "pattern": "%F %T",
+    "sample": "2024-03-07 15:04:05",
+    "targets": {
+      "snowflake": {
+        "pattern": "YYYY-MM-DD HH24:MI:SS",
+        "status": "exact",
+        "sample": "2024-03-07 15:04:05"
+      },
+      "spark": {
+        "pattern": "yyyy-MM-dd HH:mm:ss",
+        "status": "exact",
+        "sample": "2024-03-07 15:04:05"
+      },
+      "java": {
+        "pattern": "yyyy-MM-dd HH:mm:ss",
+        "status": "exact",
+        "sample": "2024-03-07 15:04:05"
+      },
+      "python": {
+        "pattern": "%Y-%m-%d %H:%M:%S",
+        "status": "exact",
+        "sample": "2024-03-07 15:04:05"
+      },
+      "postgresql": {
+        "pattern": "YYYY-MM-DD HH24:MI:SS",
+        "status": "exact",
+        "sample": "2024-03-07 15:04:05"
+      },
+      "iso8601": {
+        "pattern": "YYYY-MM-DD hh:mm:ss",
+        "status": "exact",
+        "sample": "2024-03-07 15:04:05"
+      }
+    }
+  },
+  {
+    "name": "PostgreSQL padded month name",
+    "from": "postgresql",
+    "pattern": "Month DD, YYYY",
+    "sample": "March     07, 2024",
+    "targets": {
+      "snowflake": {
+        "pattern": "MMMM DD, YYYY",
+        "status": "lossy",
+        "sample": "March 07, 2024"
+      },
+      "spark": {
+        "pattern": "MMMM dd, yyyy",
+        "status": "lossy",
+        "sample": "March 07, 2024"
+      },
+      "java": {
+        "pattern": "MMMM dd, yyyy",
+        "status": "lossy",
+        "sample": "March 07, 2024"
+      },
+      "python": {
+        "pattern": "%B %d, %Y",
+        "status": "lossy",
+        "sample": "March 07, 2024"
+      },
+      "bigquery": {
+        "pattern": "%B %d, %Y",
+        "status": "lossy",
+        "sample": "March 07, 2024"
+      },
+      "iso8601": {
+        "pattern": " DD, YYYY",
+        "status": "incomplete",
+        "sample": " 07, 2024"
+      }
+    }
+  },
+  {
+    "name": "PostgreSQL FM month name",
+    "from": "postgresql",
+    "pattern": "FMMonth FMDD, YYYY",
+    "sample": "March 7, 2024",
+    "targets": {
+      "snowflake": {
+        "pattern": "MMMM D, YYYY",
+        "status": "exact",
+        "sample": "March 7, 2024"
+      },
+      "spark": {
+        "pattern": "MMMM d, yyyy",
+        "status": "exact",
+        "sample": "March 7, 2024"
+      },
+      "java": {
+        "pattern": "MMMM d, yyyy",
+        "status": "exact",
+        "sample": "March 7, 2024"
+      },
+      "python": {
+        "pattern": "%B %-d, %Y",
+        "status": "lossy",
+        "sample": "March 7, 2024"
+      },
+      "bigquery": {
+        "pattern": "%B , %Y",
+        "status": "incomplete",
+        "sample": "March , 2024"
+      },
+      "iso8601": {
+        "pattern": " , YYYY",
+        "status": "incomplete",
+        "sample": " , 2024"
+      }
+    }
+  },
+  {
+    "name": "PostgreSQL ISO week date",
+    "from": "postgresql",
+    "pattern": "IYYY-\"W\"IW-ID",
+    "sample": "2024-W10-4",
+    "targets": {
+      "snowflake": {
+        "pattern": "-\"W\"-",
+        "status": "incomplete",
+        "sample": "-W-"
+      },
+      "spark": {
+        "pattern": "-'W'-",
+        "status": "incomplete",
+        "sample": "-W-"
+      },
+      "java": {
+        "pattern": "YYYY-'W'ww-",
+        "status": "incomplete",
+        "sample": "2024-W10-"
+      },
+      "python": {
+        "pattern": "%G-W%V-%u",
+        "status": "exact",
+        "sample": "2024-W10-4"
+      },
+      "bigquery": {
+        "pattern": "%G-W%V-%u",
+        "status": "exact",
+        "sample": "2024-W10-4"
+      },
+      "iso8601": {
+        "pattern": "YYYY-Www-D",
+        "status": "exact",
+        "sample": "2024-W10-4"
+      }
+    }
+  }
+]

@@ -1,0 +1,19 @@
+---
+import { createElement } from 'react';
+import { renderToString } from 'react-dom/server';
+import { orc11Tool } from '@dataopskit/tool-orc-11';
+import { Orc11ToolUi } from '@dataopskit/tool-orc-11/ui';
+import { Content as GuideContent } from '../../../../../packages/tools/ORC-11/guide.md';
+import ToolLayout from '../../layouts/ToolLayout.astro';
+import '../../styles/charts.css';
+import '../../styles/orc-11.css';
+
+// Build-time SSR of the empty tool (no user input); hydrated by an external script.
+const initialHtml = renderToString(createElement(Orc11ToolUi));
+---
+<ToolLayout tool={orc11Tool}>
+  <div id="orc-11-root" slot="tool" set:html={initialHtml} />
+  <GuideContent slot="guide" />
+</ToolLayout>
+
+<script src="../../scripts/mount-orc-11.ts"></script>

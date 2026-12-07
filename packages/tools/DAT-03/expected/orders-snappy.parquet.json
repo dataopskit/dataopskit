@@ -1,0 +1,86 @@
+{
+  "output": {
+    "format": {
+      "kind": "Parquet",
+      "rowGroups": [
+        1,
+        1,
+        1
+      ],
+      "compression": "snappy",
+      "created_by": "parquet-cpp-arrow version 26.0.1",
+      "metadata": {
+        "fixture": "DataOpsKit"
+      }
+    },
+    "schema": [
+      [
+        "id",
+        "BIGINT"
+      ],
+      [
+        "amount",
+        "DECIMAL(10,2)"
+      ],
+      [
+        "day",
+        "DATE"
+      ],
+      [
+        "local_time",
+        "TIMESTAMP"
+      ],
+      [
+        "instant",
+        "TIMESTAMPTZ"
+      ],
+      [
+        "items",
+        "LIST<VARCHAR>"
+      ],
+      [
+        "detail",
+        "STRUCT<tag VARCHAR>"
+      ]
+    ],
+    "rowCount": 3,
+    "sampleCount": 3,
+    "sample": [
+      [
+        "9007199254740993",
+        "12.50",
+        "2024-02-29",
+        "2024-02-29T12:30:00",
+        "2024-02-29T12:30:00Z",
+        [
+          "a",
+          "b"
+        ],
+        {
+          "tag": "x"
+        }
+      ],
+      [
+        null,
+        "0.50",
+        null,
+        null,
+        null,
+        [],
+        null
+      ],
+      [
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        {
+          "tag": null
+        }
+      ]
+    ]
+  },
+  "diagnostics": []
+}

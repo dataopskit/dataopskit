@@ -1,0 +1,19 @@
+---
+import { createElement } from 'react';
+import { renderToString } from 'react-dom/server';
+import { dat03Tool } from '@dataopskit/tool-dat-03';
+import { DataStudio } from '@dataopskit/tool-dat-03/studio';
+import { Content as GuideContent } from '../../../../../packages/tools/DAT-03/guide.md';
+import ToolLayout from '../../layouts/ToolLayout.astro';
+import { STUDIO_PANELS } from '../../lib/data-studio.ts';
+import '../../styles/charts.css';
+import '../../styles/data-studio.css';
+
+const initialHtml = renderToString(createElement(DataStudio, { panels: STUDIO_PANELS, initialPanel: dat03Tool.id }));
+---
+<ToolLayout tool={dat03Tool}>
+  <div id="data-studio-root" data-panel={dat03Tool.id} slot="tool" set:html={initialHtml} />
+  <GuideContent slot="guide" />
+</ToolLayout>
+
+<script src="../../scripts/mount-data-studio.ts"></script>

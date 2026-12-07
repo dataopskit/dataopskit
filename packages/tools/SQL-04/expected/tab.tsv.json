@@ -1,0 +1,104 @@
+{
+  "query": "SELECT count(*) AS n FROM \"input\"",
+  "output": {
+    "schema": [
+      [
+        "n",
+        "BIGINT"
+      ]
+    ],
+    "rows": [
+      [
+        "1"
+      ]
+    ]
+  },
+  "diagnostics": [],
+  "additionalRuns": [
+    {
+      "sql": "SELECT 1; SELECT 2",
+      "action": "Run",
+      "output": null,
+      "diagnostics": [
+        "MULTIPLE_STATEMENTS"
+      ]
+    },
+    {
+      "sql": "SELECT 1",
+      "action": "Open shared link",
+      "executions": 0,
+      "diagnostics": []
+    },
+    {
+      "sql": "SELECT 1",
+      "action": "Drop SQL file",
+      "executions": 0,
+      "diagnostics": []
+    },
+    {
+      "sql": "COPY input TO '/user/out.csv'",
+      "action": "Run",
+      "output": null,
+      "diagnostics": [
+        "STATEMENT_BLOCKED"
+      ]
+    },
+    {
+      "sql": "LOAD parquet",
+      "action": "Run",
+      "output": null,
+      "diagnostics": [
+        "STATEMENT_BLOCKED"
+      ]
+    },
+    {
+      "sql": "ATTACH '/user/file.db'",
+      "action": "Run",
+      "output": null,
+      "diagnostics": [
+        "STATEMENT_BLOCKED"
+      ]
+    },
+    {
+      "sql": "SELECT i FROM range(1001) AS t(i) ORDER BY i",
+      "action": "Run",
+      "rowCount": 1000,
+      "first": [
+        "0"
+      ],
+      "last": [
+        "999"
+      ],
+      "diagnostics": [
+        "ROW_LIMIT"
+      ]
+    },
+    {
+      "sql": "SELECT sum(a.range * b.range) FROM range(1000000) a, range(1000000) b",
+      "action": "Cancel while pending",
+      "output": null,
+      "diagnostics": [
+        "CANCELLED"
+      ],
+      "nextQueryUsable": true
+    },
+    {
+      "sql": "SELECT sum(a.range * b.range) FROM range(1000000) a, range(1000000) b",
+      "action": "Allow 30-second deadline to expire",
+      "output": null,
+      "diagnostics": [
+        "TIME_LIMIT"
+      ],
+      "nextQueryUsable": true
+    },
+    {
+      "sql": "SELECT 1",
+      "action": "Simulate engine allocation failure during Run",
+      "output": null,
+      "diagnostics": [
+        "MEMORY_LIMIT"
+      ],
+      "nextQueryUsable": true
+    }
+  ]
+}

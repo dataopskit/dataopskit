@@ -1,0 +1,13 @@
+# Draft rules from a local profile. They describe only the inspected file; review each before use.
+checks for orders:
+  - missing_count(order_id) = 0
+  - duplicate_count(order_id) = 0
+  - missing_count(customer) = 0
+  - invalid_count(customer) = 0:
+      valid values: ["SYNTH_C001", "SYNTH_C002", "SYNTH_C003", "SYNTH_C004"]
+  - missing_count(region) = 0
+  - invalid_count(region) = 0:
+      valid values: ["AMER", "APAC", "EMEA"]
+  - missing_count(amount) = 0
+  - missing_count(ordered_at) = 0
+  - duplicate_count(ordered_at) = 0

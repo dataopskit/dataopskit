@@ -1,0 +1,11 @@
+# Issue chooser (#171). Blank issues are off so every report starts from a template that asks for
+# synthetic data only. Security problems never go in a public issue: the first link sends them to
+# GitHub's private vulnerability reporting, as SECURITY.md describes.
+blank_issues_enabled: false
+contact_links:
+  - name: Report a security vulnerability
+    url: https://github.com/dataopskit/dataopskit/security/advisories/new
+    about: Report privately. Never open a public issue for a security problem; see SECURITY.md.
+  - name: Security policy
+    url: https://github.com/dataopskit/dataopskit/blob/main/SECURITY.md
+    about: What counts as a vulnerability, and what to include in a report.

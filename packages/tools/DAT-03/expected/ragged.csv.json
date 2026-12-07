@@ -1,0 +1,14 @@
+{
+  "output": null,
+  "diagnostics": [
+    "RAGGED_ROW"
+  ],
+  "diagnosticDetails": [
+    {
+      "code": "RAGGED_ROW",
+      "record": 2,
+      "expected": 2,
+      "actual": 1
+    }
+  ]
+}

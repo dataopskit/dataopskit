@@ -1,0 +1,14 @@
+{
+  "rowIdleCredits": {
+    "value": 1,
+    "repeat": 10000
+  },
+  "totalIdleCredits": 10000,
+  "coverage": [
+    10000,
+    10000
+  ],
+  "diagnostics": [
+    "POSSIBLE_TRUNCATION"
+  ]
+}

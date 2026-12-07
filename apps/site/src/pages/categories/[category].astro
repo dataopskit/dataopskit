@@ -1,0 +1,85 @@
+---
+// /categories/<category>/: one hub per category with at least one live tool (#117, D-006).
+// Static: the paths, the copy and the cards all come from the registry at build time.
+import type { GetStaticPaths } from 'astro';
+import BaseLayout from '../../layouts/BaseLayout.astro';
+import CategoryIcon from '../../components/CategoryIcon.astro';
+import ToolCard from '../../components/ToolCard.astro';
+import '../../styles/tool-preferences.css';
+import { categoryHubs } from '../../lib/categories.ts';
+import { LIVE_TOOLS } from '../../lib/registry.ts';
+import { newToolIds, releaseNotes } from '../../lib/release-notes.ts';
+import { categoryJsonLd, pageTitle } from '../../lib/seo.ts';
+
+export const getStaticPaths = (() => {
+  const hubs = categoryHubs(LIVE_TOOLS);
+  return hubs.map((hub) => ({
+    params: { category: hub.key },
+    props: { hub, others: hubs.filter((h) => h.key !== hub.key) },
+  }));
+}) satisfies GetStaticPaths;
+
+const { hub, others } = Astro.props;
+const newlyAdded = newToolIds(releaseNotes, new Date());
+const count = hub.tools.length;
+---
+<BaseLayout
+  title={pageTitle(hub.copy.title)}
+  description={hub.copy.description}
+  canonicalPath={hub.path}
+  jsonLd={categoryJsonLd({
+    name: hub.label,
+    path: hub.path,
+    heading: hub.copy.heading,
+    description: hub.copy.description,
+    tools: hub.tools,
+  })}
+>
+  <nav aria-label="Breadcrumb">
+    <ol class="breadcrumb">
+      <li><a href="/">Home</a></li>
+      <li aria-current="page">{hub.label}</li>
+    </ol>
+  </nav>
+
+  <section class="hero category-hero" aria-labelledby="category-title">
+    <p class="eyebrow mono category-eyebrow">
+      <CategoryIcon category={hub.key} size={16} />
+      <span>Category · {count} {count === 1 ? 'tool' : 'tools'}</span>
+    </p>
+    <h1 id="category-title">{hub.copy.heading}</h1>
+    <p class="hero-lead">{hub.copy.intro}</p>
+    <p class="category-privacy">Every tool runs in your browser: no account, no backend, no uploads.</p>
+  </section>
+
+  <section aria-labelledby="category-tools-heading">
+    <h2 id="category-tools-heading" class="section-heading">Available tools</h2>
+    <div class="card-grid" id="category-grid">
+      {hub.tools.map((tool) => <ToolCard tool={tool} isNew={newlyAdded.has(tool.id)} />)}
+    </div>
+  </section>
+
+  {others.length > 0 && (
+    <nav class="category-links" aria-labelledby="other-categories-heading">
+      <h2 id="other-categories-heading" class="section-heading">Other categories</h2>
+      <ul>
+        {others.map((other) => (
+          <li>
+            <a class="chip" href={other.path}>
+              <CategoryIcon category={other.key} size={14} />
+              {other.label}
+              <span class="chip-count mono" aria-hidden="true">{other.tools.length}</span>
+            </a>
+          </li>
+        ))}
+      </ul>
+      <p><a href="/">See all tools on the home page</a></p>
+    </nav>
+  )}
+</BaseLayout>
+
+<script>
+  import { initToolStars } from '../../scripts/tool-preferences.ts';
+
+  initToolStars();
+</script>

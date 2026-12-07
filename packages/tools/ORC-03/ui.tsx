@@ -1,0 +1,329 @@
+import { useEffect, useId, useState, type FormEvent } from 'react';
+import {
+  decodeToolHash,
+  watchSharedLinks,
+  encodeToolHash,
+  executeTool,
+  type ToolResult,
+} from '@dataopskit/core';
+import type { TimezoneOutput } from './logic.ts';
+import { orc03Tool } from './tool.ts';
+
+const COMMON_ZONES = [
+  'UTC',
+  'America/Los_Angeles',
+  'America/New_York',
+  'Europe/London',
+  'Europe/Berlin',
+  'Asia/Kolkata',
+  'Asia/Kathmandu',
+  'Asia/Tokyo',
+  'Australia/Lord_Howe',
+] as const;
+
+export function Orc03ToolUi() {
+  const instantId = useId();
+  const zoneId = useId();
+  const zoneListId = useId();
+  const shareInputId = useId();
+
+  const [instant, setInstant] = useState<string>(orc03Tool.sample.input.instant);
+  const [timezone, setTimezone] = useState<string>(orc03Tool.sample.options.timezone);
+  const [includeInputInLink, setIncludeInputInLink] = useState<boolean>(false);
+  const [result, setResult] = useState<ToolResult<TimezoneOutput> | null>(null);
+  const [copyMessage, setCopyMessage] = useState<string>('');
+  /** What opening a #state= link did: filled the form (info), or could not be read (error). */
+  const [linkNotice, setLinkNotice] = useState<{ kind: 'info' | 'error'; text: string } | null>(null);
+
+  async function runConversion(nextInstant: string, nextZone: string) {
+    setCopyMessage('');
+    setLinkNotice(null);
+    const res = await executeTool(
+      orc03Tool,
+      { instant: nextInstant },
+      { timezone: nextZone },
+    );
+    setResult(res);
+  }
+
+  /** Fills the form from a #state= link and returns true, or returns false when there is none. Never runs. */
+  function restoreLink(hash: string): boolean {
+    const decoded = decodeToolHash(orc03Tool, hash);
+    if (!decoded.ok) {
+      setLinkNotice({ kind: 'error', text: `${decoded.message} Nothing was run. Enter an instant or click Try a sample.` });
+      return true;
+    }
+    if (decoded.input || decoded.options) {
+      if (decoded.options) setTimezone(decoded.options.timezone);
+      if (decoded.input) setInstant(decoded.input.instant);
+      setLinkNotice({ kind: 'info', text: 'Loaded from a shared link. Select Convert locally to run it.' });
+      return true;
+    }
+    return false;
+  }
+
+  useEffect(() => {
+    // A shared #state= link fills the form but never runs on its own (D-012, #146), and a link
+    // that can't be read says so instead of quietly showing the sample.
+    if (!restoreLink(window.location.hash)) {
+      void runConversion(orc03Tool.sample.input.instant, orc03Tool.sample.options.timezone);
+    }
+    // Another link pasted into this tab changes only the fragment, so the page doesn't reload (#172).
+    return watchSharedLinks((hash) => {
+      setResult(null);
+      setCopyMessage('');
+      restoreLink(hash);
+    });
+    // Run once on mount: restore the link's state, or show the sample's output.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  function handleSubmit(e: FormEvent) {
+    e.preventDefault();
+    void runConversion(instant, timezone);
+  }
+
+  function handleTrySample() {
+    const sampleInstant = orc03Tool.sample.input.instant;
+    const sampleZone = orc03Tool.sample.options.timezone;
+    setInstant(sampleInstant);
+    setTimezone(sampleZone);
+    void runConversion(sampleInstant, sampleZone);
+  }
+
+  function handleClear() {
+    setInstant('');
+    setResult(null);
+    setCopyMessage('');
+    setLinkNotice(null);
+  }
+
+  async function handleCopyJson() {
+    if (!result || !result.ok) return;
+    try {
+      await navigator.clipboard.writeText(JSON.stringify(result.output, null, 2));
+      setCopyMessage('Copied JSON result to clipboard.');
+    } catch {
+      setCopyMessage('Clipboard unavailable. Select and copy the JSON output manually.');
+    }
+  }
+
+  async function handleCopyLink() {
+    const encoded = encodeToolHash(
+      orc03Tool,
+      {
+        options: { timezone },
+        input: includeInputInLink ? { instant } : undefined,
+      },
+      { includeInput: includeInputInLink },
+    );
+    if (!encoded.ok) {
+      setCopyMessage(encoded.message);
+      return;
+    }
+    const shareUrl = `${window.location.origin}${window.location.pathname}${encoded.hash}`;
+    try {
+      await navigator.clipboard.writeText(shareUrl);
+      setCopyMessage(
+        encoded.includesInput
+          ? 'Copied link (includes your timestamp in #hash — never sent to a server).'
+          : 'Copied link (timezone option only — your timestamp is excluded).',
+      );
+    } catch {
+      setCopyMessage('Clipboard unavailable. Share URL: ' + shareUrl);
+    }
+  }
+
+  return (
+    <div className="tool-workbench" data-tool-id="ORC-03">
+      <form className="tool-panel" onSubmit={handleSubmit} noValidate>
+        <div className="field-group">
+          <label className="field-label" htmlFor={instantId}>
+            ISO 8601 instant (with explicit offset)
+          </label>
+          <input
+            id={instantId}
+            name="instant"
+            type="text"
+            className="text-input mono"
+            value={instant}
+            onChange={(e) => setInstant(e.target.value)}
+            placeholder="2026-12-02T18:30:00Z"
+            spellCheck={false}
+            autoComplete="off"
+          />
+          <p className="field-hint">
+            Include seconds and Z or ±HH:mm (for example 2026-12-02T10:30:00-08:00). Bare wall-clock
+            times are rejected to avoid DST ambiguity.
+          </p>
+        </div>
+
+        <div className="field-group">
+          <label className="field-label" htmlFor={zoneId}>
+            Destination IANA timezone
+          </label>
+          <input
+            id={zoneId}
+            name="timezone"
+            type="text"
+            list={zoneListId}
+            className="text-input mono"
+            value={timezone}
+            onChange={(e) => setTimezone(e.target.value)}
+            placeholder="America/New_York"
+            spellCheck={false}
+            autoComplete="off"
+          />
+          <datalist id={zoneListId}>
+            {COMMON_ZONES.map((z) => (
+              <option key={z} value={z} />
+            ))}
+          </datalist>
+          <p className="field-hint">
+            Examples: America/New_York, Europe/London, Asia/Kolkata, Asia/Kathmandu, Australia/Lord_Howe.
+          </p>
+        </div>
+
+        <div className="button-row">
+          <button type="submit" className="btn btn-primary">
+            Convert locally
+          </button>
+          <button type="button" className="btn" onClick={handleTrySample}>
+            Try a sample
+          </button>
+          <button type="button" className="btn" onClick={handleClear}>
+            Clear
+          </button>
+        </div>
+
+        <div className="share-box">
+          <div className="share-row">
+            <button type="button" className="btn btn-subtle" onClick={handleCopyLink}>
+              Copy share link
+            </button>
+            <label className="checkbox-row checkbox-small" htmlFor={shareInputId}>
+              <input
+                id={shareInputId}
+                type="checkbox"
+                checked={includeInputInLink}
+                onChange={(e) => setIncludeInputInLink(e.target.checked)}
+              />
+              <span>Include my input in link</span>
+            </label>
+          </div>
+          {includeInputInLink ? (
+            <p className="share-warning">
+              Warning: anyone with the link will see your timestamp. Links can also appear in browser
+              history and chat logs.
+            </p>
+          ) : (
+            <p className="field-hint">
+              Shared links store only the destination timezone in the URL #hash and exclude your
+              timestamp by default.
+            </p>
+          )}
+        </div>
+      </form>
+
+      <section className="tool-panel result-panel" aria-label="Timezone conversion result">
+        <div className="result-header">
+          <h2 className="panel-title">Local result</h2>
+          <button
+            type="button"
+            className="btn btn-subtle"
+            onClick={handleCopyJson}
+            disabled={!result?.ok}
+          >
+            Copy JSON
+          </button>
+        </div>
+
+        {!result && linkNotice?.kind === 'error' && (
+          <div className="diagnostic-list" role="alert">
+            <div className="diagnostic diagnostic-error">
+              <strong className="mono">INVALID_HASH</strong>: {linkNotice.text}
+            </div>
+          </div>
+        )}
+
+        {!result && linkNotice?.kind !== 'error' && (
+          <p className="muted-copy" role="status" aria-live="polite">
+            {linkNotice?.text ?? 'Enter an explicit ISO 8601 instant or click Try a sample.'}
+          </p>
+        )}
+
+        {result && !result.ok && (
+          <div className="diagnostic-list" role="alert">
+            {result.diagnostics.map((d, idx) => (
+              <div key={`${d.code}-${idx}`} className="diagnostic diagnostic-error">
+                <strong className="mono">{d.code}</strong>: {d.message}
+              </div>
+            ))}
+          </div>
+        )}
+
+        {result && result.ok && (
+          <div className="result-content" role="status" aria-live="polite">
+            {result.diagnostics.length > 0 && (
+              <div className="diagnostic-list">
+                {result.diagnostics.map((d, idx) => (
+                  <div key={`${d.code}-${idx}`} className={`diagnostic diagnostic-${d.level}`}>
+                    <strong className="mono">{d.code}</strong>: {d.message}
+                  </div>
+                ))}
+              </div>
+            )}
+
+            <dl className="kv-grid">
+              <div className="kv-item kv-wide">
+                <dt>Destination local time (ISO)</dt>
+                <dd className="mono" data-field="localIso">
+                  {result.output.localIso ?? 'Unavailable (historical second-resolution offset)'}
+                </dd>
+              </div>
+              <div className="kv-item kv-wide">
+                <dt>Destination local time (formatted)</dt>
+                <dd className="mono" data-field="localTime">{result.output.localTime}</dd>
+              </div>
+              <div className="kv-item kv-wide">
+                <dt>UTC instant</dt>
+                <dd className="mono" data-field="utc">{result.output.utc}</dd>
+              </div>
+              <div className="kv-item">
+                <dt>IANA timezone</dt>
+                <dd className="mono" data-field="timezone">{result.output.timezone}</dd>
+              </div>
+              <div className="kv-item">
+                <dt>Offset on this date</dt>
+                <dd className="mono" data-field="offset">{result.output.offset}</dd>
+              </div>
+              <div className="kv-item">
+                <dt>Unix seconds</dt>
+                <dd className="mono" data-field="unixSeconds">{String(result.output.unixSeconds)}</dd>
+              </div>
+              <div className="kv-item">
+                <dt>Unix milliseconds</dt>
+                <dd className="mono" data-field="unixMilliseconds">
+                  {String(result.output.unixMilliseconds)}
+                </dd>
+              </div>
+            </dl>
+
+            <p className="result-note">{result.output.note}</p>
+
+            <details className="raw-json">
+              <summary>Raw JSON output</summary>
+              <pre className="code-block mono">{JSON.stringify(result.output, null, 2)}</pre>
+            </details>
+          </div>
+        )}
+
+        <p className="toast-status" role="status" aria-live="polite">
+          {copyMessage}
+        </p>
+      </section>
+    </div>
+  );
+}
+
+export default Orc03ToolUi;

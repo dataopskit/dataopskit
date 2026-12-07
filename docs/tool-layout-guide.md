@@ -1,0 +1,137 @@
+# Tool layout guide
+
+How a DataOpsKit tool page is laid out, so tools built by different people and agents look and
+behave alike (issue #127). It describes what the live tools already do. When a tool does it
+differently, follow this guide in new work, and fix the old tool only in that tool's own PR.
+
+The [privacy model](../SECURITY.md#privacy-model) and the [release checklist](../CONTRIBUTING.md#release-checklist) still decide what may ship. This
+guide covers layout and markup.
+
+## 1. What the page gives you
+
+`apps/site/src/layouts/ToolLayout.astro` renders, in this order:
+
+1. Breadcrumb, then the `<h1>` with the tool name, its status badge, the "Local only" pill and the star.
+2. The tool itself (your `ui.tsx`), inside a section named "<tool name> workbench".
+3. The privacy strip with "How to verify".
+4. **Limits**, from `limits.notes` in `tool.ts`. Don't repeat them in the UI.
+5. Your `guide.md`, then Related tools (from `related` and the tool's category), then the feedback links.
+
+Your UI starts below an `<h1>`, so its top headings are `<h2>`.
+
+## 2. Inputs
+
+- Wrap each input in `.field-group`, with a `<label className="field-label" htmlFor=…>`. Generate
+  ids with `useId()`. No placeholder-only labels.
+- Put examples and format notes in a `.field-hint` under the input, not in the label.
+- Use `.text-input` (`.text-input mono` for code, timestamps and addresses). Turn off
+  `autoComplete` and `spellCheck` for code-like input.
+- Editing an input clears the old result and message, so a result never describes stale input.
+
+## 3. Actions
+
+One `.button-row` under the inputs, in this order:
+
+| Button | Class | Notes |
+|---|---|---|
+| The run action, named for what it does ("Convert epoch", "Calculate locally") | `btn btn-primary`, `type="submit"` | Runs only when selected, never on typing. A page opened with no link may show the sample already run (NET-01 and ORC-03 do). |
+| **Try a sample** | `btn` | Fills the inputs from `tool.sample` and runs it. The e2e harness clicks this exact label. |
+| **Clear** | `btn` | Empties input and result, and unticks "Include input in link". |
+
+- Multi-line inputs also run on **Ctrl+Enter** or **⌘+Enter** (IDN-01, NET-03 and SWE-01 do this).
+- A `#state=` link fills the form and says so, but never runs it. A link that doesn't decode shows
+  an `INVALID_HASH` alert and runs nothing (NET-01 and ORC-03 show both).
+- Work that can take more than a moment runs in a worker (`trustedWorker` from
+  `@dataopskit/core/trusted-types`). While it runs, set `aria-busy`, show what is happening and offer
+  **Cancel**; an edit cancels it too (ORC-02).
+
+### Share link
+
+Below the actions, a `.share-box`: **Copy share link** (`btn btn-subtle`) and, for
+`shareInput: "opt-in"` tools, an **Include input in link** checkbox (off by default). A
+`.field-hint` under it says what the link will contain. Tools with `shareInput: "never"` show no
+checkbox, and their links never carry input (`url-state.ts` enforces this).
+
+## 4. The result panel
+
+```tsx
+<section className="tool-panel result-panel" aria-label="Epoch conversion result">
+  <h2 className="panel-title">Local result</h2>
+  …
+</section>
+```
+
+- **Before a run:** one `.muted-copy` line saying what to do.
+- **Errors:** `<div role="alert" className="diagnostic-list">`. Each is
+  `<p className="diagnostic diagnostic-error"><strong>{code}</strong>: {message}</p>`. The code is
+  the one from `logic.ts`, so users can search for it.
+- **Warnings and notes on a good result:** `.result-note`, without an alert role.
+- **Headline numbers:** `<dl className="kpi-grid">` of `<div className="kpi-card">`, each holding
+  only `<dt className="kpi-label">` and `<dd className="kpi-value">`. A second line goes in a
+  second `<dd className="kpi-sub">`, never a `<p>` (OBS-03).
+- **Key and value pairs:** `<dl className="kv-grid">` of `<div className="kv-item">`. A per-item
+  action goes in its own `<dd className="kv-action">` (ORC-04's Copy buttons).
+- **Wide tables:** inside `<div className="studio-table-wrap" tabIndex={0} role="region"
+  aria-label=…>`, so they scroll on their own and keyboard users can reach them. The page itself
+  never scrolls sideways.
+- **Copy feedback:** one `<p className="toast-status" role="status" aria-live="polite">` at the end
+  of the tool, which the Copy and share actions write to.
+- **Test hooks:** put `data-field="…"` on values the tests read, rather than matching CSS classes.
+- **Charts:** colours from the `--viz-*` tokens, on a `.stage-grid` backdrop where it helps. Give the
+  chart one name (the `<svg>`'s label or a caption). A chart library's inline styles and unroled
+  `aria-label`s are stripped before it is attached, as SNF-01 does with Observable Plot. Size a
+  chart from its frame with `useFrameWidth` from `@dataopskit/charts`, so a phone draws it at its
+  own width instead of shrinking a 600-wide drawing and its text (#180).
+
+## 5. The guide (`guide.md`)
+
+Rendered under Limits. Its headings start at `##`.
+
+1. `## How to use` (or a task name, such as "Convert an epoch or timestamp"): numbered steps.
+2. `## Worked examples`: real inputs and what the tool shows for them.
+3. `## Gotchas` (or a heading that ends in "Gotchas", such as "Common gotchas"): the traps the tool
+   exists to catch, with sources for vendor behaviour.
+4. `## FAQ`: each entry is a paragraph that starts with a bold question ending in `?`, and the
+   answer follows on the next line. `extractFaq` in `apps/site/src/lib/seo.ts` turns these into the
+   page's FAQ structured data, so keep that exact form.
+5. `## Related tools` is optional: the page already lists them.
+
+Keep the markdown plain. At build time, `apps/site/src/lib/guide-folds.ts` folds a `## FAQ` section
+and any `##` section whose heading ends in "Gotchas" behind a native `<details>` (#125). The heading
+stays outside the fold, and every word stays in the static HTML.
+
+Limits belong in `tool.ts`, not in the guide.
+
+## 6. Checklist before the PR
+
+Privacy and security ([privacy model](../SECURITY.md#privacy-model)):
+
+- [ ] No `innerHTML` or `dangerouslySetInnerHTML`. User data is rendered as text.
+- [ ] No `style` attribute and no `<style>` element anywhere, including ones a library adds:
+  `style-src 'self'` blocks them. Put styles in a stylesheet under `apps/site/src/styles/`, not in
+  the page's `<style>` block, and scope them to a class on the tool's root, not the page's root id:
+  the home drop zone mounts the tool elsewhere and loads that stylesheet (`home-open-*.ts`, #180).
+- [ ] No request built from input. Only pinned same-origin assets load.
+- [ ] The `shareInput` policy is right, and identity and secret tools use `"never"`.
+- [ ] User code is parsed, never run.
+
+Accessibility (WCAG 2.1 AA):
+
+- [ ] Headings don't skip a level: `<h1>` comes from the page, so the tool uses `<h2>` and below.
+- [ ] A `<dl>` holds only `<dt>` and `<dd>`, optionally grouped in a `<div>`.
+- [ ] `aria-label` goes only on landmarks and elements with a role (`section`, `nav`, `svg`,
+  `role="group"`, `role="region"`), never on a bare `<div>`, `<span>` or `<g>`.
+- [ ] Every input has a visible label. Errors use `role="alert"`, and status messages use `role="status"`.
+- [ ] Everything works at 320 px wide without the page scrolling sideways, in light and dark.
+- [ ] Focus stays visible in forced-colors mode (Windows High Contrast drops `box-shadow`): use an
+  outline, or add one under `@media (forced-colors: active)`.
+- [ ] Text fields are at least 16 px on phones, so iOS Safari does not zoom in. `global.css` does
+  this for `input`, `textarea` and `select`; a custom editor reads `--editor-font-size`, as SQL-04's does.
+
+Tests:
+
+- [ ] Add the tool to `tests/e2e/harness/tool-samples.ts` with the selector its sample result
+  shows. `reflow.spec.ts` (320 px reflow) and `result-markup.spec.ts` (the heading, `<dl>` and
+  `aria-label` rules above) then cover it.
+- [ ] The tool's own e2e spec covers the network check (no input-carrying requests) and at least one
+  error state.

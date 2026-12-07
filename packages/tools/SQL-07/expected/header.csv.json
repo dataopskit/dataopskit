@@ -1,0 +1,27 @@
+{
+  "snowflake": {
+    "sql": "CREATE TABLE header (\n  id VARCHAR,\n  name VARCHAR\n);",
+    "diagnostics": [
+      "EMPTY_TABLE"
+    ]
+  },
+  "delta": {
+    "sql": "CREATE TABLE `header` (\n  `id` STRING,\n  `name` STRING\n) USING DELTA;",
+    "diagnostics": [
+      "EMPTY_TABLE"
+    ]
+  },
+  "teradata": {
+    "sql": "CREATE MULTISET TABLE header (\n  id VARCHAR(256) CHARACTER SET UNICODE,\n  name VARCHAR(256) CHARACTER SET UNICODE\n) NO PRIMARY INDEX;",
+    "diagnostics": [
+      "EMPTY_TABLE",
+      "CHECK_TEXT_WIDTH"
+    ]
+  },
+  "postgres": {
+    "sql": "CREATE TABLE \"header\" (\n  \"id\" TEXT,\n  \"name\" TEXT\n);",
+    "diagnostics": [
+      "EMPTY_TABLE"
+    ]
+  }
+}

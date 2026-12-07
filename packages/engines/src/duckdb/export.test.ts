@@ -1,0 +1,183 @@
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { DuckDBEngine } from './engine.ts';
+import { copiedRows, copyStatement, exportPath, exportSpec, isExportPath, nonFiniteJsonColumn, parquetSelect } from './export.ts';
+import { NodeDuckDBEngine } from './node-engine.ts';
+import { isGeneratedUserPath } from './files.ts';
+
+describe('export statement (pure)', () => {
+  it('builds one fixed COPY into a generated /user/ path', () => {
+    expect(exportPath(3, 'parquet')).toBe('/user/export-3.parquet');
+    expect(copyStatement('SELECT 1 -- note', '/user/export-1.csv', 'csv')).toBe(
+      `COPY (\nSELECT 1 -- note\n) TO '/user/export-1.csv' (FORMAT csv, HEADER true, DELIMITER ',', QUOTE '"', ESCAPE '"', USE_TMP_FILE false)`,
+    );
+    expect(copyStatement('SELECT 1', '/user/export-2.ndjson', 'ndjson')).toContain('(FORMAT json, ARRAY false, USE_TMP_FILE false)');
+    expect(exportSpec('json')).toMatchObject({ extension: 'json', mime: 'application/json' });
+  });
+
+  it('never writes outside /user/export-n and never over a registered file', () => {
+    expect(() => copyStatement('SELECT 1', '/tmp/x.csv', 'csv')).toThrow(/export path/);
+    expect(() => copyStatement('SELECT 1', "/user/export-1.csv' (FORMAT csv); --", 'csv')).toThrow(/export path/);
+    expect(() => copyStatement('SELECT 1', '/user/f1.csv', 'csv')).toThrow(/export path/);
+    expect(() => copyStatement(' ', '/user/export-1.csv', 'csv')).toThrow(/SELECT/);
+    expect(() => exportPath(0, 'csv')).toThrow();
+    expect(() => exportSpec('xlsx' as never)).toThrow(/Unknown/);
+    expect(() => exportSpec('__proto__' as never)).toThrow(/Unknown/);
+    expect(isExportPath('/user/export-12.parquet')).toBe(true);
+    expect(isGeneratedUserPath(exportPath(1, 'csv'))).toBe(false);
+  });
+
+  it('casts top-level HUGEINT to DECIMAL(38,0) for Parquet and refuses nested ones', () => {
+    expect(parquetSelect('SELECT 1', [{ name: 'a', type: 'INTEGER' }])).toBe('SELECT 1');
+    expect(parquetSelect('Q', [{ name: 'a"b', type: 'HUGEINT' }, { name: 'u', type: 'UHUGEINT' }])).toBe(
+      'SELECT * REPLACE (CAST("a""b" AS DECIMAL(38,0)) AS "a""b", CAST("u" AS DECIMAL(38,0)) AS "u") FROM (\nQ\n)',
+    );
+    expect(() => parquetSelect('Q', [{ name: 's', type: 'STRUCT(x HUGEINT)' }])).toThrow(/CSV or JSON/);
+  });
+
+  it('reads COPY row counts', () => {
+    expect(copiedRows(3n)).toBe(3);
+    expect(copiedRows('0')).toBe(0);
+    expect(() => copiedRows(-1)).toThrow();
+    expect(() => copiedRows(undefined)).toThrow();
+  });
+});
+
+describe('nonFiniteJsonColumn (pure)', () => {
+  const scan = (text: string) => nonFiniteJsonColumn(new TextEncoder().encode(text));
+
+  it('passes valid JSON, including text that reads NaN or Infinity', () => {
+    expect(scan('[\n\t{"a":1,"NaN":"NaN","b":"Infinity \\" I N","c":[true,false,null,-1.5e+300]}\n]\n')).toBeUndefined();
+    expect(scan('{"a":{"x":"\\u004eaN"}}\n{"a":null}\n')).toBeUndefined();
+    expect(scan('[]\n')).toBeUndefined();
+    expect(scan('')).toBeUndefined();
+  });
+
+  it('finds bare NaN, Infinity and -Infinity at any depth and names the top-level column', () => {
+    expect(scan('[\n\t{"id":1,"ratio":NaN}\n]\n')).toEqual({ column: 'ratio' });
+    expect(scan('{"id":1,"r":1.0}\n{"id":2,"r":-Infinity}\n')).toEqual({ column: 'r' });
+    expect(scan('{"id":1,"s":{"k":"v","x":[1,Infinity]},"t":2}\n')).toEqual({ column: 's' });
+    expect(scan('{"a \\"b\\" é":NaN}\n')).toEqual({ column: 'a "b" é' });
+    expect(scan('{"m":{"NaN":NaN}}\n')).toEqual({ column: 'm' });
+    // Lowercase, as C's printf spells them, in case a DuckDB build ever writes them.
+    expect(scan('{"a":null,"r":-nan}\n')).toEqual({ column: 'r' });
+    expect(scan('[\n\t{"a":[null,inf]}\n]\n')).toEqual({ column: 'a' });
+    expect(scan('{"a":null,"b":[null,{"c":null}],"e":1e5,"f":-2E-3}\n')).toBeUndefined();
+  });
+});
+
+describe('DuckDBEngine.exportQuery (fake worker)', () => {
+  it('validates arguments before touching the worker', async () => {
+    const engine = new DuckDBEngine({
+      origin: 'http://127.0.0.1:4321',
+      boot: async () => {
+        throw new Error('must not boot');
+      },
+    });
+    await expect(engine.exportQuery('SELECT 1', 'xlsx' as never)).rejects.toMatchObject({ code: 'INVALID_ARGUMENT' });
+    await expect(engine.exportQuery('  ', 'csv')).rejects.toMatchObject({ code: 'INVALID_ARGUMENT' });
+    await expect(engine.exportQuery('SELECT 1', 'csv', { timeoutMs: 0 })).rejects.toMatchObject({ code: 'INVALID_ARGUMENT' });
+  });
+});
+
+describe('NodeDuckDBEngine.exportQuery: the locked engine writes under /user/ only', () => {
+  let engine: NodeDuckDBEngine;
+  const text = (bytes: Uint8Array) => new TextDecoder().decode(bytes);
+  const SOURCE = `SELECT * FROM (VALUES
+    (1, 'a', 12.50::DECIMAL(10,2), 9007199254740993::BIGINT, ''),
+    (2, NULL, NULL, NULL, 'x,"y"' || chr(10) || 'z'),
+    (3, '=1+1', 1.5, 170141183460469231731687303715884105727::HUGEINT, NULL)) v(id, s, d, b, e)`;
+
+  beforeAll(async () => {
+    engine = new NodeDuckDBEngine();
+    await engine.ready();
+  }, 60_000);
+
+  afterAll(async () => {
+    await engine.close();
+  });
+
+  it('CSV: header, RFC 4180 quoting, exact numbers, NULL unquoted and empty text as ""', async () => {
+    const file = await engine.exportQuery(SOURCE, 'csv');
+    expect(file).toMatchObject({ format: 'csv', rows: 3, mime: 'text/csv', extension: 'csv' });
+    expect(text(file.bytes)).toBe(
+      'id,s,d,b,e\n1,a,12.50,9007199254740993,""\n2,,,,"x,""y""\nz"\n3,=1+1,1.50,170141183460469231731687303715884105727,\n',
+    );
+  });
+
+  it('JSON array and NDJSON: exact digits, null distinct from ""', async () => {
+    const json = await engine.exportQuery(SOURCE, 'json');
+    const body = text(json.bytes);
+    expect(body).toContain('"b":9007199254740993');
+    expect(body).toContain('"b":170141183460469231731687303715884105727');
+    expect((JSON.parse(body) as Array<Record<string, unknown>>).map((r) => r.e)).toEqual(['', 'x,"y"\nz', null]);
+    const ndjson = text((await engine.exportQuery(SOURCE, 'ndjson')).bytes);
+    expect(ndjson.trim().split('\n')).toHaveLength(3);
+    expect(ndjson.trim().split('\n').map((line) => (JSON.parse(line) as Record<string, unknown>).e)).toEqual(['', 'x,"y"\nz', null]);
+    expect(ndjson.split('\n')[0]).toBe('{"id":1,"s":"a","d":12.50,"b":9007199254740993,"e":""}'.replace('12.50', '12.5'));
+    const empty = text((await engine.exportQuery(`${SOURCE} WHERE false`, 'json')).bytes);
+    expect(JSON.parse(empty)).toEqual([]);
+  });
+
+  it('JSON and NDJSON refuse NaN and ±Infinity (top-level or nested), naming the column; CSV and Parquet keep them', async () => {
+    const cases: Array<[string, string]> = [
+      ["SELECT 1 AS id, 0.0 / 0.0 AS ratio", 'ratio'],
+      ["SELECT x AS id, CASE WHEN x = 3 THEN 'inf'::FLOAT END AS f FROM range(5) t(x)", 'f'],
+      ["SELECT 'NaN' AS label, [1.0, -'inf'::DOUBLE] AS l", 'l'],
+      ["SELECT {'a': 'NaN', 'b': 'nan'::DOUBLE} AS s", 's'],
+    ];
+    for (const [select, column] of cases) {
+      for (const format of ['json', 'ndjson'] as const) {
+        const refused = engine.exportQuery(select, format);
+        await expect(refused).rejects.toMatchObject({ code: 'INVALID_ARGUMENT', message: new RegExp(`^Column "${column}" holds NaN or Infinity`) });
+        await expect(refused).rejects.toHaveProperty('cause.code', 'NONFINITE_JSON');
+      }
+    }
+    // The values have a form in CSV and Parquet, and those downloads still work.
+    const csv = text((await engine.exportQuery('SELECT 0.0 / 0.0 AS n, \'inf\'::DOUBLE AS p, -\'inf\'::DOUBLE AS m', 'csv')).bytes);
+    // NaN's sign bit depends on the CPU (x86 Linux writes -nan for 0.0 / 0.0), so either sign is fine.
+    expect(csv).toMatch(/^n,p,m\n-?nan,inf,-inf\n$/);
+    const parquet = await engine.exportQuery('SELECT 0.0 / 0.0 AS n, -\'inf\'::DOUBLE AS m', 'parquet');
+    const back = await engine.registerFile('nonfinite.parquet', parquet.bytes);
+    const { rows } = await engine.query(`SELECT isnan(n) AS n, m = -'inf'::DOUBLE AS m FROM read_parquet('${back.path}')`);
+    expect(rows).toEqual([{ n: true, m: true }]);
+    // Text that reads NaN is not a number, and finite doubles are fine.
+    const ok = text((await engine.exportQuery("SELECT 'NaN' AS s, 1.5::DOUBLE AS d, [2.5] AS l", 'ndjson')).bytes);
+    expect(JSON.parse(ok)).toEqual({ s: 'NaN', d: 1.5, l: [2.5] });
+  });
+
+  it('Parquet keeps declared types and reads back exactly', async () => {
+    const big = '12345678901234567890123456789012345678'; // 38 digits: fits DECIMAL(38,0)
+    const file = await engine.exportQuery(SOURCE.replace('170141183460469231731687303715884105727', big), 'parquet');
+    expect(file.rows).toBe(3);
+    expect(text(file.bytes.subarray(0, 4))).toBe('PAR1');
+    const back = await engine.registerFile('round-trip.parquet', file.bytes);
+    const { rows, columns } = await engine.query(`SELECT d, b, e FROM read_parquet('${back.path}') ORDER BY id`);
+    // HUGEINT is written as DECIMAL(38,0), not DuckDB's default DOUBLE, so it stays exact.
+    expect(columns.map((c) => c.type)).toEqual(['DECIMAL(10,2)', 'DECIMAL(38,0)', 'VARCHAR']);
+    expect(rows).toEqual([
+      { d: '12.50', b: '9007199254740993', e: '' },
+      { d: null, b: null, e: 'x,"y"\nz' },
+      { d: '1.50', b: big, e: null },
+    ]);
+  });
+
+  it('Parquet refuses a HUGEINT it cannot keep exact, instead of rounding it', async () => {
+    await expect(engine.exportQuery('SELECT [1::HUGEINT] AS l', 'parquet')).rejects.toMatchObject({
+      code: 'INVALID_ARGUMENT',
+      message: /HUGEINT values inside HUGEINT\[\]/,
+    });
+    await expect(engine.exportQuery('SELECT 170141183460469231731687303715884105727::HUGEINT AS h', 'parquet')).rejects.toMatchObject({
+      code: 'QUERY_FAILED',
+    });
+    const ok = await engine.exportQuery('SELECT sum(range) AS "a""b" FROM range(10)', 'parquet');
+    const back = await engine.registerFile('sum.parquet', ok.bytes);
+    expect((await engine.query(`SELECT * FROM read_parquet('${back.path}')`)).rows).toEqual([{ 'a"b': '45' }]);
+  });
+
+  it('drops the buffer afterwards, and a COPY elsewhere still fails', async () => {
+    await engine.exportQuery('SELECT 1 AS x', 'csv');
+    await expect(engine.query("SELECT * FROM read_csv('/user/export-1.csv')")).rejects.toThrow();
+    await expect(engine.query("COPY (SELECT 1) TO '/tmp/dok-export.csv' (FORMAT csv)")).rejects.toThrow(/Permission Error/);
+    await expect(engine.exportQuery('SELECT * FROM nope', 'csv')).rejects.toMatchObject({ code: 'QUERY_FAILED' });
+  });
+});

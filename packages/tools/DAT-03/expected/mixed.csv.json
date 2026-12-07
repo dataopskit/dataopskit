@@ -1,0 +1,33 @@
+{
+  "output": {
+    "format": {
+      "kind": "CSV",
+      "delimiter": ";",
+      "quote": "\"",
+      "bom": false
+    },
+    "schema": [
+      [
+        "code",
+        "VARCHAR"
+      ],
+      [
+        "qty",
+        "BIGINT"
+      ]
+    ],
+    "rowCount": 2,
+    "sampleCount": 2,
+    "sample": [
+      [
+        "1",
+        "2"
+      ],
+      [
+        "x",
+        "4"
+      ]
+    ]
+  },
+  "diagnostics": []
+}

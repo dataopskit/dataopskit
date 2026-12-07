@@ -1,0 +1,730 @@
+{
+  "metadata": {
+    "dbt_schema_version": "https://schemas.getdbt.com/dbt/run-results/v6.json",
+    "dbt_version": "1.10.4",
+    "generated_at": "2026-11-30T06:12:41.508312Z",
+    "invocation_id": "5f0c2a9e-31d4-4b7a-9c1e-8a2b6d4e7f10",
+    "invocation_started_at": "2026-11-30T06:06:58.112907Z",
+    "env": {}
+  },
+  "results": [
+    {
+      "status": "success",
+      "timing": [
+        {
+          "name": "compile",
+          "started_at": "2026-11-30T06:07:01.000000Z",
+          "completed_at": "2026-11-30T06:07:01.131000Z"
+        },
+        {
+          "name": "execute",
+          "started_at": "2026-11-30T06:07:01.131000Z",
+          "completed_at": "2026-11-30T06:07:02.310000Z"
+        }
+      ],
+      "thread_id": "Thread-1",
+      "execution_time": 1.31,
+      "adapter_response": {
+        "_message": "SELECT 48",
+        "code": "SELECT",
+        "rows_affected": 48
+      },
+      "message": "INSERT 48",
+      "failures": null,
+      "unique_id": "seed.lakeside_analytics.store_regions",
+      "compiled": true,
+      "compiled_code": null,
+      "relation_name": "\"lakeside\".\"analytics\".\"store_regions\"",
+      "batch_results": null
+    },
+    {
+      "status": "pass",
+      "timing": [
+        {
+          "name": "compile",
+          "started_at": "2026-11-30T06:07:02.350000Z",
+          "completed_at": "2026-11-30T06:07:02.392000Z"
+        },
+        {
+          "name": "execute",
+          "started_at": "2026-11-30T06:07:02.392000Z",
+          "completed_at": "2026-11-30T06:07:02.770000Z"
+        }
+      ],
+      "thread_id": "Thread-2",
+      "execution_time": 0.42,
+      "adapter_response": {
+        "_message": "SELECT",
+        "code": "SELECT",
+        "rows_affected": -1
+      },
+      "message": null,
+      "failures": 0,
+      "unique_id": "test.lakeside_analytics.unique_store_regions_store_id.57a2d35ca5",
+      "compiled": true,
+      "compiled_code": null,
+      "relation_name": null,
+      "batch_results": null
+    },
+    {
+      "status": "success",
+      "timing": [
+        {
+          "name": "compile",
+          "started_at": "2026-11-30T06:07:02.810000Z",
+          "completed_at": "2026-11-30T06:07:03.210000Z"
+        },
+        {
+          "name": "execute",
+          "started_at": "2026-11-30T06:07:03.210000Z",
+          "completed_at": "2026-11-30T06:07:09.650000Z"
+        }
+      ],
+      "thread_id": "Thread-3",
+      "execution_time": 6.84,
+      "adapter_response": {
+        "_message": "SELECT 112",
+        "code": "SELECT",
+        "rows_affected": 112
+      },
+      "message": "INSERT 0 112",
+      "failures": null,
+      "unique_id": "snapshot.lakeside_analytics.customers_snapshot",
+      "compiled": true,
+      "compiled_code": null,
+      "relation_name": "\"lakeside\".\"analytics\".\"customers_snapshot\"",
+      "batch_results": null
+    },
+    {
+      "status": "success",
+      "timing": [
+        {
+          "name": "compile",
+          "started_at": "2026-11-30T06:07:09.690000Z",
+          "completed_at": "2026-11-30T06:07:09.778000Z"
+        },
+        {
+          "name": "execute",
+          "started_at": "2026-11-30T06:07:09.778000Z",
+          "completed_at": "2026-11-30T06:07:10.570000Z"
+        }
+      ],
+      "thread_id": "Thread-4",
+      "execution_time": 0.88,
+      "adapter_response": {
+        "_message": "SELECT",
+        "code": "SELECT",
+        "rows_affected": -1
+      },
+      "message": "CREATE VIEW",
+      "failures": null,
+      "unique_id": "model.lakeside_analytics.stg_shop__customers",
+      "compiled": true,
+      "compiled_code": null,
+      "relation_name": "\"lakeside\".\"analytics\".\"stg_shop__customers\"",
+      "batch_results": null
+    },
+    {
+      "status": "success",
+      "timing": [
+        {
+          "name": "compile",
+          "started_at": "2026-11-30T06:07:10.610000Z",
+          "completed_at": "2026-11-30T06:07:10.701000Z"
+        },
+        {
+          "name": "execute",
+          "started_at": "2026-11-30T06:07:10.701000Z",
+          "completed_at": "2026-11-30T06:07:11.520000Z"
+        }
+      ],
+      "thread_id": "Thread-1",
+      "execution_time": 0.91,
+      "adapter_response": {
+        "_message": "SELECT",
+        "code": "SELECT",
+        "rows_affected": -1
+      },
+      "message": "CREATE VIEW",
+      "failures": null,
+      "unique_id": "model.lakeside_analytics.stg_shop__orders",
+      "compiled": true,
+      "compiled_code": null,
+      "relation_name": "\"lakeside\".\"analytics\".\"stg_shop__orders\"",
+      "batch_results": null
+    },
+    {
+      "status": "success",
+      "timing": [
+        {
+          "name": "compile",
+          "started_at": "2026-11-30T06:07:11.560000Z",
+          "completed_at": "2026-11-30T06:07:11.639000Z"
+        },
+        {
+          "name": "execute",
+          "started_at": "2026-11-30T06:07:11.639000Z",
+          "completed_at": "2026-11-30T06:07:12.350000Z"
+        }
+      ],
+      "thread_id": "Thread-2",
+      "execution_time": 0.79,
+      "adapter_response": {
+        "_message": "SELECT",
+        "code": "SELECT",
+        "rows_affected": -1
+      },
+      "message": "CREATE VIEW",
+      "failures": null,
+      "unique_id": "model.lakeside_analytics.stg_shop__order_lines",
+      "compiled": true,
+      "compiled_code": null,
+      "relation_name": "\"lakeside\".\"analytics\".\"stg_shop__order_lines\"",
+      "batch_results": null
+    },
+    {
+      "status": "success",
+      "timing": [
+        {
+          "name": "compile",
+          "started_at": "2026-11-30T06:07:12.390000Z",
+          "completed_at": "2026-11-30T06:07:12.473000Z"
+        },
+        {
+          "name": "execute",
+          "started_at": "2026-11-30T06:07:12.473000Z",
+          "completed_at": "2026-11-30T06:07:13.220000Z"
+        }
+      ],
+      "thread_id": "Thread-3",
+      "execution_time": 0.83,
+      "adapter_response": {
+        "_message": "SELECT",
+        "code": "SELECT",
+        "rows_affected": -1
+      },
+      "message": "CREATE VIEW",
+      "failures": null,
+      "unique_id": "model.lakeside_analytics.stg_payments__charges",
+      "compiled": true,
+      "compiled_code": null,
+      "relation_name": "\"lakeside\".\"analytics\".\"stg_payments__charges\"",
+      "batch_results": null
+    },
+    {
+      "status": "pass",
+      "timing": [
+        {
+          "name": "compile",
+          "started_at": "2026-11-30T06:07:13.260000Z",
+          "completed_at": "2026-11-30T06:07:13.372000Z"
+        },
+        {
+          "name": "execute",
+          "started_at": "2026-11-30T06:07:13.372000Z",
+          "completed_at": "2026-11-30T06:07:14.380000Z"
+        }
+      ],
+      "thread_id": "Thread-4",
+      "execution_time": 1.12,
+      "adapter_response": {
+        "_message": "SELECT",
+        "code": "SELECT",
+        "rows_affected": -1
+      },
+      "message": null,
+      "failures": 0,
+      "unique_id": "test.lakeside_analytics.unique_stg_shop__customers_customer_id.1e1f5ff6a5",
+      "compiled": true,
+      "compiled_code": null,
+      "relation_name": null,
+      "batch_results": null
+    },
+    {
+      "status": "pass",
+      "timing": [
+        {
+          "name": "compile",
+          "started_at": "2026-11-30T06:07:14.420000Z",
+          "completed_at": "2026-11-30T06:07:14.481000Z"
+        },
+        {
+          "name": "execute",
+          "started_at": "2026-11-30T06:07:14.481000Z",
+          "completed_at": "2026-11-30T06:07:15.030000Z"
+        }
+      ],
+      "thread_id": "Thread-1",
+      "execution_time": 0.61,
+      "adapter_response": {
+        "_message": "SELECT",
+        "code": "SELECT",
+        "rows_affected": -1
+      },
+      "message": null,
+      "failures": 0,
+      "unique_id": "test.lakeside_analytics.not_null_stg_shop__customers_customer_id.20bb41e2a5",
+      "compiled": true,
+      "compiled_code": null,
+      "relation_name": null,
+      "batch_results": null
+    },
+    {
+      "status": "pass",
+      "timing": [
+        {
+          "name": "compile",
+          "started_at": "2026-11-30T06:07:15.070000Z",
+          "completed_at": "2026-11-30T06:07:15.277000Z"
+        },
+        {
+          "name": "execute",
+          "started_at": "2026-11-30T06:07:15.277000Z",
+          "completed_at": "2026-11-30T06:07:17.140000Z"
+        }
+      ],
+      "thread_id": "Thread-2",
+      "execution_time": 2.07,
+      "adapter_response": {
+        "_message": "SELECT",
+        "code": "SELECT",
+        "rows_affected": -1
+      },
+      "message": null,
+      "failures": 0,
+      "unique_id": "test.lakeside_analytics.unique_stg_shop__orders_order_id.839fd6eea5",
+      "compiled": true,
+      "compiled_code": null,
+      "relation_name": null,
+      "batch_results": null
+    },
+    {
+      "status": "pass",
+      "timing": [
+        {
+          "name": "compile",
+          "started_at": "2026-11-30T06:07:17.180000Z",
+          "completed_at": "2026-11-30T06:07:17.275000Z"
+        },
+        {
+          "name": "execute",
+          "started_at": "2026-11-30T06:07:17.275000Z",
+          "completed_at": "2026-11-30T06:07:18.130000Z"
+        }
+      ],
+      "thread_id": "Thread-3",
+      "execution_time": 0.95,
+      "adapter_response": {
+        "_message": "SELECT",
+        "code": "SELECT",
+        "rows_affected": -1
+      },
+      "message": null,
+      "failures": 0,
+      "unique_id": "test.lakeside_analytics.not_null_stg_shop__orders_order_id.4c1ba4aa5c",
+      "compiled": true,
+      "compiled_code": null,
+      "relation_name": null,
+      "batch_results": null
+    },
+    {
+      "status": "pass",
+      "timing": [
+        {
+          "name": "compile",
+          "started_at": "2026-11-30T06:07:18.170000Z",
+          "completed_at": "2026-11-30T06:07:18.267000Z"
+        },
+        {
+          "name": "execute",
+          "started_at": "2026-11-30T06:07:18.267000Z",
+          "completed_at": "2026-11-30T06:07:19.140000Z"
+        }
+      ],
+      "thread_id": "Thread-4",
+      "execution_time": 0.97,
+      "adapter_response": {
+        "_message": "SELECT",
+        "code": "SELECT",
+        "rows_affected": -1
+      },
+      "message": null,
+      "failures": 0,
+      "unique_id": "test.lakeside_analytics.not_null_stg_shop__orders_customer_id.5763f1e2a5",
+      "compiled": true,
+      "compiled_code": null,
+      "relation_name": null,
+      "batch_results": null
+    },
+    {
+      "status": "pass",
+      "timing": [
+        {
+          "name": "compile",
+          "started_at": "2026-11-30T06:07:19.180000Z",
+          "completed_at": "2026-11-30T06:07:19.528000Z"
+        },
+        {
+          "name": "execute",
+          "started_at": "2026-11-30T06:07:19.528000Z",
+          "completed_at": "2026-11-30T06:07:22.660000Z"
+        }
+      ],
+      "thread_id": "Thread-1",
+      "execution_time": 3.48,
+      "adapter_response": {
+        "_message": "SELECT",
+        "code": "SELECT",
+        "rows_affected": -1
+      },
+      "message": null,
+      "failures": 0,
+      "unique_id": "test.lakeside_analytics.relationships_stg_shop__orders_customer_id.6eb1c1cca5",
+      "compiled": true,
+      "compiled_code": null,
+      "relation_name": null,
+      "batch_results": null
+    },
+    {
+      "status": "fail",
+      "timing": [
+        {
+          "name": "compile",
+          "started_at": "2026-11-30T06:07:22.700000Z",
+          "completed_at": "2026-11-30T06:07:22.874000Z"
+        },
+        {
+          "name": "execute",
+          "started_at": "2026-11-30T06:07:22.874000Z",
+          "completed_at": "2026-11-30T06:07:24.440000Z"
+        }
+      ],
+      "thread_id": "Thread-2",
+      "execution_time": 1.74,
+      "adapter_response": {
+        "_message": "SELECT",
+        "code": "SELECT",
+        "rows_affected": -1
+      },
+      "message": "Got 3 results, configured to fail if != 0",
+      "failures": 3,
+      "unique_id": "test.lakeside_analytics.accepted_values_stg_shop__orders_status.38e04651a5",
+      "compiled": true,
+      "compiled_code": null,
+      "relation_name": null,
+      "batch_results": null
+    },
+    {
+      "status": "warn",
+      "timing": [
+        {
+          "name": "compile",
+          "started_at": "2026-11-30T06:07:24.480000Z",
+          "completed_at": "2026-11-30T06:07:24.616000Z"
+        },
+        {
+          "name": "execute",
+          "started_at": "2026-11-30T06:07:24.616000Z",
+          "completed_at": "2026-11-30T06:07:25.840000Z"
+        }
+      ],
+      "thread_id": "Thread-3",
+      "execution_time": 1.36,
+      "adapter_response": {
+        "_message": "SELECT",
+        "code": "SELECT",
+        "rows_affected": -1
+      },
+      "message": "Got 2 results, configured to warn if != 0",
+      "failures": 2,
+      "unique_id": "test.lakeside_analytics.unique_stg_payments__charges_charge_id.39e61a5ba5",
+      "compiled": true,
+      "compiled_code": null,
+      "relation_name": null,
+      "batch_results": null
+    },
+    {
+      "status": "error",
+      "timing": [
+        {
+          "name": "compile",
+          "started_at": "2026-11-30T06:07:25.880000Z",
+          "completed_at": "2026-11-30T06:07:26.280000Z"
+        },
+        {
+          "name": "execute",
+          "started_at": "2026-11-30T06:07:26.280000Z",
+          "completed_at": "2026-11-30T06:07:30.000000Z"
+        }
+      ],
+      "thread_id": "Thread-4",
+      "execution_time": 4.12,
+      "adapter_response": {
+        "_message": "SELECT",
+        "code": "SELECT",
+        "rows_affected": -1
+      },
+      "message": "Database Error in model int_customer_lifetime (models/intermediate/int_customer_lifetime.sql)\n  division by zero\n  compiled code at target/run/lakeside_analytics/models/intermediate/int_customer_lifetime.sql",
+      "failures": null,
+      "unique_id": "model.lakeside_analytics.int_customer_lifetime",
+      "compiled": true,
+      "compiled_code": null,
+      "relation_name": "\"lakeside\".\"analytics\".\"int_customer_lifetime\"",
+      "batch_results": null
+    },
+    {
+      "status": "success",
+      "timing": [
+        {
+          "name": "compile",
+          "started_at": "2026-11-30T06:07:30.040000Z",
+          "completed_at": "2026-11-30T06:07:30.440000Z"
+        },
+        {
+          "name": "execute",
+          "started_at": "2026-11-30T06:07:30.440000Z",
+          "completed_at": "2026-11-30T06:11:38.700000Z"
+        }
+      ],
+      "thread_id": "Thread-1",
+      "execution_time": 248.66,
+      "adapter_response": {
+        "_message": "SELECT 18240",
+        "code": "SELECT",
+        "rows_affected": 18240
+      },
+      "message": "INSERT 0 18240",
+      "failures": null,
+      "unique_id": "model.lakeside_analytics.fct_orders",
+      "compiled": true,
+      "compiled_code": null,
+      "relation_name": "\"lakeside\".\"analytics\".\"fct_orders\"",
+      "batch_results": null
+    },
+    {
+      "status": "pass",
+      "timing": [
+        {
+          "name": "compile",
+          "started_at": "2026-11-30T06:11:38.740000Z",
+          "completed_at": "2026-11-30T06:11:38.798000Z"
+        },
+        {
+          "name": "execute",
+          "started_at": "2026-11-30T06:11:38.798000Z",
+          "completed_at": "2026-11-30T06:11:39.320000Z"
+        }
+      ],
+      "thread_id": "Thread-2",
+      "execution_time": 0.58,
+      "adapter_response": {
+        "_message": "SELECT",
+        "code": "SELECT",
+        "rows_affected": -1
+      },
+      "message": null,
+      "failures": 0,
+      "unique_id": "unit_test.lakeside_analytics.fct_orders.order_total_includes_tax",
+      "compiled": true,
+      "compiled_code": null,
+      "relation_name": null,
+      "batch_results": null
+    },
+    {
+      "status": "pass",
+      "timing": [
+        {
+          "name": "compile",
+          "started_at": "2026-11-30T06:11:39.360000Z",
+          "completed_at": "2026-11-30T06:11:39.751000Z"
+        },
+        {
+          "name": "execute",
+          "started_at": "2026-11-30T06:11:39.751000Z",
+          "completed_at": "2026-11-30T06:11:43.270000Z"
+        }
+      ],
+      "thread_id": "Thread-3",
+      "execution_time": 3.91,
+      "adapter_response": {
+        "_message": "SELECT",
+        "code": "SELECT",
+        "rows_affected": -1
+      },
+      "message": null,
+      "failures": 0,
+      "unique_id": "test.lakeside_analytics.unique_fct_orders_order_id.2334edf1a5",
+      "compiled": true,
+      "compiled_code": null,
+      "relation_name": null,
+      "batch_results": null
+    },
+    {
+      "status": "pass",
+      "timing": [
+        {
+          "name": "compile",
+          "started_at": "2026-11-30T06:11:43.310000Z",
+          "completed_at": "2026-11-30T06:11:43.428000Z"
+        },
+        {
+          "name": "execute",
+          "started_at": "2026-11-30T06:11:43.428000Z",
+          "completed_at": "2026-11-30T06:11:44.490000Z"
+        }
+      ],
+      "thread_id": "Thread-4",
+      "execution_time": 1.18,
+      "adapter_response": {
+        "_message": "SELECT",
+        "code": "SELECT",
+        "rows_affected": -1
+      },
+      "message": null,
+      "failures": 0,
+      "unique_id": "test.lakeside_analytics.not_null_fct_orders_order_id.b685e2e5a5",
+      "compiled": true,
+      "compiled_code": null,
+      "relation_name": null,
+      "batch_results": null
+    },
+    {
+      "status": "skipped",
+      "timing": [],
+      "thread_id": "Thread-1",
+      "execution_time": 0,
+      "adapter_response": {},
+      "message": null,
+      "failures": null,
+      "unique_id": "model.lakeside_analytics.dim_customers",
+      "compiled": false,
+      "compiled_code": null,
+      "relation_name": "\"lakeside\".\"analytics\".\"dim_customers\"",
+      "batch_results": null
+    },
+    {
+      "status": "skipped",
+      "timing": [],
+      "thread_id": "Thread-2",
+      "execution_time": 0,
+      "adapter_response": {},
+      "message": null,
+      "failures": null,
+      "unique_id": "test.lakeside_analytics.unique_dim_customers_customer_id.72f37806a5",
+      "compiled": false,
+      "compiled_code": null,
+      "relation_name": null,
+      "batch_results": null
+    },
+    {
+      "status": "skipped",
+      "timing": [],
+      "thread_id": "Thread-3",
+      "execution_time": 0,
+      "adapter_response": {},
+      "message": null,
+      "failures": null,
+      "unique_id": "test.lakeside_analytics.not_null_dim_customers_customer_id.9c3e96aaa5",
+      "compiled": false,
+      "compiled_code": null,
+      "relation_name": null,
+      "batch_results": null
+    },
+    {
+      "status": "success",
+      "timing": [
+        {
+          "name": "compile",
+          "started_at": "2026-11-30T06:11:44.650000Z",
+          "completed_at": "2026-11-30T06:11:45.050000Z"
+        },
+        {
+          "name": "execute",
+          "started_at": "2026-11-30T06:11:45.050000Z",
+          "completed_at": "2026-11-30T06:12:21.900000Z"
+        }
+      ],
+      "thread_id": "Thread-4",
+      "execution_time": 37.25,
+      "adapter_response": {
+        "_message": "SELECT 365",
+        "code": "SELECT",
+        "rows_affected": 365
+      },
+      "message": "SELECT 365",
+      "failures": null,
+      "unique_id": "model.lakeside_analytics.fct_daily_revenue",
+      "compiled": true,
+      "compiled_code": null,
+      "relation_name": "\"lakeside\".\"analytics\".\"fct_daily_revenue\"",
+      "batch_results": null
+    },
+    {
+      "status": "pass",
+      "timing": [
+        {
+          "name": "compile",
+          "started_at": "2026-11-30T06:12:21.940000Z",
+          "completed_at": "2026-11-30T06:12:22.013000Z"
+        },
+        {
+          "name": "execute",
+          "started_at": "2026-11-30T06:12:22.013000Z",
+          "completed_at": "2026-11-30T06:12:22.670000Z"
+        }
+      ],
+      "thread_id": "Thread-1",
+      "execution_time": 0.73,
+      "adapter_response": {
+        "_message": "SELECT",
+        "code": "SELECT",
+        "rows_affected": -1
+      },
+      "message": null,
+      "failures": 0,
+      "unique_id": "test.lakeside_analytics.assert_daily_revenue_non_negative",
+      "compiled": true,
+      "compiled_code": null,
+      "relation_name": null,
+      "batch_results": null
+    },
+    {
+      "status": "success",
+      "timing": [
+        {
+          "name": "compile",
+          "started_at": "2026-11-30T06:12:22.710000Z",
+          "completed_at": "2026-11-30T06:12:23.110000Z"
+        },
+        {
+          "name": "execute",
+          "started_at": "2026-11-30T06:12:23.110000Z",
+          "completed_at": "2026-11-30T06:12:35.110000Z"
+        }
+      ],
+      "thread_id": "Thread-2",
+      "execution_time": 12.4,
+      "adapter_response": {
+        "_message": "SELECT 53",
+        "code": "SELECT",
+        "rows_affected": 53
+      },
+      "message": "SELECT 53",
+      "failures": null,
+      "unique_id": "model.lakeside_analytics.rpt_weekly_sales",
+      "compiled": true,
+      "compiled_code": null,
+      "relation_name": "\"lakeside\".\"analytics\".\"rpt_weekly_sales\"",
+      "batch_results": null
+    }
+  ],
+  "elapsed_time": 291.57,
+  "args": {
+    "which": "build",
+    "threads": 4,
+    "target": "prod",
+    "select": [],
+    "exclude": [],
+    "full_refresh": false
+  }
+}

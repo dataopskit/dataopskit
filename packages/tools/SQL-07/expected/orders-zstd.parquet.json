@@ -1,0 +1,21 @@
+{
+  "snowflake": {
+    "sql": "CREATE TABLE orders_zstd (\n  id NUMBER(19,0),\n  amount NUMBER(10,2),\n  day DATE,\n  local_time TIMESTAMP_NTZ(6),\n  instant TIMESTAMP_TZ(6),\n  items VARIANT,\n  detail VARIANT\n);",
+    "diagnostics": []
+  },
+  "delta": {
+    "sql": "CREATE TABLE `orders_zstd` (\n  `id` BIGINT,\n  `amount` DECIMAL(10,2),\n  `day` DATE,\n  `local_time` TIMESTAMP_NTZ,\n  `instant` TIMESTAMP,\n  `items` ARRAY<STRING>,\n  `detail` STRUCT<`tag`: STRING>\n) USING DELTA;",
+    "diagnostics": []
+  },
+  "teradata": {
+    "sql": "CREATE MULTISET TABLE orders_zstd (\n  id BIGINT,\n  amount DECIMAL(10,2),\n  \"day\" DATE,\n  local_time TIMESTAMP(6),\n  instant TIMESTAMP(6) WITH TIME ZONE,\n  items VARCHAR(256) CHARACTER SET UNICODE,\n  detail VARCHAR(256) CHARACTER SET UNICODE\n) NO PRIMARY INDEX;",
+    "diagnostics": [
+      "CHECK_TEXT_WIDTH",
+      "SERIALIZE_JSON"
+    ]
+  },
+  "postgres": {
+    "sql": "CREATE TABLE \"orders_zstd\" (\n  \"id\" BIGINT,\n  \"amount\" NUMERIC(10,2),\n  \"day\" DATE,\n  \"local_time\" TIMESTAMP(6) WITHOUT TIME ZONE,\n  \"instant\" TIMESTAMP(6) WITH TIME ZONE,\n  \"items\" JSONB,\n  \"detail\" JSONB\n);",
+    "diagnostics": []
+  }
+}

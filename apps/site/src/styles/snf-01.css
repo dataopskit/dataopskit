@@ -1,0 +1,115 @@
+/* SNF-01 Snowflake Warehouse Idle Credits. A stylesheet of its own, not a page <style>, so the
+   home drop zone can load it too (#180). Theme tokens only; no inline styles (CSP). */
+/* Shared chart tokens from global.css (issue #137), so both themes come with them. */
+.snf01 {
+  --snf-bar-complete: var(--viz-1);
+  --snf-bar-partial: var(--viz-warn);
+}
+.snf01 .snf-query-box {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.snf01 .snf-query-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+.snf01 .snf-query-details {
+  flex: 1 1 280px;
+  min-width: 0;
+}
+.snf01 .snf-query-details summary {
+  cursor: pointer;
+  font-weight: 650;
+}
+.snf01 .snf-dropzone {
+  padding: 16px;
+  border: 1px dashed var(--line);
+  border-radius: var(--radius);
+  background: var(--bg);
+  transition: border-color 120ms ease, background-color 120ms ease;
+}
+.snf01 .snf-dropzone-active {
+  border-color: var(--focus);
+  background: var(--info-bg);
+}
+.snf01 .snf-chart-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 16px;
+  margin: 4px 0 8px;
+  font-size: 13px;
+  color: var(--muted);
+}
+.snf01 .snf-legend-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.snf01 .snf-legend-swatch {
+  width: 12px;
+  height: 12px;
+  border-radius: 3px;
+  display: inline-block;
+}
+.snf01 .snf-legend-complete {
+  background: var(--snf-bar-complete);
+}
+.snf01 .snf-legend-partial {
+  background: var(--snf-bar-partial);
+}
+.snf01 .snf-chart-frame {
+  max-width: 100%;
+  overflow-x: auto;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--stage-grid);
+}
+.snf01 svg.snf-plot {
+  display: block;
+  max-width: 100%;
+  height: auto;
+  overflow: visible;
+  color: var(--ink);
+  background: transparent;
+  font: 11px/1.3 var(--font-sans);
+}
+.snf01 svg.snf-plot text {
+  fill: currentColor;
+}
+/* Plot draws its grid at stroke-opacity 0.1, so the grid takes the axis colour and stays faint. */
+.snf01 svg.snf-plot [aria-label='y-grid'] line,
+.snf01 svg.snf-plot [aria-label='rule'] line {
+  stroke: var(--viz-axis);
+}
+.snf01 .snf-pager {
+  align-items: center;
+  margin-top: 8px;
+}
+.snf01 .metering-table {
+  max-width: 100%;
+  overflow-x: auto;
+}
+.snf01 table {
+  width: 100%;
+  border-collapse: collapse;
+  font-variant-numeric: tabular-nums;
+}
+.snf01 th,
+.snf01 td {
+  text-align: start;
+  padding: 0.5rem;
+  border-bottom: 1px solid var(--line);
+}
+.snf01 th {
+  color: var(--muted);
+}
+.snf01 textarea {
+  display: block;
+  margin: 0.5rem 0 1rem;
+  resize: vertical;
+}

@@ -1,0 +1,58 @@
+[
+  {
+    "name": "prototype sample",
+    "input": "{\"pipeline\":\"daily_orders\",\"enabled\":true,\"owners\":[\"data\",\"platform\"],\"retries\":3}",
+    "options": { "mode": "compact", "indent": "2", "sortKeys": false },
+    "expected": "{\"pipeline\":\"daily_orders\",\"enabled\":true,\"owners\":[\"data\",\"platform\"],\"retries\":3}",
+    "stats": [4, 1, 1, 2]
+  },
+  {
+    "name": "recursive lexical sort",
+    "input": "{\"z\":{\"b\":2,\"a\":1},\"2\":2,\"10\":10,\"a\":[{\"z\":0,\"a\":1}]}",
+    "options": { "mode": "compact", "indent": "4", "sortKeys": true },
+    "expected": "{\"10\":10,\"2\":2,\"a\":[{\"a\":1,\"z\":0}],\"z\":{\"a\":1,\"b\":2}}",
+    "stats": [8, 3, 1, 3]
+  },
+  {
+    "name": "four-space indent",
+    "input": "{\"a\":[true,null]}",
+    "options": { "mode": "pretty", "indent": "4", "sortKeys": false },
+    "expected": "{\n    \"a\": [\n        true,\n        null\n    ]\n}",
+    "stats": [1, 1, 1, 2]
+  },
+  {
+    "name": "tab indent",
+    "input": "{\"a\":1}",
+    "options": { "mode": "pretty", "indent": "tab", "sortKeys": false },
+    "expected": "{\n\t\"a\": 1\n}",
+    "stats": [1, 1, 0, 1]
+  },
+  {
+    "name": "unicode and lone surrogate",
+    "input": "{\"é\":\"😀\",\"lone\":\"\\ud800\"}",
+    "options": { "mode": "compact", "indent": "2", "sortKeys": false },
+    "expected": "{\"é\":\"😀\",\"lone\":\"\\ud800\"}",
+    "stats": [2, 1, 0, 1]
+  },
+  {
+    "name": "duplicates keep last",
+    "input": "{\"a\":1,\"a\":2}",
+    "options": { "mode": "compact", "indent": "2", "sortKeys": false },
+    "expected": "{\"a\":2}",
+    "stats": [1, 1, 0, 1]
+  },
+  {
+    "name": "empty containers",
+    "input": "[{},[]]",
+    "options": { "mode": "pretty", "indent": "2", "sortKeys": true },
+    "expected": "[\n  {},\n  []\n]",
+    "stats": [0, 1, 2, 2]
+  },
+  {
+    "name": "scalar null",
+    "input": " null \n",
+    "options": { "mode": "compact", "indent": "2", "sortKeys": false },
+    "expected": "null",
+    "stats": [0, 0, 0, 0]
+  }
+]

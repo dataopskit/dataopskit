@@ -1,0 +1,23 @@
+{
+  "name": "dataopskit",
+  "main": "worker/index.js",
+  "compatibility_date": "2026-11-01",
+  // Serve only at dataopskit.com: no *.workers.dev copy (duplicate content) and no preview URLs.
+  // Deploying creates the DNS record and certificate for the Custom Domain (see CONTRIBUTING.md, Deploy).
+  "workers_dev": false,
+  "preview_urls": false,
+  "routes": [{ "pattern": "dataopskit.com", "custom_domain": true }],
+  "assets": {
+    "directory": "./dist",
+    "binding": "ASSETS",
+    // "none", not "404-page": with "404-page" the assets layer answers unknown paths itself, the
+    // Worker never runs, and dist/_headers gives a missing /_astro/* path the year-long immutable
+    // rule (#61). With "none" the Worker runs for every path that has no asset and serves
+    // dist/404.html (src/pages/404.astro) with status 404, the headers and no-store.
+    "not_found_handling": "none",
+    // Q-009 design rule 7 (settled in #15): only the engine paths run the Worker first.
+    // Every other asset gets the headers from dist/_headers (scripts/build-headers-file.mjs).
+    // Must equal WORKER_FIRST_PATTERNS in worker/security-headers.js.
+    "run_worker_first": ["/duckdb/*"]
+  }
+}

@@ -1,0 +1,25 @@
+---
+import { createElement } from 'react';
+import { renderToString } from 'react-dom/server';
+import { orc01Tool } from '@dataopskit/tool-orc-01';
+import { Orc01ToolUi } from '@dataopskit/tool-orc-01/ui';
+import { Content as GuideContent } from '../../../../../packages/tools/ORC-01/guide.md';
+import ToolLayout from '../../layouts/ToolLayout.astro';
+import '../../styles/charts.css';
+import '../../styles/orc-01.css';
+
+// Build-time SSR of default sample (no user input); hydrated via external script.
+const initialHtml = renderToString(createElement(Orc01ToolUi));
+---
+<ToolLayout tool={orc01Tool}>
+  <div id="orc-01-root" slot="tool" set:html={initialHtml} />
+  <GuideContent slot="guide" />
+</ToolLayout>
+
+<script src="../../scripts/mount-orc-01.ts"></script>
+
+<style>
+  #orc-01-root { min-width: 0; overflow-wrap: anywhere; }
+  #orc-01-root :global(form) { min-width: 0; }
+  :global(.guide-article table) { display: block; max-width: 100%; overflow-x: auto; }
+</style>

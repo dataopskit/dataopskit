@@ -1,0 +1,198 @@
+/* ORC-02 Airflow logical_date explainer. Only theme tokens from global.css; no inline styles (CSP). */
+#orc-02-root {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.orc02-scenarios {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 0 0 16px;
+}
+.orc02-form {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr));
+  gap: 12px 18px;
+  margin: 0 0 12px;
+  min-width: 0;
+}
+.orc02-form .button-row,
+.orc02-form .checkbox-row {
+  grid-column: 1 / -1;
+}
+.orc02-runs {
+  max-width: 8rem;
+}
+.orc02-inline-btn {
+  align-self: flex-start;
+}
+.orc02-result h2 {
+  font-size: 1.15rem;
+  margin: 20px 0 8px;
+}
+.orc02-timeline-wrap {
+  max-width: 100%;
+  overflow-x: auto;
+  margin: 12px 0;
+}
+.orc02-timeline-wrap:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+/* Below 640px the timeline keeps its size and scrolls sideways, so its labels stay readable. */
+.orc02-timeline {
+  display: block;
+  width: 100%;
+  min-width: 640px;
+  height: auto;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--stage-grid);
+}
+.orc02-timeline text {
+  fill: var(--ink);
+  font-size: 13px;
+  font-family: inherit;
+}
+.orc02-timeline .orc02-axis-label,
+.orc02-timeline .orc02-row-label {
+  fill: var(--muted);
+}
+.orc02-bar {
+  fill: var(--viz-1);
+  fill-opacity: 0.28;
+  stroke: var(--viz-1);
+  stroke-width: 1;
+}
+.orc02-bar-future {
+  fill-opacity: 0.12;
+  stroke-dasharray: 4 3;
+}
+.orc02-bar-short,
+.orc02-bar-long {
+  fill: var(--viz-warn);
+  stroke: var(--viz-warn);
+}
+.orc02-timeline .orc02-dst {
+  fill: var(--warn-ink);
+  font-weight: 700;
+}
+.orc02-zero {
+  stroke: var(--viz-1);
+  stroke-width: 2;
+}
+.orc02-logical {
+  fill: var(--viz-ok);
+  stroke: var(--surface);
+  stroke-width: 1;
+}
+.orc02-trigger {
+  fill: var(--surface);
+  stroke: var(--viz-err);
+  stroke-width: 2.5;
+}
+.orc02-now {
+  stroke: var(--focus);
+  stroke-width: 2;
+  stroke-dasharray: 5 4;
+}
+.orc02-axis {
+  stroke: var(--viz-axis);
+  stroke-width: 1;
+}
+.orc02-table-wrap {
+  max-width: 100%;
+  overflow-x: auto;
+  margin: 12px 0;
+}
+.orc02-table-wrap:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+.orc02-table {
+  border-collapse: collapse;
+  font-size: 14px;
+  min-width: 100%;
+}
+.orc02-table caption {
+  text-align: left;
+  color: var(--muted);
+  padding: 0 0 6px;
+}
+.orc02-table th,
+.orc02-table td {
+  overflow-wrap: normal;
+  border-bottom: 1px solid var(--line);
+  padding: 6px 10px 6px 0;
+  text-align: left;
+  vertical-align: top;
+}
+.orc02-table td .mono,
+.orc02-table td time {
+  display: block;
+  white-space: nowrap;
+}
+.orc02-local {
+  color: var(--muted);
+  font-size: 13px;
+}
+.orc02-selected {
+  background: var(--surface-alt);
+}
+.orc02-dst-cell {
+  color: var(--warn-ink);
+  font-weight: 650;
+}
+.orc02-run-btn {
+  white-space: nowrap;
+}
+.orc02-runid {
+  overflow-wrap: anywhere;
+}
+.orc02-templates {
+  margin: 12px 0;
+  min-width: 0;
+}
+.orc02-templates th,
+.orc02-templates td {
+  overflow-wrap: anywhere;
+}
+.orc02-notes {
+  color: var(--muted);
+  padding-left: 1.2rem;
+}
+
+/* Selectable run rows in the timeline (#140). */
+.orc02-row-hit {
+  fill: transparent;
+}
+.orc02-run-row {
+  cursor: pointer;
+}
+.orc02-run-row:hover .orc02-row-hit {
+  fill: var(--viz-1);
+  fill-opacity: 0.06;
+}
+.orc02-run-row.is-selected .orc02-row-hit {
+  fill: var(--viz-1);
+  fill-opacity: 0.14;
+  stroke: var(--viz-1);
+  stroke-width: 1;
+}
+.orc02-run-row.is-selected .orc02-row-label {
+  fill: var(--ink);
+  font-weight: 700;
+}
+.orc02-run-row:focus {
+  outline: none;
+}
+@media (forced-colors: active) {
+  /* The stroke below may take a system colour like the rest of the chart, so outline the row (#180). */
+  .orc02-run-row:focus-visible {
+    outline: 2px solid Highlight;
+  }
+}
+.orc02-run-row:focus-visible .orc02-row-hit {
+  stroke: var(--focus);
+  stroke-width: 2;
+}

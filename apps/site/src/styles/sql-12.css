@@ -1,0 +1,113 @@
+/* SQL-12 date format translator. Only theme tokens from global.css; no inline styles (CSP). */
+#sql-12-root {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.sql12-targets {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 12px;
+}
+.sql12-target {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+.sql12-target .btn {
+  align-self: flex-start;
+}
+.sql12-target-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 4px 12px;
+}
+.sql12-pattern {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 650;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.sql12-sample {
+  margin: 0;
+  color: var(--muted);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.sql12-status {
+  font-size: 12px;
+  font-weight: 700;
+  border: 1px solid var(--pill-border);
+  border-radius: 999px;
+  padding: 1px 8px;
+  white-space: nowrap;
+}
+.sql12-status-exact {
+  background: var(--info-bg);
+  color: var(--info-ink);
+  border-color: var(--info-border);
+}
+.sql12-status-lossy {
+  background: var(--warn-bg);
+  color: var(--warn-ink);
+  border-color: var(--warn-border);
+}
+.sql12-status-incomplete {
+  background: var(--error-bg);
+  color: var(--error-ink);
+  border-color: var(--error-border);
+}
+.sql12-notes {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 6px;
+}
+/* position: relative makes the wrapper the containing block of the visually hidden cell notes,
+   so they are clipped with the table instead of widening the page at 320 px. */
+.sql12-table-wrap {
+  position: relative;
+  max-width: 100%;
+  overflow-x: auto;
+}
+.sql12-table-wrap:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+.sql12-table {
+  border-collapse: collapse;
+  font-size: 13px;
+  min-width: 100%;
+}
+.sql12-table caption {
+  text-align: left;
+  color: var(--muted);
+  padding: 0 0 6px;
+}
+.sql12-table th,
+.sql12-table td {
+  overflow-wrap: normal;
+  border-bottom: 1px solid var(--line);
+  padding: 6px 10px 6px 0;
+  text-align: left;
+  vertical-align: top;
+}
+.sql12-table td.mono,
+.sql12-table th.mono {
+  white-space: nowrap;
+}
+.sql12-table td:nth-child(2) {
+  min-width: 14rem;
+}
+.sql12-lossy {
+  color: var(--warn-ink);
+}
+.sql12-none {
+  color: var(--muted);
+}

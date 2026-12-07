@@ -1,0 +1,540 @@
+// DBX-07 Delta Lake transaction log explorer (#114). Pure: no DOM, no network, no engine.
+//
+// Replays the commit files of a table's _delta_log in version order, as the Delta protocol
+// describes (https://github.com/delta-io/delta/blob/master/PROTOCOL.md, "Action Reconciliation"):
+// the latest protocol and metaData win, and the table's files are the adds not later removed,
+// keyed by (path, deletion vector id). Commit files are newline-delimited JSON with one action per
+// line, named by their version zero-padded to 20 digits ("Delta Log Entries").
+import type { Diagnostic, ToolResult } from '@dataopskit/core';
+
+export const MIB = 1024 * 1024;
+export const MAX_FILES = 2_000;
+export const MAX_FILE_BYTES = 32 * MIB;
+export const MAX_TOTAL_BYTES = 64 * MIB;
+export const MAX_LISTED_PROBLEMS = 20;
+
+export interface LogFile {
+  name: string;
+  text: string;
+}
+
+export interface Dbx07Input {
+  files: LogFile[];
+}
+
+export interface Dbx07Options {
+  /** Active files under this size count as small. */
+  smallMiB: number;
+  /** A second, larger line, such as an auto-compaction target. */
+  mediumMiB: number;
+}
+
+export interface Column {
+  path: string;
+  type: string;
+  nullable: boolean;
+}
+
+export interface ProtocolInfo {
+  minReaderVersion: number | null;
+  minWriterVersion: number | null;
+  readerFeatures: string[];
+  writerFeatures: string[];
+}
+
+export interface CommitRow {
+  version: number;
+  /** ISO time from commitInfo (inCommitTimestamp, else timestamp), or null. */
+  time: string | null;
+  operation: string;
+  engine: string | null;
+  user: string | null;
+  addedFiles: number;
+  removedFiles: number;
+  addedBytes: number;
+  /** Sum of remove.size; null when any remove left size out (it is optional). */
+  removedBytes: number | null;
+  /** Sum of numRecords from add stats; null when any add has no stats. */
+  addedRecords: number | null;
+  /** Every file action had dataChange false: files were rearranged, data unchanged (OPTIMIZE). */
+  rearrangeOnly: boolean;
+  schemaChanged: boolean;
+  protocolChanged: boolean;
+  /** Active files and bytes after this version. */
+  activeFiles: number;
+  activeBytes: number;
+}
+
+export interface SchemaChange {
+  version: number;
+  added: Column[];
+  removed: Column[];
+  typeChanged: Array<{ path: string; from: string; to: string }>;
+  nullabilityChanged: Array<{ path: string; nullable: boolean }>;
+  partitionColumns: { from: string[]; to: string[] } | null;
+}
+
+export interface SizeBin {
+  label: string;
+  from: number;
+  to: number | null;
+  count: number;
+}
+
+export interface FileHealth {
+  activeFiles: number;
+  totalBytes: number;
+  minBytes: number | null;
+  medianBytes: number | null;
+  p90Bytes: number | null;
+  maxBytes: number | null;
+  /** Records in active files, when every one has stats. */
+  totalRecords: number | null;
+  under: Array<{ mib: number; count: number; share: number }>;
+  bins: SizeBin[];
+}
+
+export interface TableInfo {
+  id: string | null;
+  name: string | null;
+  provider: string | null;
+  partitionColumns: string[];
+  createdTime: string | null;
+  configuration: Array<[string, string]>;
+  columns: Column[];
+  protocol: ProtocolInfo | null;
+}
+
+export interface Dbx07Output {
+  firstVersion: number;
+  lastVersion: number;
+  commitCount: number;
+  /** Ranges of versions missing between the first and the last, such as "4" or "7–9". */
+  missing: string[];
+  /** True when the replay starts at version 0 with no gaps, so the file list is the whole table. */
+  complete: boolean;
+  table: TableInfo | null;
+  commits: CommitRow[];
+  schemaChanges: SchemaChange[];
+  operations: Array<{ operation: string; count: number }>;
+  files: FileHealth;
+}
+
+const COMMIT_NAME = /^(\d{20})\.json$/;
+const CHECKPOINT_NAME = /^\d{20}\.checkpoint(?:\.\d{10}\.\d{10})?(?:\.[0-9a-f-]{36})?\.(?:parquet|json)$/i;
+const OTHER_LOG_NAME = /^(?:\d{20}\.crc|_last_checkpoint|\d{20}\.\d{20}\.compacted\.json)$/;
+const ACTIONS = new Set(['add', 'remove', 'metaData', 'protocol', 'commitInfo', 'txn', 'domainMetadata', 'cdc', 'checkpointMetadata', 'sidecar']);
+
+const BINS: ReadonlyArray<[string, number, number | null]> = [
+  ['under 1 MiB', 0, 1 * MIB],
+  ['1–4 MiB', 1 * MIB, 4 * MIB],
+  ['4–16 MiB', 4 * MIB, 16 * MIB],
+  ['16–64 MiB', 16 * MIB, 64 * MIB],
+  ['64–128 MiB', 64 * MIB, 128 * MIB],
+  ['128–256 MiB', 128 * MIB, 256 * MIB],
+  ['256 MiB–1 GiB', 256 * MIB, 1024 * MIB],
+  ['1 GiB and over', 1024 * MIB, null],
+];
+
+type Json = Record<string, unknown>;
+const isObject = (v: unknown): v is Json => typeof v === 'object' && v !== null && !Array.isArray(v);
+const str = (v: unknown): string | null => (typeof v === 'string' && v !== '' ? v : null);
+const num = (v: unknown): number | null => (typeof v === 'number' && Number.isFinite(v) ? v : null);
+const diag = (level: Diagnostic['level'], code: string, message: string, path?: string): Diagnostic =>
+  path === undefined ? { level, code, message } : { level, code, message, path };
+
+/** The last path segment: a browser gives a folder's files as "_delta_log/000….json". */
+export const baseName = (name: string) => name.split(/[\\/]/).pop() ?? name;
+
+const isoTime = (ms: number | null): string | null => {
+  if (ms === null) return null;
+  const date = new Date(ms);
+  return Number.isNaN(date.getTime()) ? null : date.toISOString();
+};
+
+/** A Spark type as text: "long", "decimal(10,2)", "array<string>", "map<string,int>", "struct". */
+export function typeName(type: unknown): string {
+  if (typeof type === 'string') return type;
+  if (!isObject(type)) return 'unknown';
+  if (type.type === 'array') return `array<${typeName(type.elementType)}>`;
+  if (type.type === 'map') return `map<${typeName(type.keyType)},${typeName(type.valueType)}>`;
+  if (type.type === 'struct') return 'struct';
+  return typeof type.type === 'string' ? type.type : 'unknown';
+}
+
+/** Columns of a schemaString, with nested struct fields as dotted paths ("address.city"). */
+export function parseSchema(schemaString: string): Column[] | null {
+  let schema: unknown;
+  try {
+    schema = JSON.parse(schemaString);
+  } catch {
+    return null;
+  }
+  if (!isObject(schema) || schema.type !== 'struct' || !Array.isArray(schema.fields)) return null;
+  const columns: Column[] = [];
+  const walk = (fields: unknown[], prefix: string) => {
+    for (const field of fields) {
+      if (!isObject(field) || typeof field.name !== 'string') continue;
+      const path = prefix + field.name;
+      columns.push({ path, type: typeName(field.type), nullable: field.nullable !== false });
+      if (isObject(field.type) && field.type.type === 'struct' && Array.isArray(field.type.fields)) {
+        walk(field.type.fields, `${path}.`);
+      }
+    }
+  };
+  walk(schema.fields, '');
+  return columns;
+}
+
+export function diffSchemas(before: Column[], after: Column[]): Omit<SchemaChange, 'version' | 'partitionColumns'> {
+  const old = new Map(before.map((c) => [c.path, c]));
+  const now = new Map(after.map((c) => [c.path, c]));
+  const typeChanged: SchemaChange['typeChanged'] = [];
+  const nullabilityChanged: SchemaChange['nullabilityChanged'] = [];
+  for (const column of after) {
+    const prior = old.get(column.path);
+    if (!prior) continue;
+    if (prior.type !== column.type) typeChanged.push({ path: column.path, from: prior.type, to: column.type });
+    if (prior.nullable !== column.nullable) nullabilityChanged.push({ path: column.path, nullable: column.nullable });
+  }
+  return {
+    added: after.filter((c) => !old.has(c.path)),
+    removed: before.filter((c) => !now.has(c.path)),
+    typeChanged,
+    nullabilityChanged,
+  };
+}
+
+/** The deletion vector part of a file's key: storageType + pathOrInlineDv, then "@offset" when set. */
+function dvId(dv: unknown): string {
+  if (!isObject(dv)) return '';
+  const offset = num(dv.offset);
+  return `${str(dv.storageType) ?? ''}${str(dv.pathOrInlineDv) ?? ''}${offset === null ? '' : `@${offset}`}`;
+}
+
+function percentile(sorted: number[], p: number): number | null {
+  if (!sorted.length) return null;
+  const index = Math.min(sorted.length - 1, Math.max(0, Math.ceil(p * sorted.length) - 1));
+  return sorted[index]!;
+}
+
+function ranges(missing: number[]): string[] {
+  const out: string[] = [];
+  for (let i = 0; i < missing.length; ) {
+    let j = i;
+    while (j + 1 < missing.length && missing[j + 1] === missing[j]! + 1) j++;
+    out.push(i === j ? `${missing[i]}` : `${missing[i]}–${missing[j]}`);
+    i = j + 1;
+  }
+  return out;
+}
+
+export const formatBytes = (bytes: number): string => {
+  if (bytes < 1024) return `${bytes} B`;
+  const units = ['KiB', 'MiB', 'GiB', 'TiB', 'PiB'];
+  let value = bytes / 1024;
+  let unit = 0;
+  while (value >= 1024 && unit < units.length - 1) {
+    value /= 1024;
+    unit++;
+  }
+  return `${value >= 100 ? value.toFixed(0) : value.toFixed(1)} ${units[unit]}`;
+};
+
+interface ActiveFile {
+  size: number;
+  records: number | null;
+}
+
+export function exploreDeltaLog(input: Dbx07Input, options: Dbx07Options): ToolResult<Dbx07Output> {
+  const diagnostics: Diagnostic[] = [];
+  if (input.files.length > MAX_FILES) {
+    return { ok: false, diagnostics: [diag('error', 'TOO_MANY_FILES', `Choose at most ${MAX_FILES.toLocaleString('en-US')} files; ${input.files.length.toLocaleString('en-US')} were given.`)] };
+  }
+  const total = input.files.reduce((sum, f) => sum + f.text.length, 0);
+  if (total > MAX_TOTAL_BYTES) {
+    return { ok: false, diagnostics: [diag('error', 'INPUT_TOO_LARGE', `The files hold ${formatBytes(total)}; this tool reads up to ${formatBytes(MAX_TOTAL_BYTES)} in all.`)] };
+  }
+  if (!(options.smallMiB > 0 && options.mediumMiB > options.smallMiB)) {
+    return { ok: false, diagnostics: [diag('error', 'INVALID_THRESHOLDS', 'The second size line must be larger than the small-file line, and both above 0.')] };
+  }
+
+  // 1. Sort out the files: commits by version; checkpoints and other log files are left out.
+  const commits = new Map<number, LogFile>();
+  let checkpoints = 0;
+  const otherLog: string[] = [];
+  const unknown: string[] = [];
+  for (const file of input.files) {
+    const name = baseName(file.name);
+    const match = COMMIT_NAME.exec(name);
+    if (match) {
+      const version = Number(match[1]);
+      if (!Number.isSafeInteger(version)) {
+        unknown.push(name);
+      } else if (commits.has(version)) {
+        diagnostics.push(diag('warning', 'DUPLICATE_VERSION', `Two files are version ${version}; only the first was read.`, name));
+      } else {
+        commits.set(version, file);
+      }
+    } else if (CHECKPOINT_NAME.test(name)) checkpoints++;
+    else if (OTHER_LOG_NAME.test(name)) otherLog.push(name);
+    else unknown.push(name);
+  }
+  if (checkpoints) {
+    diagnostics.push(diag('info', 'CHECKPOINT_SKIPPED', `${checkpoints} checkpoint ${checkpoints === 1 ? 'file was' : 'files were'} left out: this tool reads commit JSON only, not Parquet checkpoints.`));
+  }
+  if (otherLog.length) {
+    diagnostics.push(diag('info', 'OTHER_LOG_FILES', `Left out ${otherLog.length} other log ${otherLog.length === 1 ? 'file' : 'files'} (checksums, _last_checkpoint, compacted logs).`));
+  }
+  if (unknown.length) {
+    diagnostics.push(diag('warning', 'NOT_A_COMMIT_FILE', `${unknown.length} ${unknown.length === 1 ? 'file is' : 'files are'} not named like a commit (20 digits, then .json) and ${unknown.length === 1 ? 'was' : 'were'} left out: ${unknown.slice(0, 5).join(', ')}${unknown.length > 5 ? ', …' : ''}.`));
+  }
+  if (!commits.size) {
+    return {
+      ok: false,
+      diagnostics: [...diagnostics, diag('error', 'NO_COMMITS', 'No commit files found. Choose the .json files from a table\'s _delta_log folder, such as 00000000000000000000.json.')],
+    };
+  }
+
+  const versions = [...commits.keys()].sort((a, b) => a - b);
+  const firstVersion = versions[0]!;
+  const lastVersion = versions[versions.length - 1]!;
+  const missingVersions: number[] = [];
+  for (let v = firstVersion, i = 0; v <= lastVersion; v++) {
+    if (versions[i] === v) i++;
+    else missingVersions.push(v);
+    if (missingVersions.length > 10_000) break;
+  }
+  const missing = ranges(missingVersions);
+  if (firstVersion > 0) {
+    diagnostics.push(diag('warning', 'PARTIAL_HISTORY', `The log starts at version ${firstVersion}, without versions 0–${firstVersion - 1} or a checkpoint. Active files and the schema count only what these commits wrote.`));
+  }
+  if (missing.length) {
+    diagnostics.push(diag('warning', 'VERSION_GAP', `Versions ${missing.slice(0, 8).join(', ')}${missing.length > 8 ? ', …' : ''} are missing. A Delta table's versions are contiguous, so the replay skips their changes.`));
+  }
+
+  // 2. Replay.
+  const active = new Map<string, ActiveFile>();
+  let activeBytes = 0;
+  let protocol: ProtocolInfo | null = null;
+  let metadata: Json | null = null;
+  let columns: Column[] | null = null;
+  const rows: CommitRow[] = [];
+  const schemaChanges: SchemaChange[] = [];
+  const operations = new Map<string, number>();
+  const problems: string[] = [];
+  let malformed = 0;
+  let unknownActions = 0;
+  let unmatchedRemoves = 0;
+  let untimed = 0;
+
+  for (const version of versions) {
+    const file = commits.get(version)!;
+    const name = baseName(file.name);
+    const row: CommitRow = {
+      version,
+      time: null,
+      operation: '',
+      engine: null,
+      user: null,
+      addedFiles: 0,
+      removedFiles: 0,
+      addedBytes: 0,
+      removedBytes: 0,
+      addedRecords: 0,
+      rearrangeOnly: false,
+      schemaChanged: false,
+      protocolChanged: false,
+      activeFiles: 0,
+      activeBytes: 0,
+    };
+    let fileActions = 0;
+    let dataChanges = 0;
+    const lines = file.text.split('\n');
+    for (let index = 0; index < lines.length; index++) {
+      const line = lines[index]!.trim();
+      if (!line) continue;
+      let parsed: unknown;
+      try {
+        parsed = JSON.parse(line);
+      } catch {
+        malformed++;
+        if (problems.length < MAX_LISTED_PROBLEMS) problems.push(`${name} line ${index + 1}`);
+        continue;
+      }
+      if (!isObject(parsed)) {
+        malformed++;
+        if (problems.length < MAX_LISTED_PROBLEMS) problems.push(`${name} line ${index + 1}`);
+        continue;
+      }
+      for (const [action, body] of Object.entries(parsed)) {
+        if (!ACTIONS.has(action)) {
+          unknownActions++;
+          continue;
+        }
+        if (!isObject(body)) {
+          malformed++;
+          if (problems.length < MAX_LISTED_PROBLEMS) problems.push(`${name} line ${index + 1}`);
+          continue;
+        }
+        if (action === 'add') {
+          const path = str(body.path);
+          const size = num(body.size);
+          if (path === null || size === null) {
+            malformed++;
+            if (problems.length < MAX_LISTED_PROBLEMS) problems.push(`${name} line ${index + 1} (add without path or size)`);
+            continue;
+          }
+          fileActions++;
+          if (body.dataChange !== false) dataChanges++;
+          let records: number | null = null;
+          const statsText = str(body.stats);
+          if (statsText) {
+            try {
+              const stats: unknown = JSON.parse(statsText);
+              records = isObject(stats) ? num(stats.numRecords) : null;
+            } catch {
+              records = null;
+            }
+          }
+          row.addedFiles++;
+          row.addedBytes += size;
+          row.addedRecords = row.addedRecords === null || records === null ? null : row.addedRecords + records;
+          const key = `${path}\u0000${dvId(body.deletionVector)}`;
+          const prior = active.get(key);
+          if (prior) activeBytes -= prior.size;
+          active.set(key, { size, records });
+          activeBytes += size;
+        } else if (action === 'remove') {
+          const path = str(body.path);
+          if (path === null) {
+            malformed++;
+            if (problems.length < MAX_LISTED_PROBLEMS) problems.push(`${name} line ${index + 1} (remove without path)`);
+            continue;
+          }
+          fileActions++;
+          if (body.dataChange !== false) dataChanges++;
+          row.removedFiles++;
+          const size = num(body.size);
+          row.removedBytes = row.removedBytes === null || size === null ? null : row.removedBytes + size;
+          const key = `${path}\u0000${dvId(body.deletionVector)}`;
+          const prior = active.get(key);
+          if (prior) {
+            activeBytes -= prior.size;
+            active.delete(key);
+          } else unmatchedRemoves++;
+        } else if (action === 'protocol') {
+          protocol = {
+            minReaderVersion: num(body.minReaderVersion),
+            minWriterVersion: num(body.minWriterVersion),
+            readerFeatures: Array.isArray(body.readerFeatures) ? body.readerFeatures.filter((f): f is string => typeof f === 'string') : [],
+            writerFeatures: Array.isArray(body.writerFeatures) ? body.writerFeatures.filter((f): f is string => typeof f === 'string') : [],
+          };
+          row.protocolChanged = true;
+        } else if (action === 'metaData') {
+          const next = typeof body.schemaString === 'string' ? parseSchema(body.schemaString) : null;
+          if (!next) {
+            diagnostics.push(diag('warning', 'SCHEMA_UNREADABLE', `The schema in version ${version} could not be read.`, name));
+          } else if (columns) {
+            const partitionsBefore = Array.isArray(metadata?.partitionColumns) ? (metadata.partitionColumns as unknown[]).map(String) : [];
+            const partitionsAfter = Array.isArray(body.partitionColumns) ? body.partitionColumns.map(String) : [];
+            const diff = diffSchemas(columns, next);
+            const partitionChange =
+              partitionsBefore.join('\u0000') === partitionsAfter.join('\u0000') ? null : { from: partitionsBefore, to: partitionsAfter };
+            if (diff.added.length || diff.removed.length || diff.typeChanged.length || diff.nullabilityChanged.length || partitionChange) {
+              schemaChanges.push({ version, ...diff, partitionColumns: partitionChange });
+              row.schemaChanged = true;
+            }
+          }
+          if (next) columns = next;
+          metadata = body;
+        } else if (action === 'commitInfo') {
+          row.time = isoTime(num(body.inCommitTimestamp) ?? num(body.timestamp));
+          row.operation = str(body.operation) ?? '';
+          row.engine = str(body.engineInfo);
+          row.user = str(body.userName);
+        }
+      }
+    }
+    row.rearrangeOnly = fileActions > 0 && dataChanges === 0;
+    if (!row.operation) row.operation = 'No commitInfo';
+    if (row.time === null) untimed++;
+    row.activeFiles = active.size;
+    row.activeBytes = activeBytes;
+    rows.push(row);
+    operations.set(row.operation, (operations.get(row.operation) ?? 0) + 1);
+  }
+
+  if (malformed) {
+    diagnostics.push(diag('warning', 'MALFORMED_LINE', `${malformed} ${malformed === 1 ? 'line was' : 'lines were'} not a valid action and ${malformed === 1 ? 'was' : 'were'} left out: ${problems.join(', ')}${malformed > problems.length ? ', …' : ''}.`));
+  }
+  if (unknownActions) {
+    diagnostics.push(diag('info', 'UNKNOWN_ACTION', `${unknownActions} ${unknownActions === 1 ? 'action has' : 'actions have'} a name this tool doesn't know and ${unknownActions === 1 ? 'was' : 'were'} left out.`));
+  }
+  if (unmatchedRemoves) {
+    diagnostics.push(diag('info', 'UNMATCHED_REMOVE', `${unmatchedRemoves} ${unmatchedRemoves === 1 ? 'remove names a file' : 'removes name files'} not added in these commits${firstVersion > 0 || missing.length ? ', which is expected without the earlier history' : ''}.`));
+  }
+  if (untimed) {
+    diagnostics.push(diag('info', 'NO_TIMESTAMP', `${untimed} ${untimed === 1 ? 'commit has' : 'commits have'} no commitInfo time. Delta then uses the file's modification time, which a dropped file doesn't carry.`));
+  }
+
+  // 3. File health of the active files.
+  const files = [...active.values()];
+  const sizes = files.map((f) => f.size).sort((a, b) => a - b);
+  const totalRecords = files.length && files.every((f) => f.records !== null) ? files.reduce((sum, f) => sum + f.records!, 0) : null;
+  const under = [options.smallMiB, options.mediumMiB].map((mib) => {
+    const count = sizes.filter((s) => s < mib * MIB).length;
+    return { mib, count, share: sizes.length ? count / sizes.length : 0 };
+  });
+  const bins = BINS.map(([label, from, to]) => ({
+    label,
+    from,
+    to,
+    count: sizes.filter((s) => s >= from && (to === null || s < to)).length,
+  }));
+
+  const table: TableInfo | null = metadata
+    ? {
+        id: str(metadata.id),
+        name: str(metadata.name),
+        provider: isObject(metadata.format) ? str(metadata.format.provider) : null,
+        partitionColumns: Array.isArray(metadata.partitionColumns) ? metadata.partitionColumns.map(String) : [],
+        createdTime: isoTime(num(metadata.createdTime)),
+        configuration: isObject(metadata.configuration)
+          ? Object.entries(metadata.configuration).map(([k, v]) => [k, String(v)] as [string, string]).sort(([a], [b]) => a.localeCompare(b))
+          : [],
+        columns: columns ?? [],
+        protocol,
+      }
+    : null;
+  if (!metadata) {
+    diagnostics.push(diag('info', 'NO_METADATA', 'No metaData action in these commits, so the schema and table properties are unknown. Add version 0 or the commit that last changed the schema.'));
+  }
+
+  return {
+    ok: true,
+    output: {
+      firstVersion,
+      lastVersion,
+      commitCount: versions.length,
+      missing,
+      complete: firstVersion === 0 && missing.length === 0,
+      table,
+      commits: rows,
+      schemaChanges,
+      operations: [...operations].map(([operation, count]) => ({ operation, count })).sort((a, b) => b.count - a.count || a.operation.localeCompare(b.operation)),
+      files: {
+        activeFiles: sizes.length,
+        totalBytes: activeBytes,
+        minBytes: sizes[0] ?? null,
+        medianBytes: percentile(sizes, 0.5),
+        p90Bytes: percentile(sizes, 0.9),
+        maxBytes: sizes[sizes.length - 1] ?? null,
+        totalRecords,
+        under,
+        bins,
+      },
+    },
+    diagnostics,
+  };
+}

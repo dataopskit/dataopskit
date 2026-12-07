@@ -1,0 +1,32 @@
+{
+  "query": "SELECT sum(amount) AS total, max(\"day\") AS last_day, min(instant) AS first_instant, count(*) FILTER (WHERE active) AS active FROM \"input\"",
+  "output": {
+    "schema": [
+      [
+        "total",
+        "DECIMAL(38,2)"
+      ],
+      [
+        "last_day",
+        "DATE"
+      ],
+      [
+        "first_instant",
+        "TIMESTAMP WITH TIME ZONE"
+      ],
+      [
+        "active",
+        "BIGINT"
+      ]
+    ],
+    "rows": [
+      [
+        "144.40",
+        "2026-11-02",
+        "2026-11-02T09:15:00Z",
+        "1"
+      ]
+    ]
+  },
+  "diagnostics": []
+}

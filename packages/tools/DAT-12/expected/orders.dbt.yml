@@ -1,0 +1,29 @@
+# Draft rules from a local profile. They describe only the inspected file; review each before use.
+version: 2
+
+models:
+  - name: orders
+    columns:
+      - name: order_id
+        data_tests:
+          - not_null
+          - unique
+      - name: customer
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: [SYNTH_C001, SYNTH_C002, SYNTH_C003, SYNTH_C004]
+      - name: region
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: [AMER, APAC, EMEA]
+      - name: amount
+        data_tests:
+          - not_null
+      - name: ordered_at
+        data_tests:
+          - not_null
+          - unique

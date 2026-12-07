@@ -1,0 +1,195 @@
+name: CI
+
+# Actions minutes are limited (free GitHub plan), so CI skips work it doesn't need:
+# - Pull requests run typecheck, Vitest, build, and the Chrome @smoke + security e2e checks
+#   (foundation.spec.ts and trusted-types.spec.ts). Contributors run the full `npm run check`
+#   locally before pushing. Draft pull requests don't run CI; marking one "Ready for review" does.
+# - Changes only to root markdown files, docs/ or LICENSE don't run it. Tool guides
+#   (packages/tools/*/guide.md) are built into pages, so those still run it.
+# - A newer push to the same pull request cancels the older run.
+# - main doesn't run it on every merge: each pull request already passed it. Instead it runs
+#   once a night on main, only if main has changed (outside those paths) since the last run
+#   that passed there. Nightly and "Run workflow" runs execute the full Chrome e2e suite.
+# - The `cross-browser` job runs the @smoke e2e tests in Firefox and WebKit after `verify`
+#   passes, only on those nightly runs and on "Run workflow", never on pull requests (#118).
+#   Its failure alone doesn't count against the nightly check: `verify` isn't rerun for it.
+# - Run it by hand from the Actions tab with "Run workflow".
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+    paths-ignore: ['*.md', 'docs/**', 'LICENSE']
+  schedule:
+    - cron: '23 5 * * *' # 05:23 UTC daily, off the top of the hour when GitHub delays scheduled runs
+  workflow_dispatch:
+
+# Least privilege (#171): every job's token can only read the repository. A job that needs more
+# asks for it on its own (`changed` adds actions: read). Pull requests from forks get a read-only
+# token whatever this says.
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  # Nightly only: decides whether main changed since the last run that passed there. It reads
+  # the Actions and compare APIs, so it needs no checkout. If either call fails, verify runs.
+  # A renamed file counts at both its old and new path, so moving code into docs/ still runs.
+  # A run passed if it succeeded or its verify job did: a failed cross-browser job alone doesn't
+  # make the next night run verify again on the same main.
+  changed:
+    if: github.event_name == 'schedule'
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    permissions:
+      actions: read
+      contents: read
+    outputs:
+      run: ${{ steps.check.outputs.run }}
+    steps:
+      - id: check
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          SHA: ${{ github.sha }}
+        run: |
+          last=""
+          runs=$(gh api "repos/$REPO/actions/workflows/ci.yml/runs?branch=main&status=completed&per_page=30" \
+            --jq '.workflow_runs[] | "\(.id) \(.head_sha) \(.conclusion)"' || echo "")
+          while read -r id sha conclusion; do
+            [ -n "$id" ] || continue
+            if [ "$conclusion" = success ] || [ "$(gh api "repos/$REPO/actions/runs/$id/jobs" \
+              --jq 'any(.jobs[]; .name == "verify" and .conclusion == "success")' || echo false)" = true ]; then
+              last=$sha
+              break
+            fi
+          done <<< "$runs"
+          if [ -z "$last" ]; then
+            echo "No passing run on main found; running."
+            echo "run=true" >> "$GITHUB_OUTPUT"
+          elif [ "$last" = "$SHA" ]; then
+            echo "::notice::main ($SHA) already passed CI; skipping."
+            echo "run=false" >> "$GITHUB_OUTPUT"
+          elif ! files=$(gh api "repos/$REPO/compare/$last...$SHA" \
+            --jq 'if (.files | length) >= 300 then "(300+ files, list truncated)" else .files[] | .filename, (.previous_filename // empty) end'); then
+            echo "Compare failed; running."
+            echo "run=true" >> "$GITHUB_OUTPUT"
+          elif printf '%s\n' "$files" | grep -Ev '^([^/]+\.md|docs/.*|LICENSE)$' | grep -q .; then
+            echo "main changed since $last; running."
+            echo "run=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::notice::Only docs changed since $last; skipping."
+            echo "run=false" >> "$GITHUB_OUTPUT"
+          fi
+
+  verify:
+    needs: changed
+    # `!cancelled()` lets verify run when `changed` is skipped (every event but the nightly one).
+    if: >-
+      !cancelled()
+      && (github.event_name != 'pull_request' || !github.event.pull_request.draft)
+      && (github.event_name != 'schedule' || needs.changed.outputs.run == 'true')
+    runs-on: ubuntu-latest
+    # Passing runs take 10-13 min and grow with the e2e suite; 15 cut off a healthy run (#154).
+    # The limit only stops a hung job, so a higher one costs nothing on a normal run.
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Typecheck
+        run: npm run typecheck
+
+      # Pinned DuckDB extensions and the compressed engine copies (packages/engines/scripts/duckdb-assets.mjs).
+      # Restored before Vitest: tool tests run their SQL on the same pinned DuckDB and readers in Node.
+      # Keyed on the pin file, so a build does not depend on extensions.duckdb.org being up.
+      # The SHA-256 check still runs on every build, cache hit or not.
+      - name: Cache pinned DuckDB files
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: packages/engines/vendor
+          key: duckdb-vendor-${{ hashFiles('packages/engines/duckdb.pins.json') }}
+
+      - name: Unit and fixture tests (Vitest)
+        run: npm test
+
+      - name: Build static site, DuckDB engine files and offline manifest
+        run: npm run build
+
+      # The e2e tests use the runner's preinstalled Google Chrome (playwright.config.ts).
+      # `npx playwright install --with-deps` took 1 to 8+ minutes per run, mostly apt.
+      - name: Show Chrome version
+        run: google-chrome --version
+
+      - name: E2E smoke and security checks (Playwright, PR fast path)
+        if: github.event_name == 'pull_request'
+        run: |
+          npm run test:e2e:smoke
+          npx playwright test tests/e2e/foundation.spec.ts tests/e2e/trusted-types.spec.ts
+
+      - name: E2E full suite (Playwright, nightly and manual)
+        if: github.event_name != 'pull_request'
+        run: npm run test:e2e
+
+  # Nightly (when verify ran because main changed) and "Run workflow" only: the @smoke e2e set
+  # (issue #118, about a dozen journeys) in Firefox and WebKit. Never on pull requests.
+  cross-browser:
+    needs: verify
+    if: >-
+      !cancelled()
+      && needs.verify.result == 'success'
+      && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      PW_BROWSERS: all
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Cache pinned DuckDB files
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: packages/engines/vendor
+          key: duckdb-vendor-${{ hashFiles('packages/engines/duckdb.pins.json') }}
+
+      - name: Build static site, DuckDB engine files and offline manifest
+        run: npm run build
+
+      # Firefox and WebKit only (no Chromium). The browser downloads are cached, keyed on the
+      # Playwright version; their system libraries come from apt on every run.
+      - name: Read Playwright version
+        id: pw
+        run: echo "version=$(node -p "require('@playwright/test/package.json').version")" >> "$GITHUB_OUTPUT"
+
+      - name: Cache Playwright browsers
+        id: pw-cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ steps.pw.outputs.version }}-firefox-webkit
+
+      - name: Download Firefox and WebKit
+        if: steps.pw-cache.outputs.cache-hit != 'true'
+        run: npx playwright install firefox webkit
+
+      - name: Install Firefox and WebKit system libraries
+        run: npx playwright install-deps firefox webkit
+
+      - name: Smoke e2e in Firefox and WebKit (Playwright)
+        run: npm run test:e2e:smoke -- --project=firefox --project=webkit

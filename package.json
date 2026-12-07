@@ -1,0 +1,54 @@
+{
+  "name": "dataopskit-monorepo",
+  "license": "MIT",
+  "private": true,
+  "type": "module",
+  "workspaces": [
+    "apps/site",
+    "packages/core",
+    "packages/charts",
+    "packages/engines",
+    "packages/tools/DAT-01",
+    "packages/tools/DAT-03",
+    "packages/tools/SQL-04",
+    "packages/tools/SQL-07",
+    "packages/tools/DAT-12",
+    "packages/tools/IDN-01",
+    "packages/tools/NET-01",
+    "packages/tools/ORC-03",
+    "packages/tools/SNF-01",
+    "packages/tools/ORC-01",
+    "packages/tools/ORC-02",
+    "packages/tools/DAT-02",
+    "packages/tools/NET-02",
+    "packages/tools/ORC-04",
+    "packages/tools/OBS-03",
+    "packages/tools/SWE-01",
+    "packages/tools/NET-03",
+    "packages/tools/SQL-12",
+    "packages/tools/ORC-11",
+    "packages/tools/DAT-07",
+    "packages/tools/DBX-07",
+    "packages/tools/SQL-13"
+  ],
+  "scripts": {
+    "dev": "npm --workspace @dataopskit/site run dev",
+    "build": "npm --workspace @dataopskit/site run build",
+    "typecheck": "tsc --noEmit && npm --workspace @dataopskit/site run check",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "test:e2e": "playwright test",
+    "test:e2e:smoke": "playwright test --grep @smoke",
+    "check": "npm run typecheck && npm test && npm run build && npm run test:e2e"
+  },
+  "engines": {
+    "node": ">=22.0.0"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.65.2",
+    "@types/node": "26.6.11",
+    "esbuild": "0.28.2",
+    "typescript": "6.0.3",
+    "vitest": "5.1.2"
+  }
+}

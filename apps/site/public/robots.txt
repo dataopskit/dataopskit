@@ -1,0 +1,5 @@
+# DataOpsKit: every page is public and static.
+User-agent: *
+Allow: /
+
+Sitemap: https://dataopskit.com/sitemap-index.xml

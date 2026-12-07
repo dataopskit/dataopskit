@@ -1,0 +1,1010 @@
+[
+  {
+    "name": "0.0.0.0/8 first",
+    "address": "0.0.0.0",
+    "expected": {
+      "category": "this-host",
+      "matchedCidr": "0.0.0.0/32",
+      "globallyReachable": false
+    }
+  },
+  {
+    "name": "0.0.0.0/8 last",
+    "address": "0.255.255.255",
+    "expected": {
+      "category": "this-network",
+      "matchedCidr": "0.0.0.0/8",
+      "globallyReachable": false
+    }
+  },
+  {
+    "name": "0.0.0.0/8 after",
+    "address": "1.0.0.0",
+    "expected": {
+      "category": "public",
+      "matchedCidr": null,
+      "globallyReachable": true
+    }
+  },
+  {
+    "name": "0.0.0.0/32 first",
+    "address": "0.0.0.0",
+    "expected": {
+      "category": "this-host",
+      "matchedCidr": "0.0.0.0/32",
+      "globallyReachable": false
+    }
+  },
+  {
+    "name": "0.0.0.0/32 last",
+    "address": "0.0.0.0",
+    "expected": {
+      "category": "this-host",
+      "matchedCidr": "0.0.0.0/32",
+      "globallyReachable": false
+    }
+  },
+  {
+    "name": "0.0.0.0/32 after",
+    "address": "0.0.0.1",
+    "expected": {
+      "category": "this-network",
+      "matchedCidr": "0.0.0.0/8",
+      "globallyReachable": false
+    }
+  },
+  {
+    "name": "10.0.0.0/8 first",
+    "address": "10.0.0.0",
+    "expected": {
+      "category": "private",
+      "matchedCidr": "10.0.0.0/8",
+      "globallyReachable": false
+    }
+  },
+  {
+    "name": "10.0.0.0/8 last",
+    "address": "10.255.255.255",
+    "expected": {
+      "category": "private",
+      "matchedCidr": "10.0.0.0/8",
+      "globallyReachable": false
+    }
+  },
+  {
+    "name": "10.0.0.0/8 before",
+    "address": "9.255.255.255",
+    "expected": {
+      "category": "public",
+      "matchedCidr": null,
+      "globallyReachable": true
+    }
+  },
+  {
+    "name": "10.0.0.0/8 after",
+    "address": "11.0.0.0",
+    "expected": {
+      "category": "public",
+      "matchedCidr": null,
+      "globallyReachable": true
+    }
+  },
+  {
+    "name": "100.64.0.0/10 first",
+    "address": "100.64.0.0",
+    "expected": {
+      "category": "shared",
+      "matchedCidr": "100.64.0.0/10",
+      "globallyReachable": false
+    }
+  },
+  {
+    "name": "100.64.0.0/10 last",
+    "address": "100.127.255.255",
+    "expected": {
+      "category": "shared",
+      "matchedCidr": "100.64.0.0/10",
+      "globallyReachable": false
+    }
+  },
+  {
+    "name": "100.64.0.0/10 before",
+    "address": "100.63.255.255",
+    "expected": {
+      "category": "public",
+      "matchedCidr": null,
+      "globallyReachable": true
+    }
+  },
+  {
+    "name": "100.64.0.0/10 after",
+    "address": "100.128.0.0",
+    "expected": {
+      "category": "public",
+      "matchedCidr": null,
+      "globallyReachable": true
+    }
+  },
+  {
+    "name": "127.0.0.0/8 first",
+    "address": "127.0.0.0",
+    "expected": {
+      "category": "loopback",
+      "matchedCidr": "127.0.0.0/8",
+      "globallyReachable": false
+    }
+  },
+  {
+    "name": "127.0.0.0/8 last",
+    "address": "127.255.255.255",
+    "expected": {
+      "category": "loopback",
+      "matchedCidr": "127.0.0.0/8",
+      "globallyReachable": false
+    }
+  },
+  {
+    "name": "127.0.0.0/8 before",
+    "address": "126.255.255.255",
+    "expected": {
+      "category": "public",
+      "matchedCidr": null,
+      "globallyReachable": true
+    }
+  },
+  {
+    "name": "127.0.0.0/8 after",
+    "address": "128.0.0.0",
+    "expected": {
+      "category": "public",
+      "matchedCidr": null,
+      "globallyReachable": true
+    }
+  },
+  {
+    "name": "169.254.0.0/16 first",
+    "address": "169.254.0.0",
+    "expected": {
+      "category": "link-local",
+      "matchedCidr": "169.254.0.0/16",
+      "globallyReachable": false
+    }
+  },
+  {
+    "name": "169.254.0.0/16 last",
+    "address": "169.254.255.255",
+    "expected": {
+      "category": "link-local",
+      "matchedCidr": "169.254.0.0/16",
+      "globallyReachable": false
+    }
+  },
+  {
+    "name": "169.254.0.0/16 before",
+    "address": "169.253.255.255",
+    "expected": {
+      "category": "public",
+      "matchedCidr": null,
+      "globallyReachable": true
+    }
+  },
+  {
+    "name": "169.254.0.0/16 after",
+    "address": "169.255.0.0",
+    "expected": {
+      "category": "public",
+      "matchedCidr": null,
+      "globallyReachable": true
+    }
+  },
+  {
+    "name": "172.16.0.0/12 first",
+    "address": "172.16.0.0",
+    "expected": {
+      "category": "private",
+      "matchedCidr": "172.16.0.0/12",
+      "globallyReachable": false
+    }
+  },
+  {
+    "name": "172.16.0.0/12 last",
+    "address": "172.31.255.255",
+    "expected": {
+      "category": "private",
+      "matchedCidr": "172.16.0.0/12",
+      "globallyReachable": false
+    }
+  },
+  {
+    "name": "172.16.0.0/12 before",
+    "address": "172.15.255.255",
+    "expected": {
+      "category": "public",
+      "matchedCidr": null,
+      "globallyReachable": true
+    }
+  },
+  {
+    "name": "172.16.0.0/12 after",
+    "address": "172.32.0.0",
+    "expected": {
+      "category": "public",
+      "matchedCidr": null,
+      "globallyReachable": true
+    }
+  },
+  {
+    "name": "192.0.0.0/24 first",
+    "address": "192.0.0.0",
+    "expected": {
+      "category": "special",
+      "matchedCidr": "192.0.0.0/29",
+      "globallyReachable": false
+    }
+  },
+  {
+    "name": "192.0.0.0/24 last",
+    "address": "192.0.0.255",
+    "expected": {
+      "category": "protocol",
+      "matchedCidr": "192.0.0.0/24",
+      "globallyReachable": false
+    }
+  },
+  {
+    "name": "192.0.0.0/24 before",
+    "address": "191.255.255.255",
+    "expected": {
+      "category": "public",
+      "matchedCidr": null,
+      "globallyReachable": true
+    }
+  },
+  {
+    "name": "192.0.0.0/24 after",
+    "address": "192.0.1.0",
+    "expected": {
+      "category": "public",
+      "matchedCidr": null,
+      "globallyReachable": true
+    }
+  },
+  {
+    "name": "192.0.0.0/29 first",
+    "address": "192.0.0.0",
+    "expected": {
+      "category": "special",
+      "matchedCidr": "192.0.0.0/29",
+      "globallyReachable": false
+    }
+  },
+  {
+    "name": "192.0.0.0/29 last",
+    "address": "192.0.0.7",
+    "expected": {
+      "category": "special",
+      "matchedCidr": "192.0.0.0/29",
+      "globallyReachable": false
+    }
+  },
+  {
+    "name": "192.0.0.0/29 before",
+    "address": "191.255.255.255",
+    "expected": {
+      "category": "public",
+      "matchedCidr": null,
+      "globallyReachable": true
+    }
+  },
+  {
+    "name": "192.0.0.0/29 after",
+    "address": "192.0.0.8",
+    "expected": {
+      "category": "special",
+      "matchedCidr": "192.0.0.8/32",
+      "globallyReachable": false
+    }
+  },
+  {
+    "name": "192.0.0.8/32 first",
+    "address": "192.0.0.8",
+    "expected": {
+      "category": "special",
+      "matchedCidr": "192.0.0.8/32",
+      "globallyReachable": false
+    }
+  },
+  {
+    "name": "192.0.0.8/32 last",
+    "address": "192.0.0.8",
+    "expected": {
+      "category": "special",
+      "matchedCidr": "192.0.0.8/32",
+      "globallyReachable": false
+    }
+  },
+  {
+    "name": "192.0.0.8/32 before",
+    "address": "192.0.0.7",
+    "expected": {
+      "category": "special",
+      "matchedCidr": "192.0.0.0/29",
+      "globallyReachable": false
+    }
+  },
+  {
+    "name": "192.0.0.8/32 after",
+    "address": "192.0.0.9",
+    "expected": {
+      "category": "special",
+      "matchedCidr": "192.0.0.9/32",
+      "globallyReachable": true
+    }
+  },
+  {
+    "name": "192.0.0.9/32 first",
+    "address": "192.0.0.9",
+    "expected": {
+      "category": "special",
+      "matchedCidr": "192.0.0.9/32",
+      "globallyReachable": true
+    }
+  },
+  {
+    "name": "192.0.0.9/32 last",
+    "address": "192.0.0.9",
+    "expected": {
+      "category": "special",
+      "matchedCidr": "192.0.0.9/32",
+      "globallyReachable": true
+    }
+  },
+  {
+    "name": "192.0.0.9/32 before",
+    "address": "192.0.0.8",
+    "expected": {
+      "category": "special",
+      "matchedCidr": "192.0.0.8/32",
+      "globallyReachable": false
+    }
+  },
+  {
+    "name": "192.0.0.9/32 after",
+    "address": "192.0.0.10",
+    "expected": {
+      "category": "special",
+      "matchedCidr": "192.0.0.10/32",
+      "globallyReachable": true
+    }
+  },
+  {
+    "name": "192.0.0.10/32 first",
+    "address": "192.0.0.10",
+    "expected": {
+      "category": "special",
+      "matchedCidr": "192.0.0.10/32",
+      "globallyReachable": true
+    }
+  },
+  {
+    "name": "192.0.0.10/32 last",
+    "address": "192.0.0.10",
+    "expected": {
+      "category": "special",
+      "matchedCidr": "192.0.0.10/32",
+      "globallyReachable": true
+    }
+  },
+  {
+    "name": "192.0.0.10/32 before",
+    "address": "192.0.0.9",
+    "expected": {
+      "category": "special",
+      "matchedCidr": "192.0.0.9/32",
+      "globallyReachable": true
+    }
+  },
+  {
+    "name": "192.0.0.10/32 after",
+    "address": "192.0.0.11",
+    "expected": {
+      "category": "protocol",
+      "matchedCidr": "192.0.0.0/24",
+      "globallyReachable": false
+    }
+  },
+  {
+    "name": "192.0.0.170/32 first",
+    "address": "192.0.0.170",
+    "expected": {
+      "category": "special",
+      "matchedCidr": "192.0.0.170/32",
+      "globallyReachable": false
+    }
+  },
+  {
+    "name": "192.0.0.170/32 last",
+    "address": "192.0.0.170",
+    "expected": {
+      "category": "special",
+      "matchedCidr": "192.0.0.170/32",
+      "globallyReachable": false
+    }
+  },
+  {
+    "name": "192.0.0.170/32 before",
+    "address": "192.0.0.169",
+    "expected": {
+      "category": "protocol",
+      "matchedCidr": "192.0.0.0/24",
+      "globallyReachable": false
+    }
+  },
+  {
+    "name": "192.0.0.170/32 after",
+    "address": "192.0.0.171",
+    "expected": {
+      "category": "special",
+      "matchedCidr": "192.0.0.171/32",
+      "globallyReachable": false
+    }
+  },
+  {
+    "name": "192.0.0.171/32 first",
+    "address": "192.0.0.171",
+    "expected": {
+      "category": "special",
+      "matchedCidr": "192.0.0.171/32",
+      "globallyReachable": false
+    }
+  },
+  {
+    "name": "192.0.0.171/32 last",
+    "address": "192.0.0.171",
+    "expected": {
+      "category": "special",
+      "matchedCidr": "192.0.0.171/32",
+      "globallyReachable": false
+    }
+  },
+  {
+    "name": "192.0.0.171/32 before",
+    "address": "192.0.0.170",
+    "expected": {
+      "category": "special",
+      "matchedCidr": "192.0.0.170/32",
+      "globallyReachable": false
+    }
+  },
+  {
+    "name": "192.0.0.171/32 after",
+    "address": "192.0.0.172",
+    "expected": {
+      "category": "protocol",
+      "matchedCidr": "192.0.0.0/24",
+      "globallyReachable": false
+    }
+  },
+  {
+    "name": "192.0.2.0/24 first",
+    "address": "192.0.2.0",
+    "expected": {
+      "category": "documentation",
+      "matchedCidr": "192.0.2.0/24",
+      "globallyReachable": false
+    }
+  },
+  {
+    "name": "192.0.2.0/24 last",
+    "address": "192.0.2.255",
+    "expected": {
+      "category": "documentation",
+      "matchedCidr": "192.0.2.0/24",
+      "globallyReachable": false
+    }
+  },
+  {
+    "name": "192.0.2.0/24 before",
+    "address": "192.0.1.255",
+    "expected": {
+      "category": "public",
+      "matchedCidr": null,
+      "globallyReachable": true
+    }
+  },
+  {
+    "name": "192.0.2.0/24 after",
+    "address": "192.0.3.0",
+    "expected": {
+      "category": "public",
+      "matchedCidr": null,
+      "globallyReachable": true
+    }
+  },
+  {
+    "name": "192.31.196.0/24 first",
+    "address": "192.31.196.0",
+    "expected": {
+      "category": "special",
+      "matchedCidr": "192.31.196.0/24",
+      "globallyReachable": true
+    }
+  },
+  {
+    "name": "192.31.196.0/24 last",
+    "address": "192.31.196.255",
+    "expected": {
+      "category": "special",
+      "matchedCidr": "192.31.196.0/24",
+      "globallyReachable": true
+    }
+  },
+  {
+    "name": "192.31.196.0/24 before",
+    "address": "192.31.195.255",
+    "expected": {
+      "category": "public",
+      "matchedCidr": null,
+      "globallyReachable": true
+    }
+  },
+  {
+    "name": "192.31.196.0/24 after",
+    "address": "192.31.197.0",
+    "expected": {
+      "category": "public",
+      "matchedCidr": null,
+      "globallyReachable": true
+    }
+  },
+  {
+    "name": "192.52.193.0/24 first",
+    "address": "192.52.193.0",
+    "expected": {
+      "category": "special",
+      "matchedCidr": "192.52.193.0/24",
+      "globallyReachable": true
+    }
+  },
+  {
+    "name": "192.52.193.0/24 last",
+    "address": "192.52.193.255",
+    "expected": {
+      "category": "special",
+      "matchedCidr": "192.52.193.0/24",
+      "globallyReachable": true
+    }
+  },
+  {
+    "name": "192.52.193.0/24 before",
+    "address": "192.52.192.255",
+    "expected": {
+      "category": "public",
+      "matchedCidr": null,
+      "globallyReachable": true
+    }
+  },
+  {
+    "name": "192.52.193.0/24 after",
+    "address": "192.52.194.0",
+    "expected": {
+      "category": "public",
+      "matchedCidr": null,
+      "globallyReachable": true
+    }
+  },
+  {
+    "name": "192.88.99.0/24 first",
+    "address": "192.88.99.0",
+    "expected": {
+      "category": "deprecated",
+      "matchedCidr": "192.88.99.0/24",
+      "globallyReachable": null
+    }
+  },
+  {
+    "name": "192.88.99.0/24 last",
+    "address": "192.88.99.255",
+    "expected": {
+      "category": "deprecated",
+      "matchedCidr": "192.88.99.0/24",
+      "globallyReachable": null
+    }
+  },
+  {
+    "name": "192.88.99.0/24 before",
+    "address": "192.88.98.255",
+    "expected": {
+      "category": "public",
+      "matchedCidr": null,
+      "globallyReachable": true
+    }
+  },
+  {
+    "name": "192.88.99.0/24 after",
+    "address": "192.88.100.0",
+    "expected": {
+      "category": "public",
+      "matchedCidr": null,
+      "globallyReachable": true
+    }
+  },
+  {
+    "name": "192.88.99.2/32 first",
+    "address": "192.88.99.2",
+    "expected": {
+      "category": "special",
+      "matchedCidr": "192.88.99.2/32",
+      "globallyReachable": false
+    }
+  },
+  {
+    "name": "192.88.99.2/32 last",
+    "address": "192.88.99.2",
+    "expected": {
+      "category": "special",
+      "matchedCidr": "192.88.99.2/32",
+      "globallyReachable": false
+    }
+  },
+  {
+    "name": "192.88.99.2/32 before",
+    "address": "192.88.99.1",
+    "expected": {
+      "category": "deprecated",
+      "matchedCidr": "192.88.99.0/24",
+      "globallyReachable": null
+    }
+  },
+  {
+    "name": "192.88.99.2/32 after",
+    "address": "192.88.99.3",
+    "expected": {
+      "category": "deprecated",
+      "matchedCidr": "192.88.99.0/24",
+      "globallyReachable": null
+    }
+  },
+  {
+    "name": "192.168.0.0/16 first",
+    "address": "192.168.0.0",
+    "expected": {
+      "category": "private",
+      "matchedCidr": "192.168.0.0/16",
+      "globallyReachable": false
+    }
+  },
+  {
+    "name": "192.168.0.0/16 last",
+    "address": "192.168.255.255",
+    "expected": {
+      "category": "private",
+      "matchedCidr": "192.168.0.0/16",
+      "globallyReachable": false
+    }
+  },
+  {
+    "name": "192.168.0.0/16 before",
+    "address": "192.167.255.255",
+    "expected": {
+      "category": "public",
+      "matchedCidr": null,
+      "globallyReachable": true
+    }
+  },
+  {
+    "name": "192.168.0.0/16 after",
+    "address": "192.169.0.0",
+    "expected": {
+      "category": "public",
+      "matchedCidr": null,
+      "globallyReachable": true
+    }
+  },
+  {
+    "name": "192.175.48.0/24 first",
+    "address": "192.175.48.0",
+    "expected": {
+      "category": "special",
+      "matchedCidr": "192.175.48.0/24",
+      "globallyReachable": true
+    }
+  },
+  {
+    "name": "192.175.48.0/24 last",
+    "address": "192.175.48.255",
+    "expected": {
+      "category": "special",
+      "matchedCidr": "192.175.48.0/24",
+      "globallyReachable": true
+    }
+  },
+  {
+    "name": "192.175.48.0/24 before",
+    "address": "192.175.47.255",
+    "expected": {
+      "category": "public",
+      "matchedCidr": null,
+      "globallyReachable": true
+    }
+  },
+  {
+    "name": "192.175.48.0/24 after",
+    "address": "192.175.49.0",
+    "expected": {
+      "category": "public",
+      "matchedCidr": null,
+      "globallyReachable": true
+    }
+  },
+  {
+    "name": "198.18.0.0/15 first",
+    "address": "198.18.0.0",
+    "expected": {
+      "category": "benchmark",
+      "matchedCidr": "198.18.0.0/15",
+      "globallyReachable": false
+    }
+  },
+  {
+    "name": "198.18.0.0/15 last",
+    "address": "198.19.255.255",
+    "expected": {
+      "category": "benchmark",
+      "matchedCidr": "198.18.0.0/15",
+      "globallyReachable": false
+    }
+  },
+  {
+    "name": "198.18.0.0/15 before",
+    "address": "198.17.255.255",
+    "expected": {
+      "category": "public",
+      "matchedCidr": null,
+      "globallyReachable": true
+    }
+  },
+  {
+    "name": "198.18.0.0/15 after",
+    "address": "198.20.0.0",
+    "expected": {
+      "category": "public",
+      "matchedCidr": null,
+      "globallyReachable": true
+    }
+  },
+  {
+    "name": "198.51.100.0/24 first",
+    "address": "198.51.100.0",
+    "expected": {
+      "category": "documentation",
+      "matchedCidr": "198.51.100.0/24",
+      "globallyReachable": false
+    }
+  },
+  {
+    "name": "198.51.100.0/24 last",
+    "address": "198.51.100.255",
+    "expected": {
+      "category": "documentation",
+      "matchedCidr": "198.51.100.0/24",
+      "globallyReachable": false
+    }
+  },
+  {
+    "name": "198.51.100.0/24 before",
+    "address": "198.51.99.255",
+    "expected": {
+      "category": "public",
+      "matchedCidr": null,
+      "globallyReachable": true
+    }
+  },
+  {
+    "name": "198.51.100.0/24 after",
+    "address": "198.51.101.0",
+    "expected": {
+      "category": "public",
+      "matchedCidr": null,
+      "globallyReachable": true
+    }
+  },
+  {
+    "name": "203.0.113.0/24 first",
+    "address": "203.0.113.0",
+    "expected": {
+      "category": "documentation",
+      "matchedCidr": "203.0.113.0/24",
+      "globallyReachable": false
+    }
+  },
+  {
+    "name": "203.0.113.0/24 last",
+    "address": "203.0.113.255",
+    "expected": {
+      "category": "documentation",
+      "matchedCidr": "203.0.113.0/24",
+      "globallyReachable": false
+    }
+  },
+  {
+    "name": "203.0.113.0/24 before",
+    "address": "203.0.112.255",
+    "expected": {
+      "category": "public",
+      "matchedCidr": null,
+      "globallyReachable": true
+    }
+  },
+  {
+    "name": "203.0.113.0/24 after",
+    "address": "203.0.114.0",
+    "expected": {
+      "category": "public",
+      "matchedCidr": null,
+      "globallyReachable": true
+    }
+  },
+  {
+    "name": "240.0.0.0/4 first",
+    "address": "240.0.0.0",
+    "expected": {
+      "category": "reserved",
+      "matchedCidr": "240.0.0.0/4",
+      "globallyReachable": false
+    }
+  },
+  {
+    "name": "240.0.0.0/4 last",
+    "address": "255.255.255.255",
+    "expected": {
+      "category": "broadcast",
+      "matchedCidr": "255.255.255.255/32",
+      "globallyReachable": false
+    }
+  },
+  {
+    "name": "240.0.0.0/4 before",
+    "address": "239.255.255.255",
+    "expected": {
+      "category": "multicast",
+      "matchedCidr": "224.0.0.0/4",
+      "globallyReachable": null
+    }
+  },
+  {
+    "name": "255.255.255.255/32 first",
+    "address": "255.255.255.255",
+    "expected": {
+      "category": "broadcast",
+      "matchedCidr": "255.255.255.255/32",
+      "globallyReachable": false
+    }
+  },
+  {
+    "name": "255.255.255.255/32 last",
+    "address": "255.255.255.255",
+    "expected": {
+      "category": "broadcast",
+      "matchedCidr": "255.255.255.255/32",
+      "globallyReachable": false
+    }
+  },
+  {
+    "name": "255.255.255.255/32 before",
+    "address": "255.255.255.254",
+    "expected": {
+      "category": "reserved",
+      "matchedCidr": "240.0.0.0/4",
+      "globallyReachable": false
+    }
+  },
+  {
+    "name": "224.0.0.0/4 first",
+    "address": "224.0.0.0",
+    "expected": {
+      "category": "multicast",
+      "matchedCidr": "224.0.0.0/4",
+      "globallyReachable": null
+    }
+  },
+  {
+    "name": "224.0.0.0/4 last",
+    "address": "239.255.255.255",
+    "expected": {
+      "category": "multicast",
+      "matchedCidr": "224.0.0.0/4",
+      "globallyReachable": null
+    }
+  },
+  {
+    "name": "224.0.0.0/4 before",
+    "address": "223.255.255.255",
+    "expected": {
+      "category": "public",
+      "matchedCidr": null,
+      "globallyReachable": true
+    }
+  },
+  {
+    "name": "224.0.0.0/4 after",
+    "address": "240.0.0.0",
+    "expected": {
+      "category": "reserved",
+      "matchedCidr": "240.0.0.0/4",
+      "globallyReachable": false
+    }
+  },
+  {
+    "name": "8.8.8.8",
+    "address": "8.8.8.8",
+    "expected": {
+      "category": "public",
+      "matchedCidr": null,
+      "globallyReachable": true
+    }
+  },
+  {
+    "name": "1.1.1.1",
+    "address": "1.1.1.1",
+    "expected": {
+      "category": "public",
+      "matchedCidr": null,
+      "globallyReachable": true
+    }
+  },
+  {
+    "name": "169.254.169.254",
+    "address": "169.254.169.254",
+    "expected": {
+      "category": "link-local",
+      "matchedCidr": "169.254.0.0/16",
+      "globallyReachable": false
+    }
+  },
+  {
+    "name": "192.0.0.9",
+    "address": "192.0.0.9",
+    "expected": {
+      "category": "special",
+      "matchedCidr": "192.0.0.9/32",
+      "globallyReachable": true
+    }
+  },
+  {
+    "name": "192.0.0.10",
+    "address": "192.0.0.10",
+    "expected": {
+      "category": "special",
+      "matchedCidr": "192.0.0.10/32",
+      "globallyReachable": true
+    }
+  },
+  {
+    "name": "192.0.0.170",
+    "address": "192.0.0.170",
+    "expected": {
+      "category": "special",
+      "matchedCidr": "192.0.0.170/32",
+      "globallyReachable": false
+    }
+  },
+  {
+    "name": "192.0.0.171",
+    "address": "192.0.0.171",
+    "expected": {
+      "category": "special",
+      "matchedCidr": "192.0.0.171/32",
+      "globallyReachable": false
+    }
+  },
+  {
+    "name": "192.88.99.2",
+    "address": "192.88.99.2",
+    "expected": {
+      "category": "special",
+      "matchedCidr": "192.88.99.2/32",
+      "globallyReachable": false
+    }
+  }
+]

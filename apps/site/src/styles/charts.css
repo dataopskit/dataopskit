@@ -1,0 +1,229 @@
+/*
+ * @dataopskit/charts (#138): every chart color, stroke and font, as dok-viz-* classes over the
+ * --viz-* tokens in global.css, so light and dark themes come for free and no chart needs a style
+ * attribute (CSP style-src 'self'). Import it on any page that renders a chart.
+ */
+.dok-viz-frame {
+  margin: 0;
+  min-width: 0;
+  display: grid;
+  gap: 8px;
+}
+.dok-viz-frame.stage-grid {
+  padding: 12px;
+}
+/* Natural size from the width and height attributes, shrinking (never growing) to fit. */
+.dok-viz-svg {
+  display: block;
+  height: auto;
+  max-width: 100%;
+  overflow: visible;
+  font-family: var(--font-sans, inherit);
+  font-size: 11px;
+}
+.dok-viz-svg:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 3px;
+  border-radius: 4px;
+}
+
+/* Categorical colors. */
+.dok-viz-c1 { --dok-viz-color: var(--viz-1); }
+.dok-viz-c2 { --dok-viz-color: var(--viz-2); }
+.dok-viz-c3 { --dok-viz-color: var(--viz-3); }
+.dok-viz-c4 { --dok-viz-color: var(--viz-4); }
+.dok-viz-c5 { --dok-viz-color: var(--viz-5); }
+.dok-viz-c6 { --dok-viz-color: var(--viz-6); }
+
+.dok-viz-mark {
+  fill: var(--dok-viz-color, var(--viz-1));
+}
+.dok-viz-negative {
+  fill: var(--viz-err);
+}
+.dok-viz-hit {
+  fill: transparent;
+}
+.dok-viz-active .dok-viz-mark,
+.dok-viz-mark.dok-viz-active,
+.dok-viz-bargroup.dok-viz-active .dok-viz-mark {
+  stroke: var(--ink);
+  stroke-width: 1.5;
+}
+.dok-viz-active > .dok-viz-mark {
+  fill-opacity: 0.85;
+}
+
+/* Axes, ticks and labels. */
+.dok-viz-gridline {
+  stroke: var(--viz-grid);
+  stroke-width: 1;
+}
+.dok-viz-baseline {
+  stroke: var(--viz-axis);
+  stroke-width: 1;
+}
+.dok-viz-tick {
+  fill: var(--viz-axis);
+  font-size: 10px;
+}
+.dok-viz-label {
+  fill: var(--ink);
+  font-size: 11px;
+}
+
+/* Lines, areas, points and thresholds. */
+.dok-viz-line {
+  fill: none;
+  stroke: var(--dok-viz-color, var(--viz-1));
+  stroke-width: 2;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+}
+.dok-viz-area {
+  fill: var(--dok-viz-color, var(--viz-1));
+  fill-opacity: 0.18;
+  stroke: none;
+}
+.dok-viz-point {
+  fill: var(--dok-viz-color, var(--viz-1));
+  stroke: var(--viz-bg);
+  stroke-width: 1;
+}
+.dok-viz-point.dok-viz-active {
+  stroke: var(--ink);
+}
+.dok-viz-threshold line {
+  stroke: var(--viz-err);
+  stroke-width: 1.5;
+  stroke-dasharray: 4 3;
+}
+
+/* Interval strips. */
+.dok-viz-gap {
+  fill: var(--viz-muted);
+  fill-opacity: 0.12;
+}
+.dok-viz-overlap {
+  stroke: var(--viz-err);
+  stroke-width: 1;
+}
+.dok-viz-hatchline {
+  stroke: var(--viz-err);
+  stroke-width: 2;
+}
+
+/* DAG. */
+.dok-viz-node rect {
+  fill: var(--surface);
+  stroke: var(--viz-axis);
+  stroke-width: 1;
+}
+.dok-viz-node.dok-viz-active rect {
+  stroke: var(--viz-1);
+  stroke-width: 2;
+}
+.dok-viz-edge {
+  fill: none;
+  stroke: var(--viz-muted);
+  stroke-width: 1.25;
+}
+.dok-viz-edge.dok-viz-active {
+  stroke: var(--viz-1);
+  stroke-width: 2;
+}
+.dok-viz-edge-back {
+  stroke: var(--viz-err);
+  stroke-dasharray: 5 3;
+}
+.dok-viz-arrowhead {
+  fill: var(--viz-muted);
+}
+
+/* Legend, readout and download, as plain HTML under the chart. */
+.dok-viz-legend {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+  font-size: 12px;
+  color: var(--muted);
+}
+.dok-viz-legend li {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.dok-viz-swatch {
+  width: 10px;
+  height: 10px;
+  border-radius: 2px;
+  background: var(--dok-viz-color, var(--viz-1));
+}
+.dok-viz-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px 12px;
+  min-width: 0;
+}
+.dok-viz-readout {
+  margin: 0;
+  min-width: 0;
+  font-size: 12px;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .dok-viz-mark,
+  .dok-viz-edge,
+  .dok-viz-node rect {
+    transition: fill-opacity 120ms ease, stroke 120ms ease;
+  }
+}
+
+/* Activation, node status, badges and highlights. */
+.dok-viz-clickable .dok-viz-mark,
+.dok-viz-clickable .dok-viz-bargroup,
+.dok-viz-clickable .dok-viz-node,
+.dok-viz-clickable .dok-viz-point,
+.dok-viz-clickable .dok-viz-hit {
+  cursor: pointer;
+}
+.dok-viz-node.dok-viz-status-ok rect {
+  stroke: var(--viz-ok);
+  stroke-width: 2;
+}
+.dok-viz-node.dok-viz-status-warn rect {
+  stroke: var(--viz-warn);
+  stroke-width: 2;
+}
+.dok-viz-node.dok-viz-status-err rect {
+  stroke: var(--viz-err);
+  stroke-width: 2;
+}
+.dok-viz-node.dok-viz-status-muted rect {
+  stroke: var(--viz-muted);
+  stroke-dasharray: 4 3;
+}
+.dok-viz-node.dok-viz-highlight > rect {
+  fill: var(--accent-bg);
+  stroke-width: 2.5;
+}
+.dok-viz-edge.dok-viz-highlight {
+  stroke: var(--viz-2);
+  stroke-width: 2.5;
+}
+.dok-viz-badge rect {
+  fill: var(--surface-alt);
+  stroke: var(--line);
+  stroke-width: 1;
+}
+.dok-viz-badge text {
+  fill: var(--muted);
+  font-size: 9px;
+}

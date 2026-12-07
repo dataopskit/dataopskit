@@ -1,0 +1,20 @@
+{
+  "snowflake": {
+    "sql": "CREATE TABLE mixed (\n  code VARCHAR,\n  qty NUMBER(19,0)\n);",
+    "diagnostics": []
+  },
+  "delta": {
+    "sql": "CREATE TABLE `mixed` (\n  `code` STRING,\n  `qty` BIGINT\n) USING DELTA;",
+    "diagnostics": []
+  },
+  "teradata": {
+    "sql": "CREATE MULTISET TABLE mixed (\n  code VARCHAR(256) CHARACTER SET UNICODE,\n  qty BIGINT\n) NO PRIMARY INDEX;",
+    "diagnostics": [
+      "CHECK_TEXT_WIDTH"
+    ]
+  },
+  "postgres": {
+    "sql": "CREATE TABLE \"mixed\" (\n  \"code\" TEXT,\n  \"qty\" BIGINT\n);",
+    "diagnostics": []
+  }
+}

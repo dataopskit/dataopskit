@@ -1,0 +1,317 @@
+import { readFileSync } from 'node:fs';
+import { expect, test, type Page } from '@playwright/test';
+import { cspViolations, downloadFrom, dropFile, expectCleanNetwork, watch } from './data-studio.ts';
+import { startOfflineCopy } from './harness/offline.ts';
+
+const PAGE = '/tools/dbt-artifact-analyzer/';
+const FIXTURES = new URL('../../packages/tools/ORC-11/fixtures/', import.meta.url);
+const file = (path: string) => readFileSync(new URL(path, FIXTURES));
+const MANIFEST = file('sample/manifest.json');
+const RUN = file('sample/run_results.json');
+const PRIVATE_PROJECT = 'private_project_sentinel';
+const PRIVATE_HOST = 'PRIVATE_MODEL_SENTINEL';
+const XSS_NAME = `<img src=https://${PRIVATE_HOST}.invalid/x onerror=alert(1)>`;
+
+const field = (page: Page, name: string) => page.locator(`[data-field="${name}"]`);
+const manifestInput = (page: Page) => page.getByLabel('manifest.json', { exact: true });
+const runInput = (page: Page) => page.getByLabel('run_results.json (optional)', { exact: true });
+const showTree = (page: Page) => page.getByRole('group', { name: 'Lineage view' }).getByRole('button', { name: 'Tree' }).click();
+const graph = (page: Page) => page.locator('.orc11-graph');
+const json = (name: string, value: unknown) => ({ name, mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(value)) });
+
+/** The sample with a private project name and a markup-shaped model name, as a user's own files. */
+function privateArtifacts() {
+  const manifest = JSON.parse(MANIFEST.toString().replaceAll('lakeside_analytics', PRIVATE_PROJECT));
+  const run = JSON.parse(RUN.toString().replaceAll('lakeside_analytics', PRIVATE_PROJECT));
+  manifest.nodes[`model.${PRIVATE_PROJECT}.int_customer_lifetime`].name = XSS_NAME;
+  const failed = run.results.find((r: { status: string }) => r.status === 'error');
+  failed.message = `<script>alert("${PRIVATE_HOST}")</script> division by zero`;
+  return { manifest, run };
+}
+
+test.describe('ORC-11 dbt artifact analyzer', () => {
+  test('analyzes both artifacts and the edge cases; markup stays text; no CSP violation; nothing leaves the page', async ({
+    page,
+    context,
+    request,
+    baseURL,
+  }) => {
+    const w = await watch(page, context);
+    await page.goto(PAGE, { waitUntil: 'networkidle' });
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText('dbt Artifact Analyzer');
+    await expect(page.locator('.limits-box')).toContainText('Reads manifest v12 and run_results v6');
+    await expect(page.getByRole('region', { name: 'dbt analysis' })).toHaveCount(0);
+    w.inputStarted();
+
+    // The user's own files, with markup in a model name and an error message.
+    const { manifest, run } = privateArtifacts();
+    await manifestInput(page).setInputFiles(json('manifest.json', manifest));
+    await runInput(page).setInputFiles(json('run_results.json', run));
+    await expect(field(page, 'status')).toHaveText('Analysis ready.');
+    await expect(field(page, 'manifest-file')).toContainText('manifest.json,');
+    await expect(field(page, 'run-results-file')).toContainText('run_results.json,');
+
+    // Failures first.
+    await expect(field(page, 'problemCount')).toHaveText('2');
+    await expect(field(page, 'statusCounts')).toHaveText('11 pass, 9 success, 3 skipped, 1 fail, 1 warn, 1 error');
+    const problems = page.getByRole('region', { name: 'Failures and warnings table' });
+    const first = problems.getByRole('row').nth(1);
+    await expect(first).toHaveAttribute('data-status', 'error');
+    await expect(first).toContainText(XSS_NAME);
+    await expect(first).toContainText(`<script>alert("${PRIVATE_HOST}")</script> division by zero`);
+    await expect(problems.getByRole('row').nth(2)).toContainText('3 failing rows');
+    await expect(problems.getByRole('row').nth(2)).toContainText('stg_shop__orders.status');
+    await expect(problems.locator('tr[data-status="skipped"]').first()).toContainText('Skipped after int_customer_lifetime failed.');
+    expect(await page.locator(`img[src*="${PRIVATE_HOST}"]`).count()).toBe(0);
+    expect(await page.locator('#orc-11-root script').count()).toBe(0);
+
+    // Timing and the critical path.
+    const slowest = page.getByRole('region', { name: 'Slowest resources table' });
+    await expect(slowest.getByRole('row').nth(1)).toContainText('fct_orders');
+    await expect(slowest.getByRole('row').nth(1)).toContainText('4 min 09 s');
+    await expect(field(page, 'criticalPath').getByRole('listitem')).toHaveCount(5);
+    await expect(field(page, 'criticalPath')).toContainText('no result (ephemeral or not run)');
+
+    // Coverage.
+    await expect(field(page, 'testedModels')).toHaveText('60%');
+    await expect(field(page, 'describedModels')).toHaveText('70%');
+    await expect(field(page, 'untested').getByRole('listitem')).toHaveCount(4);
+    const columns = page.getByRole('region', { name: 'Column coverage table' });
+    // 9 of 16 columns miss a description or a test, plus the header row.
+    await expect(columns.getByRole('row')).toHaveCount(10);
+    await page.getByLabel('Show columns').selectOption('all');
+    await expect(columns.getByRole('row')).toHaveCount(17);
+
+    // Lineage: the manifest came first, so it starts on the first model by name (markup, shown as text).
+    await expect(field(page, 'focus')).toContainText(XSS_NAME);
+    // Graph is the default on a wide screen; the tree is one click away.
+    await expect(graph(page)).toBeVisible();
+    await showTree(page);
+    await slowest.getByRole('button', { name: 'fct_orders' }).click();
+    await expect(field(page, 'focus')).toContainText('fct_orders');
+    const up = page.getByRole('region', { name: 'Upstream lineage' });
+    const down = page.getByRole('region', { name: 'Downstream lineage' });
+    await expect(up.locator('li')).toHaveCount(9);
+    await expect(field(page, 'upCount')).toHaveText('9 within 3 levels.');
+    await field(page, 'untested').getByRole('button', { name: 'rpt_weekly_sales' }).click();
+    await expect(field(page, 'focus')).toContainText('rpt_weekly_sales');
+    await expect(page.locator('#orc11-lineage-section')).toBeFocused();
+    await expect(down).toContainText('weekly_sales_dashboard');
+    await page.getByLabel('Direction').selectOption('up');
+    await page.getByLabel('Depth').selectOption('10');
+    await expect(down).toHaveCount(0);
+    await expect(up).toContainText('shop_db.orders');
+    await page.getByLabel('Resource', { exact: true }).fill(`source.${PRIVATE_PROJECT}.shop_db.orders`);
+    await expect(field(page, 'focus')).toContainText('shop_db.orders');
+    await expect(field(page, 'upCount')).toHaveText('No upstream resources.');
+
+    // Edge cases: malformed JSON, the wrong artifact, an old schema, a swapped file, an empty project, a cycle.
+    await page.getByRole('button', { name: 'Clear', exact: true }).click();
+    await expect(page.getByRole('region', { name: 'dbt analysis' })).toHaveCount(0);
+    await manifestInput(page).setInputFiles(new URL('edge/malformed.json', FIXTURES).pathname);
+    await expect(page.getByRole('alert')).toContainText('MALFORMED_JSON');
+    await manifestInput(page).setInputFiles(new URL('edge/catalog.json', FIXTURES).pathname);
+    await expect(page.getByRole('alert')).toContainText('This is a dbt catalog.json (v1), not manifest.json.');
+    await manifestInput(page).setInputFiles(new URL('edge/manifest-v5.json', FIXTURES).pathname);
+    await expect(page.getByRole('alert')).toContainText('UNSUPPORTED_SCHEMA');
+    await page.getByRole('button', { name: 'Clear', exact: true }).click();
+    // A run_results.json chosen as the manifest is routed by its content.
+    await manifestInput(page).setInputFiles(json('run_results.json', run));
+    await expect(field(page, 'run-results-file')).toContainText('run_results.json,');
+    await expect(field(page, 'diagnostics')).toContainText('NO_MANIFEST');
+    await page.getByRole('button', { name: 'Remove run_results.json' }).click();
+    await expect(page.getByRole('region', { name: 'dbt analysis' })).toHaveCount(0);
+    await manifestInput(page).setInputFiles(new URL('edge/empty-nodes.json', FIXTURES).pathname);
+    await expect(field(page, 'diagnostics')).toContainText('NO_NODES');
+    await manifestInput(page).setInputFiles(new URL('edge/cycle.json', FIXTURES).pathname);
+    await expect(field(page, 'diagnostics')).toContainText('CYCLE');
+    await page.getByLabel('Resource', { exact: true }).fill('model.edge_case.a');
+    await page.getByLabel('Direction').selectOption('down');
+    await showTree(page);
+    await expect(down).toContainText('cycle: leads back to a resource above');
+
+    // Dropping both files on the panel.
+    await page.getByRole('button', { name: 'Clear', exact: true }).click();
+    await dropFile(page, '[aria-label="dbt artifacts"]', 'run_results.json', Buffer.from(JSON.stringify(run)), 'application/json');
+    await dropFile(page, '[aria-label="dbt artifacts"]', 'manifest.json', Buffer.from(JSON.stringify(manifest)), 'application/json');
+    await expect(field(page, 'problemCount')).toHaveText('2');
+    await expect(field(page, 'models')).toHaveText('10');
+
+    expect(page.url()).not.toContain('#');
+    expect(await cspViolations(page)).toEqual([]);
+    expect(await page.locator('#orc-11-root [style]').count()).toBe(0);
+    const stored = await page.evaluate(() => Object.values(localStorage).join('') + Object.values(sessionStorage).join(''));
+    expect(stored).not.toContain(PRIVATE_PROJECT);
+    expect(w.consoleErrors).toEqual([]);
+    await expectCleanNetwork(request, baseURL, w, [PRIVATE_PROJECT, PRIVATE_HOST]);
+  });
+
+  test('the home drop zone offers ORC-11 for a manifest and opens it in place', async ({ page, context, request, baseURL }) => {
+    const w = await watch(page, context);
+    await page.goto('/', { waitUntil: 'networkidle' });
+    w.inputStarted();
+    const { manifest } = privateArtifacts();
+    await dropFile(page, 'main', 'manifest.json', Buffer.from(JSON.stringify(manifest)), 'application/json');
+    await expect(page.locator('#home-drop-status')).toContainText('(dbt manifest.json,');
+    const offers = page.locator('#home-drop-offers');
+    await expect(offers.locator('li').first()).toHaveAttribute('data-tool-id', 'ORC-11');
+    await offers.getByRole('button', { name: 'Open in dbt Artifact Analyzer' }).click();
+    const root = page.locator('#home-tool-root');
+    await expect(root.locator('[data-field="models"]')).toHaveText('10');
+    await expect(root.locator('[data-field="manifest-file"]')).toContainText('manifest.json,');
+    await expect(root.locator('.orc11-graph').getByRole('img', { name: /^Lineage of / })).toBeVisible();
+    // The in-place tool has its own and the chart styles: graph nodes are drawn with a border.
+    expect(await root.locator('.dok-viz-node rect').first().evaluate((r) => getComputedStyle(r).strokeWidth)).not.toBe('0px');
+    expect(await page.locator(`img[src*="${PRIVATE_HOST}"]`).count()).toBe(0);
+    await page.getByRole('button', { name: 'Close file', exact: true }).click();
+    await expect(root).toBeEmpty();
+    expect(await cspViolations(page)).toEqual([]);
+    expect(w.consoleErrors).toEqual([]);
+    await expectCleanNetwork(request, baseURL, w, [PRIVATE_PROJECT, PRIVATE_HOST]);
+  });
+
+  test('first visit works offline, by keyboard, at 375px in light and dark themes', async ({ page, context }) => {
+    const w = await watch(page, context);
+    await page.goto('/', { waitUntil: 'networkidle' });
+    await startOfflineCopy(page);
+    await expect(page.locator('[data-state="ready"]')).toBeVisible({ timeout: 60_000 });
+    await context.setOffline(true);
+
+    await page.goto(PAGE, { waitUntil: 'domcontentloaded' });
+    const sampleButton = page.getByRole('button', { name: 'Try a sample', exact: true });
+    await sampleButton.focus();
+    await page.keyboard.press('Enter');
+    await expect(field(page, 'problemCount')).toHaveText('2');
+    await expect(field(page, 'focus')).toContainText('fct_orders');
+
+    await page.setViewportSize({ width: 375, height: 812 });
+    for (const theme of ['light', 'dark'] as const) {
+      if ((await page.locator('html').getAttribute('data-theme')) !== theme) {
+        await page.getByRole('button', { name: theme === 'dark' ? 'Dark theme' : 'Light theme', exact: true }).click();
+      }
+      await expect(page.locator('html')).toHaveAttribute('data-theme', theme);
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), theme).toBe(true);
+    }
+    expect(await cspViolations(page)).toEqual([]);
+    expect(w.consoleErrors).toEqual([]);
+  });
+
+  // #141: the lineage graph, the timing chart and the coverage strips.
+  test('the lineage graph refocuses on a node, marks status and the critical path, and downloads as SVG', async ({ page, context, request, baseURL }) => {
+    const w = await watch(page, context);
+    await page.goto(PAGE, { waitUntil: 'networkidle' });
+    w.inputStarted();
+    const { manifest, run } = privateArtifacts();
+    await manifestInput(page).setInputFiles(json('manifest.json', manifest));
+    await runInput(page).setInputFiles(json('run_results.json', run));
+    await expect(field(page, 'status')).toHaveText('Analysis ready.');
+
+    // The first model by name has a markup-shaped name: it is SVG text, never an element.
+    const g = graph(page);
+    const svg = g.getByRole('img', { name: /^Lineage of / });
+    await expect(svg).toHaveAccessibleName(`Lineage of ${XSS_NAME}: 12 resources`);
+    await expect(g.locator('.dok-viz-node text', { hasText: '<img src=http' }).first()).toBeVisible();
+    expect(await page.locator(`img[src*="${PRIVATE_HOST}"]`).count()).toBe(0);
+    // It errored in the run: a red border, and a type pill.
+    await expect(g.locator('.dok-viz-node.dok-viz-status-err')).toHaveCount(1);
+    await expect(g.locator('.dok-viz-badge').first()).toBeVisible();
+
+    // The timing chart: Enter on the slowest bar focuses its lineage.
+    const timing = page.locator('.orc11-timing-chart');
+    await expect(timing.locator('.dok-viz-legend')).toContainText('Compile');
+    await timing.getByRole('img').focus();
+    await page.keyboard.press('ArrowRight');
+    await expect(timing.locator('.dok-viz-readout')).toHaveText(
+      'fct_orders: 4 min 09 s (compile 0.40 s, execute 4 min 08 s), on the critical path. Press Enter to see its lineage.',
+    );
+    await page.keyboard.press('Enter');
+    await expect(field(page, 'focus')).toContainText('fct_orders');
+    await expect(page.locator('#orc11-lineage-section')).toBeFocused();
+
+    // The critical path, highlighted on request.
+    await expect(g.locator('.dok-viz-edge.dok-viz-highlight')).toHaveCount(0);
+    await page.getByLabel('Highlight the critical path').check();
+    // stg_shop__orders → int_order_totals → fct_orders → fct_daily_revenue → rpt_weekly_sales.
+    await expect(g.locator('.dok-viz-edge.dok-viz-highlight')).toHaveCount(4);
+
+    // Keyboard: Home is the focus itself; the next node is a neighbour, and Enter refocuses there
+    // while the graph keeps keyboard focus.
+    await svg.focus();
+    await page.keyboard.press('Home');
+    await expect(g.locator('.dok-viz-readout')).toHaveText(/^fct_orders \(focus\) · model · success · 4 min 09 s · on the critical path\. /);
+    await page.keyboard.press('ArrowRight');
+    await expect(g.locator('.dok-viz-readout')).toContainText('Press Enter to focus it.');
+    const next = (await g.locator('.dok-viz-readout').innerText()).split(' · ')[0]!;
+    await page.keyboard.press('Enter');
+    await expect(field(page, 'focus')).toContainText(next);
+    await expect(svg).toBeFocused();
+    // A click refocuses too: hover reads the node's name, a click focuses it.
+    const other = g.locator('.dok-viz-node').nth(1);
+    await other.hover();
+    await expect(g.locator('.dok-viz-readout')).toContainText('Press Enter to focus it.');
+    const clicked = (await g.locator('.dok-viz-readout').innerText()).split(' · ')[0]!;
+    await other.click();
+    await expect(field(page, 'focus')).toContainText(clicked);
+
+    const saved = await downloadFrom(page, 'SVG');
+    expect(saved.fileName).toBe(`${clicked}-lineage.svg`);
+    expect(saved.text).toContain('xmlns="http://www.w3.org/2000/svg"');
+    expect(saved.text).not.toMatch(/<script|<foreignObject|javascript:/i);
+
+    // Coverage strips under the four coverage figures.
+    await expect(page.locator('.orc11-coverage-strip')).toHaveCount(4);
+    await page.locator('.orc11-coverage-strip svg').first().focus();
+    await page.keyboard.press('ArrowRight');
+    await expect(page.locator('.orc11-coverage-strip .dok-viz-readout').first()).toHaveText('Covered: 6 models (60%)');
+
+    expect(await cspViolations(page)).toEqual([]);
+    expect(await page.locator('#orc-11-root [style]').count()).toBe(0);
+    expect(w.consoleErrors).toEqual([]);
+    await expectCleanNetwork(request, baseURL, w, [PRIVATE_PROJECT, PRIVATE_HOST]);
+  });
+
+  test('a lineage past 60 resources is capped in the graph and complete in the tree', async ({ page }) => {
+    const node = (name: string, parents: string[]) => ({
+      name,
+      resource_type: 'model',
+      package_name: 'wide',
+      unique_id: `model.wide.${name}`,
+      original_file_path: `models/${name}.sql`,
+      description: '',
+      columns: {},
+      depends_on: { macros: [], nodes: parents.map((p) => `model.wide.${p}`) },
+    });
+    const leaves = Array.from({ length: 80 }, (_, i) => node(`leaf_${String(i).padStart(2, '0')}`, ['hub']));
+    const nodes = Object.fromEntries([node('hub', []), ...leaves].map((x) => [x.unique_id, x]));
+    const manifest = {
+      metadata: { dbt_schema_version: 'https://schemas.getdbt.com/dbt/manifest/v12.json', dbt_version: '1.10.4', project_name: 'wide' },
+      nodes,
+      sources: {},
+      exposures: {},
+    };
+    await page.goto(PAGE, { waitUntil: 'networkidle' });
+    await manifestInput(page).setInputFiles(json('manifest.json', manifest));
+    await page.getByLabel('Resource', { exact: true }).fill('model.wide.hub');
+    await expect(field(page, 'graphCap')).toHaveText('The graph shows the nearest 60 of 81 resources. Switch to Tree to see them all.');
+    await expect(graph(page).locator('.dok-viz-node')).toHaveCount(60);
+    await showTree(page);
+    await expect(page.getByRole('region', { name: 'Downstream lineage' }).locator('li')).toHaveCount(80);
+  });
+
+  for (const colorScheme of ['light', 'dark'] as const) {
+    test(`the graph and charts reflow at 320 px (${colorScheme})`, async ({ page }, info) => {
+      await page.emulateMedia({ colorScheme });
+      await page.setViewportSize({ width: 320, height: 900 });
+      await page.goto(PAGE, { waitUntil: 'networkidle' });
+      await page.getByRole('button', { name: 'Try a sample', exact: true }).click();
+      await expect(field(page, 'focus')).toContainText('fct_orders');
+      // Narrow screens start on the tree; the graph scrolls inside its frame.
+      await expect(page.getByRole('region', { name: 'Upstream lineage' })).toBeVisible();
+      await page.getByRole('group', { name: 'Lineage view' }).getByRole('button', { name: 'Graph' }).click();
+      await expect(graph(page)).toBeVisible();
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+      await graph(page).screenshot({ path: info.outputPath(`orc11-graph-${colorScheme}.png`) });
+      await page.locator('.orc11-timing-chart').screenshot({ path: info.outputPath(`orc11-timing-${colorScheme}.png`) });
+    });
+  }
+});

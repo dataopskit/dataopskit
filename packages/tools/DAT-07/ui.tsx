@@ -1,0 +1,696 @@
+/**
+ * DAT-07 · Data Diff page: two files, the comparison options and the result.
+ *
+ * - Each file is read only in this browser: DAT-03's checks run first (the CSV/JSON scan in a
+ *   worker), then the locked engine imports it as "left" or "right". The engine starts on the
+ *   first file, never on page load.
+ * - Nothing is kept in the URL (shareInput "never"), so opening a shared link never runs anything.
+ * - Values are rendered with React text only (ValueText); never innerHTML.
+ */
+import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from 'react';
+import type { QueryEngine } from '@dataopskit/core';
+import {
+  engineDiagnostic,
+  ensureInput,
+  formatSize,
+  inputSize,
+  LARGE_FILE_BYTES,
+  releaseTable,
+  scanFailure,
+  type DataDiagnostic,
+  type ImportedTable,
+  type InputFile,
+} from '@dataopskit/tool-dat-03/logic';
+import { downloadName, ENGINE_FORMATS } from '@dataopskit/tool-dat-03/export';
+import { workerScanner } from '@dataopskit/tool-dat-03/scan-client';
+import { BarChart, ProportionStrip, useFrameWidth } from '@dataopskit/charts';
+import {
+  DiagnosticList,
+  DownloadBar,
+  EngineDownload,
+  ResultTable,
+  useEngineProgress,
+  ValueText,
+  type DownloadSource,
+  type EngineFactory as StudioEngineFactory,
+} from '@dataopskit/tool-dat-03/studio';
+import {
+  columnDrift,
+  diffComposition,
+  percent,
+  compareSchemas,
+  DEFAULT_OPTIONS,
+  DIFF_PREVIEW_ROWS,
+  exportDiff,
+  importSide,
+  prepareSide,
+  runDiff,
+  suggestKeys,
+  type Comparison,
+  type DiffOptions,
+  type DiffPlan,
+  type DiffResult,
+  type PreviewTable,
+  type SchemaDiff,
+  type Side,
+} from './logic.ts';
+import { SAMPLE_OPTIONS, SAMPLE_PAIR, tag } from './tool.ts';
+
+type Engine = QueryEngine & { ready(): Promise<void> };
+type EngineFactory = (...args: Parameters<StudioEngineFactory>) => Promise<Engine>;
+
+const defaultEngine: EngineFactory = async (onProgress) => {
+  const { DuckDBEngine } = await import('@dataopskit/engines');
+  return new DuckDBEngine(onProgress ? { onProgress } : {});
+};
+
+interface SideState {
+  name: string;
+  /** The file's size before it is imported; what the engine holds after. */
+  bytes: number;
+  table: ImportedTable | null;
+  busy: boolean;
+  diagnostics: DataDiagnostic[];
+}
+
+const EMPTY_SIDE: SideState = { name: '', bytes: 0, table: null, busy: false, diagnostics: [] };
+
+const SIDE_LABELS: Record<Side, { title: string; hint: string }> = {
+  left: { title: 'Left file (before)', hint: 'The reference: rows only here are removed.' },
+  right: { title: 'Right file (after)', hint: 'Compared against the left: rows only here are added.' },
+};
+
+const COMPARISON_LABELS: Record<Comparison, string> = {
+  same: 'as stored',
+  exact: 'as exact numbers',
+  double: 'as DOUBLE',
+  text: 'as text',
+};
+
+const count = (n: number) => n.toLocaleString('en-US');
+const plural = (n: number, word: string) => `${count(n)} ${word}${n === 1 ? '' : 's'}`;
+
+export function Dat07ToolUi({ createEngine = defaultEngine }: { createEngine?: EngineFactory }) {
+  const ids = useId();
+  const engineRef = useRef<Promise<Engine> | null>(null);
+  const queue = useRef(Promise.resolve());
+  const sideSeq = useRef<Record<Side, number>>({ left: 0, right: 0 });
+  const sideAbort = useRef<Record<Side, AbortController | null>>({ left: null, right: null });
+  const runAbort = useRef<AbortController | null>(null);
+  const runSeq = useRef(0);
+  const fileInputs = useRef<Record<Side, HTMLInputElement | null>>({ left: null, right: null });
+
+  const [engine, setEngine] = useState<Engine | null>(null);
+  const [sides, setSides] = useState<Record<Side, SideState>>({ left: EMPTY_SIDE, right: EMPTY_SIDE });
+  const sidesRef = useRef(sides);
+  sidesRef.current = sides;
+  const [options, setOptions] = useState<DiffOptions>(DEFAULT_OPTIONS);
+  const [running, setRunning] = useState(false);
+  const [status, setStatus] = useState('');
+  const { percent: enginePercent, onProgress: onEngineProgress, clear: clearEngineProgress } = useEngineProgress(setStatus);
+  const [diagnostics, setDiagnostics] = useState<DataDiagnostic[]>([]);
+  const [result, setResult] = useState<{ result: DiffResult; plan: DiffPlan; left: ImportedTable; right: ImportedTable } | null>(null);
+
+  const startEngine = useCallback(async () => {
+    if (!engineRef.current) {
+      engineRef.current = (async () => {
+        try {
+          const created = await createEngine(onEngineProgress);
+          await created.ready();
+          return created;
+        } finally {
+          clearEngineProgress();
+        }
+      })();
+      engineRef.current.catch(() => {
+        engineRef.current = null;
+      });
+    }
+    return engineRef.current;
+  }, [createEngine, onEngineProgress, clearEngineProgress]);
+
+  /** Imports, releases and diffs all change the engine's relations: one at a time. */
+  const serial = useCallback(<T,>(work: () => Promise<T>): Promise<T> => {
+    const task = queue.current.then(work);
+    queue.current = task.then(
+      () => undefined,
+      () => undefined,
+    );
+    return task;
+  }, []);
+
+  const patchSide = (side: Side, patch: Partial<SideState>) => setSides((prev) => ({ ...prev, [side]: { ...prev[side], ...patch } }));
+
+  const clearResult = useCallback(() => {
+    runAbort.current?.abort();
+    runAbort.current = null;
+    runSeq.current += 1;
+    setRunning(false);
+    setResult(null);
+  }, []);
+
+  /** Reads one file into its side. Returns the table, or null when it failed or was superseded. */
+  const loadSide = useCallback(
+    async (side: Side, input: InputFile, otherBytesHint?: number): Promise<ImportedTable | null> => {
+      const id = ++sideSeq.current[side];
+      sideAbort.current[side]?.abort();
+      const controller = new AbortController();
+      sideAbort.current[side] = controller;
+      clearResult();
+      setDiagnostics([]);
+      const previous = sidesRef.current[side].table;
+      const size = inputSize(input);
+      patchSide(side, { name: input.name, bytes: size, table: null, busy: true, diagnostics: [] });
+      setStatus(size >= LARGE_FILE_BYTES ? `Reading ${input.name} (${formatSize(size)}). A file this large takes a while.` : `Reading ${input.name}…`);
+      const started = engineRef.current;
+      if (previous && started) void serial(async () => releaseTable(await started, previous));
+
+      const other = sidesRef.current[side === 'left' ? 'right' : 'left'];
+      const otherBytes = otherBytesHint ?? (other.table?.dataBytes ?? other.bytes);
+      const fail = (errors: DataDiagnostic[]) => {
+        if (id !== sideSeq.current[side]) return null;
+        patchSide(side, { busy: false, diagnostics: tag(errors, side) });
+        setStatus(`Could not open ${input.name}.`);
+        return null;
+      };
+
+      let prepared;
+      try {
+        const checked = await prepareSide(input, otherBytes, { signal: controller.signal }, workerScanner);
+        if (id !== sideSeq.current[side]) return null;
+        if (!checked.ok) return fail(checked.diagnostics);
+        prepared = checked.prepared;
+      } catch (failure) {
+        return fail([scanFailure(failure, size)]);
+      }
+
+      return serial(async () => {
+        if (id !== sideSeq.current[side]) return null;
+        let ready: Engine;
+        try {
+          if (!engineRef.current) setStatus('Starting the local engine…');
+          ready = await startEngine();
+        } catch (failure) {
+          return fail([{ level: 'error', code: 'ENGINE_ERROR', message: `The local engine could not start: ${failure instanceof Error ? failure.message : String(failure)}` }]);
+        }
+        if (id !== sideSeq.current[side]) return null;
+        setStatus(`Reading ${input.name} into the local engine…`);
+        const latestOther = sidesRef.current[side === 'left' ? 'right' : 'left'];
+        const room = otherBytesHint ?? (latestOther.table?.dataBytes ?? latestOther.bytes);
+        const outcome = await importSide(ready, side, input, room, { signal: controller.signal, prepared });
+        if (id !== sideSeq.current[side]) {
+          if (outcome.ok) await releaseTable(ready, outcome.table);
+          return null;
+        }
+        if (!outcome.ok) return fail(outcome.diagnostics);
+        const table = outcome.table;
+        setEngine(ready);
+        patchSide(side, { busy: false, table, bytes: table.dataBytes ?? size, diagnostics: tag(table.diagnostics, side) });
+        setStatus(`${input.name}: ${plural(table.rowCount, 'record')}, ${plural(table.columns.length, 'column')}.`);
+        return table;
+      }).catch((failure: unknown) => fail([engineDiagnostic(failure, 'Reading the file')]));
+    },
+    [clearResult, serial, startEngine],
+  );
+
+  const left = sides.left.table;
+  const right = sides.right.table;
+  const schema: SchemaDiff | null = left && right ? compareSchemas(left, right) : null;
+
+  // A new pair of files starts from the suggested key, unless the chosen keys still fit.
+  const pairKey = left && right ? `${left.file.path}|${right.file.path}` : '';
+  useEffect(() => {
+    if (!schema) return;
+    setOptions((prev) => {
+      const common = new Set(schema.common.map((c) => c.name));
+      if (prev.keys.length > 0 && prev.keys.every((k) => common.has(k))) return prev;
+      return { ...prev, keys: suggestKeys(schema) };
+    });
+    // schema is derived from pairKey.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pairKey]);
+
+  const compare = useCallback(
+    async (l: ImportedTable, r: ImportedTable, opts: DiffOptions) => {
+      clearResult();
+      const id = runSeq.current;
+      const controller = new AbortController();
+      runAbort.current = controller;
+      setRunning(true);
+      setDiagnostics([]);
+      setStatus('Comparing…');
+      await serial(async () => {
+        if (id !== runSeq.current) return;
+        const ready = await startEngine();
+        // The engine restarts after a cancel: rebuild the two relations if they are gone.
+        await ensureInput(ready, l, controller.signal);
+        await ensureInput(ready, r, controller.signal);
+        const outcome = await runDiff(ready, l, r, opts, controller.signal);
+        if (id !== runSeq.current) return;
+        setRunning(false);
+        runAbort.current = null;
+        if (!outcome.ok) {
+          setDiagnostics(outcome.diagnostics);
+          setStatus('Nothing was compared.');
+          return;
+        }
+        const s = outcome.result.summary;
+        setResult({ result: outcome.result, plan: outcome.plan, left: l, right: r });
+        setDiagnostics(outcome.result.diagnostics);
+        setStatus(
+          `Compared: ${plural(s.changed, 'changed row')}, ${plural(s.removed, 'removed row')}, ${plural(s.added, 'added row')}, ${plural(s.unchanged, 'unchanged row')}.`,
+        );
+      }).catch((failure: unknown) => {
+        if (id !== runSeq.current) return;
+        setRunning(false);
+        runAbort.current = null;
+        setDiagnostics([engineDiagnostic(failure, 'The comparison')]);
+        setStatus('The comparison stopped.');
+      });
+    },
+    [clearResult, serial, startEngine],
+  );
+
+  async function trySample() {
+    const l = SAMPLE_PAIR.left();
+    const r = SAMPLE_PAIR.right();
+    setOptions(SAMPLE_OPTIONS);
+    const [lt, rt] = await Promise.all([loadSide('left', l, r.bytes.byteLength), loadSide('right', r, l.bytes.byteLength)]);
+    if (lt && rt) await compare(lt, rt, SAMPLE_OPTIONS);
+  }
+
+  function closeAll() {
+    clearResult();
+    for (const side of ['left', 'right'] as const) {
+      sideSeq.current[side] += 1;
+      sideAbort.current[side]?.abort();
+      const table = sidesRef.current[side].table;
+      const started = engineRef.current;
+      if (table && started) void serial(async () => releaseTable(await started, table));
+    }
+    setSides({ left: EMPTY_SIDE, right: EMPTY_SIDE });
+    setOptions(DEFAULT_OPTIONS);
+    setDiagnostics([]);
+    setStatus('Files closed. Results cleared.');
+  }
+
+  const setOption = (patch: Partial<DiffOptions>) => {
+    clearResult();
+    setOptions((prev) => ({ ...prev, ...patch }));
+  };
+
+  const anyBusy = sides.left.busy || sides.right.busy || running;
+  const nullsName = `${ids}-nulls`;
+
+  return (
+    <div className="data-studio diff-tool" data-phase={running ? 'comparing' : result ? 'ready' : 'idle'}>
+      <div className="studio-dropzone">
+        <p className="studio-drop-title">
+          <strong>Choose two Parquet, CSV or JSON files</strong> to compare by key. They stay in this browser.
+        </p>
+        <div className="button-row">
+          <button type="button" className="btn btn-primary" onClick={() => void trySample()} disabled={anyBusy}>
+            Try a sample
+          </button>
+          {sides.left.name || sides.right.name ? (
+            <button type="button" className="btn btn-subtle" onClick={closeAll}>
+              Close files and clear results
+            </button>
+          ) : null}
+        </div>
+        <div className="diff-sides">
+          {(['left', 'right'] as const).map((side) => {
+            const state = sides[side];
+            const labelId = `${ids}-${side}-label`;
+            return (
+              <section key={side} className="diff-side" aria-labelledby={labelId} data-side={side}>
+                <h2 id={labelId} className="diff-side-title">
+                  {SIDE_LABELS[side].title}
+                </h2>
+                <p className="field-hint">{SIDE_LABELS[side].hint}</p>
+                <button type="button" className="btn" disabled={state.busy} onClick={() => fileInputs.current[side]?.click()}>
+                  {state.name ? `Choose another ${side} file` : `Choose the ${side} file`}
+                </button>
+                <input
+                  ref={(el) => {
+                    fileInputs.current[side] = el;
+                  }}
+                  type="file"
+                  className="studio-file-input"
+                  accept=".parquet,.csv,.tsv,.txt,.json,.ndjson,.jsonl"
+                  tabIndex={-1}
+                  aria-hidden="true"
+                  data-side-input={side}
+                  onChange={(e) => {
+                    const file = e.target.files?.[0];
+                    e.target.value = '';
+                    if (file) void loadSide(side, { name: file.name, file });
+                  }}
+                />
+                <p className="diff-side-file">
+                  {state.busy ? (
+                    <>Reading {state.name}…</>
+                  ) : state.table ? (
+                    <>
+                      <span className="mono">{state.name}</span> · {plural(state.table.rowCount, 'record')} · {plural(state.table.columns.length, 'column')}
+                    </>
+                  ) : state.name ? (
+                    <>
+                      <span className="mono">{state.name}</span> was not opened.
+                    </>
+                  ) : (
+                    'No file yet.'
+                  )}
+                </p>
+                <DiagnosticList diagnostics={state.diagnostics} />
+              </section>
+            );
+          })}
+        </div>
+      </div>
+
+      <p className="studio-status" role="status" aria-live="polite">
+        {status}
+      </p>
+      <EngineDownload percent={enginePercent} />
+
+      {schema ? <SchemaSection schema={schema} /> : null}
+
+      {schema ? (
+        <form
+          className="diff-options"
+          aria-label="Comparison options"
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (left && right) void compare(left, right, options);
+          }}
+        >
+          <fieldset className="diff-keys">
+            <legend className="field-label">Key columns</legend>
+            <p className="field-hint">The columns that identify the same record in both files. Only columns of both files can be keys.</p>
+            {schema.common.length === 0 ? <p className="muted-copy">The files share no column, so there is no key to compare by.</p> : null}
+            <div className="diff-key-list">
+              {schema.common.map((c) => (
+                <label key={c.name} className="diff-key">
+                  <input
+                    type="checkbox"
+                    checked={options.keys.includes(c.name)}
+                    onChange={(e) =>
+                      setOption({
+                        keys: e.target.checked ? schema.common.map((x) => x.name).filter((n) => n === c.name || options.keys.includes(n)) : options.keys.filter((k) => k !== c.name),
+                      })
+                    }
+                  />{' '}
+                  <span className="mono">{c.name}</span>
+                </label>
+              ))}
+            </div>
+          </fieldset>
+          <fieldset className="diff-nulls">
+            <legend className="field-label">NULLs</legend>
+            <label>
+              <input type="radio" name={nullsName} checked={options.nulls === 'equal'} onChange={() => setOption({ nulls: 'equal' })} /> NULL matches NULL
+            </label>
+            <label>
+              <input type="radio" name={nullsName} checked={options.nulls === 'distinct'} onChange={() => setOption({ nulls: 'distinct' })} /> NULL never matches (SQL =)
+            </label>
+          </fieldset>
+          <div className="diff-tolerance">
+            <label className="field-label" htmlFor={`${ids}-abs`}>
+              Absolute tolerance
+            </label>
+            <input
+              id={`${ids}-abs`}
+              className="text-input mono"
+              inputMode="decimal"
+              placeholder="none, e.g. 0.01"
+              value={options.absTolerance}
+              onChange={(e) => setOption({ absTolerance: e.target.value })}
+            />
+            <label className="field-label" htmlFor={`${ids}-rel`}>
+              Relative tolerance
+            </label>
+            <input
+              id={`${ids}-rel`}
+              className="text-input mono"
+              inputMode="decimal"
+              placeholder="none, e.g. 0.001 for 0.1%"
+              value={options.relTolerance}
+              onChange={(e) => setOption({ relTolerance: e.target.value })}
+            />
+            <p className="field-hint">Numeric columns only. Two numbers match when they differ by at most either tolerance.</p>
+          </div>
+          <div className="button-row">
+            <button type="submit" className="btn btn-primary" disabled={anyBusy || !left || !right}>
+              {running ? 'Comparing…' : 'Compare'}
+            </button>
+            {running ? (
+              <button type="button" className="btn btn-subtle" onClick={clearResult}>
+                Cancel
+              </button>
+            ) : null}
+          </div>
+        </form>
+      ) : null}
+
+      <DiagnosticList diagnostics={diagnostics} />
+
+      {result ? <DiffResultView key={runSeq.current} view={result} engine={engine} /> : null}
+    </div>
+  );
+}
+
+function SchemaSection({ schema }: { schema: SchemaDiff }) {
+  const rows: Array<[string, string, ReactNode]> = [
+    ...schema.removed.map((c): [string, string, ReactNode] => [c.name, 'Removed (left only)', c.type]),
+    ...schema.added.map((c): [string, string, ReactNode] => [c.name, 'Added (right only)', c.type]),
+    ...schema.typeChanged.map((c): [string, string, ReactNode] => [c.name, `Type changed, compared ${COMPARISON_LABELS[c.comparison]}`, `${c.left} → ${c.right}`]),
+  ];
+  return (
+    <section className="diff-section" aria-label="Schema comparison">
+      <h2>Schema</h2>
+      <p className="muted-copy">
+        {plural(schema.common.length, 'column')} in both files
+        {rows.length === 0 ? ', with the same types. No schema change.' : `; ${plural(rows.length, 'change')}:`}
+      </p>
+      {rows.length > 0 ? (
+        <div className="studio-table-wrap" tabIndex={0} role="region" aria-label="Schema changes">
+          <table className="studio-table">
+            <caption>Schema changes</caption>
+            <thead>
+              <tr>
+                <th scope="col">Column</th>
+                <th scope="col">Change</th>
+                <th scope="col">Type</th>
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map(([name, change, type], i) => (
+                <tr key={i}>
+                  <td>
+                    <span className="dv-text">{name}</span>
+                  </td>
+                  <td>{change}</td>
+                  <td className="mono">{type}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      ) : null}
+    </section>
+  );
+}
+
+function DiffResultView({ view, engine }: { view: { result: DiffResult; plan: DiffPlan; left: ImportedTable; right: ImportedTable }; engine: Engine | null }) {
+  const { result, plan, left, right } = view;
+  const s = result.summary;
+  const kpis: Array<[string, number, string]> = [
+    ['Changed', s.changed, 'matched rows with a difference'],
+    ['Removed', s.removed, 'only in the left file'],
+    ['Added', s.added, 'only in the right file'],
+    ['Unchanged', s.unchanged, 'matched rows that are the same'],
+  ];
+  const download: DownloadSource | undefined = engine
+    ? {
+        scope: 'Save every differing row (up to 1,000,000) as',
+        formats: ENGINE_FORMATS,
+        fileName: (format) => downloadName(left.file.name, '-diff', format),
+        async build(format, signal) {
+          try {
+            await ensureInput(engine, left, signal);
+            await ensureInput(engine, right, signal);
+          } catch (failure) {
+            return { ok: false, diagnostics: [engineDiagnostic(failure, 'Writing the file')] };
+          }
+          return exportDiff(engine, plan, format, { signal });
+        },
+      }
+    : undefined;
+  return (
+    <section className="diff-result" aria-label="Comparison result">
+      <h2>Result</h2>
+      <div className="kpi-grid diff-kpis">
+        {kpis.map(([label, value, sub]) => (
+          <div key={label} className="kpi-card" data-kpi={label.toLowerCase()}>
+            <span className="kpi-label">{label}</span>
+            <span className="kpi-value">{count(value)}</span>
+            <span className="kpi-sub">{sub}</span>
+          </div>
+        ))}
+      </div>
+      <DiffVisuals summary={s} />
+      <p className="muted-copy">
+        Left: {plural(s.leftRows, 'record')}. Right: {plural(s.rightRows, 'record')}. Keyed on{' '}
+        {result.options.keys.map((k, i) => (
+          <span key={k}>
+            {i > 0 ? ', ' : ''}
+            <span className="mono">{k}</span>
+          </span>
+        ))}
+        ; NULL {result.options.nulls === 'equal' ? 'matches NULL' : 'never matches'}.
+      </p>
+      {download ? (
+        <DownloadBar
+          source={download}
+          columns={['Result', 'Rows']}
+          rows={kpis.map(([label, value]) => [label, String(value)])}
+        />
+      ) : null}
+
+      {s.columns.length > 0 ? (
+        <ResultTable
+          caption="Changed rows per column"
+          columns={['Column', 'Compared', 'Changed rows']}
+          rows={s.columns.map((c) => [c.name, COMPARISON_LABELS[c.comparison], count(c.changed)])}
+        />
+      ) : (
+        <p className="muted-copy">The files share no column besides the keys, so matched rows can't differ.</p>
+      )}
+
+      <h3>Changed rows</h3>
+      <ChangedTable table={result.changed} total={s.changed} />
+      <h3>Removed rows</h3>
+      <PreviewBlock table={result.removed} total={s.removed} what="removed" />
+      <h3>Added rows</h3>
+      <PreviewBlock table={result.added} total={s.added} what="added" />
+    </section>
+  );
+}
+
+const DRIFT_BARS = 20;
+
+/** #142: what share of the keys changed, and which columns drive the change. */
+function DiffVisuals({ summary }: { summary: DiffResult['summary'] }) {
+  const parts = diffComposition(summary);
+  const keys = parts.reduce((t, p) => t + p.value, 0);
+  const all = columnDrift(summary);
+  const drift = all.slice(0, DRIFT_BARS);
+  const matched = summary.changed + summary.unchanged;
+  // Follow the frame, so a phone draws at its own width and the labels stay legible (#180).
+  const [stripRef, stripWidth] = useFrameWidth(600, 280);
+  const [driftRef, driftWidth] = useFrameWidth(600, 280);
+  return (
+    <div className="diff-visuals">
+      {keys > 0 ? (
+        <ProportionStrip
+          title={`Composition of ${plural(keys, 'distinct key')}`}
+          className="diff-composition"
+          segments={parts}
+          frameRef={stripRef}
+          width={stripWidth}
+          height={18}
+          format={(v) => plural(v, 'row')}
+        />
+      ) : null}
+      {drift.length > 0 ? (
+        <BarChart
+          title={`Columns that differ, by share of ${plural(matched, 'matched row')}`}
+          className="diff-drift"
+          orientation="horizontal"
+          data={drift.map((d) => ({ key: d.name, label: d.name, value: d.share * 100 }))}
+          frameRef={driftRef}
+          width={driftWidth}
+          height={drift.length * 22 + 40}
+          format={(v) => {
+            const d = drift.find((x) => x.share * 100 === v);
+            return d ? `${percent(d.share)}, ${plural(d.changed, 'row')}` : `${v}%`;
+          }}
+        />
+      ) : null}
+      {all.length > drift.length ? (
+        <p className="muted-copy">
+          The {DRIFT_BARS} columns that differ most of {all.length}. The table below lists them all.
+        </p>
+      ) : null}
+    </div>
+  );
+}
+
+function shownNote(total: number, shown: number): string {
+  return total > shown ? `The first ${count(shown)} of ${count(total)}, in file order. Downloads hold all of them.` : '';
+}
+
+function PreviewBlock({ table, total, what }: { table: PreviewTable; total: number; what: string }) {
+  if (total === 0) return <p className="muted-copy">No {what} rows.</p>;
+  return (
+    <>
+      <p className="muted-copy">{shownNote(total, table.rows.length)}</p>
+      <ResultTable caption={`${what[0]!.toUpperCase()}${what.slice(1)} rows, first ${DIFF_PREVIEW_ROWS}`} columns={table.columns} rows={table.rows} />
+    </>
+  );
+}
+
+function ChangedTable({ table, total }: { table: PreviewTable; total: number }) {
+  if (total === 0) return <p className="muted-copy">No changed rows.</p>;
+  return (
+    <>
+      <p className="muted-copy">
+        Each differing value shows left → right. Only columns that differ somewhere are shown. {shownNote(total, table.rows.length)}
+      </p>
+      <div className="studio-table-wrap" tabIndex={0} role="region" aria-label="Changed rows">
+        <table className="studio-table diff-changed-table">
+          <caption>Changed rows, first {DIFF_PREVIEW_ROWS}</caption>
+          <thead>
+            <tr>
+              <th scope="col" className="studio-rownum">
+                #
+              </th>
+              {table.columns.map((name, i) => (
+                <th key={i} scope="col">
+                  <span className="dv-colname">{name}</span>
+                  {i < table.keyCount ? <span className="dv-coltype">key</span> : null}
+                </th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {table.rows.map((row, r) => (
+              <tr key={r}>
+                <td className="studio-rownum">{r + 1}</td>
+                {table.columns.map((_, c) =>
+                  table.changed?.[r]?.[c] ? (
+                    <td key={c} className="diff-cell-changed">
+                      <span className="diff-before">
+                        <ValueText value={table.before?.[r]?.[c]} />
+                      </span>
+                      <span aria-hidden="true"> → </span>
+                      <span className="visually-hidden"> changed to </span>
+                      <span className="diff-after">
+                        <ValueText value={row[c]} />
+                      </span>
+                    </td>
+                  ) : (
+                    <td key={c}>
+                      <ValueText value={row[c]} />
+                    </td>
+                  ),
+                )}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </>
+  );
+}

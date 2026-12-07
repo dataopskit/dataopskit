@@ -1,0 +1,17 @@
+{
+  "query": "SELECT count(*) AS n FROM \"input\"",
+  "output": {
+    "schema": [
+      [
+        "n",
+        "BIGINT"
+      ]
+    ],
+    "rows": [
+      [
+        "5"
+      ]
+    ]
+  },
+  "diagnostics": []
+}

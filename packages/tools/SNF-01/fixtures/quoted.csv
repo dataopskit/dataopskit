@@ -1,0 +1,2 @@
+"Start_Time","End_Time","Warehouse_Id","Warehouse_Name","Credits_Used","Credits_Used_Compute","Credits_Used_Cloud_Services","Credits_Attributed_Compute_Queries","extra"
+"2026-11-01T00:00:00Z","2026-11-01T01:00:00Z","1","SYNTH_1","10","10","0","7","notes, synthetic"

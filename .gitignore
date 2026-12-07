@@ -1,0 +1,41 @@
+# Local machine and editor files
+.DS_Store
+Thumbs.db
+*.swp
+*.swo
+*~
+
+# Claude Code: local launch settings and agent worktrees (.claude/worktrees/)
+.claude/
+
+# Credentials and local environment
+.env
+.env.*
+!.env.example
+!.env.template
+*.pem
+*.key
+
+# Dependencies, builds and reports
+node_modules/
+dist/
+build/
+coverage/
+.cache/
+.astro/
+.next/
+.wrangler/
+playwright-report/
+test-results/
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+*.log
+
+# Pinned DuckDB files downloaded and compressed at build time (CI caches this folder)
+packages/engines/vendor/
+
+# Scratch work and temporary downloads
+work/
+tmp/

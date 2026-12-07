@@ -1,0 +1,181 @@
+import { expect, test } from '@playwright/test';
+import { chooseFile, chooseSizedFile, cspViolations, downloadFrom, dropFile, expectCleanNetwork, fixture, watch } from './data-studio.ts';
+import { startOfflineCopy } from './harness/offline.ts';
+
+const PAGE = '/tools/parquet-csv-json-viewer/';
+
+test.describe('DAT-03 Parquet, CSV and JSON viewer', () => {
+  test('previews the sample, a dropped Parquet file and a picked CSV; refuses bad files; no request carries input', { tag: '@smoke' }, async ({
+    page,
+    context,
+    request,
+    baseURL,
+  }) => {
+    const w = await watch(page, context);
+    await page.goto(PAGE, { waitUntil: 'networkidle' });
+    // The engine starts on the first file, never on page load.
+    expect(w.requests.some((r) => r.url.includes('/duckdb/'))).toBe(false);
+    await expect(page.locator('.limits-box')).toContainText('Avro is outside this release.');
+    w.inputStarted();
+
+    // Sample: exact BIGINT, NULL vs empty vs the text "NULL".
+    await page.getByRole('button', { name: 'Try a sample', exact: true }).click();
+    await expect(page.locator('.studio-status')).toContainText('orders.csv: 6 records, 7 columns.');
+    const records = page.getByRole('region', { name: 'All 6 records' });
+    await expect(records.getByRole('cell', { name: '9007199254740993' })).toBeVisible();
+    await expect(records.locator('.dv-null').first()).toHaveText('NULL');
+    await expect(records.locator('.dv-empty')).toHaveText('empty');
+    // CSV types (#55): DECIMAL money and a TIMESTAMPTZ instant, each with a type picker.
+    await expect(page.getByLabel('Type of amount')).toHaveValue('DECIMAL(6,2)');
+    await expect(page.getByLabel('Type of ordered_at')).toHaveValue('TIMESTAMPTZ');
+    await expect(records.getByRole('cell', { name: '2026-11-02T09:15:00Z' })).toBeVisible();
+    await page.getByLabel('Type of amount').selectOption('VARCHAR');
+    await expect(page.getByRole('status').filter({ hasText: 'TYPE_OVERRIDE' })).toBeVisible();
+    await expect(page.getByLabel('Type of amount')).toHaveValue('VARCHAR');
+    await expect(page.getByLabel('Type of amount')).toContainText('DECIMAL(6,2) (inferred)');
+    const overridden = JSON.parse((await downloadFrom(page, 'JSON')).text) as Array<{ amount: unknown }>;
+    expect(overridden[0]?.amount).toBe('129.90');
+    await page.getByLabel('Type of amount').selectOption('DECIMAL(6,2)');
+    await expect(page.getByLabel('Type of amount')).toHaveValue('DECIMAL(6,2)');
+    await expect(page.getByRole('status').filter({ hasText: 'TYPE_OVERRIDE' })).toHaveCount(0);
+
+    // Every CSV type, and the fallbacks to text.
+    await chooseFile(page, 'types.csv', fixture('types.csv'), 'text/csv');
+    await expect(page.locator('.studio-status')).toContainText('types.csv: 3 records, 10 columns.');
+    for (const [column, type] of [
+      ['amount', 'DECIMAL(5,2)'],
+      ['ratio', 'DOUBLE'],
+      ['day', 'DATE'],
+      ['local_time', 'TIMESTAMP'],
+      ['instant', 'TIMESTAMPTZ'],
+      ['active', 'BOOLEAN'],
+    ]) {
+      await expect(page.getByLabel(`Type of ${column}`)).toHaveValue(type!);
+    }
+    await expect(page.getByRole('region', { name: 'Schema' }).getByRole('row', { name: /bad_day/ })).toContainText('VARCHAR');
+
+    // A Parquet file dropped on the page: declared types, row groups, codec, writer, metadata.
+    await dropFile(page, '.studio-dropzone', 'PRIVATE_SENTINEL.parquet', fixture('orders-snappy.parquet'));
+    await expect(page.locator('.studio-status')).toContainText('PRIVATE_SENTINEL.parquet: 3 records, 7 columns.');
+    const file = page.locator('.studio-format-grid');
+    await expect(file).toContainText('3 groups (rows: 1, 1, 1)');
+    await expect(file).toContainText('snappy');
+    await expect(file).toContainText('parquet-cpp-arrow version 26.0.1');
+    await expect(file).toContainText('fixture: DataOpsKit');
+    const schema = page.getByRole('region', { name: 'Schema' });
+    await expect(schema).toContainText('DECIMAL(10,2)');
+    await expect(schema).toContainText('LIST<VARCHAR>');
+    await expect(schema).toContainText('STRUCT<tag VARCHAR>');
+    await expect(page.getByRole('cell', { name: '2024-02-29T12:30:00Z' })).toBeVisible();
+
+    // A ragged CSV stops with the record number.
+    await chooseFile(page, 'ragged.csv', fixture('ragged.csv'), 'text/csv');
+    await expect(page.getByRole('alert')).toContainText('RAGGED_ROW');
+    await expect(page.getByRole('alert')).toContainText('Record 2 has 1 field; the header has 2.');
+
+    // A tied header asks for the delimiter; choosing one imports it.
+    await chooseFile(page, 'PRIVATE_SENTINEL.csv', Buffer.from('a,b;PRIVATE_SENTINEL\n1,2;3\n'), 'text/csv');
+    await expect(page.getByRole('alert')).toContainText('AMBIGUOUS_DIALECT');
+    await page.getByLabel('Delimiter').selectOption(';');
+    await expect(page.locator('.studio-status')).toContainText('PRIVATE_SENTINEL.csv: 1 record, 2 columns.');
+    await expect(page.getByRole('region', { name: 'Schema' })).toContainText('a,b');
+
+    // Over the CSV cap (issue #57): refused before it is read.
+    await chooseSizedFile(page, '.studio-file-input', 'big.csv', 256 * 1024 * 1024 + 1, { head: 'a,b\n' });
+    await expect(page.getByRole('alert')).toContainText('FILE_LIMIT');
+    await expect(page.getByRole('alert')).toContainText('CSV files over 256 MiB are not read');
+
+    expect(await cspViolations(page)).toEqual([]);
+    expect(w.consoleErrors).toEqual([]);
+    await expectCleanNetwork(request, baseURL, w, ['PRIVATE_SENTINEL']);
+  });
+
+  test('saves every record in each format (CSV → Parquet and back), and the profile; nothing is sent', async ({
+    page,
+    context,
+    request,
+    baseURL,
+  }) => {
+    const w = await watch(page, context);
+    await page.goto(PAGE, { waitUntil: 'networkidle' });
+    await expect(page.locator('.limits-box')).toContainText('Downloads save every record as CSV, JSON, NDJSON or Parquet');
+    w.inputStarted();
+    await page.getByRole('button', { name: 'Try a sample', exact: true }).click();
+    await expect(page.locator('.studio-status')).toContainText('orders.csv: 6 records, 7 columns.');
+
+    const csv = await downloadFrom(page, 'CSV');
+    expect(csv.fileName).toBe('orders.csv');
+    const lines = csv.text.split('\n');
+    expect(lines[0]).toBe('order_id,customer,region,amount,quantity,ordered_at,note');
+    expect(lines[1]).toBe('9007199254740993,SYNTH_C001,EMEA,129.90,3,2026-11-02 09:15:00+00,');
+    expect(lines[3]).toBe('9007199254740995,SYNTH_C003,APAC,2450.00,12,2026-11-03 08:40:00+00,""');
+    expect(lines[4]).toBe('9007199254740996,SYNTH_C001,EMEA,89.50,,2026-11-03 13:05:00+00,NULL');
+    expect(csv.text).toContain('"Two lines:\nleave at the door"');
+
+    const json = JSON.parse((await downloadFrom(page, 'JSON')).text) as Array<Record<string, unknown>>;
+    expect(json.map((r) => r.note)).toEqual([null, 'Gift wrap, please', '', 'NULL', 'Two lines:\nleave at the door', null]);
+    const ndjson = (await downloadFrom(page, 'NDJSON')).text.trimEnd().split('\n');
+    expect(ndjson.map((line) => JSON.parse(line) as unknown)).toHaveLength(6);
+
+    const parquet = await downloadFrom(page, 'Parquet');
+    expect(parquet.fileName).toBe('orders.parquet');
+    await dropFile(page, '.studio-dropzone', 'PRIVATE_SENTINEL.parquet', parquet.bytes);
+    await expect(page.locator('.studio-status')).toContainText('PRIVATE_SENTINEL.parquet: 6 records, 7 columns.');
+    await expect(page.getByRole('region', { name: 'Schema' })).toContainText('BIGINT');
+    await expect(page.getByRole('cell', { name: '9007199254740998' })).toBeVisible();
+    // And back to CSV from the Parquet file.
+    const back = await downloadFrom(page, 'CSV');
+    expect(back.fileName).toBe('PRIVATE_SENTINEL.csv');
+    expect(back.text).toBe(csv.text);
+
+    // The column profile downloads too.
+    await page.getByRole('tab', { name: 'Profile', exact: true }).click();
+    await expect(page.getByRole('region', { name: 'Column profile', exact: true })).toContainText('Profile of all 6 records');
+    const profile = await downloadFrom(page, 'CSV');
+    expect(profile.fileName).toBe('PRIVATE_SENTINEL-profile.csv');
+    expect(profile.text.split('\n')[0]).toBe('column,type,missing,empty,distinct,top_values,min,max,mean,median,stddev');
+    expect(profile.text).toContain('\nnote,VARCHAR,2,1,');
+    const profileJson = JSON.parse((await downloadFrom(page, 'JSON')).text) as Array<{ column: string }>;
+    expect(profileJson.map((r) => r.column)).toContain('note');
+    expect((await downloadFrom(page, 'NDJSON')).text.trimEnd().split('\n').map((line) => JSON.parse(line) as unknown)).toHaveLength(profileJson.length);
+    await expect(page.getByRole('button', { name: 'Download Parquet', exact: true })).toHaveCount(0);
+
+    expect(await cspViolations(page)).toEqual([]);
+    expect(w.consoleErrors).toEqual([]);
+    await expectCleanNetwork(request, baseURL, w, ['PRIVATE_SENTINEL']);
+  });
+
+  test('is keyboard reachable and renders as text, never as HTML', async ({ page, browserName }) => {
+    await page.goto(PAGE, { waitUntil: 'networkidle' });
+    const choose = page.getByRole('button', { name: 'Choose a file' });
+    await choose.focus();
+    // Safari (WebKit on macOS) moves focus between buttons with Option+Tab by default.
+    await page.keyboard.press(browserName === 'webkit' ? 'Alt+Tab' : 'Tab');
+    await expect(page.getByRole('button', { name: 'Try a sample', exact: true })).toBeFocused();
+    await page.keyboard.press('Enter');
+    await expect(page.locator('.studio-status')).toContainText('6 records');
+
+    const html = '<img src=x onerror="window.__pwned=1">';
+    await chooseFile(page, 'x.csv', Buffer.from(`"${html.replaceAll('"', '""')}"\n"${html.replaceAll('"', '""')}"\n`), 'text/csv');
+    await expect(page.locator('.studio-status')).toContainText('1 record');
+    await expect(page.getByRole('cell', { name: html }).first()).toBeVisible();
+    expect(await page.evaluate(() => (window as unknown as { __pwned?: number }).__pwned)).toBeUndefined();
+    expect(await page.locator('.data-studio img').count()).toBe(0);
+  });
+
+  test('works offline on a first visit once the site is cached', async ({ page, context }) => {
+    const w = await watch(page, context);
+    await page.goto('/', { waitUntil: 'networkidle' });
+    await startOfflineCopy(page);
+    await expect(page.locator('[data-state="ready"]')).toBeVisible({ timeout: 60_000 });
+    await context.setOffline(true);
+
+    await page.goto(PAGE, { waitUntil: 'domcontentloaded' });
+    await page.getByRole('button', { name: 'Try a Parquet sample' }).click();
+    await expect(page.locator('.studio-status')).toContainText('orders.parquet: 3 records, 7 columns.');
+    await chooseFile(page, 'mixed.csv', fixture('mixed.csv'), 'text/csv');
+    await expect(page.locator('.studio-status')).toContainText('mixed.csv: 2 records, 2 columns.');
+    await expect(page.locator('.studio-format-grid')).toContainText('semicolon');
+    expect(w.consoleErrors).toEqual([]);
+  });
+});

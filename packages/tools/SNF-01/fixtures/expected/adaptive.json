@@ -1,0 +1,14 @@
+{
+  "rowIdleCredits": [
+    null,
+    null
+  ],
+  "totalIdleCredits": null,
+  "coverage": [
+    0,
+    2
+  ],
+  "diagnostics": [
+    "INCOMPLETE_CREDITS"
+  ]
+}

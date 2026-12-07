@@ -1,0 +1,19 @@
+---
+import { createElement } from 'react';
+import { renderToString } from 'react-dom/server';
+import { sql04Tool } from '@dataopskit/tool-sql-04';
+import { DataStudio } from '@dataopskit/tool-dat-03/studio';
+import { Content as GuideContent } from '../../../../../packages/tools/SQL-04/guide.md';
+import ToolLayout from '../../layouts/ToolLayout.astro';
+import { STUDIO_PANELS } from '../../lib/data-studio.ts';
+import '../../styles/charts.css';
+import '../../styles/data-studio.css';
+
+const initialHtml = renderToString(createElement(DataStudio, { panels: STUDIO_PANELS, initialPanel: sql04Tool.id }));
+---
+<ToolLayout tool={sql04Tool}>
+  <div id="data-studio-root" data-panel={sql04Tool.id} slot="tool" set:html={initialHtml} />
+  <GuideContent slot="guide" />
+</ToolLayout>
+
+<script src="../../scripts/mount-data-studio.ts"></script>

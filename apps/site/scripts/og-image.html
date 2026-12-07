@@ -1,0 +1,71 @@
+<!doctype html>
+<!-- Source of public/og/default.png. Render with: node scripts/render-og-image.mjs
+     Colors and fonts follow src/styles/global.css and public/favicon.svg. -->
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<style>
+  /* The site's own self-hosted subsets (src/fonts/), loaded from disk. */
+  @font-face { font-family: 'Inter'; font-weight: 400 700; src: url('../src/fonts/inter-latin-wght.woff2') format('woff2'); }
+  @font-face { font-family: 'JetBrains Mono'; font-weight: 400 600; src: url('../src/fonts/jetbrains-mono-latin-wght.woff2') format('woff2'); }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; width: 1200px; height: 630px; overflow: hidden; }
+  body {
+    background: #0e1012;
+    color: #ececea;
+    font-family: 'Inter', ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+    position: relative;
+    padding: 72px 80px;
+    display: flex;
+    flex-direction: column;
+  }
+  body::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    background-image: radial-gradient(rgba(196, 245, 107, 0.16) 1.4px, transparent 1.8px);
+    background-size: 26px 26px;
+    -webkit-mask-image: linear-gradient(200deg, #000 5%, transparent 60%);
+    mask-image: linear-gradient(200deg, #000 5%, transparent 60%);
+  }
+  .mono { font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; }
+  .brand { display: flex; align-items: center; gap: 22px; position: relative; }
+  .mark {
+    width: 84px; height: 84px; border-radius: 18px; background: #c4f56b; color: #151816;
+    display: grid; place-items: center; font-size: 34px; font-weight: 700;
+  }
+  .name { font-size: 40px; font-weight: 700; letter-spacing: -0.02em; }
+  h1 {
+    position: relative;
+    margin: 68px 0 0;
+    font-size: 66px;
+    line-height: 1.08;
+    letter-spacing: -0.03em;
+    font-weight: 700;
+    text-wrap: balance;
+    max-width: 960px;
+  }
+  h1 em { font-style: normal; color: #c4f56b; }
+  .facts { position: relative; margin-top: auto; display: flex; gap: 14px; }
+  .fact {
+    border: 1px solid #2c4630; background: #18261b; color: #b7eb73;
+    border-radius: 999px; padding: 10px 22px; font-size: 24px; font-weight: 600;
+  }
+  .url { position: absolute; right: 80px; top: 92px; font-size: 26px; color: #8f98a3; }
+</style>
+</head>
+<body>
+  <div class="brand">
+    <span class="mark mono">DK</span>
+    <span class="name">DataOpsKit</span>
+  </div>
+  <span class="url mono">dataopskit.com</span>
+  <h1>Local-first tools for data and platform engineers. <em>Your input never leaves your machine.</em></h1>
+  <div class="facts">
+    <span class="fact">Runs in your browser</span>
+    <span class="fact mono">0 uploads</span>
+    <span class="fact">Works offline</span>
+    <span class="fact">No login</span>
+  </div>
+</body>
+</html>

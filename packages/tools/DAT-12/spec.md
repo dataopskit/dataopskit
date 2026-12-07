@@ -1,0 +1,30 @@
+# DAT-12 · Data quality rule generator
+
+Profile the relation from [DAT-03](../DAT-03/spec.md) with [DAT-01](../DAT-01/spec.md) over every row, then suggest draft data-quality rules and write the chosen ones as dbt YAML, SodaCL YAML or a Great Expectations suite. Issue #45.
+
+## Inference
+
+Rules are suggested from observed facts only. Each carries a one-sentence reason and never claims anything about unseen data. Order: columns in schema order; within a column not_null, unique, accepted_values, range.
+
+| Rule | Condition | Default |
+|---|---|---|
+| not_null | rows > 0 and missing = 0 | on |
+| unique | not approximate, missing = 0, rows ≥ 2, distinct = rows | on, labelled "candidate key" |
+| accepted_values | text column, not approximate, 2 ≤ distinct ≤ limit (2–50, default 10), distinct < non-NULL count, not every value a number, no value contains `'` | on |
+| range | integer, decimal or float column with finite min and max | off, labelled "optional" |
+
+No rules for an all-NULL column or an empty file. Nested columns get not_null only. Date and time ranges are outside this release. Every column that loses a rule for a reason other than "the condition is false" gets a note under **Not suggested**.
+
+## Output
+
+- **dbt:** `version: 2`, `models:`, one column entry per column with rules. `data_tests:` (dbt 1.8+) or `tests:` (before 1.8). With dbt 1.10.5+, test inputs go under `arguments:`. Columns whose names aren't lowercase snake_case get `quote: true`. Range uses `dbt_utils.accepted_range` with `min_value` and `max_value`.
+- **SodaCL:** `checks for <name>:`, then `missing_count(col) = 0`, `duplicate_count(col) = 0`, `invalid_count(col) = 0:` with `valid values: [...]`, and `min(col) >= x` / `max(col) <= y`. Identifiers that aren't lowercase snake_case are double-quoted with `""` doubled.
+- **Great Expectations (GX Core 1.x):** `{ "name": "<name>_suite", "expectations": [{ "type", "kwargs", "meta" }], "suite_parameters": {}, "meta": {} }`.
+
+Strings are YAML plain scalars only when no YAML version reads them as anything else (identifiers that aren't `yes`, `no`, `on`, `off`, `true`, `false`, `null`, `y`, `n`, `~` in any case); otherwise JSON-escaped double-quoted, with U+0085, U+2028 and U+2029 escaped too. Numbers are exact decimal text with no exponent. Output is deterministic.
+
+Sources are in [guide.md](guide.md#sources).
+
+**Limits.** "Rules are drafts inferred from this file only. A rule that holds here can fail on new data; review each one before you commit it." "Suggests not_null, unique, accepted values for text, and optional numeric ranges. Date ranges, relationships and freshness are outside this release." "Data Studio opens Parquet files up to 512 MiB holding up to 448 MiB of data uncompressed, CSV files up to 256 MiB, and JSON or NDJSON files up to 256 MiB. A larger file is refused before it is read, rather than risk running the tab out of memory."
+
+**Privacy.** `shareInput: 'never'`. Column names, values and rules are never written to the URL or to storage.

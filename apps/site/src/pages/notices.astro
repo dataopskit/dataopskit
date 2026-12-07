@@ -1,0 +1,103 @@
+---
+import BaseLayout from '../layouts/BaseLayout.astro';
+import { collectThirdPartyNotices } from '../lib/third-party-notices.ts';
+
+const report = collectThirdPartyNotices();
+const licenseSummary = Object.entries(report.licenseCounts)
+  .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
+  .map(([license, count]) => `${license} (${count})`)
+  .join(' · ');
+---
+<BaseLayout
+  title="Third-Party Notices — DataOpsKit"
+  description="Open-source license notices for the third-party libraries, signed WebAssembly extensions and fonts bundled with DataOpsKit."
+  canonicalPath="/notices/"
+>
+  <section class="tool-header">
+    <p class="eyebrow">Open-source attribution (D-022)</p>
+    <h1>Third-Party Software Notices</h1>
+    <p class="tool-summary">
+      DataOpsKit is licensed under the MIT License. This page lists the {report.packageCount}{' '}
+      third-party packages, signed DuckDB-WASM extensions and self-hosted fonts bundled into or served by the site,
+      generated directly from the installed packages at build time.
+    </p>
+    <p class="field-hint notices-meta">
+      Licenses: {licenseSummary} ·{' '}
+      <a href="/THIRD-PARTY-NOTICES.txt">Download plain text (THIRD-PARTY-NOTICES.txt)</a>
+    </p>
+  </section>
+
+  <section class="tool-panel" aria-label="Third-party dependency licenses">
+    <div class="notices-list">
+      {report.entries.map((entry) => (
+        <details class="notice-item">
+          <summary class="notice-summary">
+            <span class="mono notice-name">
+              {entry.name}@{entry.version}
+            </span>
+            <span class="badge">{entry.license}</span>
+          </summary>
+          <div class="notice-body">
+            {entry.repository && (
+              <p class="field-hint">
+                Source:{' '}
+                <a href={entry.repository} target="_blank" rel="noopener noreferrer">
+                  {entry.repository}
+                </a>
+              </p>
+            )}
+            <pre class="code-block notice-text">{entry.licenseText}</pre>
+            {entry.noticeText && (
+              <>
+                <p class="field-hint">NOTICE:</p>
+                <pre class="code-block notice-text">{entry.noticeText}</pre>
+              </>
+            )}
+          </div>
+        </details>
+      ))}
+    </div>
+  </section>
+</BaseLayout>
+
+<style>
+  .notices-meta {
+    margin-top: 12px;
+  }
+  .notices-list {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+  .notice-item {
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    background: var(--bg);
+    padding: 10px 14px;
+  }
+  .notice-summary {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    cursor: pointer;
+    font-weight: 600;
+  }
+  .notice-name {
+    font-size: 14px;
+  }
+  .notice-body {
+    margin-top: 10px;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+  .notice-text {
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    font-size: 12px;
+    max-height: 280px;
+    overflow-y: auto;
+  }
+</style>

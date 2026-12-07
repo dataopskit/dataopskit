@@ -1,0 +1,19 @@
+---
+import { createElement } from 'react';
+import { renderToString } from 'react-dom/server';
+import { idn01Tool } from '@dataopskit/tool-idn-01';
+import { Idn01ToolUi } from '@dataopskit/tool-idn-01/ui';
+import { Content as GuideContent } from '../../../../../packages/tools/IDN-01/guide.md';
+import ToolLayout from '../../layouts/ToolLayout.astro';
+import '../../styles/charts.css';
+import '../../styles/idn-01.css';
+
+// Build-time SSR of default synthetic sample (no user input); hydrated via external script.
+const initialHtml = renderToString(createElement(Idn01ToolUi));
+---
+<ToolLayout tool={idn01Tool}>
+  <div id="idn-01-root" slot="tool" set:html={initialHtml} />
+  <GuideContent slot="guide" />
+</ToolLayout>
+
+<script src="../../scripts/mount-idn-01.ts"></script>

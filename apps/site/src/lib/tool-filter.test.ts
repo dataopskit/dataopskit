@@ -1,0 +1,317 @@
+import { describe, expect, it } from 'vitest';
+import {
+  editDistance,
+  filterTools,
+  quickOpenResults,
+  quickOpenScore,
+  rankTools,
+  resultLabel,
+  searchItem,
+  searchText,
+  searchTools,
+  suggestionLabel,
+  uniqueInOrder,
+  type FilterableTool,
+  type RankableTool,
+} from './tool-filter.ts';
+import { CATEGORY_LABELS, LIVE_TOOLS } from './registry.ts';
+
+const tools: FilterableTool[] = [
+  {
+    id: 'NET-01',
+    name: 'IPv4 CIDR Calculator',
+    summary: 'Network, broadcast and usable hosts.',
+    category: 'networking',
+    categoryLabel: 'Networking',
+    roles: ['P', 'S'],
+  },
+  {
+    id: 'SNF-01',
+    name: 'Snowflake Warehouse Idle Credits',
+    summary: 'Idle credits from metering history.',
+    category: 'snowflake',
+    categoryLabel: 'Snowflake',
+    roles: ['D', 'P', 'A'],
+  },
+  {
+    id: 'DAT-03',
+    name: 'Parquet, CSV & JSON Viewer',
+    summary: 'Preview files locally.',
+    category: 'data',
+    categoryLabel: 'Data & files',
+    roles: ['D', 'A'],
+  },
+];
+
+const all = { query: '', category: '', role: '' };
+
+describe('filterTools', () => {
+  it('returns every tool with no query or chips', () => {
+    expect(filterTools(tools, all)).toEqual([0, 1, 2]);
+  });
+
+  it('matches name, ID, category label and summary, case-insensitively', () => {
+    expect(filterTools(tools, { ...all, query: 'cidr' })).toEqual([0]);
+    expect(filterTools(tools, { ...all, query: 'snf-01' })).toEqual([1]);
+    expect(filterTools(tools, { ...all, query: 'DATA & FILES' })).toEqual([2]);
+    expect(filterTools(tools, { ...all, query: 'metering' })).toEqual([1]);
+  });
+
+  it('matches IDs without the hyphen', () => {
+    expect(filterTools(tools, { ...all, query: 'dat03' })).toEqual([2]);
+  });
+
+  it('requires every term, ignoring extra whitespace', () => {
+    expect(filterTools(tools, { ...all, query: '  idle   snowflake ' })).toEqual([1]);
+    expect(filterTools(tools, { ...all, query: 'idle cidr' })).toEqual([]);
+  });
+
+  it('combines category and role chips with the query', () => {
+    expect(filterTools(tools, { ...all, category: 'data' })).toEqual([2]);
+    expect(filterTools(tools, { ...all, role: 'P' })).toEqual([0, 1]);
+    expect(filterTools(tools, { query: 'credits', category: '', role: 'S' })).toEqual([]);
+    expect(filterTools(tools, { query: '', category: 'networking', role: 'A' })).toEqual([]);
+  });
+});
+
+describe('uniqueInOrder', () => {
+  it('keeps first-seen order', () => {
+    expect(uniqueInOrder(['data', 'sql', 'data', 'net'])).toEqual(['data', 'sql', 'net']);
+  });
+});
+
+describe('resultLabel', () => {
+  it('describes all, some and none', () => {
+    expect(resultLabel(9, 9)).toBe('Showing all 9 tools');
+    expect(resultLabel(2, 9)).toBe('Showing 2 of 9 tools');
+    expect(resultLabel(0, 9)).toBe('No tools match (9 available)');
+  });
+});
+
+describe('quick-open ranking (issue #69)', () => {
+  const rankable: RankableTool[] = [
+    ...tools,
+    {
+      id: 'SQL-07',
+      name: 'Schema to DDL',
+      summary: 'Draft CREATE TABLE statements for a SQL dialect.',
+      category: 'sql',
+      categoryLabel: 'SQL & databases',
+      roles: ['D'],
+    },
+    {
+      id: 'SQL-04',
+      name: 'SQL Studio',
+      summary: 'Run SQL on a local file.',
+      category: 'sql',
+      categoryLabel: 'SQL & databases',
+      roles: ['D', 'A'],
+    },
+    {
+      id: 'ORC-01',
+      name: 'Scheduler Cron Lab',
+      summary: 'Read a cron expression.',
+      category: 'orchestration',
+      categoryLabel: 'Orchestration & time',
+      roles: ['D', 'P'],
+    },
+  ].map((t) => ({ id: t.id, name: t.name, search: searchText(t) }));
+  const ids = (query: string) => rankTools(rankable, query).map((i) => rankable[i]!.id);
+
+  it('lists every tool in registry order for an empty query', () => {
+    expect(ids('')).toEqual(['NET-01', 'SNF-01', 'DAT-03', 'SQL-07', 'SQL-04', 'ORC-01']);
+    expect(ids('   ')).toHaveLength(rankable.length);
+  });
+
+  it('puts the exact ID first, with or without the hyphen and in any case', () => {
+    for (const q of ['SQL-04', 'sql-04', 'sql04', ' Sql04 ']) expect(ids(q)[0]).toBe('SQL-04');
+    expect(quickOpenScore(rankable[4]!, 'sql-04')).toBe(0);
+  });
+
+  it('ranks an ID prefix above a name or category match', () => {
+    // "sql" is an ID prefix of SQL-07 and SQL-04, and only a name or summary word of others.
+    expect(ids('sql').slice(0, 2)).toEqual(['SQL-07', 'SQL-04']);
+  });
+
+  it('ranks a name prefix above a word inside the name, then other matches', () => {
+    // ID prefixes (SNF, SQL), then a name prefix (Scheduler…), then summary-only matches.
+    expect(ids('s')).toEqual(['SNF-01', 'SQL-07', 'SQL-04', 'ORC-01', 'NET-01', 'DAT-03']);
+    expect(quickOpenScore(rankable[4]!, 'studio')).toBe(3);
+    expect(quickOpenScore(rankable[4]!, 'sql stu')).toBe(2);
+    expect(quickOpenScore(rankable[5]!, 'cron')).toBe(3);
+    expect(quickOpenScore(rankable[5]!, 'orchestration')).toBe(5);
+  });
+
+  it('matches category labels and summaries, and drops tools that miss any term', () => {
+    expect(ids('orchestration')).toEqual(['ORC-01']);
+    expect(ids('metering')).toEqual(['SNF-01']);
+    expect(ids('sql dialect')).toEqual(['SQL-07']);
+    expect(ids('zzz')).toEqual([]);
+    expect(quickOpenScore(rankable[0]!, 'zzz')).toBe(-1);
+  });
+
+  it('keeps registry order among equal scores', () => {
+    // "Data & files" and "SQL & databases" match equally; registry order decides.
+    expect(ids('data')).toEqual(['DAT-03', 'SQL-07', 'SQL-04']);
+  });
+});
+
+describe('quick-open over the live registry (#124: IDs are hidden from cards, still searchable)', () => {
+  const live: RankableTool[] = LIVE_TOOLS.map((t) => ({
+    id: t.id,
+    name: t.name,
+    search: searchText({ ...t, categoryLabel: CATEGORY_LABELS[t.category] }),
+  }));
+  const first = (query: string) => live[rankTools(live, query)[0]!]!.id;
+
+  it('ranks every live tool first for its exact ID, with or without the hyphen', () => {
+    for (const tool of live) {
+      expect(first(tool.id), tool.id).toBe(tool.id);
+      expect(first(tool.id.toLowerCase().replace('-', '')), tool.id).toBe(tool.id);
+    }
+    expect(first('snf01')).toBe('SNF-01');
+    expect(first('SQL-04')).toBe('SQL-04');
+  });
+
+  it('files the SQL tools under SQL & databases, and data files under Data & files', () => {
+    const category = (id: string) => LIVE_TOOLS.find((t) => t.id === id)?.category;
+    for (const id of ['SQL-04', 'SQL-07', 'SQL-12']) expect(category(id), id).toBe('sql');
+    for (const id of ['DAT-01', 'DAT-02', 'DAT-03', 'DAT-12']) expect(category(id), id).toBe('data');
+  });
+});
+
+describe('editDistance (Damerau-Levenshtein, optimal string alignment)', () => {
+  it('counts insertions, deletions, substitutions and neighbour swaps as one edit each', () => {
+    expect(editDistance('crontab', 'crontab')).toBe(0);
+    expect(editDistance('crontab', 'crontabs')).toBe(1);
+    expect(editDistance('crontab', 'cronab')).toBe(1);
+    expect(editDistance('crontab', 'crontub')).toBe(1);
+    expect(editDistance('crontab', 'crontba')).toBe(1);
+    expect(editDistance('great', 'grate')).toBe(2);
+    expect(editDistance('', 'abc')).toBe(3);
+  });
+
+  it('stops counting above the limit', () => {
+    expect(editDistance('kubernetes', 'crontab', 1)).toBe(2);
+    expect(editDistance('a', 'abcdef', 2)).toBe(3);
+  });
+});
+
+describe('search over the live registry (#187)', () => {
+  const live = LIVE_TOOLS.map((t) => ({ ...t, categoryLabel: CATEGORY_LABELS[t.category] }));
+  const items = live.map(searchItem);
+  const rankable: RankableTool[] = live.map((t) => ({
+    id: t.id,
+    name: t.name,
+    search: searchText(t),
+    keywords: (t.keywords ?? []).join(' ').toLowerCase(),
+  }));
+  const home = (query: string, chips: Partial<typeof all> = {}) => searchTools(items, { ...all, ...chips, query });
+  const homeIds = (query: string) => home(query).matches.map((i) => live[i]!.id);
+  const quick = (query: string) => {
+    const r = quickOpenResults(rankable, query);
+    return { ids: r.shown.map((i) => live[i]!.id), suggested: r.suggested };
+  };
+
+  // Words an engineer types instead of a tool's name, and the tool quick-open should put first.
+  const queries: [string, string][] = [
+    ['crontab', 'ORC-01'],
+    ['cron schedule', 'ORC-01'],
+    ['timestamp', 'ORC-04'],
+    ['unix time', 'ORC-04'],
+    ['epoch', 'ORC-04'],
+    ['timezone', 'ORC-03'],
+    ['daylight saving', 'ORC-03'],
+    ['duckdb', 'SQL-04'],
+    ['query csv', 'SQL-04'],
+    ['compare', 'DAT-07'],
+    ['diff', 'DAT-07'],
+    ['reconcile', 'DAT-07'],
+    ['cost', 'SNF-01'],
+    ['warehouse cost', 'SNF-01'],
+    ['finops', 'SNF-01'],
+    ['great expectations', 'DAT-12'],
+    ['dbt test', 'DAT-12'],
+    ['soda', 'DAT-12'],
+    ['type mapping', 'SQL-13'],
+    ['create table', 'SQL-07'],
+    ['ndjson', 'DAT-03'],
+    ['null count', 'DAT-01'],
+    ['bearer token', 'IDN-01'],
+    ['base64', 'SWE-01'],
+    ['url encode', 'SWE-01'],
+    ['netmask', 'NET-01'],
+    ['private ip', 'NET-02'],
+    ['overlapping cidr', 'NET-03'],
+    ['burn rate', 'OBS-03'],
+    ['strftime', 'SQL-12'],
+    ['time travel', 'DBX-07'],
+    ['manifest.json', 'ORC-11'],
+    ['execution date', 'ORC-02'],
+    ['json lint', 'DAT-02'],
+  ];
+
+  it.each(queries)('quick-open puts the right tool first for "%s"', (query, id) => {
+    expect(quick(query)).toEqual({ ids: expect.arrayContaining([id]), suggested: false });
+    expect(quick(query).ids[0]).toBe(id);
+  });
+
+  it.each(queries)('the home filter shows the right tool for "%s"', (query, id) => {
+    expect(homeIds(query)).toContain(id);
+    expect(home(query).typo).toBe(false);
+  });
+
+  it('gives every live tool lower-case, unique keywords', () => {
+    for (const tool of LIVE_TOOLS) {
+      const keywords: readonly string[] = tool.keywords ?? [];
+      expect(keywords.length, tool.id).toBeGreaterThanOrEqual(5);
+      for (const k of keywords) expect(k, tool.id).toBe(k.toLowerCase().trim());
+      expect(new Set(keywords).size, tool.id).toBe(keywords.length);
+    }
+  });
+
+  it('finds a tool through one typo when nothing matches exactly', () => {
+    const typos: [string, string][] = [
+      ['crontba', 'ORC-01'], // swapped letters
+      ['timestmp', 'ORC-04'], // missing letter
+      ['reconcille', 'DAT-07'], // extra letter
+      ['tinezone', 'ORC-03'], // wrong letter
+      ['parqet', 'DAT-03'],
+    ];
+    for (const [query, id] of typos) {
+      expect(home(query).typo, query).toBe(true);
+      expect(homeIds(query), query).toContain(id);
+      expect(quick(query).ids, query).toContain(id);
+      expect(quick(query).suggested, query).toBe(false);
+    }
+  });
+
+  it('allows no typo in short words or when something matches exactly', () => {
+    // "dbz" is one edit from "dbt", but three letters must match exactly.
+    expect(homeIds('dbz')).toEqual([]);
+    // "cost" matches SNF-01 exactly, so tools one edit away ("host") stay out.
+    expect(homeIds('cost')).toEqual(['SNF-01']);
+  });
+
+  it('suggests the closest tools, at most three, when nothing matches even with one typo', () => {
+    expect(quick('cronjob')).toEqual({ ids: ['ORC-01'], suggested: true });
+    expect(home('cronjob').suggestions.map((i) => live[i]!.id)).toEqual(['ORC-01']);
+    expect(quick('grate expectations')).toEqual({ ids: ['DAT-12'], suggested: true });
+    expect(home('parquett csvv').suggestions.length).toBeLessThanOrEqual(3);
+  });
+
+  it('suggests nothing for a query far from every tool', () => {
+    expect(quick('kubernetes')).toEqual({ ids: [], suggested: false });
+    expect(home('kubernetes')).toEqual({ matches: [], typo: false, suggestions: [] });
+  });
+
+  it('suggests matches the chips hide, so a narrow chip never leaves the user stuck', () => {
+    const r = home('crontab', { category: 'networking' });
+    expect(r.matches).toEqual([]);
+    expect(r.suggestions.map((i) => live[i]!.id)).toEqual(['ORC-01']);
+  });
+
+  it('labels suggestions for screen readers', () => {
+    expect(suggestionLabel(['Scheduler-aware Cron Lab'])).toBe('No tools match. Did you mean Scheduler-aware Cron Lab?');
+  });
+});

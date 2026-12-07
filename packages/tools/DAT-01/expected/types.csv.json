@@ -1,0 +1,215 @@
+{
+  "output": {
+    "rows": 3,
+    "columns": {
+      "id": {
+        "missing": 0,
+        "empty": 0,
+        "distinct": 3,
+        "top": [
+          [
+            "1",
+            1
+          ],
+          [
+            "2",
+            1
+          ],
+          [
+            "3",
+            1
+          ]
+        ],
+        "min": "1",
+        "max": "3",
+        "mean": "2",
+        "median": "2",
+        "stddev": "1"
+      },
+      "amount": {
+        "missing": 0,
+        "empty": 0,
+        "distinct": 3,
+        "top": [
+          [
+            "129.90",
+            1
+          ],
+          [
+            "-0.50",
+            1
+          ],
+          [
+            "15.00",
+            1
+          ]
+        ],
+        "min": "-0.50",
+        "max": "129.90",
+        "mean": "48.133333",
+        "median": "15",
+        "stddev": "71.234846"
+      },
+      "ratio": {
+        "missing": 0,
+        "empty": 0,
+        "distinct": 3,
+        "top": [
+          [
+            100000,
+            1
+          ],
+          [
+            -0.0025,
+            1
+          ],
+          [
+            0.25,
+            1
+          ]
+        ],
+        "min": "-0.0025",
+        "max": "100000",
+        "mean": "33333.415833",
+        "median": "0.25",
+        "stddev": "57734.955472"
+      },
+      "day": {
+        "missing": 0,
+        "empty": 0,
+        "distinct": 3,
+        "top": [
+          [
+            "2026-11-02",
+            1
+          ],
+          [
+            "2024-02-29",
+            1
+          ],
+          [
+            "2026-01-01",
+            1
+          ]
+        ],
+        "min": "2024-02-29",
+        "max": "2026-11-02",
+        "mean": null,
+        "median": null,
+        "stddev": null
+      },
+      "local_time": {
+        "missing": 0,
+        "empty": 0,
+        "distinct": 3,
+        "top": [
+          [
+            "2026-11-02T09:15:00",
+            1
+          ],
+          [
+            "2026-11-02T09:15:00.123456",
+            1
+          ],
+          [
+            "2026-11-03T00:00:00.5",
+            1
+          ]
+        ],
+        "min": "2026-11-02T09:15:00",
+        "max": "2026-11-03T00:00:00.5",
+        "mean": null,
+        "median": null,
+        "stddev": null
+      },
+      "instant": {
+        "missing": 0,
+        "empty": 0,
+        "distinct": 1,
+        "top": [
+          [
+            "2026-11-02T09:15:00Z",
+            3
+          ]
+        ],
+        "min": "2026-11-02T09:15:00Z",
+        "max": "2026-11-02T09:15:00Z",
+        "mean": null,
+        "median": null,
+        "stddev": null
+      },
+      "active": {
+        "missing": 0,
+        "empty": 0,
+        "distinct": 2,
+        "top": [
+          [
+            false,
+            2
+          ],
+          [
+            true,
+            1
+          ]
+        ],
+        "min": null,
+        "max": null,
+        "mean": null,
+        "median": null,
+        "stddev": null
+      },
+      "bad_day": {
+        "missing": 1,
+        "empty": 0,
+        "distinct": 2,
+        "top": [
+          [
+            "2026-02-28",
+            1
+          ],
+          [
+            "2026-02-30",
+            1
+          ]
+        ],
+        "min": "2026-02-28",
+        "max": "2026-02-30",
+        "mean": null,
+        "median": null,
+        "stddev": null
+      },
+      "mixed_time": {
+        "missing": 1,
+        "empty": 0,
+        "distinct": 2,
+        "top": [
+          [
+            "2026-11-02T09:15:00",
+            1
+          ],
+          [
+            "2026-11-02T09:15:00Z",
+            1
+          ]
+        ],
+        "min": "2026-11-02T09:15:00",
+        "max": "2026-11-02T09:15:00Z",
+        "mean": null,
+        "median": null,
+        "stddev": null
+      },
+      "blank": {
+        "missing": 3,
+        "empty": 0,
+        "distinct": 0,
+        "top": [],
+        "min": null,
+        "max": null,
+        "mean": null,
+        "median": null,
+        "stddev": null
+      }
+    }
+  },
+  "diagnostics": []
+}

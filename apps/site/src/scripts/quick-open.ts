@@ -1,0 +1,186 @@
+/**
+ * Quick-open tool search on every page (issue #69): `/` or ⌘K / Ctrl+K, or the header's Search
+ * button, opens a modal dialog. Typing ranks the server-rendered tool list (BaseLayout.astro) by
+ * ID, name, category, summary and keywords, allows one typo when nothing matches exactly, and
+ * offers "Did you mean" tools after that (#187). Arrow keys move the selection, Enter opens the
+ * selected tool, and Esc closes and returns focus.
+ * No network and no storage: the list is built from the registry at build time, and the query
+ * lives only in the input.
+ */
+import { quickOpenResults, resultLabel, suggestionLabel, type RankableTool } from '../lib/tool-filter.ts';
+
+/**
+ * The home page's own tool filter (pages/index.astro). When it is on screen, the shortcuts focus
+ * it instead of opening the dialog: it filters the same tools in place, with category and role chips.
+ */
+const PAGE_FILTER_ID = 'tool-filter';
+
+/**
+ * True when the key press happens where typing goes: a field, a contenteditable (the SQL Studio
+ * CodeMirror editor is one) or anything inside them, including through shadow roots.
+ */
+export function isTypingTarget(path: readonly EventTarget[]): boolean {
+  return path.some(
+    (el) => el instanceof HTMLElement && (el.isContentEditable || el.matches('input, textarea, select')),
+  );
+}
+
+export function initQuickOpen() {
+  const dialogEl = document.getElementById('quick-open');
+  const inputEl = document.getElementById('quick-open-input');
+  const listEl = document.getElementById('quick-open-list');
+  const statusEl = document.getElementById('quick-open-status');
+  const emptyEl = document.getElementById('quick-open-empty');
+  if (
+    !(dialogEl instanceof HTMLDialogElement) ||
+    !(inputEl instanceof HTMLInputElement) ||
+    !listEl ||
+    !statusEl ||
+    !emptyEl
+  ) {
+    return;
+  }
+  const dialog: HTMLDialogElement = dialogEl;
+  const input: HTMLInputElement = inputEl;
+  const list: HTMLElement = listEl;
+  const status: HTMLElement = statusEl;
+  const empty: HTMLElement = emptyEl;
+  const toggle = document.getElementById('quick-open-toggle');
+  const suggest = document.getElementById('quick-open-suggest');
+  const emptyText = document.getElementById('quick-open-empty-text');
+  const suggestTool = document.getElementById('quick-open-suggest-tool');
+
+  const options = [...list.querySelectorAll<HTMLAnchorElement>('a[role="option"]')];
+  // Each option renders its ID, name and category label, in that order, as three spans, and
+  // carries its whole search text (summary and keywords too) in data-search, and its keywords
+  // alone in data-keywords, which rank above a summary match.
+  const tools: RankableTool[] = options.map((a) => {
+    const [id = '', name = '', category = ''] = [...a.children].map((span) => span.textContent ?? '');
+    return {
+      id,
+      name,
+      search: a.dataset.search ?? `${id} ${name} ${category}`.toLowerCase(),
+      keywords: a.dataset.keywords ?? '',
+    };
+  });
+  let shown = options;
+  let active = -1;
+  let returnTo: HTMLElement | null = null;
+
+  function select(index: number) {
+    shown[active]?.setAttribute('aria-selected', 'false');
+    active = shown.length ? (index + shown.length) % shown.length : -1;
+    const option = shown[active];
+    if (option) {
+      option.setAttribute('aria-selected', 'true');
+      input.setAttribute('aria-activedescendant', option.id);
+      option.scrollIntoView({ block: 'nearest' });
+    } else {
+      input.removeAttribute('aria-activedescendant');
+    }
+  }
+
+  function update() {
+    const result = quickOpenResults(tools, input.value);
+    shown = result.shown.map((i) => options[i]!);
+    for (const option of options) {
+      option.setAttribute('aria-selected', 'false');
+      option.parentElement!.hidden = true;
+    }
+    // Appending moves each match, best first, to the end of the list in rank order.
+    for (const option of shown) {
+      option.parentElement!.hidden = false;
+      list.append(option.parentElement!);
+    }
+    active = -1;
+    select(0);
+    if (suggest) suggest.hidden = !result.suggested;
+    empty.hidden = shown.length > 0 && !result.suggested;
+    if (emptyText) emptyText.textContent = result.suggested ? 'Not these?' : 'No tools match.';
+    input.setAttribute('aria-expanded', String(shown.length > 0));
+    status.textContent = result.suggested
+      ? suggestionLabel(result.shown.map((i) => tools[i]!.name))
+      : resultLabel(shown.length, options.length);
+  }
+
+  function open() {
+    if (dialog.open) return;
+    returnTo = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    input.value = '';
+    update();
+    dialog.showModal();
+    input.focus();
+  }
+
+  dialog.addEventListener('close', () => {
+    returnTo?.focus();
+    returnTo = null;
+  });
+
+  // A click on the backdrop lands on the <dialog> itself: .quick-open-box fills the whole box.
+  dialog.addEventListener('click', (e) => {
+    if (e.target === dialog) dialog.close();
+  });
+  const close = document.getElementById('quick-open-close');
+  close?.addEventListener('click', () => dialog.close());
+  // Keep Tab inside the dialog (the APG dialog pattern): its tab stops are the field, Close and,
+  // when nothing matches, the "Suggest a tool" link.
+  dialog.addEventListener('keydown', (e) => {
+    if (e.key !== 'Tab' || !close) return;
+    e.preventDefault();
+    const stops: HTMLElement[] = [input, close];
+    if (suggestTool && !empty.hidden) stops.push(suggestTool);
+    const at = stops.indexOf(document.activeElement as HTMLElement);
+    stops[(Math.max(at, 0) + (e.shiftKey ? stops.length - 1 : 1)) % stops.length]!.focus();
+  });
+  toggle?.addEventListener('click', open);
+
+  input.addEventListener('input', update);
+  input.addEventListener('keydown', (e) => {
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      e.preventDefault();
+      select(active + (e.key === 'ArrowDown' ? 1 : -1));
+    } else if (e.key === 'Enter' && !e.isComposing) {
+      const option = shown[active];
+      if (option) {
+        e.preventDefault();
+        dialog.close();
+        window.location.assign(option.href);
+      }
+    }
+  });
+
+  const pageFilter = document.getElementById(PAGE_FILTER_ID);
+  // On the home page the shortcuts belong to the in-page filter, which declares them itself.
+  if (pageFilter) toggle?.removeAttribute('aria-keyshortcuts');
+
+  document.addEventListener('keydown', (e) => {
+    if (e.defaultPrevented || e.altKey || e.isComposing) return;
+    const cmdK = (e.metaKey || e.ctrlKey) && !e.shiftKey && e.key.toLowerCase() === 'k';
+    const slash = e.key === '/' && !e.metaKey && !e.ctrlKey;
+    if (!cmdK && !slash) return;
+    if (dialog.open) {
+      // ⌘K toggles; `/` types into the search field as usual.
+      if (cmdK) {
+        e.preventDefault();
+        dialog.close();
+      }
+      return;
+    }
+    // WebKit leaves focus on the search field of a just-closed dialog until its `close` event
+    // restores it, so a shortcut pressed in between targets a field that is no longer shown.
+    if (isTypingTarget(e.composedPath()) && !dialog.contains(e.target as Node)) return;
+    e.preventDefault();
+    if (pageFilter instanceof HTMLInputElement && pageFilter.getClientRects().length > 0) {
+      pageFilter.focus();
+      pageFilter.select();
+    } else {
+      open();
+    }
+  });
+
+  // Don't come back from the back/forward cache with the dialog still open.
+  window.addEventListener('pagehide', () => {
+    if (dialog.open) dialog.close();
+  });
+}

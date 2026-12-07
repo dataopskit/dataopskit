@@ -1,0 +1,380 @@
+import { useEffect, useId, useMemo, useState, type FormEvent } from 'react';
+import { decodeToolHash, watchSharedLinks, encodeToolHash, executeTool, type ToolResult } from '@dataopskit/core';
+import {
+  CONCEPTS,
+  matrixRow,
+  PLATFORM_NAMES,
+  PLATFORMS,
+  RATING_NAMES,
+  RATINGS,
+  searchConcepts,
+  type MapperOptions,
+  type MapperOutput,
+  type Note,
+  type Platform,
+  type Rating,
+} from './logic.ts';
+import { sql13Tool } from './tool.ts';
+
+function RatingBadge({ rating }: { rating: Rating }) {
+  return <span className={`sql13-rating sql13-rating-${rating}`}>{RATING_NAMES[rating]}</span>;
+}
+
+function Notes({ notes }: { notes: readonly Note[] }) {
+  if (!notes.length) return null;
+  return (
+    <ul className="sql13-notes">
+      {notes.map((n) => (
+        <li key={n.code} className={n.level === 'info' ? 'sql13-note-info' : 'sql13-note'} data-code={n.code}>
+          {n.message}
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+function PlatformSelect({ id, label, value, onChange }: { id: string; label: string; value: Platform; onChange: (p: Platform) => void }) {
+  return (
+    <div className="field-group">
+      <label className="field-label" htmlFor={id}>
+        {label}
+      </label>
+      <select id={id} className="text-input" value={value} onChange={(e) => onChange(e.target.value as Platform)}>
+        {PLATFORMS.map((p) => (
+          <option key={p} value={p}>
+            {PLATFORM_NAMES[p]}
+          </option>
+        ))}
+      </select>
+    </div>
+  );
+}
+
+function Matrix() {
+  const searchId = useId();
+  const [query, setQuery] = useState('');
+  const rows = useMemo(() => searchConcepts(query).map((c) => ({ concept: c, cells: matrixRow(c) })), [query]);
+  return (
+    <section className="tool-panel sql13-matrix" aria-labelledby="sql13-matrix-heading">
+      <h2 id="sql13-matrix-heading" className="panel-title">
+        Reference matrix
+      </h2>
+      <p className="muted-copy">
+        {CONCEPTS.length} common types on all six platforms. A label under a type says what to check; open it for the reason.
+      </p>
+      <div className="field-group">
+        <label className="field-label" htmlFor={searchId}>
+          Search types
+        </label>
+        <input
+          id={searchId}
+          className="text-input"
+          type="search"
+          value={query}
+          placeholder="timestamp, DATETIME, decimal…"
+          autoComplete="off"
+          spellCheck={false}
+          onChange={(e) => setQuery(e.target.value)}
+        />
+      </div>
+      <p className="field-hint" data-field="matrixCount" aria-live="polite">
+        {rows.length === CONCEPTS.length ? `Showing all ${rows.length} types.` : `Showing ${rows.length} of ${CONCEPTS.length} types.`}
+      </p>
+      {rows.length > 0 && (
+        <div className="sql13-table-wrap" role="region" aria-label="Type matrix table" tabIndex={0}>
+          <table className="sql13-table">
+            <thead>
+              <tr>
+                <th scope="col">Type</th>
+                {PLATFORMS.map((p) => (
+                  <th scope="col" key={p}>
+                    {PLATFORM_NAMES[p]}
+                  </th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map(({ concept, cells }) => (
+                <tr key={concept.id} data-concept={concept.id}>
+                  <th scope="row">
+                    {concept.label}
+                    <span className="sql13-group">{concept.group}</span>
+                  </th>
+                  {PLATFORMS.map((p) => {
+                    const cell = cells[p];
+                    const why = cell.notes.filter((n) => n.level !== 'info');
+                    return (
+                      <td key={p} data-platform={p} data-rating={cell.rating}>
+                        <code className="sql13-type">{cell.sql}</code>
+                        {cell.rating !== 'exact' && (
+                          <details className="sql13-why">
+                            <summary>
+                              <RatingBadge rating={cell.rating} />
+                            </summary>
+                            <Notes notes={why} />
+                          </details>
+                        )}
+                      </td>
+                    );
+                  })}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </section>
+  );
+}
+
+export function Sql13ToolUi() {
+  const typesId = useId(),
+    sourceId = useId(),
+    targetId = useId(),
+    shareId = useId();
+  const [types, setTypes] = useState(sql13Tool.sample.input.types);
+  const [options, setOptions] = useState<MapperOptions>(sql13Tool.sample.options);
+  const [result, setResult] = useState<ToolResult<MapperOutput> | null>(null);
+  const [includeInput, setIncludeInput] = useState(false);
+  const [message, setMessage] = useState('');
+
+  /** Fills the form from a #state= link. Never runs the tool (D-012). */
+  function restoreLink(hash: string) {
+    const decoded = decodeToolHash(sql13Tool, hash);
+    if (decoded.ok) {
+      if (decoded.input) setTypes(decoded.input.types);
+      if (decoded.options) setOptions(decoded.options);
+    } else setMessage(decoded.message);
+  }
+  useEffect(() => {
+    restoreLink(location.hash);
+    // Another link pasted into this tab changes only the fragment, so the page doesn't reload (#172).
+    return watchSharedLinks((hash) => {
+      setResult(null);
+      setMessage('Loaded the new link. Nothing ran: run it when you are ready.');
+      restoreLink(hash);
+    });
+  }, []);
+
+  async function mapNow(next = types, opt = options) {
+    const r = await executeTool(sql13Tool, { types: next }, opt);
+    setResult(r);
+    if (r.ok) {
+      const { lines, failed } = r.output;
+      const flagged = lines.length - failed - r.output.counts.exact;
+      setMessage(
+        `Mapped ${lines.length - failed} ${lines.length - failed === 1 ? 'type' : 'types'} from ${PLATFORM_NAMES[opt.source]} to ${PLATFORM_NAMES[opt.target]}: ${r.output.counts.exact} exact, ${flagged} to check${failed ? `, ${failed} not read` : ''}.`,
+      );
+    } else setMessage('');
+  }
+
+  function submit(e: FormEvent) {
+    e.preventDefault();
+    void mapNow();
+  }
+
+  function setPlatforms(next: MapperOptions) {
+    setOptions(next);
+    setResult(null);
+    setMessage('');
+  }
+
+  async function copy(text: string, note: string) {
+    try {
+      await navigator.clipboard.writeText(text);
+      setMessage(note);
+    } catch {
+      setMessage('Clipboard unavailable. Select and copy the text manually.');
+    }
+  }
+
+  async function share() {
+    const state = encodeToolHash(sql13Tool, { input: { types }, options }, { includeInput });
+    if (!state.ok) {
+      setMessage(state.message);
+      return;
+    }
+    await copy(location.origin + location.pathname + state.hash, state.includesInput ? 'Link copied with input.' : 'Link copied without input.');
+  }
+
+  const output = result?.ok ? result.output : null;
+  return (
+    <div className="tool-workbench sql13" data-tool-id="SQL-13">
+      <form className="tool-panel" onSubmit={submit} noValidate aria-label="Types to map">
+        <div className="sql13-platforms">
+          <PlatformSelect id={sourceId} label="From" value={options.source} onChange={(source) => setPlatforms({ ...options, source })} />
+          <button
+            type="button"
+            className="btn btn-subtle sql13-swap"
+            onClick={() => setPlatforms({ source: options.target, target: options.source })}
+          >
+            Swap
+          </button>
+          <PlatformSelect id={targetId} label="To" value={options.target} onChange={(target) => setPlatforms({ ...options, target })} />
+        </div>
+        <div className="field-group">
+          <label className="field-label" htmlFor={typesId}>
+            Types or a column list
+          </label>
+          <textarea
+            id={typesId}
+            className="text-input mono sql13-input"
+            rows={10}
+            value={types}
+            spellCheck={false}
+            autoComplete="off"
+            onChange={(e) => {
+              setTypes(e.target.value);
+              setResult(null);
+            }}
+          />
+          <p className="field-hint">
+            One type per line, such as NUMBER(12,2), or column_name TYPE. A pasted CREATE TABLE works too: constraints,
+            defaults and comments are left out.
+          </p>
+        </div>
+        <div className="button-row">
+          <button type="submit" className="btn btn-primary">
+            Map types
+          </button>
+          <button
+            type="button"
+            className="btn"
+            onClick={() => {
+              setTypes(sql13Tool.sample.input.types);
+              setOptions(sql13Tool.sample.options);
+              void mapNow(sql13Tool.sample.input.types, sql13Tool.sample.options);
+            }}
+          >
+            Try a sample
+          </button>
+          <button
+            type="button"
+            className="btn"
+            onClick={() => {
+              setTypes('');
+              setResult(null);
+              setMessage('');
+              setIncludeInput(false);
+            }}
+          >
+            Clear
+          </button>
+        </div>
+        <div className="share-box">
+          <div className="share-row">
+            <button type="button" className="btn btn-subtle" onClick={() => void share()}>
+              Copy share link
+            </button>
+            <label className="checkbox-row checkbox-small" htmlFor={shareId}>
+              <input id={shareId} type="checkbox" checked={includeInput} onChange={(e) => setIncludeInput(e.target.checked)} />
+              Include input in link
+            </label>
+          </div>
+          <p className="field-hint">
+            {includeInput
+              ? 'Anyone with the link can read the types and column names, including in history or chat logs.'
+              : 'Links contain the two platforms only by default. Opening a link never runs it.'}
+          </p>
+        </div>
+      </form>
+
+      <section className="tool-panel result-panel" aria-label="Mapped types">
+        <h2 className="panel-title">Local result</h2>
+        {!result && (
+          <p className="muted-copy">
+            Pick the two platforms and map the types. Each one is rated exact, check precision, behaves differently or no
+            equivalent, with the reason.
+          </p>
+        )}
+        {result && !result.ok && (
+          <div role="alert" className="diagnostic-list">
+            {result.diagnostics.map((d) => (
+              <p key={d.code} className="diagnostic diagnostic-error">
+                <strong>{d.code}</strong>: {d.message}
+              </p>
+            ))}
+          </div>
+        )}
+        {output && (
+          <>
+            <dl className="kpi-grid">
+              {RATINGS.map((r, i) => (
+                <div key={r} className={i === 0 ? 'kpi-card kpi-card-primary' : 'kpi-card'}>
+                  <dt className="kpi-label">{RATING_NAMES[r]}</dt>
+                  <dd className="kpi-value" data-field={`count-${r}`}>
+                    {output.counts[r]}
+                  </dd>
+                </div>
+              ))}
+            </dl>
+            {result?.diagnostics.length ? (
+              <div className="diagnostic-list">
+                {result.diagnostics.map((d) => (
+                  <p key={d.code} className={`diagnostic diagnostic-${d.level}`} data-code={d.code}>
+                    {d.message}
+                  </p>
+                ))}
+              </div>
+            ) : null}
+            <div className="sql13-table-wrap" role="region" aria-label="Mapped types table" tabIndex={0}>
+              <table className="sql13-table">
+                <thead>
+                  <tr>
+                    <th scope="col">Column</th>
+                    <th scope="col">{PLATFORM_NAMES[output.source]}</th>
+                    <th scope="col">{PLATFORM_NAMES[output.target]}</th>
+                    <th scope="col">Rating and notes</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {output.lines.map((l) => (
+                    <tr key={l.line} data-line={l.line} data-rating={l.rating ?? 'error'}>
+                      <th scope="row" className="mono">
+                        {l.column ?? `Line ${l.line}`}
+                      </th>
+                      <td>
+                        <code className="sql13-type">{l.sourceType}</code>
+                      </td>
+                      <td>{l.ok ? <code className="sql13-type">{l.sql}</code> : '—'}</td>
+                      <td>
+                        {l.rating ? (
+                          <>
+                            <RatingBadge rating={l.rating} />
+                            <Notes notes={l.notes} />
+                          </>
+                        ) : (
+                          <p className="sql13-error">Not read: {l.error}</p>
+                        )}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+            {output.columnList && (
+              <div className="kv-item">
+                <h3 className="kpi-label">Column list for {PLATFORM_NAMES[output.target]}</h3>
+                <pre className="mono sql13-columns" data-field="columnList">
+                  {output.columnList}
+                </pre>
+                <button
+                  type="button"
+                  className="btn btn-subtle"
+                  onClick={() => void copy(output.columnList, 'Column list copied.')}
+                >
+                  Copy column list
+                </button>
+              </div>
+            )}
+          </>
+        )}
+        <p className="toast-status" role="status" aria-live="polite">
+          {message}
+        </p>
+      </section>
+
+      <Matrix />
+    </div>
+  );
+}

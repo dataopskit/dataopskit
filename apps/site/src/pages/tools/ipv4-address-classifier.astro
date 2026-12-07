@@ -1,0 +1,16 @@
+---
+import { createElement } from 'react';
+import { renderToString } from 'react-dom/server';
+import { net02Tool } from '@dataopskit/tool-net-02';
+import { Net02ToolUi } from '@dataopskit/tool-net-02/ui';
+import { Content as GuideContent } from '../../../../../packages/tools/NET-02/guide.md';
+import ToolLayout from '../../layouts/ToolLayout.astro';
+
+const initialHtml = renderToString(createElement(Net02ToolUi));
+---
+<ToolLayout tool={net02Tool}>
+  <div id="net-02-root" slot="tool" set:html={initialHtml} />
+  <GuideContent slot="guide" />
+</ToolLayout>
+
+<script src="../../scripts/mount-net-02.ts"></script>

@@ -1,0 +1,180 @@
+import { readFileSync } from 'node:fs';
+import { expect, test, type Page } from '@playwright/test';
+import { cspViolations, downloadFrom, expectCleanNetwork, watch } from './data-studio.ts';
+import { startOfflineCopy } from './harness/offline.ts';
+
+const PAGE = '/tools/data-diff/';
+const FIXTURES = new URL('../../packages/tools/DAT-07/fixtures/', import.meta.url);
+const fixture = (name: string) => readFileSync(new URL(name, FIXTURES));
+
+const kpi = (page: Page, name: string) => page.locator(`[data-kpi="${name}"] .kpi-value`);
+
+async function choose(page: Page, side: 'left' | 'right', name: string, buffer: Buffer) {
+  await page.locator(`[data-side-input="${side}"]`).setInputFiles({ name, mimeType: 'text/csv', buffer });
+}
+
+test.describe('DAT-07 data diff', () => {
+  test('compares two chosen files; nothing leaves the page and no URL holds input', async ({ page, context, request, baseURL }) => {
+    const w = await watch(page, context);
+    await page.goto(PAGE, { waitUntil: 'networkidle' });
+    // The engine starts on the first file, never on page load.
+    expect(w.requests.some((r) => r.url.includes('/duckdb/'))).toBe(false);
+    await expect(page.locator('.limits-box')).toContainText('Keys must be unique on each side');
+    w.inputStarted();
+
+    // Names and values are sentinels: none may appear in any request or in the URL.
+    const left = 'PRIVATE_KEY,PRIVATE_COL\n1,PRIVATE_A\n2,PRIVATE_B\n3,PRIVATE_C\n';
+    const right = 'PRIVATE_KEY,PRIVATE_COL\n1,PRIVATE_A\n2,PRIVATE_CHANGED\n4,PRIVATE_D\n';
+    await choose(page, 'left', 'PRIVATE_LEFT.csv', Buffer.from(left));
+    await choose(page, 'right', 'PRIVATE_RIGHT.csv', Buffer.from(right));
+    await expect(page.getByRole('checkbox', { name: 'PRIVATE_KEY' })).toBeChecked();
+    await page.getByRole('button', { name: 'Compare', exact: true }).click();
+    await expect(kpi(page, 'changed')).toHaveText('1');
+    await expect(kpi(page, 'removed')).toHaveText('1');
+    await expect(kpi(page, 'added')).toHaveText('1');
+    await expect(kpi(page, 'unchanged')).toHaveText('1');
+    await expect(page.locator('.diff-cell-changed')).toHaveText(/PRIVATE_B\s*→\s*changed to\s*PRIVATE_CHANGED/);
+    // #142: the composition strip and the drift chart, with the sentinel column as text.
+    const composition = page.getByRole('img', { name: 'Composition of 4 distinct keys' });
+    await expect(page.locator('.diff-composition .dok-viz-legend li')).toHaveText(['Unchanged', 'Changed', 'Removed', 'Added']);
+    await composition.focus();
+    await page.keyboard.press('ArrowRight');
+    await page.keyboard.press('ArrowRight');
+    await expect(page.locator('.diff-composition .dok-viz-readout')).toHaveText('Changed: 1 row (25%)');
+    const drift = page.getByRole('img', { name: 'Columns that differ, by share of 2 matched rows' });
+    await drift.focus();
+    await page.keyboard.press('ArrowRight');
+    await expect(page.locator('.diff-drift .dok-viz-readout')).toHaveText('PRIVATE_COL: 50%, 1 row');
+    expect(await page.locator('.diff-visuals [style]').count()).toBe(0);
+
+    expect(page.url()).toBe(new URL(PAGE, baseURL).href);
+    await expectCleanNetwork(request, baseURL, w, ['PRIVATE_KEY', 'PRIVATE_COL', 'PRIVATE_LEFT', 'PRIVATE_RIGHT', 'PRIVATE_CHANGED']);
+    expect(await cspViolations(page)).toEqual([]);
+    expect(w.consoleErrors).toEqual([]);
+  });
+
+  test('the sample runs at once; tolerance and NULL rules change the counts; downloads hold every differing row', async ({ page, context }) => {
+    const w = await watch(page, context);
+    await page.goto(PAGE, { waitUntil: 'networkidle' });
+    await page.getByRole('button', { name: 'Try a sample', exact: true }).click();
+    await expect(kpi(page, 'changed')).toHaveText('3');
+    await expect(kpi(page, 'removed')).toHaveText('1');
+    await expect(kpi(page, 'added')).toHaveText('2');
+    await expect(kpi(page, 'unchanged')).toHaveText('4');
+    await expect(page.getByRole('region', { name: 'Schema changes' })).toContainText('currency');
+    // Keys past 2^53 print exactly.
+    await expect(page.getByRole('region', { name: 'Changed rows', exact: true })).toContainText('9007199254740994');
+
+    const csv = await downloadFrom(page, 'CSV');
+    expect(csv.fileName).toBe('orders_before-diff.csv');
+    const lines = csv.text.trimEnd().split('\n');
+    expect(lines[0]).toMatch(/^diff_status,order_id,changed_columns,customer \(left\),customer \(right\)/);
+    expect(lines.slice(1).map((l) => l.split(',').slice(0, 2).join(','))).toEqual([
+      'changed,9007199254740994',
+      'removed,9007199254740996',
+      'changed,9007199254740997',
+      'changed,9007199254740998',
+      'added,9007199254741001',
+      'added,9007199254741002',
+    ]);
+    const json = JSON.parse((await downloadFrom(page, 'JSON')).text) as Array<Record<string, unknown>>;
+    expect(json).toHaveLength(6);
+    expect(json[2]).toMatchObject({ diff_status: 'changed', changed_columns: 'amount', 'amount (left)': 2210.45, 'amount (right)': 2210.46 });
+
+    await page.getByLabel('Absolute tolerance').fill('0.01');
+    await page.getByRole('button', { name: 'Compare', exact: true }).click();
+    await expect(kpi(page, 'changed')).toHaveText('2');
+    await page.getByRole('radio', { name: /NULL never matches/ }).check();
+    await page.getByRole('button', { name: 'Compare', exact: true }).click();
+    await expect(kpi(page, 'changed')).toHaveText('3');
+    await expect(kpi(page, 'unchanged')).toHaveText('4');
+    expect(w.consoleErrors).toEqual([]);
+  });
+
+  test('refuses duplicate keys and a key missing on one side', async ({ page }) => {
+    await page.goto(PAGE, { waitUntil: 'networkidle' });
+    await choose(page, 'left', 'dup_left.csv', fixture('duplicate_keys_left.csv'));
+    await choose(page, 'right', 'dup_right.csv', fixture('duplicate_keys_right.csv'));
+    await expect(page.getByRole('checkbox', { name: 'id' })).toBeChecked();
+    await page.getByRole('button', { name: 'Compare', exact: true }).click();
+    await expect(page.getByRole('alert')).toContainText('DUPLICATE_KEYS');
+    await expect(page.getByRole('alert')).toContainText('"2" ×2; "4" ×3');
+    await expect(page.locator('.diff-result')).toHaveCount(0);
+
+    await choose(page, 'left', 'schema_left.csv', fixture('schema_left.csv'));
+    await choose(page, 'right', 'schema_right.csv', fixture('schema_right.csv'));
+    const schema = page.getByRole('region', { name: 'Schema changes' });
+    await expect(schema).toContainText('legacy_code');
+    await expect(schema).toContainText('BIGINT → VARCHAR');
+    // A column only one file has is never offered as a key.
+    await expect(page.getByRole('checkbox', { name: 'legacy_code' })).toHaveCount(0);
+  });
+
+  test('renders XSS-shaped names and values as text', async ({ page, context }) => {
+    const w = await watch(page, context);
+    let dialogs = 0;
+    page.on('dialog', (d) => {
+      dialogs += 1;
+      void d.dismiss();
+    });
+    await page.goto(PAGE, { waitUntil: 'networkidle' });
+    const name = '<img src=x onerror=alert(1)>';
+    const header = `id,"${name}"`;
+    await choose(page, 'left', '<b>left</b>.csv', Buffer.from(`${header}\n1,<script>alert(2)</script>\n`));
+    await choose(page, 'right', 'right.csv', Buffer.from(`${header}\n1,"<svg onload=alert(3)>"\n2,x\n`));
+    await page.getByRole('button', { name: 'Compare', exact: true }).click();
+    await expect(kpi(page, 'changed')).toHaveText('1');
+    const changed = page.getByRole('region', { name: 'Changed rows', exact: true });
+    await expect(changed).toContainText(name);
+    await expect(changed).toContainText('<script>alert(2)</script>');
+    await expect(changed).toContainText('<svg onload=alert(3)>');
+    await expect(page.locator('.diff-tool img, .diff-tool script, .diff-tool svg[onload]')).toHaveCount(0);
+    await expect(page.locator('.diff-side-file').first()).toContainText('<b>left</b>.csv');
+    // The drift chart names the column as text too.
+    await page.getByRole('img', { name: /^Columns that differ/ }).focus();
+    await page.keyboard.press('ArrowRight');
+    await expect(page.locator('.diff-drift .dok-viz-readout')).toHaveText(`${name}: 100%, 1 row`);
+
+    // Identical files: the strip is all unchanged, and there is no drift chart.
+    await choose(page, 'right', 'same.csv', Buffer.from(`${header}\n1,<script>alert(2)</script>\n`));
+    await page.getByRole('button', { name: 'Compare', exact: true }).click();
+    await expect(kpi(page, 'unchanged')).toHaveText('1');
+    await expect(page.locator('.diff-composition rect.dok-viz-mark')).toHaveCount(1);
+    await expect(page.locator('.diff-drift')).toHaveCount(0);
+    expect(dialogs).toBe(0);
+    expect(await cspViolations(page)).toEqual([]);
+    expect(w.consoleErrors).toEqual([]);
+  });
+
+  test('first visit works offline, by keyboard, and reflows at 320 px in light and dark', async ({ page, context }) => {
+    test.setTimeout(120_000);
+    const w = await watch(page, context);
+    await page.goto('/', { waitUntil: 'networkidle' });
+    await startOfflineCopy(page);
+    await expect(page.locator('[data-state="ready"]')).toBeVisible({ timeout: 60_000 });
+    await context.setOffline(true);
+
+    await page.goto(PAGE, { waitUntil: 'domcontentloaded' });
+    const sample = page.getByRole('button', { name: 'Try a sample', exact: true });
+    await sample.focus();
+    await page.keyboard.press('Enter');
+    await expect(kpi(page, 'changed')).toHaveText('3');
+    // Keyboard: the NULL rule changes with the arrow keys, and Compare submits.
+    await page.getByRole('radio', { name: 'NULL matches NULL' }).focus();
+    await page.keyboard.press('ArrowDown');
+    await expect(page.getByRole('radio', { name: /NULL never matches/ })).toBeChecked();
+    await page.getByRole('button', { name: 'Compare', exact: true }).focus();
+    await page.keyboard.press('Enter');
+    await expect(kpi(page, 'changed')).toHaveText('4');
+
+    await page.setViewportSize({ width: 320, height: 640 });
+    for (const theme of ['light', 'dark'] as const) {
+      if ((await page.locator('html').getAttribute('data-theme')) !== theme) {
+        await page.getByRole('button', { name: theme === 'dark' ? 'Dark theme' : 'Light theme', exact: true }).click();
+      }
+      await expect(page.locator('html')).toHaveAttribute('data-theme', theme);
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), theme).toBe(true);
+    }
+    expect(w.consoleErrors).toEqual([]);
+  });
+});

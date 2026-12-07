@@ -1,0 +1,16 @@
+{
+  "name": "@dataopskit/core",
+  "version": "0.1.0",
+  "license": "MIT",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./netcheck": "./src/netcheck.ts",
+    "./detect": "./src/detect.ts",
+    "./trusted-types": "./src/trusted-types.ts"
+  },
+  "dependencies": {
+    "zod": "4.6.7"
+  }
+}

@@ -1,0 +1,126 @@
+import { expect, test, type Page } from '@playwright/test';
+
+async function trackCsp(page: Page) {
+  await page.addInitScript(() => {
+    document.addEventListener('securitypolicyviolation', (e) => {
+      (window as unknown as { __csp?: string[] }).__csp ??= [];
+      (window as unknown as { __csp: string[] }).__csp.push(`${e.violatedDirective} ${e.blockedURI}`);
+    });
+  });
+}
+
+const cspViolations = (page: Page) =>
+  page.evaluate(() => (window as unknown as { __csp?: string[] }).__csp ?? []);
+
+const visibleCards = (page: Page) => page.locator('[data-tool-card]:visible');
+
+test.describe('Homepage workbench (issue #34)', () => {
+  test('filter, chips and keyboard jump work with zero CSP violations', { tag: '@smoke' }, async ({ page }) => {
+    await trackCsp(page);
+    await page.goto('/', { waitUntil: 'networkidle' });
+
+    const filter = page.getByLabel('Filter tools');
+    await expect(filter).toBeVisible();
+    const total = await page.locator('[data-tool-card]').count();
+    await expect(visibleCards(page)).toHaveCount(total);
+    await expect(page.getByRole('status').filter({ hasText: 'Showing all' })).toHaveText(
+      `Showing all ${total} tools`,
+    );
+
+    // "/" focuses the filter; ID without hyphen matches.
+    await page.locator('body').press('/');
+    await expect(filter).toBeFocused();
+    await page.keyboard.type('snf01');
+    await expect(visibleCards(page)).toHaveCount(1);
+    await expect(page.locator('#tool-grid').getByRole('link', { name: /Open Snowflake Warehouse Idle Credits/i })).toBeVisible();
+
+    // Escape clears the query.
+    await filter.press('Escape');
+    await expect(filter).toHaveValue('');
+    await expect(visibleCards(page)).toHaveCount(total);
+
+    // No match shows the empty state; Clear filters restores everything.
+    await filter.fill('no-such-tool-zzz');
+    await expect(visibleCards(page)).toHaveCount(0);
+    await expect(page.getByText('No tools match these filters.')).toBeVisible();
+    await page.getByRole('button', { name: 'Clear filters' }).click();
+    await expect(visibleCards(page)).toHaveCount(total);
+
+    // Category chips come from the registry; pressing one narrows the grid.
+    const categories = page.getByRole('group', { name: 'Filter by category' });
+    const data = categories.getByRole('button', { name: /Data & files/ });
+    await data.click();
+    await expect(data).toHaveAttribute('aria-pressed', 'true');
+    const dataCount = await visibleCards(page).count();
+    expect(dataCount).toBeGreaterThan(0);
+    expect(dataCount).toBeLessThan(total);
+    for (const cat of await visibleCards(page).evaluateAll((els) => els.map((e) => e.getAttribute('data-category')))) {
+      expect(cat).toBe('data');
+    }
+    // Pressing it again returns to All.
+    await data.click();
+    await expect(categories.getByRole('button', { name: 'All' })).toHaveAttribute('aria-pressed', 'true');
+    await expect(visibleCards(page)).toHaveCount(total);
+
+    // Role chip combines with the query.
+    await page.getByRole('group', { name: 'Filter by role' }).getByRole('button', { name: 'Platform engineer' }).click();
+    await filter.fill('cidr');
+    // NET-01 (CIDR calculator) and NET-03 (CIDR planner).
+    await expect(visibleCards(page)).toHaveCount(2);
+    await page.getByRole('button', { name: 'Any role' }).click();
+
+    // Ctrl+K focuses from anywhere; Enter opens the first match.
+    await page.getByRole('heading', { level: 1 }).click();
+    await page.keyboard.press('Control+k');
+    await expect(filter).toBeFocused();
+    await filter.fill('jwt');
+    await filter.press('Enter');
+    await expect(page).toHaveURL(/\/tools\/jwt-inspector\/$/);
+    await expect(page.getByText('Local only · no uploads')).toBeVisible();
+
+    expect(await cspViolations(page)).toEqual([]);
+  });
+
+  test('the catalog leads with the flagship tools and introduces each tool once (#125)', async ({ page }) => {
+    await page.goto('/', { waitUntil: 'networkidle' });
+    const cards = page.locator('#tool-grid > article');
+    const ids = await cards.evaluateAll((els) => els.map((el) => (el as HTMLElement).dataset.toolId));
+    expect(ids.slice(0, 3)).toEqual(['SQL-04', 'SNF-01', 'ORC-01']);
+    await expect(page.locator('#tool-grid .tool-card-featured')).toHaveCount(3);
+    expect(new Set(ids).size).toBe(ids.length);
+
+    // No separate "Start with these" or workflow strip: one link per tool in the page's main content.
+    const hrefs = await page.locator('main a[href^="/tools/"]').evaluateAll((links) =>
+      links.map((link) => link.getAttribute('href')),
+    );
+    expect(hrefs.length).toBe(ids.length);
+    expect(new Set(hrefs).size).toBe(ids.length);
+    await expect(page.locator('main h2:visible')).toHaveText(['Drop a file to find the right tool', 'Available tools']);
+
+    // Tool preference transfer sits below the grid, not above it.
+    const grid = await page.locator('#tool-grid').boundingBox();
+    const prefs = await page.locator('#tool-preferences').boundingBox();
+    expect(prefs!.y).toBeGreaterThan(grid!.y + grid!.height);
+  });
+
+  for (const theme of ['light', 'dark'] as const) {
+    test(`no horizontal overflow at 375px (${theme})`, async ({ page }) => {
+      await trackCsp(page);
+      await page.addInitScript((t) => window.localStorage.setItem('dataopskit:theme', t), theme);
+      await page.setViewportSize({ width: 375, height: 812 });
+      for (const path of ['/', '/tools/snowflake-warehouse-idle-credits/', '/tools/parquet-csv-json-viewer/']) {
+        await page.goto(path, { waitUntil: 'networkidle' });
+        await expect(page.locator('html')).toHaveAttribute('data-theme', theme);
+        const w = await page.evaluate(() => ({ body: document.documentElement.scrollWidth, vw: innerWidth }));
+        expect(w.body, path).toBeLessThanOrEqual(w.vw);
+      }
+      // SNF-01 KPI strip after a sample run stays inside the viewport.
+      await page.goto('/tools/snowflake-warehouse-idle-credits/');
+      await page.getByRole('button', { name: 'Try a sample' }).click();
+      await expect(page.getByText('Partial idle credits: 428.5')).toBeVisible();
+      const w = await page.evaluate(() => ({ body: document.documentElement.scrollWidth, vw: innerWidth }));
+      expect(w.body).toBeLessThanOrEqual(w.vw);
+      expect(await cspViolations(page)).toEqual([]);
+    });
+  }
+});

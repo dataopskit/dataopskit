@@ -1,0 +1,20 @@
+{
+  "name": "@dataopskit/tool-orc-11",
+  "version": "0.1.0",
+  "license": "MIT",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./tool.ts",
+    "./logic": "./logic.ts",
+    "./ui": "./ui.tsx"
+  },
+  "dependencies": {
+    "@dataopskit/charts": "*",
+    "@dataopskit/core": "*",
+    "zod": "4.6.7"
+  },
+  "peerDependencies": {
+    "react": "^19.0.0"
+  }
+}

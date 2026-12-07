@@ -1,0 +1,92 @@
+{
+  "name": "orders_suite",
+  "expectations": [
+    {
+      "type": "expect_column_values_to_not_be_null",
+      "kwargs": {
+        "column": "order_id"
+      },
+      "meta": {
+        "reason": "No NULL in any of the 6 records."
+      }
+    },
+    {
+      "type": "expect_column_values_to_be_unique",
+      "kwargs": {
+        "column": "order_id"
+      },
+      "meta": {
+        "reason": "All 6 records have a different value."
+      }
+    },
+    {
+      "type": "expect_column_values_to_not_be_null",
+      "kwargs": {
+        "column": "customer"
+      },
+      "meta": {
+        "reason": "No NULL in any of the 6 records."
+      }
+    },
+    {
+      "type": "expect_column_values_to_be_in_set",
+      "kwargs": {
+        "column": "customer",
+        "value_set": ["SYNTH_C001", "SYNTH_C002", "SYNTH_C003", "SYNTH_C004"]
+      },
+      "meta": {
+        "reason": "4 distinct values across 6 non-NULL records."
+      }
+    },
+    {
+      "type": "expect_column_values_to_not_be_null",
+      "kwargs": {
+        "column": "region"
+      },
+      "meta": {
+        "reason": "No NULL in any of the 6 records."
+      }
+    },
+    {
+      "type": "expect_column_values_to_be_in_set",
+      "kwargs": {
+        "column": "region",
+        "value_set": ["AMER", "APAC", "EMEA"]
+      },
+      "meta": {
+        "reason": "3 distinct values across 6 non-NULL records."
+      }
+    },
+    {
+      "type": "expect_column_values_to_not_be_null",
+      "kwargs": {
+        "column": "amount"
+      },
+      "meta": {
+        "reason": "No NULL in any of the 6 records."
+      }
+    },
+    {
+      "type": "expect_column_values_to_not_be_null",
+      "kwargs": {
+        "column": "ordered_at"
+      },
+      "meta": {
+        "reason": "No NULL in any of the 6 records."
+      }
+    },
+    {
+      "type": "expect_column_values_to_be_unique",
+      "kwargs": {
+        "column": "ordered_at"
+      },
+      "meta": {
+        "reason": "All 6 records have a different value."
+      }
+    }
+  ],
+  "suite_parameters": {},
+  "meta": {
+    "notes": "Draft rules from a local profile. They describe only the inspected file; review each before use."
+  }
+}

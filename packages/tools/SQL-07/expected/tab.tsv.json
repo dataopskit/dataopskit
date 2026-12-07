@@ -1,0 +1,18 @@
+{
+  "snowflake": {
+    "sql": "CREATE TABLE tab (\n  x NUMBER(19,0),\n  y NUMBER(19,0)\n);",
+    "diagnostics": []
+  },
+  "delta": {
+    "sql": "CREATE TABLE `tab` (\n  `x` BIGINT,\n  `y` BIGINT\n) USING DELTA;",
+    "diagnostics": []
+  },
+  "teradata": {
+    "sql": "CREATE MULTISET TABLE tab (\n  x BIGINT,\n  y BIGINT\n) NO PRIMARY INDEX;",
+    "diagnostics": []
+  },
+  "postgres": {
+    "sql": "CREATE TABLE \"tab\" (\n  \"x\" BIGINT,\n  \"y\" BIGINT\n);",
+    "diagnostics": []
+  }
+}

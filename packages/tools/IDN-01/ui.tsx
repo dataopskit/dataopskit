@@ -1,0 +1,354 @@
+import { useEffect, useId, useRef, useState, type FormEvent, type KeyboardEvent } from 'react';
+import { executeTool, sendHandoff, sessionStore, type ToolResult } from '@dataopskit/core';
+import { ChartFrame, colorClass } from '@dataopskit/charts';
+import { layoutSegments } from '@dataopskit/charts/geometry';
+import { segmentLengths, tokenLifetime, type Lifetime, type SegmentLengths } from './logic.ts';
+import type { JwtOutput } from './logic.ts';
+import { idn01Tool } from './tool.ts';
+
+/** Where a numeric date claim can go (#128). Only the number is sent, never the token. */
+const EPOCH_CONVERTER = { id: 'ORC-04', slug: 'unix-epoch-converter' };
+const DATE_CLAIMS = [
+  ['exp', 'Expires (exp)', 'expiry'],
+  ['nbf', 'Not before (nbf)', 'notBefore'],
+  ['iat', 'Issued at (iat)', 'issuedAt'],
+] as const;
+
+const STRIP_W = 560;
+const SEGMENTS = [
+  { key: 'header', label: 'Header', target: 'idn01-header' },
+  { key: 'payload', label: 'Payload (claims)', target: 'idn01-claims' },
+  { key: 'signature', label: 'Signature', target: 'idn01-signature' },
+] as const;
+
+/**
+ * The token's three parts to scale by length (#140). Selecting one (click, or Enter on the
+ * active part) moves focus to its decoded section. Only lengths are drawn: no token text.
+ */
+function SegmentStrip({ lengths }: { lengths: SegmentLengths }) {
+  const activeRef = useRef<number | null>(null);
+  const boxes = layoutSegments(
+    SEGMENTS.map((s) => ({ key: s.key, label: s.label, value: lengths[s.key] })),
+    STRIP_W,
+    3,
+  );
+  const jump = (i: number | null) => {
+    const target = i === null ? null : SEGMENTS[i];
+    if (target) document.getElementById(target.target)?.focus();
+  };
+  const total = lengths.header + lengths.payload + lengths.signature;
+  return (
+    <div
+      className="idn01-strip"
+      data-field="segments"
+      onKeyDown={(e) => {
+        if ((e.key === 'Enter' || e.key === ' ') && activeRef.current !== null) {
+          e.preventDefault();
+          jump(activeRef.current);
+        }
+      }}
+    >
+      <ChartFrame
+        title="Token parts by length"
+        desc={`Header ${lengths.header}, payload ${lengths.payload} and signature ${lengths.signature} base64url characters.`}
+        width={STRIP_W}
+        height={18}
+        items={SEGMENTS.map((s) => {
+          const n = lengths[s.key];
+          return `${s.label}: ${n.toLocaleString('en-US')} characters (${total ? Math.round((n / total) * 1000) / 10 : 0}%). Select to jump to it.`;
+        })}
+        legend={SEGMENTS.map((s, i) => ({ label: s.label, color: i }))}
+      >
+        {(active, set) => {
+          activeRef.current = active;
+          return boxes.map((b, i) =>
+            b.width > 0 ? (
+              <rect
+                key={b.key}
+                className={`dok-viz-mark idn01-segment ${colorClass(i)}${active === i ? ' dok-viz-active' : ''}`}
+                data-segment={b.key}
+                x={b.x}
+                y={0}
+                width={b.width}
+                height={18}
+                onPointerEnter={() => set(i)}
+                onClick={() => jump(i)}
+              />
+            ) : null,
+          );
+        }}
+      </ChartFrame>
+    </div>
+  );
+}
+
+const MARK_LABEL: Record<string, string> = { iat: 'Issued (iat)', nbf: 'Valid from (nbf)', now: 'Now', exp: 'Expires (exp)' };
+const iso = (seconds: number) => new Date(seconds * 1000).toISOString().replace('.000Z', 'Z');
+
+/** Relative time in the largest whole unit, e.g. "in 3 h" or "2 d ago". */
+function relative(seconds: number): string {
+  const a = Math.abs(seconds);
+  const [n, unit] = a >= 86400 ? [a / 86400, 'd'] : a >= 3600 ? [a / 3600, 'h'] : a >= 60 ? [a / 60, 'min'] : [a, 's'];
+  const text = `${Math.floor(n)} ${unit}`;
+  return seconds >= 0 ? `in ${text}` : `${text} ago`;
+}
+
+/** Where now sits in the token's lifetime (#140): elapsed, remaining, or past exp in red. */
+function LifetimeStrip({ life }: { life: Lifetime }) {
+  const span = life.domain.end - life.domain.start || 1;
+  const x = (t: number) => Math.round(((t - life.domain.start) / span) * STRIP_W * 100) / 100;
+  const stateText =
+    life.state === 'expired'
+      ? `Expired ${relative(life.end - life.now)}.`
+      : life.state === 'not-yet-valid'
+        ? `Not valid yet: nbf is ${relative(life.marks.find((m) => m.key === 'nbf')!.at - life.now)}.`
+        : `${life.elapsedPercent}% of the lifetime has passed; it expires ${relative(life.end - life.now)}.`;
+  return (
+    <div className="idn01-strip" data-field="lifetime" data-state={life.state}>
+      <ChartFrame
+        title="Token lifetime"
+        desc={stateText}
+        width={STRIP_W}
+        height={22}
+        items={life.marks.map((m) => `${MARK_LABEL[m.key]}: ${iso(m.at)}${m.key === 'now' ? '' : ` (${relative(m.at - life.now)})`}`)}
+      >
+        {(active, set) => (
+          <>
+            <rect className="idn01-track" x={x(life.start)} y={6} width={Math.max(1, x(life.end) - x(life.start))} height={10} rx={2} />
+            {life.now > life.start && (
+              <rect className="dok-viz-mark dok-viz-c1" x={x(life.start)} y={6} width={Math.max(1, x(Math.min(life.now, life.end)) - x(life.start))} height={10} rx={2} />
+            )}
+            {life.state === 'expired' && <rect className="dok-viz-negative" x={x(life.end)} y={6} width={Math.max(1, x(life.now) - x(life.end))} height={10} rx={2} />}
+            {life.marks.map((m, i) => (
+              <g key={m.key} className={`idn01-mark idn01-mark-${m.key}${active === i ? ' dok-viz-active' : ''}`} onPointerEnter={() => set(i)}>
+                <line x1={x(m.at)} x2={x(m.at)} y1={0} y2={22} />
+                <rect className="dok-viz-hit" x={x(m.at) - 6} y={0} width={12} height={22} />
+              </g>
+            ))}
+          </>
+        )}
+      </ChartFrame>
+      <p className="idn01-life-note" data-field="lifetimeState">
+        {stateText}
+      </p>
+    </div>
+  );
+}
+
+/** `initialToken` replaces the sample on mount: the home page's drop zone hands over a JWT file's text (issue #62). */
+export function Idn01ToolUi({ initialToken }: { initialToken?: string }) {
+  const inputId = useId();
+  const [token, setToken] = useState<string>(initialToken ?? idn01Tool.sample.input.token);
+  const [result, setResult] = useState<ToolResult<JwtOutput> | null>(null);
+  const [copyMessage, setCopyMessage] = useState<string>('');
+  /** Segment lengths and the decode time, kept with the result. The token text is not copied. */
+  const [shape, setShape] = useState<{ lengths: SegmentLengths | null; now: number }>({ lengths: null, now: 0 });
+
+  async function runDecode(nextToken: string) {
+    setCopyMessage('');
+    const res = await executeTool(idn01Tool, { token: nextToken }, {});
+    setShape({ lengths: segmentLengths(nextToken), now: Date.now() / 1000 });
+    setResult(res);
+  }
+
+  useEffect(() => {
+    void runDecode(initialToken ?? idn01Tool.sample.input.token);
+    // Runs once, on mount.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  function handleSubmit(e: FormEvent) {
+    e.preventDefault();
+    void runDecode(token);
+  }
+
+  function handleKeyDown(e: KeyboardEvent<HTMLTextAreaElement>) {
+    if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') {
+      e.preventDefault();
+      void runDecode(token);
+    }
+  }
+
+  function handleTrySample() {
+    const sampleToken = idn01Tool.sample.input.token;
+    setToken(sampleToken);
+    void runDecode(sampleToken);
+  }
+
+  function handleClear() {
+    setToken('');
+    setResult(null);
+    setCopyMessage('');
+  }
+
+  function sendClaim(claim: string, seconds: number) {
+    const sent = sendHandoff(sessionStore(), idn01Tool.id, EPOCH_CONVERTER, {
+      input: { value: String(seconds) },
+      options: { direction: 'epoch-to-iso', unit: 'seconds' },
+      what: `the ${claim} claim from ${idn01Tool.name}`,
+    });
+    if (sent.ok) location.assign(sent.href);
+    else setCopyMessage(sent.message);
+  }
+
+  async function handleCopyJson() {
+    if (!result || !result.ok) return;
+    try {
+      await navigator.clipboard.writeText(JSON.stringify(result.output, null, 2));
+      setCopyMessage('Copied decoded JSON to clipboard.');
+    } catch {
+      setCopyMessage('Clipboard unavailable. Select and copy the JSON output manually.');
+    }
+  }
+
+  return (
+    <div className="tool-workbench" data-tool-id="IDN-01">
+      <form className="tool-panel" onSubmit={handleSubmit} noValidate>
+        <div className="diagnostic diagnostic-warning" role="note">
+          <strong>Decoded only — signature is NOT verified.</strong> Never treat decoded claims as
+          trusted authentication or authorization.
+        </div>
+
+        <div className="field-group">
+          <label className="field-label" htmlFor={inputId}>
+            JWT / JWS token (3-part dot-separated)
+          </label>
+          <textarea
+            id={inputId}
+            name="token"
+            className="text-input mono"
+            rows={6}
+            value={token}
+            onChange={(e) => setToken(e.target.value)}
+            onKeyDown={handleKeyDown}
+            placeholder="header.payload.signature"
+            spellCheck={false}
+            autoComplete="off"
+          />
+          <p className="field-hint">
+            Use a synthetic or redacted token. Limit: 128 KiB. Encrypted 5-part JWE tokens are not
+            supported.
+          </p>
+        </div>
+
+        <div className="button-row">
+          <button type="submit" className="btn btn-primary">
+            Decode locally
+          </button>
+          <button type="button" className="btn" onClick={handleTrySample}>
+            Try a sample
+          </button>
+          <button type="button" className="btn" onClick={handleClear}>
+            Clear
+          </button>
+        </div>
+
+        <p className="field-hint">
+          Link sharing with input is permanently disabled for this tool (<span className="mono">shareInput: &quot;never&quot;</span>).
+          Tokens are never written to the URL hash or browser storage.
+        </p>
+      </form>
+
+      <section className="tool-panel result-panel" aria-label="Decoded JWT result">
+        <div className="result-header">
+          <h2 className="panel-title">Decoded claims (unverified)</h2>
+          <button
+            type="button"
+            className="btn btn-subtle"
+            onClick={handleCopyJson}
+            disabled={!result?.ok}
+          >
+            Copy JSON
+          </button>
+        </div>
+
+        {!result && (
+          <p className="muted-copy" role="status" aria-live="polite">
+            Paste a 3-part JWS/JWT or click Try a sample.
+          </p>
+        )}
+
+        {result && !result.ok && (
+          <div className="diagnostic-list" role="alert">
+            {result.diagnostics.map((d, idx) => (
+              <div key={`${d.code}-${idx}`} className="diagnostic diagnostic-error">
+                <strong className="mono">{d.code}</strong>: {d.message}
+              </div>
+            ))}
+          </div>
+        )}
+
+        {result && result.ok && (
+          <div className="result-content" role="status" aria-live="polite">
+            <div className="diagnostic-list">
+              {result.diagnostics.map((d, idx) => (
+                <div key={`${d.code}-${idx}`} className={`diagnostic diagnostic-${d.level}`}>
+                  <strong className="mono">{d.code}</strong>: {d.message}
+                </div>
+              ))}
+            </div>
+
+            {shape.lengths && <SegmentStrip lengths={shape.lengths} />}
+            {(() => {
+              const life = tokenLifetime(result.output.claims, shape.now);
+              return life && <LifetimeStrip life={life} />;
+            })()}
+
+            <dl className="kv-grid">
+              <div className="kv-item" id="idn01-signature" tabIndex={-1}>
+                <dt>Signature verification</dt>
+                <dd className="mono" data-field="signatureVerified">
+                  NOT VERIFIED ({result.output.signaturePresent ? 'signature bytes present' : 'empty signature'})
+                </dd>
+              </div>
+              <div className="kv-item">
+                <dt>Expiry observation</dt>
+                <dd data-field="expiryObservation">{result.output.expiryObservation}</dd>
+              </div>
+              {DATE_CLAIMS.map(([claim, label, field]) => {
+                const seconds = result.output.claims[claim];
+                return (
+                  <div className="kv-item" key={claim}>
+                    <dt>{label}</dt>
+                    <dd className="mono" data-field={field}>{result.output[field]}</dd>
+                    {Number.isSafeInteger(seconds) && (
+                      <dd className="kv-action">
+                        <button type="button" className="btn btn-subtle" onClick={() => sendClaim(claim, seconds as number)}>
+                          Send {claim} to Epoch Converter <span aria-hidden="true">→</span>
+                        </button>
+                      </dd>
+                    )}
+                  </div>
+                );
+              })}
+              <div className="kv-item">
+                <dt>Not-before observation</dt>
+                <dd data-field="notBeforeObservation">{result.output.notBeforeObservation}</dd>
+              </div>
+            </dl>
+
+            <div>
+              <h3 className="panel-title">Header</h3>
+              <pre className="code-block mono" data-field="header" id="idn01-header" tabIndex={-1}>
+                {JSON.stringify(result.output.header, null, 2)}
+              </pre>
+            </div>
+
+            <div>
+              <h3 className="panel-title">Claims</h3>
+              <pre className="code-block mono" data-field="claims" id="idn01-claims" tabIndex={-1}>
+                {JSON.stringify(result.output.claims, null, 2)}
+              </pre>
+            </div>
+          </div>
+        )}
+
+        <p className="toast-status" role="status" aria-live="polite">
+          {copyMessage}
+        </p>
+      </section>
+    </div>
+  );
+}
+
+export default Idn01ToolUi;

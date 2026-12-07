@@ -1,0 +1,17 @@
+---
+import { createElement } from 'react';
+import { renderToString } from 'react-dom/server';
+import { sql13Tool } from '@dataopskit/tool-sql-13';
+import { Sql13ToolUi } from '@dataopskit/tool-sql-13/ui';
+import { Content as GuideContent } from '../../../../../packages/tools/SQL-13/guide.md';
+import ToolLayout from '../../layouts/ToolLayout.astro';
+import '../../styles/sql-13.css';
+
+const initialHtml = renderToString(createElement(Sql13ToolUi));
+---
+<ToolLayout tool={sql13Tool}>
+  <div id="sql-13-root" slot="tool" set:html={initialHtml} />
+  <GuideContent slot="guide" />
+</ToolLayout>
+
+<script src="../../scripts/mount-sql-13.ts"></script>

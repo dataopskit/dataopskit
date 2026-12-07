@@ -1,0 +1,390 @@
+import type { Diagnostic, ToolResult } from '@dataopskit/core';
+
+export const IDN01_MAX_INPUT_BYTES = 128 * 1024;
+
+export interface JwtInput {
+  token: string;
+}
+
+export interface JwtOptions {
+  /**
+   * Optional injected Unix timestamp in seconds for deterministic expiry/nbf evaluation.
+   * Defaults to Date.now() / 1000 when omitted.
+   */
+  nowEpochSeconds?: number;
+}
+
+export interface JwtOutput {
+  warning: string;
+  signatureVerified: false;
+  signaturePresent: boolean;
+  header: Record<string, unknown>;
+  claims: Record<string, unknown>;
+  expiry: string;
+  notBefore: string;
+  issuedAt: string;
+  expiryObservation: string;
+  notBeforeObservation: string;
+}
+
+/**
+ * `Authorization: Bearer <token>` or `Bearer <token>`, as copied from curl, browser DevTools or an
+ * HTTP log (#172). Case-insensitive; the header name is optional.
+ */
+const AUTH_PREFIX_REGEX = /^(?:authorization\s*:\s*)?bearer(?:\s+|$)/i;
+
+/**
+ * The token with surrounding whitespace and any leading `Authorization:` / `Bearer ` removed, and
+ * whether a prefix was removed. Nothing else in the text changes.
+ */
+export function stripAuthorizationPrefix(raw: string): { token: string; prefixRemoved: boolean } {
+  const trimmed = raw.trim();
+  const match = AUTH_PREFIX_REGEX.exec(trimmed);
+  return match ? { token: trimmed.slice(match[0].length).trim(), prefixRemoved: true } : { token: trimmed, prefixRemoved: false };
+}
+
+const BASE64URL_SEGMENT_REGEX = /^[A-Za-z0-9_-]+$/;
+const BASE64URL_SIGNATURE_REGEX = /^[A-Za-z0-9_-]*$/;
+
+export type DecodePartResult =
+  | { ok: true; value: unknown }
+  | { ok: false; code: 'INVALID_BASE64URL' | 'INVALID_UTF8' | 'INVALID_JSON'; message: string };
+
+/**
+ * Decodes a single base64url-encoded UTF-8 JSON segment strictly.
+ * Ported from the original single-file prototype with structured error codes.
+ */
+export function decodePart(segment: string): DecodePartResult {
+  if (!BASE64URL_SEGMENT_REGEX.test(segment) || segment.length % 4 === 1) {
+    return {
+      ok: false,
+      code: 'INVALID_BASE64URL',
+      message: 'Malformed base64url segment.',
+    };
+  }
+
+  let bytes: Uint8Array;
+  try {
+    const normalized = segment.replace(/-/g, '+').replace(/_/g, '/');
+    const padded = normalized + '='.repeat((4 - (normalized.length % 4)) % 4);
+    const binary = atob(padded);
+    bytes = Uint8Array.from(binary, (c) => c.charCodeAt(0));
+  } catch {
+    return {
+      ok: false,
+      code: 'INVALID_BASE64URL',
+      message: 'Malformed base64url segment.',
+    };
+  }
+
+  let text: string;
+  try {
+    text = new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+  } catch {
+    return {
+      ok: false,
+      code: 'INVALID_UTF8',
+      message: 'Segment does not contain valid UTF-8 bytes.',
+    };
+  }
+
+  try {
+    return { ok: true, value: JSON.parse(text) as unknown };
+  } catch {
+    return {
+      ok: false,
+      code: 'INVALID_JSON',
+      message: 'Segment is not valid JSON.',
+    };
+  }
+}
+
+function isPlainObject(v: unknown): v is Record<string, unknown> {
+  return Boolean(v) && typeof v === 'object' && !Array.isArray(v);
+}
+
+function formatNumericDate(
+  claims: Record<string, unknown>,
+  key: string,
+): { text: string; validNumber: number | null; invalid: boolean } {
+  const raw = claims[key];
+  if (raw === undefined) {
+    return { text: 'Not present', validNumber: null, invalid: false };
+  }
+  if (typeof raw !== 'number' || !Number.isFinite(raw)) {
+    return {
+      text: 'Invalid NumericDate (must be a finite number of seconds)',
+      validNumber: null,
+      invalid: true,
+    };
+  }
+  const date = new Date(raw * 1000);
+  if (!Number.isFinite(date.getTime())) {
+    return {
+      text: 'Outside supported date range',
+      validNumber: null,
+      invalid: true,
+    };
+  }
+  return { text: date.toISOString(), validNumber: raw, invalid: false };
+}
+
+/**
+ * Pure local JWT/JWS decoder ported from the original single-file prototype.
+ * Decodes header and claims only — never verifies signatures or trust.
+ */
+export function inspectJwt(input: JwtInput, options: JwtOptions = {}): ToolResult<JwtOutput> {
+  const byteLength = new TextEncoder().encode(input.token).byteLength;
+  if (byteLength > IDN01_MAX_INPUT_BYTES) {
+    return {
+      ok: false,
+      diagnostics: [
+        {
+          level: 'error',
+          code: 'INPUT_TOO_LARGE',
+          path: 'token',
+          message: `Input exceeds the ${Math.round(IDN01_MAX_INPUT_BYTES / 1024)} KiB limit.`,
+        },
+      ],
+    };
+  }
+
+  const { token: trimmed, prefixRemoved } = stripAuthorizationPrefix(input.token);
+  if (!trimmed) {
+    return {
+      ok: false,
+      diagnostics: [
+        {
+          level: 'error',
+          code: 'EMPTY_INPUT',
+          path: 'token',
+          message: 'Paste a 3-part JWS/JWT token (header.payload.signature).',
+        },
+      ],
+    };
+  }
+
+  const parts = trimmed.split('.');
+  if (parts.length === 5) {
+    return {
+      ok: false,
+      diagnostics: [
+        {
+          level: 'error',
+          code: 'JWE_NOT_SUPPORTED',
+          path: 'token',
+          message: 'Encrypted 5-part JWE tokens are not supported. Expected a 3-part JWS/JWT.',
+        },
+      ],
+    };
+  }
+
+  if (parts.length !== 3 || parts[0] === undefined || parts[1] === undefined || parts[2] === undefined) {
+    return {
+      ok: false,
+      diagnostics: [
+        {
+          level: 'error',
+          code: 'INVALID_JWT_FORMAT',
+          path: 'token',
+          message: 'Expected a 3-part JWS/JWT (header.payload.signature). Encrypted 5-part JWE tokens are not supported.',
+        },
+      ],
+    };
+  }
+
+  if (!BASE64URL_SIGNATURE_REGEX.test(parts[2]) || (parts[2].length > 0 && parts[2].length % 4 === 1)) {
+    return {
+      ok: false,
+      diagnostics: [
+        {
+          level: 'error',
+          code: 'INVALID_SIGNATURE_ENCODING',
+          path: 'token',
+          message: 'Signature segment is not a valid unpadded base64url encoding.',
+        },
+      ],
+    };
+  }
+
+  const decodedHeader = decodePart(parts[0]);
+  if (!decodedHeader.ok) {
+    return {
+      ok: false,
+      diagnostics: [
+        {
+          level: 'error',
+          code: decodedHeader.code,
+          path: 'token',
+          message: `Header error: ${decodedHeader.message} Header and payload must be base64url-encoded UTF-8 JSON.`,
+        },
+      ],
+    };
+  }
+
+  const decodedClaims = decodePart(parts[1]);
+  if (!decodedClaims.ok) {
+    return {
+      ok: false,
+      diagnostics: [
+        {
+          level: 'error',
+          code: decodedClaims.code,
+          path: 'token',
+          message: `Payload error: ${decodedClaims.message} Header and payload must be base64url-encoded UTF-8 JSON.`,
+        },
+      ],
+    };
+  }
+
+  if (!isPlainObject(decodedHeader.value) || !isPlainObject(decodedClaims.value)) {
+    return {
+      ok: false,
+      diagnostics: [
+        {
+          level: 'error',
+          code: 'NON_OBJECT_SEGMENT',
+          path: 'token',
+          message: 'Header and claims must be JSON objects.',
+        },
+      ],
+    };
+  }
+
+  const header = decodedHeader.value;
+  const claims = decodedClaims.value;
+  const now = options.nowEpochSeconds ?? Date.now() / 1000;
+
+  const exp = formatNumericDate(claims, 'exp');
+  const nbf = formatNumericDate(claims, 'nbf');
+  const iat = formatNumericDate(claims, 'iat');
+
+  const diagnostics: Diagnostic[] = [
+    {
+      level: 'warning',
+      code: 'SIGNATURE_NOT_VERIFIED',
+      message: 'Signature, issuer, audience, nonce and authorization are NOT verified.',
+    },
+  ];
+  if (prefixRemoved) {
+    diagnostics.push({
+      level: 'info',
+      code: 'AUTH_PREFIX_REMOVED',
+      path: 'token',
+      message: 'Removed the leading "Authorization:" / "Bearer " text and decoded the token after it.',
+    });
+  }
+
+  if (exp.invalid) {
+    diagnostics.push({
+      level: 'warning',
+      code: 'INVALID_NUMERIC_DATE',
+      path: 'claims.exp',
+      message: `exp claim is invalid: ${exp.text}.`,
+    });
+  }
+  if (nbf.invalid) {
+    diagnostics.push({
+      level: 'warning',
+      code: 'INVALID_NUMERIC_DATE',
+      path: 'claims.nbf',
+      message: `nbf claim is invalid: ${nbf.text}.`,
+    });
+  }
+
+  const expiryObservation =
+    exp.validNumber !== null
+      ? now >= exp.validNumber
+        ? 'Expiry timestamp is in the past'
+        : 'Expiry timestamp is in the future'
+      : 'No usable expiry claim';
+
+  const notBeforeObservation =
+    nbf.validNumber !== null
+      ? now < nbf.validNumber
+        ? 'Not-before timestamp is in the future'
+        : 'Not-before timestamp is in the past'
+      : 'No usable not-before claim';
+
+  return {
+    ok: true,
+    output: {
+      warning:
+        'Decoded only. Signature, issuer, audience, nonce and authorization are NOT verified. Never treat these claims as trusted.',
+      signatureVerified: false,
+      signaturePresent: parts[2].length > 0,
+      header,
+      claims,
+      expiry: exp.text,
+      notBefore: nbf.text,
+      issuedAt: iat.text,
+      expiryObservation,
+      notBeforeObservation,
+    },
+    diagnostics,
+  };
+}
+
+// ---------------------------------------------------------------------------------------------
+// Chart helpers (#140). Lengths and times only: no token text leaves these functions.
+// ---------------------------------------------------------------------------------------------
+
+export interface SegmentLengths {
+  header: number;
+  payload: number;
+  signature: number;
+}
+
+/** Characters in each base64url segment of a 3-part token, or null when it is not 3 parts. */
+export function segmentLengths(token: string): SegmentLengths | null {
+  const parts = stripAuthorizationPrefix(token).token.split('.');
+  if (parts.length !== 3) return null;
+  return { header: parts[0]!.length, payload: parts[1]!.length, signature: parts[2]!.length };
+}
+
+export type LifetimeKey = 'iat' | 'nbf' | 'now' | 'exp';
+
+export interface Lifetime {
+  /** Earliest of iat and nbf, in Unix seconds. */
+  start: number;
+  /** exp, in Unix seconds. */
+  end: number;
+  now: number;
+  /** The span to draw: the lifetime, stretched to include now. */
+  domain: { start: number; end: number };
+  marks: { key: LifetimeKey; at: number }[];
+  state: 'valid' | 'expired' | 'not-yet-valid';
+  /** Share of the lifetime gone by now, 0 to 100. */
+  elapsedPercent: number;
+}
+
+const numericDate = (v: unknown): number | null => (typeof v === 'number' && Number.isFinite(v) && Number.isFinite(new Date(v * 1000).getTime()) ? v : null);
+
+/**
+ * Where now falls in the token's lifetime, from iat or nbf (whichever is earlier) to exp. Null
+ * without a valid exp and at least one of iat and nbf before it.
+ */
+export function tokenLifetime(claims: Record<string, unknown>, nowSeconds: number): Lifetime | null {
+  const exp = numericDate(claims.exp);
+  const iat = numericDate(claims.iat);
+  const nbf = numericDate(claims.nbf);
+  const starts = [iat, nbf].filter((v): v is number => v !== null && v < (exp ?? -Infinity));
+  if (exp === null || !starts.length || !Number.isFinite(nowSeconds)) return null;
+  const start = Math.min(...starts);
+  const state = nowSeconds >= exp ? 'expired' : nbf !== null && nowSeconds < nbf ? 'not-yet-valid' : 'valid';
+  const marks: Lifetime['marks'] = [];
+  if (iat !== null) marks.push({ key: 'iat', at: iat });
+  if (nbf !== null) marks.push({ key: 'nbf', at: nbf });
+  marks.push({ key: 'now', at: nowSeconds }, { key: 'exp', at: exp });
+  marks.sort((a, b) => a.at - b.at);
+  const elapsed = ((nowSeconds - start) / (exp - start)) * 100;
+  return {
+    start,
+    end: exp,
+    now: nowSeconds,
+    domain: { start: Math.min(start, nowSeconds), end: Math.max(exp, nowSeconds) },
+    marks,
+    state,
+    elapsedPercent: Math.round(Math.min(100, Math.max(0, elapsed)) * 10) / 10,
+  };
+}

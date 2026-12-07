@@ -1,0 +1,52 @@
+{
+  "name": "@dataopskit/site",
+  "version": "0.1.0",
+  "license": "MIT",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "astro dev",
+    "build": "astro build && node ../../packages/engines/scripts/duckdb-assets.mjs --out dist && node scripts/build-headers-file.mjs && node scripts/build-offline-manifest.mjs",
+    "preview": "wrangler dev --port 8787 --ip 127.0.0.1 --no-show-interactive-dev-session",
+    "check": "astro check"
+  },
+  "dependencies": {
+    "@astrojs/markdown-satteri": "0.4.10",
+    "@astrojs/react": "7.1.9",
+    "@astrojs/sitemap": "3.7.7",
+    "@dataopskit/charts": "*",
+    "@dataopskit/core": "*",
+    "@dataopskit/engines": "*",
+    "@dataopskit/tool-dat-01": "*",
+    "@dataopskit/tool-dat-03": "*",
+    "@dataopskit/tool-dat-07": "*",
+    "@dataopskit/tool-dat-12": "*",
+    "@dataopskit/tool-idn-01": "*",
+    "@dataopskit/tool-net-01": "*",
+    "@dataopskit/tool-orc-03": "*",
+    "@dataopskit/tool-snf-01": "*",
+    "@dataopskit/tool-sql-04": "*",
+    "@dataopskit/tool-sql-07": "*",
+    "astro": "7.4.14",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "@dataopskit/tool-orc-01": "*",
+    "@dataopskit/tool-orc-02": "*",
+    "@dataopskit/tool-dat-02": "*",
+    "@dataopskit/tool-net-02": "*",
+    "@dataopskit/tool-orc-04": "*",
+    "@dataopskit/tool-obs-03": "*",
+    "@dataopskit/tool-swe-01": "*",
+    "@dataopskit/tool-net-03": "*",
+    "@dataopskit/tool-sql-12": "*",
+    "@dataopskit/tool-orc-11": "*",
+    "@dataopskit/tool-dbx-07": "*",
+    "@dataopskit/tool-sql-13": "*"
+  },
+  "devDependencies": {
+    "@astrojs/check": "0.9.12",
+    "@types/react": "19.3.3",
+    "@types/react-dom": "19.3.0",
+    "wrangler": "4.171.0"
+  }
+}

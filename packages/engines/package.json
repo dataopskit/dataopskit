@@ -1,0 +1,16 @@
+{
+  "name": "@dataopskit/engines",
+  "version": "0.1.0",
+  "license": "MIT",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./node": "./src/duckdb/node-engine.ts"
+  },
+  "dependencies": {
+    "@dataopskit/core": "*",
+    "@duckdb/duckdb-wasm": "1.32.0",
+    "apache-arrow": "17.0.0"
+  }
+}

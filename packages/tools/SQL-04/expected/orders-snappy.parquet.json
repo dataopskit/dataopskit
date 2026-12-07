@@ -1,0 +1,37 @@
+{
+  "query": "SELECT count(*) AS n FROM \"input\"",
+  "output": {
+    "schema": [
+      [
+        "n",
+        "BIGINT"
+      ]
+    ],
+    "rows": [
+      [
+        "3"
+      ]
+    ]
+  },
+  "diagnostics": [],
+  "additionalRuns": [
+    {
+      "sql": "SELECT sum(id) AS total FROM \"input\"",
+      "action": "Run",
+      "output": {
+        "schema": [
+          [
+            "total",
+            "HUGEINT"
+          ]
+        ],
+        "rows": [
+          [
+            "9007199254740993"
+          ]
+        ]
+      },
+      "diagnostics": []
+    }
+  ]
+}

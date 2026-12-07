@@ -1,0 +1,48 @@
+{
+  "output": {
+    "rows": 2,
+    "columns": {
+      "code": {
+        "missing": 0,
+        "empty": 0,
+        "distinct": 2,
+        "top": [
+          [
+            "1",
+            1
+          ],
+          [
+            "x",
+            1
+          ]
+        ],
+        "min": "1",
+        "max": "x",
+        "mean": null,
+        "median": null,
+        "stddev": null
+      },
+      "qty": {
+        "missing": 0,
+        "empty": 0,
+        "distinct": 2,
+        "top": [
+          [
+            "2",
+            1
+          ],
+          [
+            "4",
+            1
+          ]
+        ],
+        "min": "2",
+        "max": "4",
+        "mean": "3",
+        "median": "3",
+        "stddev": "1.414214"
+      }
+    }
+  },
+  "diagnostics": []
+}

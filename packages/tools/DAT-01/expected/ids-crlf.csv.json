@@ -1,0 +1,24 @@
+{
+  "output": {
+    "rows": 1,
+    "columns": {
+      "id": {
+        "missing": 0,
+        "empty": 0,
+        "distinct": 1,
+        "top": [
+          [
+            "001",
+            1
+          ]
+        ],
+        "min": "001",
+        "max": "001",
+        "mean": null,
+        "median": null,
+        "stddev": null
+      }
+    }
+  },
+  "diagnostics": []
+}

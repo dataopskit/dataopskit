@@ -1,0 +1,114 @@
+/** DAT-01 · the Profile panel of Data Studio: one row of statistics per column, over every record. */
+import { displayType } from '@dataopskit/tool-dat-03/types';
+import { engineDiagnostic } from '@dataopskit/tool-dat-03/logic';
+import { DiagnosticList, DownloadBar, useOncePerImport, ValueText, type StudioPanel, type StudioPanelProps } from '@dataopskit/tool-dat-03/studio';
+import { downloadName, PAGE_FORMATS, pageExport } from '@dataopskit/tool-dat-03/export';
+import { columnHistograms, EXACT_ROW_LIMIT, PROFILE_COLUMNS, profileRows, profileTable, type ColumnProfile } from './logic.ts';
+import { ColumnShapes } from './shapes.tsx';
+
+
+const count = (n: number | null) => (n === null ? <span className="muted-copy">not computed</span> : n.toLocaleString('en-US'));
+const stat = (s: string | null) => (s === null ? <span className="muted-copy">—</span> : <span className="mono">{s}</span>);
+
+function TopValues({ top }: { top: ColumnProfile['top'] }) {
+  if (top === null) return <span className="muted-copy">not computed</span>;
+  if (top.length === 0) return <span className="muted-copy">—</span>;
+  return (
+    <ol className="profile-top">
+      {top.map(([value, n], i) => (
+        <li key={i}>
+          <ValueText value={value} /> <span className="muted-copy">×{n.toLocaleString('en-US')}</span>
+        </li>
+      ))}
+    </ol>
+  );
+}
+
+export function ProfilePanel(props: StudioPanelProps) {
+  const { table } = props;
+  const profile = useOncePerImport(props, (engine, t) => profileTable(engine, t));
+  // Histograms (#142) come after the profile's own queries and never hold up its table.
+  const histograms = useOncePerImport(props, (engine, t) => columnHistograms(engine, t));
+  if (!table) {
+    return <p className="muted-copy">No file yet. Drop a file, choose one or try a sample to count missing, empty and distinct values in every column.</p>;
+  }
+  if (profile.error) return <DiagnosticList diagnostics={[engineDiagnostic(profile.error, 'Profiling the file')]} />;
+  if (!profile.value) return <p className="muted-copy">Profiling all {table.rowCount.toLocaleString('en-US')} records…</p>;
+  const { output, diagnostics } = profile.value;
+  // Import diagnostics are already shown by the studio; show only the profile's own.
+  const own = diagnostics.filter((d) => !table.diagnostics.includes(d));
+  const rows = profileRows(
+    output,
+    table.columns.map((c) => ({ name: c.name, type: displayType(c.type) })),
+  );
+  return (
+    <div className="studio-profile">
+      {own.length > 0 ? <DiagnosticList diagnostics={own} /> : null}
+      <DownloadBar
+        key={props.importId}
+        columns={PROFILE_COLUMNS}
+        rows={rows}
+        source={{
+          scope: 'Save the profile as',
+          formats: PAGE_FORMATS,
+          fileName: (format) => downloadName(table.file.name, '-profile', format),
+          build: async (format) =>
+            format === 'parquet' ? { ok: false, diagnostics: [] } : pageExport(format, PROFILE_COLUMNS, rows),
+        }}
+      />
+      <ColumnShapes table={table} output={output} histograms={histograms.value} />
+      {histograms.error ? <p className="muted-copy">The histograms could not be drawn: {engineDiagnostic(histograms.error, 'Binning the values').message}</p> : null}
+      <div className="studio-table-wrap" tabIndex={0} role="region" aria-label="Column profile">
+        <table className="studio-table studio-profile-table">
+          <caption>
+            {output.approximate
+              ? `Profile of all ${output.rows.toLocaleString('en-US')} records. Above ${EXACT_ROW_LIMIT.toLocaleString('en-US')}, distinct counts are estimates.`
+              : `Profile of all ${output.rows.toLocaleString('en-US')} ${output.rows === 1 ? 'record' : 'records'}`}
+          </caption>
+          <thead>
+            <tr>
+              <th scope="col">Column</th>
+              <th scope="col">Type</th>
+              <th scope="col">Missing (NULL)</th>
+              <th scope="col">Empty text</th>
+              <th scope="col">{output.approximate ? 'Distinct (approx.)' : 'Distinct'}</th>
+              <th scope="col">Top values</th>
+              <th scope="col">Min</th>
+              <th scope="col">Max</th>
+              <th scope="col">Mean</th>
+              <th scope="col">Median</th>
+              <th scope="col">Std dev</th>
+            </tr>
+          </thead>
+          <tbody>
+            {table.columns.map((c, i) => {
+              const p = Object.prototype.hasOwnProperty.call(output.columns, c.name) ? output.columns[c.name]! : null;
+              if (!p) return null;
+              return (
+                <tr key={i}>
+                  <th scope="row" className="dv-text">
+                    {c.name}
+                  </th>
+                  <td className="mono">{displayType(c.type)}</td>
+                  <td>{count(p.missing)}</td>
+                  <td>{count(p.empty)}</td>
+                  <td>{count(p.distinct)}</td>
+                  <td>
+                    <TopValues top={p.top} />
+                  </td>
+                  <td>{p.min === null ? stat(null) : <ValueText value={p.min} />}</td>
+                  <td>{p.max === null ? stat(null) : <ValueText value={p.max} />}</td>
+                  <td>{stat(p.mean)}</td>
+                  <td>{stat(p.median)}</td>
+                  <td>{stat(p.stddev)}</td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  );
+}
+
+export const profilePanel: StudioPanel = { id: 'DAT-01', label: 'Profile', Component: ProfilePanel };

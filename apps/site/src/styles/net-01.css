@@ -1,0 +1,62 @@
+/* NET-01 bit strip (#139). Theme tokens from global.css only; no inline styles (CSP). */
+.net01-bitmask {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+}
+.net01-heading {
+  font-size: 1rem;
+  margin: 4px 0 0;
+}
+.net01-bitmask .field-hint {
+  margin: 0;
+}
+.net01-bits {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px 14px;
+}
+.net01-octet {
+  display: grid;
+  justify-items: center;
+  gap: 4px;
+}
+.net01-octet-bits {
+  display: flex;
+  gap: 2px;
+}
+.net01-bit {
+  width: 22px;
+  height: 30px;
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  background: var(--surface-alt);
+  color: var(--muted);
+  font-size: 13px;
+  cursor: pointer;
+}
+.net01-bit.is-network {
+  background: var(--accent-bg);
+  border-color: var(--accent-border);
+  color: var(--accent);
+  font-weight: 650;
+}
+/* The prefix boundary: a bar after the last network bit. */
+.net01-bit.is-edge {
+  box-shadow: 3px 0 0 var(--accent);
+}
+.net01-bit:hover {
+  border-color: var(--accent);
+}
+.net01-bit:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+.net01-octet-value {
+  font-size: 12px;
+  color: var(--muted);
+}
+.net01-parts {
+  margin-top: 4px;
+}

@@ -1,0 +1,284 @@
+import { useEffect, useId, useState, type FormEvent } from 'react';
+import {
+  decodeToolHash,
+  watchSharedLinks,
+  encodeToolHash,
+  executeTool,
+  type ToolResult,
+} from '@dataopskit/core';
+import { type ClassifierOutput } from './logic.ts';
+import { net02Tool } from './tool.ts';
+export function Net02ToolUi() {
+  const inputId = useId(),
+    shareId = useId();
+  const [address, setAddress] = useState(net02Tool.sample.input.address);
+  const [result, setResult] = useState<ToolResult<ClassifierOutput> | null>(
+    null,
+  );
+  const [includeInput, setIncludeInput] = useState(false);
+  const [message, setMessage] = useState('');
+  /** Fills the form from a #state= link. Never runs the tool (D-012). */
+  function restoreLink(hash: string) {
+    const decoded = decodeToolHash(net02Tool, hash);
+    if (decoded.ok && decoded.input) {
+      setAddress(decoded.input.address);
+      setMessage(
+        'Loaded the address from the link. Select Classify IPv4 to run.',
+      );
+    } else if (!decoded.ok) setMessage(decoded.message);
+  }
+  useEffect(() => {
+    restoreLink(location.hash);
+    // Another link pasted into this tab changes only the fragment, so the page doesn't reload (#172).
+    return watchSharedLinks((hash) => {
+      setResult(null);
+      setMessage('');
+      restoreLink(hash);
+    });
+  }, []);
+  async function classify(next: string) {
+    setMessage('');
+    setResult(await executeTool(net02Tool, { address: next }, {}));
+  }
+  function run(e: FormEvent) {
+    e.preventDefault();
+    void classify(address);
+  }
+  async function copy(value: string, note: string) {
+    try {
+      await navigator.clipboard.writeText(value);
+      setMessage(note);
+    } catch {
+      setMessage('Clipboard unavailable. Select and copy the output manually.');
+    }
+  }
+  async function share() {
+    const encoded = encodeToolHash(
+      net02Tool,
+      { input: { address }, options: {} },
+      { includeInput },
+    );
+    if (!encoded.ok) {
+      setMessage(encoded.message);
+      return;
+    }
+    await copy(
+      location.origin + location.pathname + encoded.hash,
+      encoded.includesInput
+        ? 'Link copied with your address.'
+        : 'Link copied without your address.',
+    );
+  }
+  const output = result?.ok ? result.output : null;
+  const reachability =
+    output?.globallyReachable === null
+      ? 'Unspecified'
+      : output?.globallyReachable
+        ? 'Yes'
+        : 'No';
+  return (
+    <div className="tool-workbench" data-tool-id="NET-02">
+      <form className="tool-panel" onSubmit={run} noValidate>
+        <div className="field-group">
+          <label className="field-label" htmlFor={inputId}>
+            IPv4 address
+          </label>
+          <input
+            id={inputId}
+            className="text-input mono"
+            type="text"
+            autoComplete="off"
+            spellCheck={false}
+            value={address}
+            onChange={(e) => {
+              setAddress(e.target.value);
+              setResult(null);
+              setMessage('');
+            }}
+            placeholder="100.64.1.20"
+          />
+          <p className="field-hint">
+            Four decimal octets, without spaces, leading zeros, ports or a
+            /prefix.
+          </p>
+        </div>
+        <div className="button-row">
+          <button type="submit" className="btn btn-primary">
+            Classify IPv4
+          </button>
+          <button
+            type="button"
+            className="btn"
+            onClick={() => {
+              setAddress(net02Tool.sample.input.address);
+              void classify(net02Tool.sample.input.address);
+            }}
+          >
+            Try a sample
+          </button>
+          <button
+            type="button"
+            className="btn"
+            onClick={() => {
+              setAddress('');
+              setResult(null);
+              setMessage('');
+              setIncludeInput(false);
+            }}
+          >
+            Clear
+          </button>
+        </div>
+        <p className="field-hint">
+          For subnet calculations, use the{' '}
+          <a href="/tools/ipv4-cidr-calculator/">IPv4 CIDR Calculator</a>.
+        </p>
+        <div className="share-box">
+          <div className="share-row">
+            <button
+              type="button"
+              className="btn btn-subtle"
+              onClick={() => void share()}
+            >
+              Copy share link
+            </button>
+            <label className="checkbox-row checkbox-small" htmlFor={shareId}>
+              <input
+                id={shareId}
+                type="checkbox"
+                checked={includeInput}
+                onChange={(e) => setIncludeInput(e.target.checked)}
+              />
+              Include my address in link
+            </label>
+          </div>
+          <p className="field-hint">
+            {includeInput
+              ? 'Anyone with the link can read the address. Links may appear in history or chat logs.'
+              : 'Links exclude the address by default. Opened links wait for Classify IPv4.'}
+          </p>
+        </div>
+      </form>
+      <section
+        className="tool-panel result-panel"
+        aria-label="IPv4 classification result"
+      >
+        <div className="result-header">
+          <h2 className="panel-title">Local result</h2>
+          <button
+            type="button"
+            className="btn btn-subtle"
+            disabled={!output}
+            onClick={() =>
+              output &&
+              void copy(JSON.stringify(output, null, 2), 'JSON result copied.')
+            }
+          >
+            Copy JSON
+          </button>
+        </div>
+        {!result && (
+          <p className="muted-copy">
+            Enter an address and select Classify IPv4. No lookup or live probe
+            runs.
+          </p>
+        )}
+        {result && !result.ok && (
+          <div className="diagnostic-list" role="alert">
+            {result.diagnostics.map((d) => (
+              <p className="diagnostic diagnostic-error" key={d.code}>
+                <strong>{d.code}</strong>: {d.message}
+              </p>
+            ))}
+          </div>
+        )}
+        {output && (
+          <>
+            <dl className="kv-grid">
+              <div className="kv-item kv-wide">
+                <dt>Canonical IPv4</dt>
+                <dd className="mono" data-field="address">
+                  {output.address}
+                </dd>
+              </div>
+              <div className="kv-item kv-wide">
+                <dt>Category / purpose</dt>
+                <dd data-field="scope">{output.scope}</dd>
+              </div>
+              <div className="kv-item">
+                <dt>Matching CIDR block</dt>
+                <dd className="mono" data-field="matchedCidr">
+                  {output.matchedCidr ?? 'None in snapshot'}
+                </dd>
+              </div>
+              <div className="kv-item">
+                <dt>Global forwarding eligibility</dt>
+                <dd data-field="globallyReachable">{reachability}</dd>
+              </div>
+              <div className="kv-item kv-wide">
+                <dt>Flag basis</dt>
+                <dd data-field="reachabilityBasis">
+                  {output.reachabilityBasis}
+                </dd>
+              </div>
+              <div className="kv-item">
+                <dt>Unsigned 32-bit integer</dt>
+                <dd className="mono" data-field="unsignedInteger">
+                  {output.unsignedInteger}
+                </dd>
+              </div>
+              <div className="kv-item">
+                <dt>Hexadecimal</dt>
+                <dd className="mono" data-field="hex">
+                  {output.hex}
+                </dd>
+              </div>
+              <div className="kv-item kv-wide">
+                <dt>Dotted binary</dt>
+                <dd className="mono" data-field="binary">
+                  {output.binary}
+                </dd>
+              </div>
+            </dl>
+            <p className="result-note" data-field="note">
+              {output.note}
+            </p>
+            <p className="field-hint">
+              References:{' '}
+              {output.rfc.map((number, i) => (
+                <span key={number}>
+                  {i ? ', ' : ''}
+                  <a
+                    href={'https://www.rfc-editor.org/rfc/rfc' + number}
+                    rel="noreferrer"
+                  >
+                    RFC {number}
+                  </a>
+                </span>
+              ))}
+            </p>
+            <p className="field-hint">
+              Registry updated {output.registryUpdated}; checked{' '}
+              {output.checkedOn}.{' '}
+              <a
+                href="https://www.iana.org/assignments/iana-ipv4-special-registry/iana-ipv4-special-registry.xhtml"
+                rel="noreferrer"
+              >
+                IANA registry
+              </a>
+            </p>
+            <details className="raw-json">
+              <summary>Raw JSON output</summary>
+              <pre className="code-block mono">
+                {JSON.stringify(output, null, 2)}
+              </pre>
+            </details>
+          </>
+        )}
+        <p className="toast-status" role="status" aria-live="polite">
+          {message}
+        </p>
+      </section>
+    </div>
+  );
+}

@@ -1,0 +1,93 @@
+{
+  "output": {
+    "format": {
+      "kind": "CSV",
+      "delimiter": ",",
+      "quote": "\"",
+      "bom": false
+    },
+    "schema": [
+      [
+        "id",
+        "BIGINT"
+      ],
+      [
+        "amount",
+        "DECIMAL(5,2)"
+      ],
+      [
+        "ratio",
+        "DOUBLE"
+      ],
+      [
+        "day",
+        "DATE"
+      ],
+      [
+        "local_time",
+        "TIMESTAMP"
+      ],
+      [
+        "instant",
+        "TIMESTAMPTZ"
+      ],
+      [
+        "active",
+        "BOOLEAN"
+      ],
+      [
+        "bad_day",
+        "VARCHAR"
+      ],
+      [
+        "mixed_time",
+        "VARCHAR"
+      ],
+      [
+        "blank",
+        "VARCHAR"
+      ]
+    ],
+    "rowCount": 3,
+    "sampleCount": 3,
+    "sample": [
+      [
+        "1",
+        "129.90",
+        100000,
+        "2026-11-02",
+        "2026-11-02T09:15:00",
+        "2026-11-02T09:15:00Z",
+        true,
+        "2026-02-28",
+        "2026-11-02T09:15:00",
+        null
+      ],
+      [
+        "2",
+        "-0.50",
+        -0.0025,
+        "2024-02-29",
+        "2026-11-02T09:15:00.123456",
+        "2026-11-02T09:15:00Z",
+        false,
+        "2026-02-30",
+        "2026-11-02T09:15:00Z",
+        null
+      ],
+      [
+        "3",
+        "15.00",
+        0.25,
+        "2026-01-01",
+        "2026-11-03T00:00:00.5",
+        "2026-11-02T09:15:00Z",
+        false,
+        null,
+        null,
+        null
+      ]
+    ]
+  },
+  "diagnostics": []
+}

@@ -1,0 +1,274 @@
+import { readFileSync } from 'node:fs';
+import { describe, expect, it } from 'vitest';
+import worker from './index.js';
+import {
+  CSP,
+  DENIED_FEATURES,
+  SECURITY_HEADERS,
+  TRUSTED_TYPES_POLICY,
+  WORKER_FIRST_PATTERNS,
+  cacheControlFor,
+  headersFileText,
+} from './security-headers.js';
+import { SCRIPT_URL_POLICY_NAME } from '../../../packages/core/src/trusted-types.ts';
+
+// A stand-in for the Workers Static Assets binding.
+function assets(files: Record<string, string>) {
+  const seen: Array<{ method: string; path: string }> = [];
+  const binding = {
+    async fetch(request: Request) {
+      const { pathname } = new URL(request.url);
+      seen.push({ method: request.method, path: pathname });
+      const body = files[pathname];
+      if (body === undefined) return new Response('missing', { status: 404 });
+      return new Response(request.method === 'HEAD' ? null : body, {
+        status: 200,
+        headers: { 'Content-Type': 'application/octet-stream', 'Cache-Control': 'public, max-age=0, must-revalidate' },
+      });
+    },
+  };
+  return { env: { ASSETS: binding }, seen };
+}
+
+const WASM = '/duckdb/1.32.0/duckdb-eh.wasm';
+const EXT = '/duckdb/ext/v1.4.3/wasm_eh/json.duckdb_extension.wasm';
+const files = {
+  [`${WASM}.br`]: 'BR-BYTES',
+  [`${WASM}.gz`]: 'GZ-BYTES',
+  [`${EXT}.br`]: 'EXT-BR',
+  '/duckdb/1.32.0/duckdb-browser-eh.worker.js': 'worker js',
+};
+
+const get = (path: string, init: RequestInit = {}) => new Request(`https://dataopskit.com${path}`, init);
+
+function expectSecurityHeaders(res: Response) {
+  for (const [name, value] of Object.entries(SECURITY_HEADERS)) expect(res.headers.get(name)).toBe(value);
+}
+
+describe('site Worker: pre-compressed engine files', () => {
+  it('serves the brotli copy with Content-Encoding and the headers', async () => {
+    const { env, seen } = assets(files);
+    const res = await worker.fetch(get(WASM, { headers: { 'Accept-Encoding': 'gzip, deflate, br' } }), env);
+    expect(res.status).toBe(200);
+    expect(await res.text()).toBe('BR-BYTES');
+    expect(res.headers.get('Content-Type')).toBe('application/wasm');
+    expect(res.headers.get('Content-Encoding')).toBe('br');
+    expect(res.headers.get('Vary')).toBe('Accept-Encoding');
+    expect(res.headers.get('Cache-Control')).toBe('public, max-age=31536000, immutable');
+    expectSecurityHeaders(res);
+    expect(seen).toEqual([{ method: 'GET', path: `${WASM}.br` }]);
+  });
+
+  it('falls back to gzip, forwards HEAD as HEAD, and caches extensions for a day', async () => {
+    const { env, seen } = assets(files);
+    const gz = await worker.fetch(get(WASM, { headers: { 'Accept-Encoding': 'gzip' } }), env);
+    expect(gz.headers.get('Content-Encoding')).toBe('gzip');
+    expect(await gz.text()).toBe('GZ-BYTES');
+    await worker.fetch(get(WASM, { method: 'HEAD', headers: { 'Accept-Encoding': 'br' } }), env);
+    expect(seen.at(-1)).toEqual({ method: 'HEAD', path: `${WASM}.br` });
+    const ext = await worker.fetch(get(EXT, { headers: { 'Accept-Encoding': 'br' } }), env);
+    expect(ext.headers.get('Cache-Control')).toBe('public, max-age=86400');
+  });
+
+  it('refuses other methods, uncompressed requests, direct .br paths and missing files', async () => {
+    const { env } = assets(files);
+    const post = await worker.fetch(get(WASM, { method: 'POST', body: 'x', headers: { 'Accept-Encoding': 'br' } }), env);
+    expect(post.status).toBe(405);
+    expect(post.headers.get('Allow')).toBe('GET, HEAD');
+    expectSecurityHeaders(post);
+    const identity = await worker.fetch(get(WASM, { headers: { 'Accept-Encoding': 'identity' } }), env);
+    expect(identity.status).toBe(406);
+    expectSecurityHeaders(identity);
+    const direct = await worker.fetch(get(`${WASM}.br`, { headers: { 'Accept-Encoding': 'br' } }), env);
+    expect(direct.status).toBe(404);
+    const tampered = await worker.fetch(
+      get('/duckdb/ext-tampered/v1.4.3/wasm_eh/json.duckdb_extension.wasm', { headers: { 'Accept-Encoding': 'br' } }),
+      env,
+    );
+    expect(tampered.status).toBe(404);
+    expectSecurityHeaders(tampered);
+    expect(tampered.headers.get('Cache-Control')).toBe('no-store');
+    const missingWasm = await worker.fetch(get('/duckdb/1.32.0/nope.wasm', { headers: { 'Accept-Encoding': 'br' } }), env);
+    expect(missingWasm.status).toBe(404);
+    expect(missingWasm.headers.get('Cache-Control')).toBe('no-store');
+  });
+
+  it('passes other /duckdb/ files and 404s through with the headers', async () => {
+    const { env } = assets(files);
+    const js = await worker.fetch(get('/duckdb/1.32.0/duckdb-browser-eh.worker.js'), env);
+    expect(await js.text()).toBe('worker js');
+    expect(js.headers.get('Cache-Control')).toBe('public, max-age=31536000, immutable');
+    expectSecurityHeaders(js);
+    const missing = await worker.fetch(get('/no-such-page/'), env);
+    expect(missing.status).toBe(404);
+    expectSecurityHeaders(missing);
+  });
+
+  it('answers a missing path with the /404 page, status 404, no-store and the headers', async () => {
+    const seen: string[] = [];
+    const binding = {
+      async fetch(request: Request) {
+        const { pathname } = new URL(request.url);
+        seen.push(`${request.method} ${pathname}`);
+        if (pathname !== '/404') return new Response(null, { status: 404 });
+        return new Response(request.method === 'HEAD' ? null : '<!doctype html><title>Page not found · DataOpsKit</title>', {
+          status: 200,
+          headers: {
+            'Content-Type': 'text/html; charset=utf-8',
+            'Cache-Control': 'public, max-age=0, must-revalidate',
+            ETag: '"page-404"',
+          },
+        });
+      },
+    };
+    for (const path of ['/tools/no-such-tool/', '/_astro/missing.abc123.js', '/duckdb/1.32.0/missing.worker.js']) {
+      const res = await worker.fetch(get(path), { ASSETS: binding });
+      expect(res.status).toBe(404);
+      expect(res.headers.get('Content-Type')).toBe('text/html; charset=utf-8');
+      expect(res.headers.get('Cache-Control')).toBe('no-store');
+      expect(res.headers.get('ETag')).toBeNull();
+      expect(await res.text()).toContain('Page not found');
+      expectSecurityHeaders(res);
+    }
+    const head = await worker.fetch(get('/nope/', { method: 'HEAD' }), { ASSETS: binding });
+    expect(head.status).toBe(404);
+    expect(seen.at(-1)).toBe('HEAD /404');
+  });
+
+  it('falls back to a plain 404 if the 404 page itself is missing', async () => {
+    const res = await worker.fetch(get('/nope/'), { ASSETS: { fetch: async () => new Response(null, { status: 404 }) } });
+    expect(res.status).toBe(404);
+    expect(res.headers.get('Cache-Control')).toBe('no-store');
+    expectSecurityHeaders(res);
+  });
+});
+
+describe('site Worker: cache rules apply to successful responses only', () => {
+  // What not_found_handling returns for a missing path. The binding may even carry the
+  // _headers rule for the path (immutable for /_astro/*); the Worker must replace it.
+  const notFound = (cacheControl?: string) => ({
+    ASSETS: {
+      async fetch() {
+        return new Response('<!doctype html><title>Page not found · DataOpsKit</title>', {
+          status: 404,
+          headers: {
+            'Content-Type': 'text/html; charset=utf-8',
+            ...(cacheControl ? { 'Cache-Control': cacheControl } : {}),
+          },
+        });
+      },
+    },
+  });
+
+  it.each(['/_astro/missing.abc123.js', '/duckdb/1.32.0/missing.worker.js', '/duckdb/ext/v1.4.3/nope.js', '/no-such-page/'])(
+    'a 404 for %s is never stored, never immutable',
+    async (path) => {
+      for (const env of [notFound(), notFound('public, max-age=31536000, immutable')]) {
+        const res = await worker.fetch(get(path), env);
+        expect(res.status).toBe(404);
+        expect(res.headers.get('Cache-Control')).toBe('no-store');
+        expectSecurityHeaders(res);
+      }
+    },
+  );
+
+  it('keeps long caching on a 200 and on a 304 for the same engine path', async () => {
+    const path = '/duckdb/1.32.0/duckdb-browser-eh.worker.js';
+    const ok = await worker.fetch(get(path), assets(files).env);
+    expect(ok.headers.get('Cache-Control')).toBe('public, max-age=31536000, immutable');
+    const notModified = {
+      ASSETS: { fetch: async () => new Response(null, { status: 304, headers: { ETag: '"x"' } }) },
+    };
+    const res = await worker.fetch(get(path, { headers: { 'If-None-Match': '"x"' } }), notModified);
+    expect(res.status).toBe(304);
+    expect(res.headers.get('Cache-Control')).toBe('public, max-age=31536000, immutable');
+  });
+
+  it('marks a 5xx from the assets binding no-store too', async () => {
+    const failing = { ASSETS: { fetch: async () => new Response('oops', { status: 503 }) } };
+    const res = await worker.fetch(get('/_astro/app.abc123.js'), failing);
+    expect(res.status).toBe(503);
+    expect(res.headers.get('Cache-Control')).toBe('no-store');
+  });
+});
+
+describe('Permissions-Policy and Trusted Types', () => {
+  it('denies features the site never uses, with an empty allowlist each', () => {
+    const policy = SECURITY_HEADERS['Permissions-Policy'] ?? '';
+    for (const feature of ['camera', 'microphone', 'geolocation', 'usb', 'serial', 'hid', 'bluetooth', 'payment', 'midi', 'display-capture', 'browsing-topics']) {
+      expect(policy.split(', ')).toContain(`${feature}=()`);
+    }
+    expect(policy.split(', ')).toHaveLength(DENIED_FEATURES.length);
+    expect(new Set(DENIED_FEATURES).size).toBe(DENIED_FEATURES.length);
+  });
+
+  it('leaves clipboard and fullscreen alone, and lists no feature Chrome no longer knows', () => {
+    const policy = SECURITY_HEADERS['Permissions-Policy'] ?? '';
+    for (const kept of ['clipboard-write', 'clipboard-read', 'fullscreen', 'web-share']) expect(policy).not.toContain(kept);
+    // An unknown feature name logs a console error on every page in Chrome.
+    expect(policy).not.toContain('interest-cohort');
+  });
+
+  it('enforces Trusted Types with the one script-URL policy, and reports nothing off the page', () => {
+    const directives = CSP.split('; ');
+    expect(directives).toContain("require-trusted-types-for 'script'");
+    expect(directives).toContain('trusted-types dataopskit-script-url');
+    expect(directives.filter((d) => d.startsWith('trusted-types'))).toEqual(['trusted-types dataopskit-script-url']);
+    // The helper that creates the policy uses the same name, and duplicates stay disallowed.
+    expect(TRUSTED_TYPES_POLICY).toBe(SCRIPT_URL_POLICY_NAME);
+    expect(CSP).not.toContain("'allow-duplicates'");
+    expect(CSP).not.toMatch(/report-(uri|to)/);
+    // Enforced, not report-only (#115): no report-only header in the Worker or in _headers.
+    expect(Object.keys(SECURITY_HEADERS)).not.toContain('Content-Security-Policy-Report-Only');
+    expect(headersFileText()).not.toContain('Report-Only');
+    expect(headersFileText()).toContain(`  Content-Security-Policy: ${CSP}\n`);
+  });
+});
+
+const wranglerConfig = () =>
+  JSON.parse(readFileSync(new URL('../wrangler.jsonc', import.meta.url), 'utf8').replace(/^\s*\/\/.*$/gm, '')) as {
+    workers_dev?: boolean;
+    preview_urls?: boolean;
+    routes?: Array<{ pattern: string; custom_domain?: boolean }>;
+    assets: { run_worker_first: unknown; not_found_handling?: string };
+  };
+
+describe('one source for the headers (Q-009 design rule 7)', () => {
+  it('sends HSTS for a year with subdomains and without preload (owner decides preload)', () => {
+    expect(SECURITY_HEADERS['Strict-Transport-Security']).toBe('max-age=31536000; includeSubDomains');
+    expect(headersFileText()).toContain('  Strict-Transport-Security: max-age=31536000; includeSubDomains\n');
+    expect(headersFileText()).not.toContain('preload');
+  });
+
+  it('writes every header to _headers for all paths, plus the asset cache rules', () => {
+    const text = headersFileText();
+    const lines = text.trimEnd().split('\n');
+    expect(lines[1]).toBe('/*');
+    for (const [name, value] of Object.entries(SECURITY_HEADERS)) expect(lines).toContain(`  ${name}: ${value}`);
+    expect(text).toContain('/_astro/*\n  ! Cache-Control\n  Cache-Control: public, max-age=31536000, immutable');
+    expect(text).toContain('/sw.js\n  ! Cache-Control\n  Cache-Control: public, max-age=0, must-revalidate');
+    expect(text).not.toContain('unsafe-inline');
+    expect(lines.every((l) => l.length <= 2000)).toBe(true);
+  });
+
+  it('keeps wrangler.jsonc run_worker_first equal to the Worker-first patterns', () => {
+    const config = wranglerConfig();
+    expect(config.assets.run_worker_first).toEqual(WORKER_FIRST_PATTERNS);
+    expect(WORKER_FIRST_PATTERNS).toEqual(['/duckdb/*']);
+  });
+
+  it('serves only at the dataopskit.com Custom Domain; the Worker answers unknown paths', () => {
+    const config = wranglerConfig();
+    expect(config.workers_dev).toBe(false);
+    expect(config.preview_urls).toBe(false);
+    expect(config.routes).toEqual([{ pattern: 'dataopskit.com', custom_domain: true }]);
+    expect(config.assets.not_found_handling).toBe('none');
+  });
+
+  it('caches hashed assets forever, versioned engine files forever, and revalidates the rest', () => {
+    expect(cacheControlFor('/_astro/app.abc123.js')).toBe('public, max-age=31536000, immutable');
+    expect(cacheControlFor('/duckdb/1.32.0/duckdb-eh.wasm')).toBe('public, max-age=31536000, immutable');
+    expect(cacheControlFor('/sw.js')).toBe('public, max-age=0, must-revalidate');
+    expect(cacheControlFor('/tools/jwt-inspector/')).toBeUndefined();
+  });
+});

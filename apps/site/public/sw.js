@@ -1,0 +1,433 @@
+// DataOpsKit Service Worker (same-origin GET only).
+// Publishes one complete, verified offline release at a time:
+// - Stages into an isolated staging cache; never exposes partial caches to fetch().
+// - Confirms /offline-manifest.json version did not change during staging AND that
+//   every cached HTML page's /_astro/* assets belong to the staged manifest.
+// - Atomically flips the active release pointer only after full verification,
+//   preserving any previously published offline release on interruption or deploy skew.
+// - Serves pages network-first and hashed bundles cache-first, so a deploy still reaches people
+//   with an offline copy; the header's offline control (src/scripts/offline-control.ts) offers to
+//   update that copy when its version is behind.
+// - Posts progress while caching over the request's MessageChannel.
+// - Keeps the active release pointer in memory (re-read from Cache Storage only when this worker
+//   starts, or when the page deleted the caches behind its back).
+// - Falls back to the cached copy when a network-first request takes longer than
+//   NETWORK_TIMEOUT_MS, and serves /offline/ for a page that is not cached while offline.
+
+const RELEASE_CACHE_PREFIX = 'dataopskit-offline-';
+const STAGING_CACHE_PREFIX = 'dataopskit-staging-';
+const ACTIVE_META_CACHE = 'dataopskit-active-meta';
+const ACTIVE_META_KEY = '/__active_release__';
+// A network-first request that has not answered by then gets the cached copy instead, if there is
+// one; without one it keeps waiting for the network.
+const NETWORK_TIMEOUT_MS = 3000;
+// Built from src/pages/offline.astro and listed in the offline manifest.
+const OFFLINE_PAGE = '/offline/';
+
+// The active release, kept in memory so fetch() does not read Cache Storage's meta entry on every
+// request. undefined: not loaded since this worker started (workers are stopped and restarted
+// freely, so it is re-read then). null: no active release.
+let activeReleaseMemo;
+let install = null;
+let clearing = null;
+
+self.addEventListener('install', () => {
+  self.skipWaiting();
+});
+
+self.addEventListener('activate', (event) => {
+  event.waitUntil(self.clients.claim());
+});
+
+async function readActiveReleaseFromStorage() {
+  const res = await caches.match(ACTIVE_META_KEY, { cacheName: ACTIVE_META_CACHE });
+  if (!res) return null;
+  try {
+    return await res.json();
+  } catch {
+    return null;
+  }
+}
+
+async function readActiveRelease() {
+  if (activeReleaseMemo === undefined) {
+    const stored = await readActiveReleaseFromStorage();
+    if (activeReleaseMemo === undefined) activeReleaseMemo = stored;
+  }
+  return activeReleaseMemo;
+}
+
+async function writeActiveRelease(release) {
+  const metaCache = await caches.open(ACTIVE_META_CACHE);
+  await metaCache.put(
+    ACTIVE_META_KEY,
+    new Response(JSON.stringify(release), {
+      headers: { 'Content-Type': 'application/json; charset=utf-8' },
+    }),
+  );
+  activeReleaseMemo = release;
+}
+
+async function fetchManifestFresh(signal) {
+  const res = await fetch(
+    new Request('/offline-manifest.json', {
+      method: 'GET',
+      cache: 'reload',
+      credentials: 'same-origin',
+    }),
+    { signal },
+  );
+  if (!res.ok) {
+    throw new Error(`Could not fetch offline manifest (HTTP ${res.status})`);
+  }
+  const text = await res.text();
+  const parsed = JSON.parse(text);
+  if (!parsed || typeof parsed.version !== 'string' || !Array.isArray(parsed.assets)) {
+    throw new Error('Malformed offline manifest.');
+  }
+  return { text, manifest: parsed };
+}
+
+function extractAstroAssetPaths(html) {
+  const paths = [];
+  const regex = /(?:src|href)="(\/_astro\/[^"]+)"/g;
+  let match;
+  while ((match = regex.exec(html)) !== null) {
+    if (match[1]) paths.push(match[1]);
+  }
+  return paths;
+}
+
+// onProgress, if given, is called after each file is staged with
+// { done, total, transferBytes, totalTransferBytes }: files staged so far, and the manifest's
+// estimated download size of those files, so the page can show progress.
+async function publishAtomicRelease(expectedVersion, onProgress, signal) {
+  const { text: manifestText, manifest } = await fetchManifestFresh(signal);
+  if (expectedVersion && manifest.version !== expectedVersion) {
+    return {
+      ok: false,
+      code: 'VERSION_CHANGED',
+      error: 'A newer site version was deployed while preparing offline cache. Retry to cache it.',
+    };
+  }
+
+  const urls = manifest.assets.map((a) => a.url);
+  const urlSet = new Set(urls);
+  const stagingName = `${STAGING_CACHE_PREFIX}${manifest.version}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+  const targetCacheName = manifest.cacheName;
+
+  let decodedBytes = 0;
+  let stagedTransferBytes = 0;
+  const stagedEntries = [];
+  const totalTransferBytes = typeof manifest.totalTransferBytes === 'number' ? manifest.totalTransferBytes : 0;
+  const report = (done) => {
+    if (onProgress) onProgress({ done, total: urls.length, transferBytes: stagedTransferBytes, totalTransferBytes });
+  };
+
+  let unpublishedCache;
+  try {
+    signal.throwIfAborted();
+    const stagingCache = await caches.open(stagingName);
+    report(0);
+
+    for (const [index, url] of urls.entries()) {
+      const req = new Request(url, {
+        method: 'GET',
+        cache: 'reload',
+        credentials: 'same-origin',
+      });
+      const res = await fetch(req, { signal });
+      if (!res.ok) {
+        throw new Error(`Failed to fetch ${url} (HTTP ${res.status})`);
+      }
+
+      const contentType = res.headers.get('content-type') || '';
+      const buf = await res.arrayBuffer();
+      decodedBytes += buf.byteLength;
+
+      // Guard against mid-deploy skew: every /_astro/* asset referenced by cached HTML
+      // must exist in this exact manifest release.
+      if (contentType.includes('text/html')) {
+        const html = new TextDecoder('utf-8').decode(buf);
+        const refs = extractAstroAssetPaths(html);
+        for (const ref of refs) {
+          if (!urlSet.has(ref)) {
+            throw Object.assign(
+              new Error(`Release version mismatch: ${url} references ${ref} not in manifest ${manifest.version}.`),
+              { code: 'VERSION_CHANGED' },
+            );
+          }
+        }
+      }
+
+      // buf is already decoded (e.g. the brotli-served DuckDB .wasm), so the stored copy must
+      // not claim an encoding or the compressed length.
+      const headers = new Headers(res.headers);
+      headers.delete('content-encoding');
+      headers.delete('content-length');
+      const storedResponse = new Response(buf, {
+        status: res.status,
+        statusText: res.statusText,
+        headers,
+      });
+      signal.throwIfAborted();
+      await stagingCache.put(url, storedResponse.clone());
+      stagedEntries.push({ url, response: storedResponse });
+      const listed = manifest.assets[index] && manifest.assets[index].transferBytes;
+      stagedTransferBytes += typeof listed === 'number' ? listed : buf.byteLength;
+      report(index + 1);
+    }
+
+    // Re-read the manifest after fetching all assets to confirm no deployment occurred mid-stage.
+    const { manifest: confirmManifest } = await fetchManifestFresh(signal);
+    if (confirmManifest.version !== manifest.version) {
+      throw Object.assign(
+        new Error('Site version changed while caching offline assets. Previous offline version preserved.'),
+        { code: 'VERSION_CHANGED' },
+      );
+    }
+
+    // Promote verified release into the final versioned cache (distinct from any previous release cache).
+    // If the same version cache already existed, write into a fresh generation key so the previous
+    // active cache stays untouched until the atomic pointer flip completes.
+    const activeBefore = await readActiveReleaseFromStorage();
+    const finalCacheName =
+      activeBefore && activeBefore.cacheName === targetCacheName
+        ? `${targetCacheName}-r${Date.now()}`
+        : targetCacheName;
+
+    signal.throwIfAborted();
+    unpublishedCache = finalCacheName;
+    const finalCache = await caches.open(finalCacheName);
+    for (const entry of stagedEntries) {
+      signal.throwIfAborted();
+      await finalCache.put(entry.url, entry.response);
+    }
+    await finalCache.put(
+      '/offline-manifest.json',
+      new Response(manifestText, {
+        status: 200,
+        headers: { 'Content-Type': 'application/json; charset=utf-8' },
+      }),
+    );
+
+    // Verify every asset and the manifest are readable in finalCache before flipping the pointer.
+    for (const url of [...urls, '/offline-manifest.json']) {
+      const hit = await finalCache.match(url);
+      if (!hit) {
+        throw new Error(`Cache verification failed for ${url}`);
+      }
+    }
+
+    const releaseRecord = {
+      version: manifest.version,
+      cacheName: finalCacheName,
+      urls,
+      totalTransferBytes: manifest.totalTransferBytes,
+      totalDecodedBytes: decodedBytes,
+    };
+
+    // Atomic publish: fetch() only ever reads from ACTIVE_META_CACHE's pointer.
+    signal.throwIfAborted();
+    await writeActiveRelease(releaseRecord);
+    unpublishedCache = undefined;
+
+    // Clean up staging and superseded release caches after atomic publish succeeds.
+    const allNames = await caches.keys();
+    await Promise.all(
+      allNames
+        .filter(
+          (name) =>
+            (name.startsWith(RELEASE_CACHE_PREFIX) && name !== finalCacheName) ||
+            name.startsWith(STAGING_CACHE_PREFIX),
+        )
+        .map((name) => caches.delete(name)),
+    );
+
+    return {
+      ok: true,
+      release: releaseRecord,
+      count: urls.length,
+      decodedBytes,
+    };
+  } catch (err) {
+    // Discard incomplete staging cache without disturbing the previously active release.
+    await caches.delete(stagingName);
+    if (unpublishedCache) await caches.delete(unpublishedCache);
+    const code = signal.aborted ? 'CACHE_CANCELLED' : err?.code ?? 'CACHE_FAILED';
+    return {
+      ok: false,
+      code,
+      error: err instanceof Error ? err.message : String(err),
+    };
+  }
+}
+
+async function checkActiveReleaseStatus() {
+  const active = await readActiveReleaseFromStorage();
+  if (!active?.cacheName || !Array.isArray(active.urls) || active.urls.length === 0) {
+    return { ok: true, ready: false, release: null };
+  }
+  for (const url of [...active.urls, '/offline-manifest.json']) {
+    if (!(await caches.match(url, { cacheName: active.cacheName }))) {
+      return { ok: true, ready: false, release: null };
+    }
+  }
+  return { ok: true, ready: true, release: active };
+}
+
+async function cancelInstall(job) {
+  if (!job) return;
+  job.abort.abort();
+  await job.done;
+}
+
+async function clearAllCaches(unregister) {
+  await cancelInstall(install);
+  activeReleaseMemo = null;
+  const names = await caches.keys();
+  await Promise.all(names.filter((name) => name.startsWith('dataopskit-')).map((name) => caches.delete(name)));
+  if (unregister) await self.registration.unregister();
+  return { ok: true, unregistered: unregister };
+}
+
+self.addEventListener('message', (event) => {
+  const data = event.data;
+  const port = event.ports && event.ports[0];
+  if (!data || !port) return;
+
+  async function respond(operation) {
+    try {
+      port.postMessage(await operation);
+    } catch (err) {
+      port.postMessage({ ok: false, error: err instanceof Error ? err.message : String(err) });
+    }
+  }
+
+  if (data.type === 'CACHE_ALL') {
+    if (install || clearing) {
+      port.postMessage({ ok: false, error: 'An offline operation is already in progress.' });
+      return;
+    }
+    // Progress is opt-in so pages from older releases still receive only the final answer.
+    const onProgress = data.progress === true ? (progress) => port.postMessage({ type: 'PROGRESS', ...progress }) : null;
+    const abort = new AbortController();
+    const done = publishAtomicRelease(data.expectedVersion, onProgress, abort.signal)
+      .catch((err) => ({
+        ok: false,
+        code: abort.signal.aborted ? 'CACHE_CANCELLED' : 'CACHE_FAILED',
+        error: err instanceof Error ? err.message : String(err),
+      }))
+      .finally(() => { install = null; });
+    install = { id: data.id, abort, done };
+    event.waitUntil(respond(done));
+  } else if (data.type === 'CHECK_STATUS') {
+    event.waitUntil(respond(Promise.resolve(clearing).then(checkActiveReleaseStatus)));
+  } else if (data.type === 'CANCEL_CACHE') {
+    const job = install?.id === data.id ? install : null;
+    event.waitUntil(respond(cancelInstall(job).then(() => clearing).then(checkActiveReleaseStatus)));
+  } else if (data.type === 'CLEAR_CACHE') {
+    clearing ??= clearAllCaches(data.unregister === true).finally(() => { clearing = null; });
+    event.waitUntil(respond(clearing));
+  }
+});
+
+self.addEventListener('fetch', (event) => {
+  const req = event.request;
+  if (req.method !== 'GET') return;
+
+  const url = new URL(req.url);
+  if (url.origin !== self.location.origin) return;
+
+  event.respondWith(
+    (async () => {
+      const lookupKey = url.pathname;
+      const active = await readActiveRelease();
+      const match = (key) => active?.cacheName ? caches.match(key, { cacheName: active.cacheName }) : undefined;
+
+      // For /offline-manifest.json, prefer network when online, fall back ONLY to the active release cache.
+      if (lookupKey === '/offline-manifest.json') {
+        const fallback = async () => match('/offline-manifest.json');
+        try {
+          const fresh = await networkFirst(req, fallback);
+          if (fresh && fresh.ok) return fresh;
+        } catch {
+          // Offline: fall back to active published release
+        }
+        const cachedManifest = await fallback();
+        if (cachedManifest) return cachedManifest;
+        return new Response('Offline manifest unavailable', { status: 503 });
+      }
+
+      // Only serve from the single last-completed active release cache (never partial staging caches).
+      if (!active?.cacheName) return fetch(req);
+
+      // Content-addressed files never change at a given URL, so the cached copy is always current.
+      if (isImmutablePath(lookupKey)) {
+        const hit = await matchActiveRelease(match, req, lookupKey);
+        return hit ?? fetch(req);
+      }
+
+      // Pages and other unversioned files: network first, so a deploy reaches people who made the
+      // site available offline. The cached release answers when the network is unreachable or slow.
+      const cached = () => matchActiveRelease(match, req, lookupKey);
+      try {
+        return await networkFirst(req, cached);
+      } catch (err) {
+        const hit = await cached();
+        if (hit) return hit;
+        // A page that is not in the offline copy, while offline: the offline page, not the
+        // browser's error page.
+        if (req.mode === 'navigate') {
+          const offlinePage = await match(OFFLINE_PAGE);
+          if (offlinePage) return offlinePage;
+        }
+        throw err;
+      }
+    })(),
+  );
+});
+
+/** fetch(req), but if it has not answered within NETWORK_TIMEOUT_MS and fallback() finds a cached
+ * copy, that copy instead. Without a cached copy it keeps waiting for the network. A network error
+ * rejects, for the caller to handle. */
+async function networkFirst(req, fallback) {
+  const network = fetch(req);
+  let timer;
+  const timedOut = new Promise((resolve) => {
+    timer = setTimeout(() => resolve(TIMED_OUT), NETWORK_TIMEOUT_MS);
+  });
+  try {
+    const first = await Promise.race([network, timedOut]);
+    if (first !== TIMED_OUT) return first;
+  } finally {
+    clearTimeout(timer);
+  }
+  const hit = await fallback();
+  if (hit) {
+    // The slow request may still finish or fail; nobody is waiting for it.
+    network.catch(() => {});
+    return hit;
+  }
+  return network;
+}
+
+const TIMED_OUT = Symbol('timed out');
+
+// Same rule as the immutable Cache-Control in worker/security-headers.js: hashed Astro bundles
+// and the versioned DuckDB engine folder (/duckdb/1.32.0/).
+function isImmutablePath(pathname) {
+  return pathname.startsWith('/_astro/') || /^\/duckdb\/\d+\.\d+\.\d+\//.test(pathname);
+}
+
+async function matchActiveRelease(match, req, lookupKey) {
+  const directHit = await match(lookupKey);
+  if (directHit) return directHit;
+
+  if (!lookupKey.endsWith('/') && !lookupKey.includes('.')) {
+    const slashHit = await match(`${lookupKey}/`);
+    if (slashHit) return slashHit;
+  }
+
+  return (await match(req)) ?? null;
+}

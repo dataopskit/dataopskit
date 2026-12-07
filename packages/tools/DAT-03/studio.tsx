@@ -1,0 +1,810 @@
+/**
+ * Data Studio lite: the shell every Data Studio tool page shares (issue #15).
+ *
+ * - One drop zone, file picker and sample per page. A file is read only in this browser.
+ * - The locked DuckDB engine (D-016) starts on the first file, never on page load. No engine
+ *   action is offered before it is ready.
+ * - Each file is imported once (DAT-03's contract) into the relation "input"; the panels
+ *   (Preview, Profile, DDL, SQL) all work on it, so file → profile → DDL is one page.
+ * - Panels are tabs. A panel may also claim dropped files of its own (SQL-04 takes .sql).
+ */
+import { useCallback, useEffect, useId, useReducer, useRef, useState, type DragEvent, type KeyboardEvent, type ReactNode } from 'react';
+import type { QueryEngine } from '@dataopskit/core';
+import { downloadPercent, progressMessage, type EngineProgress } from '@dataopskit/engines';
+import {
+  DELIMITERS,
+  DELIMITER_NAMES,
+  describeFormat,
+  engineDiagnostic,
+  formatSize,
+  importFile,
+  inputSize,
+  LARGE_FILE_BYTES,
+  MAX_CLAIMED_BYTES,
+  prepareImport,
+  releaseTable,
+  scanFailure,
+  type DataDiagnostic,
+  type Delimiter,
+  type ImportedTable,
+  type InputFile,
+  type PreparedImport,
+} from './logic.ts';
+import { workerScanner } from './scan-client.ts';
+import { SAMPLE_FILES } from './tool.ts';
+import { FORMAT_LABELS, MARKDOWN_ROWS, markdownTable, type ExportedFile, type ExportFormat, type ExportOutcome } from './export.ts';
+
+export interface IncomingText {
+  name: string;
+  text: string;
+  /** Changes on every delivery, so the same file dropped twice still arrives. */
+  seq: number;
+}
+
+export interface StudioPanelProps {
+  /** The locked engine, once it has started. */
+  engine: QueryEngine | null;
+  /** The imported file, or null before the first import or after a failed one. */
+  table: ImportedTable | null;
+  /** Changes on every import, so panels can reset their results. */
+  importId: number;
+  /** True while this panel's tab is shown. Panels compute lazily, on first activation. */
+  active: boolean;
+  /** A file this panel claimed (see StudioPanel.claims). */
+  incoming: IncomingText | null;
+  /** The user chose the CSV sample from this panel for the current import. */
+  runSample?: boolean;
+  /**
+   * Re-imports the current CSV file with `column` read as `type` (one of the column's choices),
+   * so every panel sees the new type. The inferred type clears the override.
+   */
+  retype?: (column: string, type: string) => void;
+}
+
+export interface StudioPanel {
+  id: string;
+  label: string;
+  Component: (props: StudioPanelProps) => ReactNode;
+  /** Files this panel takes itself instead of importing them as data, e.g. .sql. */
+  claims?: (fileName: string) => boolean;
+}
+
+type Phase = 'empty' | 'starting' | 'reading' | 'ready' | 'failed';
+
+/** Makes the engine. `onProgress` reports the first start's download (#188); it is called during ready() only. */
+export type EngineFactory = (
+  onProgress?: (progress: EngineProgress) => void,
+) => Promise<QueryEngine & { ready(): Promise<void> }>;
+
+const defaultEngine: EngineFactory = async (onProgress) => {
+  const { DuckDBEngine } = await import('@dataopskit/engines');
+  return new DuckDBEngine(onProgress ? { onProgress } : {});
+};
+
+/**
+ * The engine's first-start progress as UI state (#188): the status line names the download and
+ * its size, and `percent` drives <EngineDownload>. `clear()` hides the bar once the start ends.
+ */
+export function useEngineProgress(setStatus: (status: string) => void) {
+  const [percent, setPercent] = useState<number | null>(null);
+  const onProgress = useCallback(
+    (progress: EngineProgress) => {
+      setPercent(progress.phase === 'download' ? downloadPercent(progress.loaded, progress.total) : null);
+      setStatus(progressMessage(progress));
+    },
+    [setStatus],
+  );
+  const clear = useCallback(() => setPercent(null), []);
+  return { percent, onProgress, clear };
+}
+
+/**
+ * The download bar: a native <progress>, so its width needs no inline style under the CSP. Kept
+ * out of the status live region; the bar itself carries the value for assistive technology.
+ * Indeterminate (no value) until DuckDB's first byte count arrives, which can be never on a
+ * steady connection: the browser then animates it, so the page never looks stuck at 0%.
+ */
+export function EngineDownload({ percent }: { percent: number | null }) {
+  if (percent === null) return null;
+  const known = percent > 0;
+  return (
+    <div className="engine-download">
+      {known ? (
+        <progress className="engine-download-bar" max={100} value={percent} aria-label="Query engine download" />
+      ) : (
+        <progress className="engine-download-bar" aria-label="Query engine download" />
+      )}
+      {known ? (
+        <span className="engine-download-percent mono" aria-hidden="true">
+          {percent}%
+        </span>
+      ) : null}
+    </div>
+  );
+}
+
+export function DiagnosticList({ diagnostics }: { diagnostics: readonly DataDiagnostic[] }) {
+  if (diagnostics.length === 0) return null;
+  const errors = diagnostics.some((d) => d.level === 'error');
+  return (
+    <ul className="diagnostic-list" role={errors ? 'alert' : 'status'}>
+      {diagnostics.map((d, i) => (
+        <li key={`${d.code}-${i}`} className={`diagnostic diagnostic-${d.level}`}>
+          <strong className="mono">{d.code}</strong> {d.message}
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+export function DataStudio({
+  panels,
+  initialPanel,
+  createEngine = defaultEngine,
+  initialFile,
+}: {
+  panels: readonly StudioPanel[];
+  initialPanel: string;
+  createEngine?: EngineFactory;
+  /** A file to open on mount, as if dropped: the home page's drop zone hands one over (issue #62). */
+  initialFile?: File;
+}) {
+  const ids = useId();
+  const fileInput = useRef<HTMLInputElement>(null);
+  const chooseButton = useRef<HTMLButtonElement>(null);
+  const tabRefs = useRef<Array<HTMLButtonElement | null>>([]);
+  const engineRef = useRef<Promise<QueryEngine & { ready(): Promise<void> }> | null>(null);
+  const activeFile = useRef<{ engine: QueryEngine; table: ImportedTable; controller: AbortController } | null>(null);
+  const pendingImport = useRef<AbortController | null>(null);
+  const selection = useRef(0);
+  const relationQueue = useRef(Promise.resolve());
+
+  const [activeId, setActiveId] = useState(panels.some((p) => p.id === initialPanel) ? initialPanel : panels[0]!.id);
+  const [seen, setSeen] = useState<ReadonlySet<string>>(() => new Set([activeId]));
+  const [engine, setEngine] = useState<QueryEngine | null>(null);
+  const [table, setTable] = useState<ImportedTable | null>(null);
+  const [samplePanel, setSamplePanel] = useState<string>();
+  const [importId, setImportId] = useState(0);
+  const [phase, setPhase] = useState<Phase>('empty');
+  const [status, setStatus] = useState('');
+  const { percent: enginePercent, onProgress: onEngineProgress, clear: clearEngineProgress } = useEngineProgress(setStatus);
+  const [diagnostics, setDiagnostics] = useState<DataDiagnostic[]>([]);
+  const [lastFile, setLastFile] = useState<InputFile | null>(null);
+  const [delimiter, setDelimiter] = useState<Delimiter | 'auto'>('auto');
+  // CSV type overrides for the current file and delimiter (issue #55); a new file or delimiter clears them.
+  const [columnTypes, setColumnTypes] = useState<Readonly<Record<string, string>>>({});
+  const [dragging, setDragging] = useState(false);
+  const [incoming, setIncoming] = useState<Record<string, IncomingText>>({});
+
+  const activate = useCallback((id: string) => {
+    setActiveId(id);
+    setSeen((prev) => (prev.has(id) ? prev : new Set([...prev, id])));
+  }, []);
+
+  const startEngine = useCallback(async () => {
+    if (!engineRef.current) {
+      engineRef.current = (async () => {
+        try {
+          const created = await createEngine(onEngineProgress);
+          await created.ready();
+          return created;
+        } finally {
+          clearEngineProgress();
+        }
+      })();
+      engineRef.current.catch(() => {
+        engineRef.current = null;
+      });
+    }
+    return engineRef.current;
+  }, [createEngine, onEngineProgress, clearEngineProgress]);
+
+  // Imports and releases mutate the same DuckDB relations. Let file reads overlap,
+  // but finish each engine mutation and its cleanup before starting the next one.
+  const mutateRelation = useCallback((mutate: () => Promise<void>) => {
+    const task = relationQueue.current.then(mutate);
+    relationQueue.current = task.catch(() => undefined);
+    return task;
+  }, []);
+
+  const clearDataset = useCallback((id: number) => {
+    pendingImport.current?.abort();
+    pendingImport.current = null;
+    const previous = activeFile.current;
+    activeFile.current = null;
+    previous?.controller.abort();
+    setTable(null);
+    setSamplePanel(undefined);
+    setLastFile(null);
+    setColumnTypes({});
+    setImportId(id);
+    if (previous) void mutateRelation(() => releaseTable(previous.engine, previous.table));
+  }, [mutateRelation]);
+
+  const load = useCallback(
+    async (
+      source: InputFile | File,
+      nextDelimiter: Delimiter | 'auto',
+      types: Readonly<Record<string, string>> = {},
+      runForPanel?: string,
+    ) => {
+      const id = ++selection.current;
+      clearDataset(id);
+      const controller = new AbortController();
+      pendingImport.current = controller;
+      const { name } = source;
+      setDelimiter(nextDelimiter);
+      setColumnTypes(types);
+      setDiagnostics([]);
+      setPhase('reading');
+      setStatus(`Reading ${name}…`);
+
+      const fail = (errors: DataDiagnostic[]) => {
+        if (id !== selection.current) return;
+        pendingImport.current = null;
+        setPhase('failed');
+        setStatus(`Could not open ${name}. No file is active.`);
+        setDiagnostics(errors);
+      };
+
+      // A picked or dropped file is never read whole here (issue #57): prepareImport reads its
+      // first and last bytes, the scan worker reads a CSV or JSON file, and the engine reads it in place.
+      const input: InputFile = source instanceof File ? { name, file: source } : source;
+      const size = inputSize(input);
+      if (size >= LARGE_FILE_BYTES) {
+        setStatus(`Reading ${name} (${formatSize(size)}). A file this large takes a while and uses a lot of this browser's memory.`);
+      }
+
+      // The size, format and CSV/JSON checks run before the engine (issue #89): a file they
+      // refuse never starts it. The scan runs in a worker, so a large file doesn't block the page.
+      let prepared: PreparedImport;
+      try {
+        const checked = await prepareImport(input, { delimiter: nextDelimiter, columnTypes: types, signal: controller.signal }, workerScanner);
+        if (id !== selection.current) return;
+        if (!checked.ok) {
+          if (checked.diagnostics.some((d) => d.code === 'AMBIGUOUS_DIALECT')) setLastFile(input);
+          fail(checked.diagnostics);
+          return;
+        }
+        prepared = checked.prepared;
+      } catch (failure) {
+        // A superseded selection aborts its scan; fail() ignores it then.
+        fail([scanFailure(failure, size)]);
+        return;
+      }
+
+      await mutateRelation(async () => {
+        if (id !== selection.current) return;
+        let ready: QueryEngine;
+        try {
+          if (!engineRef.current) {
+            setPhase('starting');
+            setStatus('Starting the local engine…');
+          }
+          ready = await startEngine();
+        } catch (failure) {
+          fail([{
+            level: 'error',
+            code: 'ENGINE_ERROR',
+            message: `The local engine could not start: ${failure instanceof Error ? failure.message : String(failure)}`,
+          }]);
+          return;
+        }
+        if (id !== selection.current) return;
+        setPhase('reading');
+        setStatus(size >= LARGE_FILE_BYTES ? `Reading ${name} (${formatSize(size)}) into the local engine…` : `Reading ${name}…`);
+
+        const outcome = await importFile(ready, input, {
+          delimiter: nextDelimiter,
+          columnTypes: types,
+          signal: controller.signal,
+          prepared,
+        });
+        if (id !== selection.current) {
+          if (outcome.ok) await releaseTable(ready, outcome.table);
+          return;
+        }
+        if (!outcome.ok) {
+          if (outcome.diagnostics.some((d) => d.code === 'AMBIGUOUS_DIALECT')) setLastFile(input);
+          fail(outcome.diagnostics);
+          return;
+        }
+
+        const loaded = { ...outcome.table, sessionSignal: controller.signal };
+        pendingImport.current = null;
+        activeFile.current = { engine: ready, table: loaded, controller };
+        setEngine(ready);
+        setTable(loaded);
+        setSamplePanel(runForPanel);
+        setLastFile(input);
+        setDiagnostics(loaded.diagnostics);
+        setPhase('ready');
+        setStatus(
+          `${name}: ${loaded.rowCount.toLocaleString('en-US')} ${loaded.rowCount === 1 ? 'record' : 'records'}, ${loaded.columns.length} ${
+            loaded.columns.length === 1 ? 'column' : 'columns'
+          }.`,
+        );
+      }).catch((failure) => fail([engineDiagnostic(failure, 'Reading the file')]));
+    },
+    [clearDataset, mutateRelation, startEngine],
+  );
+
+  const retype = useCallback(
+    (column: string, type: string) => {
+      const current = activeFile.current?.table.columns.find((c) => c.name === column);
+      if (!lastFile || !current) return;
+      const next = { ...columnTypes };
+      if (type === current.inferred) delete next[column];
+      else Object.defineProperty(next, column, { value: type, enumerable: true, writable: true, configurable: true });
+      void load(lastFile, delimiter, next);
+    },
+    [columnTypes, delimiter, lastFile, load],
+  );
+
+  const takeFile = useCallback(
+    async (file: File) => {
+      const claimant = panels.find((p) => p.claims?.(file.name));
+      if (!claimant) {
+        await load(file, 'auto');
+        return;
+      }
+
+      // A panel-owned file supersedes pending reads without unloading an active dataset.
+      const id = ++selection.current;
+      if (pendingImport.current) {
+        pendingImport.current.abort();
+        pendingImport.current = null;
+        setPhase('empty');
+        setStatus('');
+      }
+      if (file.size > MAX_CLAIMED_BYTES) {
+        setDiagnostics([{ level: 'error', code: 'FILE_LIMIT', message: `${file.name} is larger than 1 MiB.` }]);
+        return;
+      }
+      try {
+        const text = await file.text();
+        if (id !== selection.current) return;
+        setDiagnostics([]);
+        setIncoming((prev) => ({ ...prev, [claimant.id]: { name: file.name, text, seq: id } }));
+        activate(claimant.id);
+        setStatus(`Opened ${file.name} in ${claimant.label}.`);
+      } catch (failure) {
+        if (id === selection.current) setDiagnostics([engineDiagnostic(failure, 'Reading the file')]);
+      }
+    },
+    [activate, load, panels],
+  );
+
+  // The home page's drop zone mounts the studio with the file it was given, once.
+  const delivered = useRef<File | null>(null);
+  useEffect(() => {
+    if (!initialFile || delivered.current === initialFile) return;
+    delivered.current = initialFile;
+    void takeFile(initialFile);
+  }, [initialFile, takeFile]);
+
+  function closeFile() {
+    clearDataset(++selection.current);
+    setPhase('empty');
+    setStatus('File closed. Results cleared.');
+    setDiagnostics([]);
+    setDelimiter('auto');
+    setIncoming({});
+    chooseButton.current?.focus();
+  }
+
+  // A file dropped anywhere on the page comes here, instead of the browser opening it.
+  useEffect(() => {
+    const over = (e: globalThis.DragEvent) => {
+      if (e.dataTransfer?.types.includes('Files')) e.preventDefault();
+    };
+    const drop = (e: globalThis.DragEvent) => {
+      const file = e.dataTransfer?.files[0];
+      if (!file) return;
+      e.preventDefault();
+      setDragging(false);
+      void takeFile(file);
+    };
+    window.addEventListener('dragover', over);
+    window.addEventListener('drop', drop);
+    return () => {
+      window.removeEventListener('dragover', over);
+      window.removeEventListener('drop', drop);
+    };
+  }, [takeFile]);
+
+  const onTabKey = (e: KeyboardEvent<HTMLButtonElement>, index: number) => {
+    const last = panels.length - 1;
+    const next =
+      e.key === 'ArrowRight' ? (index === last ? 0 : index + 1) : e.key === 'ArrowLeft' ? (index === 0 ? last : index - 1) : e.key === 'Home' ? 0 : e.key === 'End' ? last : -1;
+    if (next < 0) return;
+    e.preventDefault();
+    activate(panels[next]!.id);
+    tabRefs.current[next]?.focus();
+  };
+
+  const busy = phase === 'starting' || phase === 'reading';
+  const isCsv = table?.format.kind === 'CSV' || diagnostics.some((d) => d.code === 'AMBIGUOUS_DIALECT');
+  const delimiterId = `${ids}-delimiter`;
+
+  return (
+    <div className="data-studio" data-phase={phase}>
+      <div
+        className={`studio-dropzone${dragging ? ' studio-dropzone-active' : ''}`}
+        onDragEnter={(e: DragEvent) => {
+          if (e.dataTransfer.types.includes('Files')) setDragging(true);
+        }}
+        onDragLeave={(e: DragEvent) => {
+          if (e.currentTarget === e.target) setDragging(false);
+        }}
+      >
+        <p className="studio-drop-title">
+          <strong>Drop a Parquet, CSV or JSON file</strong> anywhere on this page, or choose one. It stays in this browser.
+        </p>
+        <div className="button-row">
+          <button ref={chooseButton} type="button" className="btn btn-primary" onClick={() => fileInput.current?.click()}>
+            Choose a file
+          </button>
+          <button type="button" className="btn" onClick={() => void load(SAMPLE_FILES.csv(), 'auto', {}, activeId)}>
+            Try a sample
+          </button>
+          <button type="button" className="btn" onClick={() => void load(SAMPLE_FILES.parquet(), 'auto')}>
+            Try a Parquet sample
+          </button>
+          {phase !== 'empty' && (
+            <button type="button" className="btn btn-subtle" onClick={closeFile}>
+              Close file and clear results
+            </button>
+          )}
+        </div>
+        <input
+          ref={fileInput}
+          type="file"
+          className="studio-file-input"
+          accept=".parquet,.csv,.tsv,.txt,.json,.ndjson,.jsonl,.sql"
+          tabIndex={-1}
+          aria-hidden="true"
+          onChange={(e) => {
+            const file = e.target.files?.[0];
+            e.target.value = '';
+            if (file) void takeFile(file);
+          }}
+        />
+        {isCsv && lastFile ? (
+          <div className="studio-delimiter">
+            <label htmlFor={delimiterId} className="field-label">
+              Delimiter
+            </label>
+            <select
+              id={delimiterId}
+              className="text-input"
+              value={delimiter}
+              disabled={busy}
+              onChange={(e) => {
+                const next = e.target.value as Delimiter | 'auto';
+                void load(lastFile, next);
+              }}
+            >
+              <option value="auto">Detect from the header</option>
+              {DELIMITERS.map((d) => (
+                <option key={d} value={d}>
+                  {DELIMITER_NAMES[d][0]!.toUpperCase() + DELIMITER_NAMES[d].slice(1)}
+                </option>
+              ))}
+            </select>
+          </div>
+        ) : null}
+      </div>
+
+      <p className="studio-status" role="status" aria-live="polite">
+        {status}
+        {table && phase === 'ready' ? <span className="studio-format"> {describeFormat(table.format)}</span> : null}
+      </p>
+      {phase === 'starting' ? <EngineDownload percent={enginePercent} /> : null}
+      <DiagnosticList diagnostics={diagnostics} />
+
+      <div className="studio-tabs" role="tablist" aria-label="Data Studio tools">
+        {panels.map((panel, index) => (
+          <button
+            key={panel.id}
+            ref={(el) => {
+              tabRefs.current[index] = el;
+            }}
+            type="button"
+            role="tab"
+            id={`${ids}-tab-${panel.id}`}
+            aria-controls={`${ids}-panel-${panel.id}`}
+            aria-selected={panel.id === activeId}
+            tabIndex={panel.id === activeId ? 0 : -1}
+            className="studio-tab"
+            data-tool-id={panel.id}
+            onClick={() => activate(panel.id)}
+            onKeyDown={(e) => onTabKey(e, index)}
+          >
+            {panel.label}
+          </button>
+        ))}
+      </div>
+      {panels.map((panel) => (
+        <div
+          key={panel.id}
+          role="tabpanel"
+          id={`${ids}-panel-${panel.id}`}
+          aria-labelledby={`${ids}-tab-${panel.id}`}
+          hidden={panel.id !== activeId}
+          className="studio-panel"
+          tabIndex={0}
+        >
+          {table && <p className="field-hint"><strong>Active file</strong>{' '}{table.file.name}</p>}
+          {seen.has(panel.id) ? (
+            <panel.Component
+              engine={engine}
+              table={table}
+              importId={importId}
+              runSample={panel.id === samplePanel}
+              active={panel.id === activeId}
+              incoming={incoming[panel.id] ?? null}
+              retype={busy ? undefined : retype}
+            />
+          ) : null}
+        </div>
+      ))}
+    </div>
+  );
+}
+
+/**
+ * One value as text. React escapes it (never innerHTML). SQL NULL and the empty string are
+ * marked so they can't be mistaken for the text "NULL" or for a blank.
+ */
+export function ValueText({ value }: { value: unknown }) {
+  if (value === null || value === undefined) {
+    return (
+      <span className="dv-null" title="SQL NULL">
+        NULL
+      </span>
+    );
+  }
+  if (value === '') {
+    return (
+      <span className="dv-empty" title="Empty text">
+        empty
+      </span>
+    );
+  }
+  if (typeof value === 'object') return <span className="dv-nested mono">{JSON.stringify(value)}</span>;
+  return <span className="dv-text">{String(value)}</span>;
+}
+
+/** What a panel offers to download (issue #58). */
+export interface DownloadSource {
+  /** Shown before the buttons, e.g. "Save the full result (up to 1,000,000 rows) as". */
+  scope: string;
+  formats: readonly ExportFormat[];
+  fileName(format: ExportFormat): string;
+  /** Builds the whole file. Engine exports cover the full result, not the rows on screen. */
+  build(format: ExportFormat, signal: AbortSignal): Promise<ExportOutcome>;
+}
+
+/**
+ * Saves a file built in this tab through a Blob URL. Nothing is uploaded: the browser writes the
+ * bytes it already holds to the Downloads folder.
+ */
+export function saveFile(file: ExportedFile, name: string): void {
+  const url = URL.createObjectURL(new Blob([file.bytes as BlobPart], { type: file.mime }));
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = name;
+  link.hidden = true;
+  document.body.append(link);
+  link.click();
+  link.remove();
+  // Revoked later, not at once: some browsers read the URL after click() returns.
+  setTimeout(() => URL.revokeObjectURL(url), 60_000);
+}
+
+const plural = (n: number, word: string) => `${n.toLocaleString('en-US')} ${word}${n === 1 ? '' : 's'}`;
+
+/** Download buttons for every format a source offers, plus "Copy as Markdown" for the rows on screen. */
+export function DownloadBar({
+  source,
+  columns,
+  rows,
+}: {
+  source: DownloadSource;
+  columns: readonly string[];
+  rows: readonly (readonly unknown[])[];
+}) {
+  const [busy, setBusy] = useState<ExportFormat | null>(null);
+  const [message, setMessage] = useState('');
+  const [diagnostics, setDiagnostics] = useState<DataDiagnostic[]>([]);
+  const controller = useRef<AbortController | null>(null);
+
+  // A newer result or a new file unmounts the bar: stop its download.
+  useEffect(() => () => controller.current?.abort(), []);
+
+  async function download(format: ExportFormat) {
+    if (busy) return;
+    const abort = new AbortController();
+    controller.current = abort;
+    setBusy(format);
+    setDiagnostics([]);
+    setMessage(`Writing ${FORMAT_LABELS[format]}…`);
+    const outcome = await source.build(format, abort.signal);
+    controller.current = null;
+    setBusy(null);
+    if (!outcome.ok) {
+      setMessage('');
+      setDiagnostics(outcome.diagnostics);
+      return;
+    }
+    const name = source.fileName(format);
+    saveFile(outcome.file, name);
+    setMessage(`Saved ${name}: ${plural(outcome.file.rows, 'row')}, ${formatBytes(outcome.file.bytes.byteLength)}. Built in this tab; nothing was uploaded.`);
+  }
+
+  async function copyMarkdown() {
+    const shown = Math.min(rows.length, MARKDOWN_ROWS);
+    try {
+      await navigator.clipboard.writeText(markdownTable(columns, rows, MARKDOWN_ROWS));
+      setDiagnostics([]);
+      setMessage(`Copied a Markdown table of ${plural(shown, 'row')}${rows.length > shown ? ` (the first ${shown})` : ''}.`);
+    } catch {
+      setMessage('Clipboard unavailable.');
+    }
+  }
+
+  const markdownLabel = rows.length > MARKDOWN_ROWS ? `Copy first ${MARKDOWN_ROWS} rows as Markdown` : 'Copy as Markdown';
+  return (
+    <div className="studio-download">
+      <div className="button-row" role="group" aria-label="Download">
+        <span className="muted-copy">{source.scope}</span>
+        {source.formats.map((format) => (
+          <button
+            key={format}
+            type="button"
+            className="btn btn-subtle"
+            aria-label={`Download ${FORMAT_LABELS[format]}`}
+            disabled={busy !== null}
+            onClick={() => void download(format)}
+          >
+            {busy === format ? `${FORMAT_LABELS[format]}…` : FORMAT_LABELS[format]}
+          </button>
+        ))}
+        {busy ? (
+          <button type="button" className="btn btn-subtle" onClick={() => controller.current?.abort()}>
+            Cancel download
+          </button>
+        ) : null}
+        <button type="button" className="btn btn-subtle" onClick={() => void copyMarkdown()}>
+          {markdownLabel}
+        </button>
+      </div>
+      <p className="muted-copy studio-download-status" role="status" aria-live="polite">
+        {message}
+      </p>
+      <DiagnosticList diagnostics={diagnostics} />
+    </div>
+  );
+}
+
+function formatBytes(n: number): string {
+  if (n < 1024) return plural(n, 'byte');
+  if (n < 1024 * 1024) return `${(n / 1024).toFixed(1)} KiB`;
+  return `${(n / 1024 / 1024).toFixed(1)} MiB`;
+}
+
+export function ResultTable({
+  columns,
+  types,
+  rows,
+  caption,
+  download,
+}: {
+  columns: readonly string[];
+  types?: readonly string[];
+  rows: readonly (readonly unknown[])[];
+  caption: string;
+  /** Offers downloads of the full result above the table. */
+  download?: DownloadSource;
+}) {
+  return (
+    <>
+      {download ? <DownloadBar source={download} columns={columns} rows={rows} /> : null}
+      <div className="studio-table-wrap" tabIndex={0} role="region" aria-label={caption}>
+        <table className="studio-table">
+          <caption>{caption}</caption>
+          <thead>
+            <tr>
+              <th scope="col" className="studio-rownum">
+                #
+              </th>
+              {columns.map((name, i) => (
+                <th key={i} scope="col">
+                  <span className="dv-colname">{name}</span>
+                  {types?.[i] ? <span className="dv-coltype mono">{types[i]}</span> : null}
+                </th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((row, r) => (
+              <tr key={r}>
+                <td className="studio-rownum">{r + 1}</td>
+                {columns.map((_, c) => (
+                  <td key={c}>
+                    <ValueText value={row[c]} />
+                  </td>
+                ))}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </>
+  );
+}
+
+export interface ComputationState<T> {
+  value: T | null;
+  error: unknown;
+  loading: boolean;
+}
+
+/**
+ * The state behind useOncePerImport, apart from React so it can be tested without a DOM.
+ * A computation starts once per import, when its panel is first shown. Leaving the panel does
+ * not abandon it: the result is kept and shown on return. Only a newer import discards it.
+ */
+export class ImportComputation<T> {
+  private started = -1;
+  private state: ComputationState<T> & { id: number } = { id: -1, value: null, error: null, loading: false };
+
+  constructor(private readonly notify: () => void) {}
+
+  request(
+    engine: QueryEngine | null,
+    table: ImportedTable | null,
+    importId: number,
+    active: boolean,
+    compute: (engine: QueryEngine, table: ImportedTable) => Promise<T>,
+  ): void {
+    if (!active || !engine || !table || this.started === importId) return;
+    this.started = importId;
+    this.state = { id: importId, value: null, error: null, loading: true };
+    this.notify();
+    compute(engine, table).then(
+      (value) => this.settle(importId, value, null),
+      (error: unknown) => this.settle(importId, null, error),
+    );
+  }
+
+  private settle(id: number, value: T | null, error: unknown): void {
+    if (this.started !== id) return; // a newer import took over
+    this.state = { id, value, error, loading: false };
+    this.notify();
+  }
+
+  view(importId: number, table: ImportedTable | null, ready: boolean): ComputationState<T> {
+    if (this.state.id !== importId || !table) return { value: null, error: null, loading: ready };
+    const { value, error, loading } = this.state;
+    return { value, error, loading };
+  }
+}
+
+/** Runs `compute` once per import, from the first time the panel is shown; see ImportComputation. */
+export function useOncePerImport<T>(
+  props: Pick<StudioPanelProps, 'engine' | 'table' | 'importId' | 'active'>,
+  compute: (engine: QueryEngine, table: ImportedTable) => Promise<T>,
+): ComputationState<T> {
+  const [, rerender] = useReducer((n: number) => n + 1, 0);
+  const computation = useRef<ImportComputation<T> | null>(null);
+  computation.current ??= new ImportComputation<T>(rerender);
+  const { engine, table, importId, active } = props;
+  useEffect(() => {
+    computation.current!.request(engine, table, importId, active, compute);
+    // compute is a stable module function in every panel.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [engine, table, importId, active]);
+  return computation.current.view(importId, table, Boolean(active && engine && table));
+}

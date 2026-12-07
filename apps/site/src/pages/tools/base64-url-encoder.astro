@@ -1,0 +1,16 @@
+---
+import { createElement } from 'react';
+import { renderToString } from 'react-dom/server';
+import { swe01Tool } from '@dataopskit/tool-swe-01';
+import { Swe01ToolUi } from '@dataopskit/tool-swe-01/ui';
+import { Content as GuideContent } from '../../../../../packages/tools/SWE-01/guide.md';
+import ToolLayout from '../../layouts/ToolLayout.astro';
+
+const initialHtml = renderToString(createElement(Swe01ToolUi));
+---
+<ToolLayout tool={swe01Tool}>
+  <div id="swe-01-root" slot="tool" set:html={initialHtml} />
+  <GuideContent slot="guide" />
+</ToolLayout>
+
+<script src="../../scripts/mount-swe-01.ts"></script>

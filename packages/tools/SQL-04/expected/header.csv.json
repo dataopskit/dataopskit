@@ -1,0 +1,19 @@
+{
+  "query": "SELECT count(*) AS n FROM \"input\"",
+  "output": {
+    "schema": [
+      [
+        "n",
+        "BIGINT"
+      ]
+    ],
+    "rows": [
+      [
+        "0"
+      ]
+    ]
+  },
+  "diagnostics": [
+    "EMPTY_TABLE"
+  ]
+}

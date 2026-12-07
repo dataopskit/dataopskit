@@ -1,0 +1,158 @@
+[
+  {
+    "id": "charts-fill-width",
+    "launch": true,
+    "published": "2026-12-06T22:00:00Z",
+    "title": "Charts use the full width",
+    "detail": "SQL Studio's chart and the Snowflake Idle Credits warehouse chart are drawn to the width of their frame, so wide screens show more detail. On narrow screens, bar charts show fewer value labels so none overlap.",
+    "tools": ["SQL-04", "SNF-01"]
+  },
+  {
+    "id": "phase-b-polish",
+    "launch": true,
+    "published": "2026-12-06T21:00:00Z",
+    "title": "Charts that fit, and a softer accent",
+    "detail": "Snowflake Idle Credits draws both charts to the width of the page, with dates that no longer crowd the axis label. The Cron Lab cadence grid sits in a frame its own size. SQL Studio's chart settings sit in one row again. In the light theme, primary buttons and the lead figure use a softer green.",
+    "tools": ["SNF-01", "ORC-01", "SQL-04"]
+  },
+  {
+    "id": "dbt-lineage-graph",
+    "launch": true,
+    "published": "2026-12-06T20:00:00Z",
+    "title": "See dbt lineage as a graph",
+    "detail": "The dbt Artifact Analyzer draws lineage as a graph, with each resource's run status and the critical path. Select a node to center the lineage on it. A chart splits the slowest models into compile and execute time, and strips show test and documentation coverage.",
+    "tools": ["ORC-11"]
+  },
+  {
+    "id": "data-visuals",
+    "launch": true,
+    "published": "2026-12-06T19:00:00Z",
+    "title": "See each column's shape, and where a diff comes from",
+    "detail": "The Column Profiler draws a card per column: how complete it is, and a histogram of its numbers or dates or a bar chart of its top values. Data Diff shows the share of unchanged, changed, removed and added rows, and ranks the columns that differ most.",
+    "tools": ["DAT-01", "DAT-07"]
+  },
+  {
+    "id": "sql-auto-chart",
+    "launch": true,
+    "published": "2026-12-06T18:00:00Z",
+    "title": "Chart a query result",
+    "detail": "SQL Studio draws a query result as a bar, line or scatter chart, chosen from its columns. Pick the type and the columns, read exact values with the mouse or the arrow keys, and download the chart as an SVG. It is drawn in your browser.",
+    "tools": ["SQL-04"]
+  },
+  {
+    "id": "tool-visuals",
+    "launch": true,
+    "published": "2026-12-06T17:30:00Z",
+    "title": "Charts for five more tools",
+    "detail": "Cron Lab shows a week of runs per hour with DST hours marked. Airflow timeline rows select a run. The SLO calculator draws budget burn-down and downtime by target. The JWT Inspector shows the token's parts and lifetime. Snowflake Idle Credits ranks warehouses by active and idle credits.",
+    "tools": ["ORC-01", "ORC-02", "OBS-03", "IDN-01", "SNF-01"]
+  },
+  {
+    "id": "network-visuals",
+    "launch": true,
+    "published": "2026-12-06T16:30:00Z",
+    "title": "See the bits and the address space",
+    "detail": "The IPv4 CIDR Calculator shows the 32 address bits: select one to move the prefix. The Subnet Planner draws planned subnets, unused space and overlapping blocks to scale, and copies an unused range when you select it.",
+    "tools": ["NET-01", "NET-03"]
+  },
+  {
+    "id": "data-type-mapper",
+    "launch": true,
+    "published": "2026-12-06T16:00:00Z",
+    "title": "Map data types between warehouses",
+    "detail": "Paste a column list to see each type in Snowflake, Databricks Delta, BigQuery, PostgreSQL, Teradata or DuckDB, rated exact or flagged for precision, time zone and behavior pitfalls.",
+    "tools": ["SQL-13"]
+  },
+  {
+    "id": "delta-log-explorer",
+    "launch": true,
+    "published": "2026-12-06T12:08:30Z",
+    "title": "Explore a Delta Lake transaction log",
+    "detail": "Open the commit files of a table's _delta_log to see its commit history, schema changes, protocol upgrades and the size of its active files, with the share under a small-file line.",
+    "tools": ["DBX-07"]
+  },
+  {
+    "id": "data-diff",
+    "launch": true,
+    "published": "2026-12-06T06:22:40Z",
+    "title": "Compare two data files by key",
+    "detail": "Diff two CSV, Parquet or JSON files in the browser: schema changes, then added, removed and changed rows by key, with a NULL rule, numeric tolerance and downloads of every differing row.",
+    "tools": ["DAT-07"]
+  },
+  {
+    "id": "dbt-artifact-analyzer",
+    "launch": true,
+    "published": "2026-12-06T06:21:30Z",
+    "title": "Analyze dbt manifest and run results",
+    "detail": "Open manifest.json and run_results.json to see failed models and tests, the slowest models and the critical path, test and documentation coverage, and lineage for any model, source or exposure.",
+    "tools": ["ORC-11"]
+  },
+  {
+    "id": "date-format-translator",
+    "launch": true,
+    "published": "2026-12-06T00:14:12Z",
+    "title": "Translate date format strings between engines",
+    "detail": "Convert a date format between Snowflake, Spark, Java, Python, BigQuery, and PostgreSQL. Each token is explained, and lossy or missing tokens are flagged.",
+    "tools": ["SQL-12"]
+  },
+  {
+    "id": "cidr-planner",
+    "launch": true,
+    "published": "2026-12-06T00:06:43Z",
+    "title": "Plan VPC subnets and find overlapping CIDRs",
+    "detail": "Check IPv4 and IPv6 lists for overlaps and duplicates, split a block by count, prefix or host needs with AWS, Azure or Google Cloud reservations, and aggregate routes into the fewest CIDRs.",
+    "tools": ["NET-03"]
+  },
+  {
+    "id": "mobile-reflow",
+    "launch": true,
+    "published": "2026-12-05T21:46:17Z",
+    "title": "Tool pages fit narrow screens",
+    "detail": "All 16 tools reflow at 320 CSS pixels in both themes. Wide tables scroll inside their own panels."
+  },
+  {
+    "id": "quick-open",
+    "launch": true,
+    "published": "2026-12-05T21:32:01Z",
+    "title": "Find tools from any page",
+    "detail": "Open the tool search from the header, with /, or with Ctrl/⌘ + K. Search by name, ID, or category."
+  },
+  {
+    "id": "data-studio-downloads",
+    "launch": true,
+    "published": "2026-12-05T19:32:29Z",
+    "title": "Save local Data Studio results",
+    "detail": "Download file previews and SQL results as CSV, JSON, NDJSON, or Parquet. Export column profiles and copy result rows as Markdown."
+  },
+  {
+    "id": "csv-type-inference",
+    "launch": true,
+    "published": "2026-12-05T13:38:49Z",
+    "title": "Inspect and override CSV column types",
+    "detail": "Data Studio infers decimal, date, timestamp, and Boolean columns from the whole CSV. Choose a different supported type from the preview."
+  },
+  {
+    "id": "new-utilities",
+    "launch": true,
+    "published": "2026-12-05T04:20:07Z",
+    "title": "Eight tools for schedules, payloads, and reliability",
+    "detail": "Preview scheduler-aware cron jobs, explain Airflow data intervals, inspect JSON and IPv4 addresses, convert epochs and encodings, calculate SLO budgets, and draft data-quality rules.",
+    "tools": ["ORC-01", "ORC-02", "DAT-02", "NET-02", "ORC-04", "SWE-01", "OBS-03", "DAT-12"]
+  },
+  {
+    "id": "data-studio",
+    "launch": true,
+    "published": "2026-12-05T00:38:40Z",
+    "title": "Data Studio for local files",
+    "detail": "Open CSV, Parquet, or JSON and work from the same file in the preview, column profiler, SQL editor, and schema-to-DDL tool.",
+    "tools": ["DAT-03", "DAT-01", "SQL-04", "SQL-07"]
+  },
+  {
+    "id": "first-tools",
+    "launch": true,
+    "published": "2026-12-03T18:40:22Z",
+    "title": "The first four tools",
+    "detail": "Inspect JWTs, calculate IPv4 ranges, convert times between zones, and analyze idle warehouse credits from a Snowflake export.",
+    "tools": ["IDN-01", "NET-01", "ORC-03", "SNF-01"]
+  }
+]

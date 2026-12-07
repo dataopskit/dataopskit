@@ -1,0 +1,39 @@
+{
+  "output": {
+    "format": {
+      "kind": "JSON",
+      "shape": "array"
+    },
+    "schema": [
+      [
+        "id",
+        "BIGINT"
+      ],
+      [
+        "meta",
+        "STRUCT<tag VARCHAR>"
+      ],
+      [
+        "extra",
+        "VARCHAR"
+      ]
+    ],
+    "rowCount": 2,
+    "sampleCount": 2,
+    "sample": [
+      [
+        "1",
+        {
+          "tag": "a"
+        },
+        null
+      ],
+      [
+        "2",
+        null,
+        "x"
+      ]
+    ]
+  },
+  "diagnostics": []
+}

@@ -1,0 +1,20 @@
+{
+  "snowflake": {
+    "sql": "CREATE TABLE types (\n  id NUMBER(19,0),\n  amount NUMBER(5,2),\n  ratio FLOAT,\n  day DATE,\n  local_time TIMESTAMP_NTZ(6),\n  instant TIMESTAMP_TZ(6),\n  active BOOLEAN,\n  bad_day VARCHAR,\n  mixed_time VARCHAR,\n  blank VARCHAR\n);",
+    "diagnostics": []
+  },
+  "delta": {
+    "sql": "CREATE TABLE `types` (\n  `id` BIGINT,\n  `amount` DECIMAL(5,2),\n  `ratio` DOUBLE,\n  `day` DATE,\n  `local_time` TIMESTAMP_NTZ,\n  `instant` TIMESTAMP,\n  `active` BOOLEAN,\n  `bad_day` STRING,\n  `mixed_time` STRING,\n  `blank` STRING\n) USING DELTA;",
+    "diagnostics": []
+  },
+  "teradata": {
+    "sql": null,
+    "diagnostics": [
+      "TYPE_UNSUPPORTED"
+    ]
+  },
+  "postgres": {
+    "sql": "CREATE TABLE \"types\" (\n  \"id\" BIGINT,\n  \"amount\" NUMERIC(5,2),\n  \"ratio\" DOUBLE PRECISION,\n  \"day\" DATE,\n  \"local_time\" TIMESTAMP(6) WITHOUT TIME ZONE,\n  \"instant\" TIMESTAMP(6) WITH TIME ZONE,\n  \"active\" BOOLEAN,\n  \"bad_day\" TEXT,\n  \"mixed_time\" TEXT,\n  \"blank\" TEXT\n);",
+    "diagnostics": []
+  }
+}

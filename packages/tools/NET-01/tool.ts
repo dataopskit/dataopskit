@@ -1,0 +1,56 @@
+import { z } from 'zod';
+import type { ToolDef } from '@dataopskit/core';
+import {
+  calculateIpv4Cidr,
+  NET01_MAX_INPUT_BYTES,
+  type CidrInput,
+  type CidrOptions,
+  type CidrOutput,
+} from './logic.ts';
+
+export const net01InputSchema = z.object({
+  cidr: z
+    .string()
+    .max(NET01_MAX_INPUT_BYTES, `Input exceeds the ${NET01_MAX_INPUT_BYTES}-byte limit.`),
+});
+
+export const net01OptionsSchema = z.object({
+  includeBinary: z.boolean().optional().default(false),
+});
+
+export const net01Tool: ToolDef<CidrInput, CidrOptions, CidrOutput> = {
+  id: 'NET-01',
+  slug: 'ipv4-cidr-calculator',
+  name: 'IPv4 CIDR Calculator',
+  summary: 'Calculate network address, subnet mask, wildcard mask, broadcast address, and usable host range for any IPv4 CIDR block (/0 through /32).',
+  keywords: ['subnet calculator', 'netmask', 'cidr calculator', 'ip range', 'network mask', 'wildcard mask', 'vpc'],
+  category: 'networking',
+  roles: ['P', 'S', 'D'],
+  inputs: ['Text'],
+  outputs: ['JSON'],
+  network: 'assets-only',
+  shareInput: 'opt-in',
+  status: 'stable',
+  inputSchema: net01InputSchema,
+  optionsSchema: net01OptionsSchema,
+  limits: {
+    maxInputBytes: NET01_MAX_INPUT_BYTES,
+    notes: [
+      'IPv4 only (/0 through /32). For IPv6, use the CIDR Overlap and Subnet Planner.',
+      '/31 uses RFC 3021 point-to-point semantics (2 usable hosts); /32 is a single host route.',
+      'Cloud provider subnet reservations (for example AWS VPC’s 5 reserved IPs per subnet) are not deducted from usable hosts.',
+      'Leading zeros in octets (such as 010.0.0.1/24) are rejected to avoid octal ambiguity.',
+    ],
+  },
+  sample: {
+    label: '10.42.5.17/24',
+    input: { cidr: '10.42.5.17/24' },
+    options: { includeBinary: false },
+  },
+  related: [],
+  async run(input, options) {
+    return calculateIpv4Cidr(input, options);
+  },
+};
+
+export default net01Tool;

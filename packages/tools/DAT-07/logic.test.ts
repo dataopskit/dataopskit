@@ -1,0 +1,403 @@
+import { readFileSync } from 'node:fs';
+import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
+import { executeTool } from '@dataopskit/core';
+import { NodeDuckDBEngine } from '@dataopskit/engines/node';
+import { importFile, releaseTable, type ImportedTable } from '@dataopskit/tool-dat-03/logic';
+import { DAT07_LIMITS, dat07Tool, SAMPLE_OPTIONS, SAMPLE_PAIR, type DiffInput } from './tool.ts';
+import {
+  checkOptions,
+  compareSchemas,
+  DEFAULT_OPTIONS,
+  DIFF_COMBINED_LIMIT,
+  diffSelect,
+  exportDiff,
+  importSide,
+  parseTolerance,
+  planDiff,
+  prepareSide,
+  runDiff,
+  suggestKeys,
+  uniqueNames,
+  type DiffOptions,
+} from './logic.ts';
+
+const FIXTURES = new URL('./fixtures/', import.meta.url);
+const fixture = (name: string) => ({ name, bytes: new Uint8Array(readFileSync(new URL(name, FIXTURES))) });
+const enc = new TextEncoder();
+const csv = (name: string, text: string) => ({ name, bytes: enc.encode(text) });
+const dec = new TextDecoder();
+
+let engine: NodeDuckDBEngine;
+const open: ImportedTable[] = [];
+
+beforeAll(async () => {
+  engine = new NodeDuckDBEngine();
+  await engine.ready();
+}, 60_000);
+
+afterEach(async () => {
+  while (open.length > 0) await releaseTable(engine, open.pop()!);
+});
+
+afterAll(async () => {
+  await engine.close();
+});
+
+async function load(left: { name: string; bytes: Uint8Array }, right: { name: string; bytes: Uint8Array }) {
+  const l = await importFile(engine, left, { relation: 'left' });
+  const r = await importFile(engine, right, { relation: 'right' });
+  if (!l.ok || !r.ok) throw new Error(`Fixture did not import: ${JSON.stringify(l.ok ? r : l)}`);
+  open.push(l.table, r.table);
+  return { left: l.table, right: r.table };
+}
+
+async function diff(left: { name: string; bytes: Uint8Array }, right: { name: string; bytes: Uint8Array }, options: Partial<DiffOptions>) {
+  const t = await load(left, right);
+  return runDiff(engine, t.left, t.right, { ...DEFAULT_OPTIONS, ...options });
+}
+
+const run = (input: DiffInput, options: DiffOptions = SAMPLE_OPTIONS) => executeTool(dat07Tool, input, options, { engine });
+
+describe('DAT-07 sample (orders_before.csv vs orders_after.csv)', () => {
+  it('finds the added, removed, changed and null-difference rows', async () => {
+    const result = await run({ left: SAMPLE_PAIR.left(), right: SAMPLE_PAIR.right() });
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    const { summary, schema, changed, removed, added } = result.output;
+    expect(schema.added).toEqual([{ name: 'currency', type: 'VARCHAR' }]);
+    expect(schema.removed).toEqual([]);
+    expect(schema.typeChanged).toEqual([]);
+    expect(summary).toMatchObject({ leftRows: 8, rightRows: 9, removed: 1, added: 2, changed: 3, unchanged: 4 });
+    expect(Object.fromEntries(summary.columns.map((c) => [c.name, c.changed]))).toEqual({
+      customer: 0,
+      status: 1,
+      amount: 1,
+      discount: 1,
+      shipped_on: 1,
+    });
+    // Keys print exactly: these are past 2^53.
+    expect(removed.rows).toEqual([['9007199254740996', 'SYNTH_C004', 'cancelled', '0.00', null, null]]);
+    expect(added.rows.map((r) => r[0])).toEqual(['9007199254741001', '9007199254741002']);
+    expect(added.columns).toEqual(['order_id', 'customer', 'status', 'amount', 'discount', 'shipped_on', 'currency']);
+    expect(changed.columns).toEqual(['order_id', 'status', 'amount', 'discount', 'shipped_on']);
+    expect(changed.rows.map((r) => r[0])).toEqual(['9007199254740994', '9007199254740997', '9007199254740998']);
+    // 994: status pending → shipped, shipped_on NULL → date.
+    expect(changed.before![0]).toEqual(['9007199254740994', 'pending', '89.90', null, null]);
+    expect(changed.rows[0]).toEqual(['9007199254740994', 'shipped', '89.90', null, '2026-11-06']);
+    expect(changed.changed![0]).toEqual([false, true, false, false, true]);
+    // 998: discount NULL → 0.00, a null difference.
+    expect(changed.changed![2]).toEqual([false, false, false, true, false]);
+  });
+
+  it('counts NULL vs NULL as changed when NULLs are distinct', async () => {
+    const result = await run({ left: SAMPLE_PAIR.left(), right: SAMPLE_PAIR.right() }, { ...SAMPLE_OPTIONS, nulls: 'distinct' });
+    // 9007199254741000 has NULL discount and shipped_on on both sides.
+    expect(result.ok && result.output.summary).toMatchObject({ changed: 4, unchanged: 3 });
+  });
+
+  it('treats 2210.45 → 2210.46 as unchanged within an absolute tolerance of 0.01', async () => {
+    const result = await run({ left: SAMPLE_PAIR.left(), right: SAMPLE_PAIR.right() }, { ...SAMPLE_OPTIONS, absTolerance: '0.01' });
+    expect(result.ok && result.output.summary).toMatchObject({ changed: 2, unchanged: 5 });
+    const stricter = await run({ left: SAMPLE_PAIR.left(), right: SAMPLE_PAIR.right() }, { ...SAMPLE_OPTIONS, absTolerance: '0.009' });
+    expect(stricter.ok && stricter.output.summary.changed).toBe(3);
+  });
+
+  it('suggests order_id as the key when none is given', async () => {
+    const result = await run({ left: SAMPLE_PAIR.left(), right: SAMPLE_PAIR.right() }, { ...SAMPLE_OPTIONS, keys: [] });
+    expect(result.ok && result.output.options.keys).toEqual(['order_id']);
+  });
+
+  it('releases both relations when it finishes', async () => {
+    await run({ left: SAMPLE_PAIR.left(), right: SAMPLE_PAIR.right() });
+    await expect(engine.query('SELECT * FROM "left"')).rejects.toThrow();
+    await expect(engine.query('SELECT * FROM "__dok_rows_right"')).rejects.toThrow();
+  });
+
+  it('returns READER_UNAVAILABLE without an engine', async () => {
+    const result = await executeTool(dat07Tool, { left: SAMPLE_PAIR.left(), right: SAMPLE_PAIR.right() }, SAMPLE_OPTIONS);
+    expect(result.diagnostics.map((d) => d.code)).toEqual(['READER_UNAVAILABLE']);
+  });
+});
+
+describe('DAT-07 schemas and keys', () => {
+  it('reports added, removed and type-changed columns', async () => {
+    const { left, right } = await load(fixture('schema_left.csv'), fixture('schema_right.csv'));
+    const schema = compareSchemas(left, right);
+    expect(schema.removed).toEqual([{ name: 'legacy_code', type: 'VARCHAR' }]);
+    expect(schema.added).toEqual([{ name: 'region', type: 'VARCHAR' }]);
+    expect(schema.typeChanged.map((c) => [c.name, c.left, c.right, c.comparison])).toEqual([['qty', 'BIGINT', 'VARCHAR', 'text']]);
+    expect(suggestKeys(schema)).toEqual(['id']);
+  });
+
+  it('compares a type-changed column as text and says so', async () => {
+    const outcome = await diff(fixture('schema_left.csv'), fixture('schema_right.csv'), { keys: ['id'] });
+    expect(outcome.ok).toBe(true);
+    if (!outcome.ok) return;
+    const { summary, diagnostics } = outcome.result;
+    expect(summary).toMatchObject({ removed: 1, added: 1, changed: 1, unchanged: 1 });
+    expect(diagnostics.map((d) => d.code)).toEqual(['COMPARED_AS_TEXT']);
+    expect(outcome.result.changed.before![0]).toEqual(['2', '7']);
+    expect(outcome.result.changed.rows[0]).toEqual(['2', 'seven']);
+  });
+
+  it('refuses a key column that is missing on one side', async () => {
+    const outcome = await diff(fixture('schema_left.csv'), fixture('schema_right.csv'), { keys: ['legacy_code'] });
+    expect(outcome.ok).toBe(false);
+    expect(!outcome.ok && outcome.diagnostics.map((d) => d.code)).toEqual(['KEY_MISSING']);
+    expect(!outcome.ok && outcome.diagnostics[0]!.message).toContain('only in the left file');
+    const other = await diff(fixture('decimals_before.csv'), fixture('key_missing_right.csv'), { keys: ['weight'] });
+    expect(!other.ok && other.diagnostics[0]!.message).toContain('only in the left file');
+  });
+
+  it('refuses no key, too many keys, a repeated key and a bad tolerance', () => {
+    const schema = compareSchemas({ columns: [] }, { columns: [] });
+    expect(checkOptions(schema, DEFAULT_OPTIONS).map((d) => d.code)).toEqual(['NO_KEY']);
+    const named = { columns: ['a', 'b'].map((name) => ({ name, type: { kind: 'scalar', name: 'BIGINT' } as const, required: false })) };
+    const both = compareSchemas(named, named);
+    expect(checkOptions(both, { ...DEFAULT_OPTIONS, keys: ['a', 'a'] }).map((d) => d.code)).toEqual(['NO_KEY']);
+    expect(checkOptions(both, { ...DEFAULT_OPTIONS, keys: ['a'], absTolerance: '-1', relTolerance: '1e-3' }).map((d) => d.code)).toEqual([
+      'BAD_TOLERANCE',
+      'BAD_TOLERANCE',
+    ]);
+    expect(checkOptions(both, { ...DEFAULT_OPTIONS, keys: ['a'], absTolerance: ' 0.5 ' })).toEqual([]);
+  });
+
+  it('parses tolerances as decimal text, never as floats', () => {
+    expect(parseTolerance('')).toEqual({ ok: true, value: null, scale: 0 });
+    expect(parseTolerance('0.010')).toEqual({ ok: true, value: '0.010', scale: 3 });
+    expect(parseTolerance('12')).toEqual({ ok: true, value: '12', scale: 0 });
+    for (const bad of ['-1', '1e3', '.5', '1.', 'NaN', 'Infinity', '0.1234567890123456789', '1;DROP']) expect(parseTolerance(bad).ok, bad).toBe(false);
+  });
+
+  it('matches column names that differ only in case', async () => {
+    const outcome = await diff(csv('a.csv', 'ID,Amount\n1,5\n'), csv('b.csv', 'id,amount\n1,6\n'), { keys: ['ID'] });
+    expect(outcome.ok && outcome.result.summary).toMatchObject({ changed: 1, removed: 0, added: 0 });
+    expect(outcome.ok && outcome.result.schema.added).toEqual([]);
+  });
+
+  it('uses several key columns together', async () => {
+    const left = csv('l.csv', 'region,id,v\nEU,1,a\nUS,1,b\n');
+    const right = csv('r.csv', 'region,id,v\nEU,1,a\nUS,1,c\nUS,2,d\n');
+    const one = await diff(left, right, { keys: ['id'] });
+    expect(!one.ok && one.diagnostics[0]!.code).toBe('DUPLICATE_KEYS');
+    const two = await diff(left, right, { keys: ['region', 'id'] });
+    expect(two.ok && two.result.summary).toMatchObject({ changed: 1, unchanged: 1, added: 1, removed: 0 });
+  });
+});
+
+describe('DAT-07 duplicate keys', () => {
+  it('refuses rather than multiply rows, and names the duplicates', async () => {
+    const outcome = await diff(fixture('duplicate_keys_left.csv'), fixture('duplicate_keys_right.csv'), { keys: ['id'] });
+    expect(outcome.ok).toBe(false);
+    if (outcome.ok) return;
+    expect(outcome.diagnostics.map((d) => d.code)).toEqual(['DUPLICATE_KEYS']);
+    expect(outcome.diagnostics[0]!.message).toContain('the left file has 2 key values on 5 records');
+    expect(outcome.diagnostics[0]!.message).toContain('"2" ×2; "4" ×3');
+    expect(outcome.diagnostics[0]!.message).not.toContain('right file');
+  });
+
+  it('counts NULL keys as duplicates only when NULL = NULL', async () => {
+    const left = csv('l.csv', 'id,v\n,a\n,b\n1,c\n');
+    const right = csv('r.csv', 'id,v\n1,c\n');
+    const equal = await diff(left, right, { keys: ['id'] });
+    expect(!equal.ok && equal.diagnostics[0]!.message).toContain('NULL ×2');
+    const distinct = await diff(left, right, { keys: ['id'], nulls: 'distinct' });
+    expect(distinct.ok && distinct.result.summary).toMatchObject({ removed: 2, added: 0, unchanged: 1 });
+    expect(distinct.ok && distinct.result.diagnostics.map((d) => d.code)).toEqual(['NULL_KEYS']);
+  });
+
+  it('matches NULL keys to each other when NULL = NULL', async () => {
+    const outcome = await diff(csv('l.csv', 'id,v\n,a\n1,b\n'), csv('r.csv', 'id,v\n,z\n1,b\n'), { keys: ['id'] });
+    expect(outcome.ok && outcome.result.summary).toMatchObject({ changed: 1, unchanged: 1, removed: 0, added: 0 });
+  });
+});
+
+describe('DAT-07 exact numbers', () => {
+  it('sees a difference of 1 past 2^53 and at the BIGINT limits', async () => {
+    const outcome = await diff(fixture('big_integers_before.csv'), fixture('big_integers_after.csv'), { keys: ['id'] });
+    expect(outcome.ok).toBe(true);
+    if (!outcome.ok) return;
+    expect(outcome.result.summary).toMatchObject({ changed: 3, unchanged: 0 });
+    expect(outcome.result.changed.before!.map((r) => r[1])).toEqual(['9223372036854775807', '9007199254740993', '-9223372036854775808']);
+    expect(outcome.result.changed.rows.map((r) => r[1])).toEqual(['9223372036854775806', '9007199254740992', '9223372036854775807']);
+  });
+
+  it('applies an integer tolerance without overflow at the BIGINT limits', async () => {
+    const outcome = await diff(fixture('big_integers_before.csv'), fixture('big_integers_after.csv'), { keys: ['id'], absTolerance: '1' });
+    // ±1 rows are within; min → max differs by 2^64 - 1.
+    expect(outcome.ok && outcome.result.summary).toMatchObject({ changed: 1, unchanged: 2 });
+  });
+
+  it('applies an absolute DECIMAL tolerance exactly, including at the boundary and past DOUBLE precision', async () => {
+    const outcome = await diff(fixture('decimals_before.csv'), fixture('decimals_after.csv'), { keys: ['sku'], absTolerance: '0.01' });
+    expect(outcome.ok).toBe(true);
+    if (!outcome.ok) return;
+    // A 0.004 within, B 0.010 at the boundary (within), C 0.011 outside, D same, E 0.010 on a 17-digit value (within).
+    expect(outcome.result.summary).toMatchObject({ changed: 1, unchanged: 4 });
+    expect(outcome.result.changed.rows.map((r) => r[0])).toEqual(['C']);
+    const none = await diff(fixture('decimals_before.csv'), fixture('decimals_after.csv'), { keys: ['sku'] });
+    expect(none.ok && none.result.changed.rows.map((r) => [r[0], r[1]])).toEqual([
+      ['A', '10.004'],
+      ['B', '20.010'],
+      ['C', '30.011'],
+      ['E', '99999999999999.989'],
+    ]);
+  });
+
+  it('applies a relative tolerance', async () => {
+    const outcome = await diff(fixture('decimals_before.csv'), fixture('decimals_after.csv'), { keys: ['sku'], relTolerance: '0.0004' });
+    // A 0.004/10.004 = 0.0004 (within), B 0.0005, C 0.00037 (within), E tiny (within).
+    expect(outcome.ok && outcome.result.changed.rows.map((r) => r[0])).toEqual(['B']);
+  });
+
+  it('compares BIGINT against DECIMAL exactly', async () => {
+    const outcome = await diff(csv('l.csv', 'id,v\n1,9007199254740993\n2,5\n'), csv('r.csv', 'id,v\n1,9007199254740993.00\n2,5.01\n'), { keys: ['id'] });
+    expect(outcome.ok).toBe(true);
+    if (!outcome.ok) return;
+    expect(outcome.result.schema.typeChanged.map((c) => c.comparison)).toEqual(['exact']);
+    expect(outcome.result.summary).toMatchObject({ changed: 1, unchanged: 1 });
+    expect(outcome.result.diagnostics).toEqual([]);
+  });
+
+  it('compares DOUBLE against DECIMAL as DOUBLE and says so', async () => {
+    const outcome = await diff(csv('l.csv', 'id,v\n1,1.5e0\n'), csv('r.csv', 'id,v\n1,1.50\n'), { keys: ['id'] });
+    expect(outcome.ok && outcome.result.summary.unchanged).toBe(1);
+    expect(outcome.ok && outcome.result.diagnostics.map((d) => d.code)).toEqual(['COMPARED_AS_DOUBLE']);
+  });
+
+  it('matches keys of different types as text, and says so', async () => {
+    const outcome = await diff(csv('l.csv', 'id,v\n1,a\n2,b\n'), csv('r.csv', 'id,v\n1,a\nX9,b\n'), { keys: ['id'] });
+    expect(outcome.ok && outcome.result.summary).toMatchObject({ unchanged: 1, removed: 1, added: 1 });
+    expect(outcome.ok && outcome.result.diagnostics.map((d) => [d.code, d.message.slice(0, 13)])).toEqual([['COMPARED_AS_TEXT', 'The key "id" ']]);
+  });
+});
+
+describe('DAT-07 empty files', () => {
+  it('refuses an empty file with DAT-03 diagnostic', async () => {
+    const result = await run({ left: fixture('empty.csv'), right: SAMPLE_PAIR.right() });
+    expect(result.ok).toBe(false);
+    expect(result.diagnostics[0]!.path).toBe('left');
+    expect(result.diagnostics[0]!.message).toMatch(/^Left file: /);
+  });
+
+  it('compares a header-only file: every row is added', async () => {
+    const outcome = await diff(fixture('header_only.csv'), csv('r.csv', 'id,amount\n1,2.50\n2,3.00\n'), { keys: ['id'] });
+    expect(outcome.ok && outcome.result.summary).toMatchObject({ leftRows: 0, rightRows: 2, added: 2, removed: 0, changed: 0, unchanged: 0 });
+  });
+
+  it('compares when no column but the key is shared', async () => {
+    const outcome = await diff(csv('l.csv', 'id,a\n1,x\n'), csv('r.csv', 'id,b\n1,y\n2,z\n'), { keys: ['id'] });
+    expect(outcome.ok && outcome.result.summary).toMatchObject({ unchanged: 1, added: 1, changed: 0 });
+    expect(outcome.ok && outcome.result.changed.rows).toEqual([]);
+  });
+});
+
+describe('DAT-07 names and values that look like code', () => {
+  it('quotes every name and keeps values as text', async () => {
+    const name = '"; DROP TABLE x; --<img src=x onerror=alert(1)>';
+    const header = `id,"${name.replaceAll('"', '""')}"`;
+    const outcome = await diff(csv('l.csv', `${header}\n1,<script>alert(1)</script>\n`), csv('r.csv', `${header}\n1,"<b>x</b>"\n`), { keys: ['id'] });
+    expect(outcome.ok).toBe(true);
+    if (!outcome.ok) return;
+    expect(outcome.result.changed.columns).toEqual(['id', name]);
+    expect(outcome.result.changed.before![0]![1]).toBe('<script>alert(1)</script>');
+    const file = await exportDiff(engine, outcome.plan, 'csv');
+    expect(file.ok && dec.decode(file.file.bytes)).toContain('<script>alert(1)</script>');
+  });
+});
+
+describe('DAT-07 downloads', () => {
+  it('writes every differing row as CSV, with exact values and both sides', async () => {
+    const t = await load(SAMPLE_PAIR.left(), SAMPLE_PAIR.right());
+    const outcome = await runDiff(engine, t.left, t.right, SAMPLE_OPTIONS);
+    if (!outcome.ok) throw new Error('diff failed');
+    const file = await exportDiff(engine, outcome.plan, 'csv');
+    expect(file.ok).toBe(true);
+    if (!file.ok) return;
+    const lines = dec.decode(file.file.bytes).trimEnd().split('\n');
+    // discount is DECIMAL(2,2): DuckDB 1.4.3 writes it without a leading zero (".05"), as in every Data Studio download.
+    expect(lines[0]).toBe(
+      'diff_status,order_id,changed_columns,customer (left),customer (right),status (left),status (right),amount (left),amount (right),discount (left),discount (right),shipped_on (left),shipped_on (right),currency (right)',
+    );
+    expect(lines.slice(1)).toEqual([
+      'changed,9007199254740994,"status, shipped_on",SYNTH_C002,SYNTH_C002,pending,shipped,89.90,89.90,,,,2026-11-06,USD',
+      'removed,9007199254740996,,SYNTH_C004,,cancelled,,0.00,,,,,,',
+      'changed,9007199254740997,amount,SYNTH_C005,SYNTH_C005,shipped,shipped,2210.45,2210.46,.00,.00,2026-11-04,2026-11-04,USD',
+      'changed,9007199254740998,discount,SYNTH_C006,SYNTH_C006,pending,pending,77.00,77.00,,.00,,,USD',
+      'added,9007199254741001,,,SYNTH_C009,,pending,,42.00,,,,,USD',
+      'added,9007199254741002,,,SYNTH_C010,,shipped,,99.99,,.05,,2026-11-06,USD',
+    ]);
+    expect(file.file.rows).toBe(6);
+  });
+
+  it('writes JSON with exact numbers, and refuses NaN', async () => {
+    const t = await load(SAMPLE_PAIR.left(), SAMPLE_PAIR.right());
+    const outcome = await runDiff(engine, t.left, t.right, SAMPLE_OPTIONS);
+    if (!outcome.ok) throw new Error('diff failed');
+    const file = await exportDiff(engine, outcome.plan, 'json');
+    expect(file.ok && dec.decode(file.file.bytes)).toContain('"order_id":9007199254740994');
+
+    for (const t2 of open.splice(0)) await releaseTable(engine, t2);
+    // CSV inference never reads "nan" as DOUBLE, so set it in the right table directly.
+    const nan = await load(csv('l.csv', 'id,v\n1,1.5e0\n'), csv('r.csv', 'id,v\n1,2.5e0\n'));
+    await engine.query(`UPDATE "__dok_rows_right" SET v = 'nan'::DOUBLE`);
+    const nanDiff = await runDiff(engine, nan.left, nan.right, { ...DEFAULT_OPTIONS, keys: ['id'] });
+    if (!nanDiff.ok) throw new Error('diff failed');
+    const refused = await exportDiff(engine, nanDiff.plan, 'json');
+    expect(!refused.ok && refused.diagnostics[0]!.code).toBe('JSON_NONFINITE');
+    const kept = await exportDiff(engine, nanDiff.plan, 'csv');
+    expect(kept.ok).toBe(true);
+  });
+
+  it('refuses a download over the row cap rather than cut it short', async () => {
+    const t = await load(SAMPLE_PAIR.left(), SAMPLE_PAIR.right());
+    const outcome = await runDiff(engine, t.left, t.right, SAMPLE_OPTIONS);
+    if (!outcome.ok) throw new Error('diff failed');
+    const file = await exportDiff(engine, outcome.plan, 'csv', { cap: 5 });
+    expect(!file.ok && file.diagnostics[0]!.code).toBe('EXPORT_LIMIT');
+  });
+
+  it('keeps output names unique, as DuckDB compares them', () => {
+    expect(uniqueNames(['diff_status', 'DIFF_STATUS', 'x (left)', 'x (left)', 'x (left) 2'])).toEqual([
+      'diff_status',
+      'DIFF_STATUS 2',
+      'x (left)',
+      'x (left) 2',
+      'x (left) 2 2',
+    ]);
+  });
+
+  it('builds a hash join, never a nested loop, for every NULL rule', async () => {
+    const t = await load(SAMPLE_PAIR.left(), SAMPLE_PAIR.right());
+    for (const nulls of ['equal', 'distinct'] as const) {
+      const plan = planDiff(t.left, t.right, compareSchemas(t.left, t.right), { ...SAMPLE_OPTIONS, nulls, absTolerance: '0.01' });
+      const explained = await engine.query(`EXPLAIN ${diffSelect(plan)}`, { maxRows: 100 });
+      const text = JSON.stringify(explained.rows);
+      expect(text, nulls).toContain('HASH_JOIN');
+      expect(text, nulls).not.toMatch(/NESTED_LOOP|BLOCKWISE_NL|CROSS_PRODUCT/);
+    }
+  });
+});
+
+describe('DAT-07 combined size limit', () => {
+  it('refuses a pair over the combined limit before reading', async () => {
+    const outcome = await prepareSide(csv('small.csv', 'a\n1\n'), DIFF_COMBINED_LIMIT);
+    expect(!outcome.ok && outcome.diagnostics[0]!.code).toBe('FILE_LIMIT');
+    expect(!outcome.ok && outcome.diagnostics[0]!.message).toContain('The two files together hold');
+  });
+
+  it('refuses a Parquet side whose data uncompressed leaves no room, from its footer', async () => {
+    const parquet = { name: 'orders.parquet', bytes: new Uint8Array(readFileSync(new URL('../DAT-03/fixtures/orders-zstd.parquet', import.meta.url))) };
+    const outcome = await importSide(engine, 'right', parquet, DIFF_COMBINED_LIMIT - 10);
+    expect(!outcome.ok && outcome.diagnostics.map((d) => d.code)).toEqual(['FILE_LIMIT']);
+    expect(!outcome.ok && outcome.diagnostics[0]!.message).toContain('The two files together hold');
+    await expect(engine.query('SELECT * FROM "right"')).rejects.toThrow();
+  });
+});
+
+describe('DAT-07 Limits box', () => {
+  it('is quoted verbatim in spec.md', () => {
+    const spec = readFileSync(new URL('./spec.md', import.meta.url), 'utf8');
+    for (const note of DAT07_LIMITS) expect(spec).toContain(note);
+  });
+});

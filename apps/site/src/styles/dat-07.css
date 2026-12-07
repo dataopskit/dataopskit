@@ -1,0 +1,93 @@
+/* DAT-07 · Data Diff: two file pickers, the options form and the changed-cell marks. */
+.diff-sides {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr));
+  gap: 1rem;
+  margin-top: 1rem;
+}
+
+.diff-side {
+  min-width: 0;
+  padding: 0.75rem;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+}
+
+.diff-side-title {
+  margin: 0 0 0.25rem;
+  font-size: 1rem;
+}
+
+.diff-side-file {
+  margin: 0.5rem 0 0;
+  overflow-wrap: anywhere;
+}
+
+.diff-section,
+.diff-options,
+.diff-result {
+  margin-top: 1.25rem;
+}
+
+.diff-options {
+  display: grid;
+  gap: 1rem;
+}
+
+.diff-options fieldset {
+  min-width: 0;
+  margin: 0;
+  padding: 0.75rem;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+}
+
+.diff-key-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 1rem;
+}
+
+.diff-key {
+  overflow-wrap: anywhere;
+}
+
+.diff-nulls label {
+  display: block;
+}
+
+.diff-tolerance {
+  display: grid;
+  gap: 0.25rem;
+  max-width: 24rem;
+}
+
+.diff-kpis {
+  margin-bottom: 0.75rem;
+}
+
+.diff-cell-changed {
+  background: var(--warn-bg);
+  color: var(--warn-ink);
+}
+
+.diff-before {
+  text-decoration: line-through;
+  opacity: 0.8;
+}
+
+/* Section headings keep the sizes they had as h3 and h4 (#147 fixed the heading levels). */
+.diff-section > h2,
+.diff-result > h2 {
+  font-size: 1.17em;
+  letter-spacing: normal;
+}
+
+.diff-result > h3 {
+  margin: 1.25rem 0 0.5rem;
+  font-size: 1em;
+}
+
+.diff-result .studio-table-wrap {
+  position: relative;
+}

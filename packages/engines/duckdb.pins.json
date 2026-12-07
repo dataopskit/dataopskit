@@ -1,0 +1,39 @@
+{
+  "_comment": "Hash-pinned DuckDB-WASM engine files (D-024) and extensions (D-025). scripts/duckdb-assets.mjs verifies every SHA-256 at build time and fails on a mismatch. The extensions are also signed by DuckDB, and DuckDB checks that signature when it loads them (allow_unsigned_extensions stays false). CI caches vendor/ keyed on this file. Upgrading @duckdb/duckdb-wasm means re-pinning every entry, extensions included (Q-013 design rule 3).",
+  "package": "@duckdb/duckdb-wasm",
+  "version": "1.32.0",
+  "bundle": "eh",
+  "files": [
+    {
+      "role": "worker",
+      "from": "dist/duckdb-browser-eh.worker.js",
+      "path": "/duckdb/1.32.0/duckdb-browser-eh.worker.js",
+      "sha256": "f8ab72b6b90b3ad83077d47426d4a99d5d9a4c7e07cba1a2be37d655adc7c1ab",
+      "precompressed": false
+    },
+    {
+      "role": "wasm",
+      "from": "dist/duckdb-eh.wasm",
+      "path": "/duckdb/1.32.0/duckdb-eh.wasm",
+      "sha256": "4c221bfa59c11f24dbd750e70c90b9252eca6eec5633936e6a2ec766e55fd879",
+      "bytes": 34242586,
+      "precompressed": true
+    }
+  ],
+  "extensions": {
+    "source": "https://extensions.duckdb.org",
+    "repositoryPath": "/duckdb/ext",
+    "revision": "v1.4.3",
+    "platform": "wasm_eh",
+    "pinned": [
+      {
+        "name": "parquet",
+        "sha256": "22765c8f7dc741cda2b571a66ac7bb355295d7d69a6c37e5315b265672984f55"
+      },
+      {
+        "name": "json",
+        "sha256": "b997276c8e15cc3ebdeda340d73d15dc1c4f4755ad281280451cb0a2f79302e9"
+      }
+    ]
+  }
+}

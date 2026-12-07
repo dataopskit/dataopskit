@@ -1,0 +1,40 @@
+---
+// Served by the Worker (worker/index.js) for any path with no asset, with status 404, the security
+// headers and Cache-Control: no-store (wrangler.jsonc assets.not_found_handling = "none").
+// Not in the offline manifest (scripts/build-offline-manifest.mjs) and not in the sitemap.
+import BaseLayout from '../layouts/BaseLayout.astro';
+import { suggestToolUrl } from '../lib/feedback.ts';
+import { CATEGORY_LABELS, LIVE_TOOLS } from '../lib/registry.ts';
+
+const tools = [...LIVE_TOOLS].sort((a, b) => a.name.localeCompare(b.name));
+---
+<BaseLayout
+  title="Page not found · DataOpsKit"
+  description="This page does not exist. Every DataOpsKit tool is listed on the home page."
+  noindex
+>
+  <section class="hero" aria-labelledby="not-found-title">
+    <p class="eyebrow mono">404 · Page not found</p>
+    <h1 id="not-found-title">This page does not exist.</h1>
+    <p class="hero-lead">
+      The link may be mistyped, or the page may have moved. Every working tool is listed on the home page.
+    </p>
+    <div class="button-row not-found-actions">
+      <a class="btn btn-primary" href="/">Go to the home page</a>
+      <a class="btn" href="/#available-tools-heading">Browse all tools</a>
+      <a class="btn btn-subtle" href={suggestToolUrl} target="_blank" rel="noreferrer">Suggest a tool</a>
+    </div>
+  </section>
+
+  <section class="not-found-tools" aria-labelledby="not-found-tools-heading">
+    <h2 id="not-found-tools-heading" class="section-heading">All tools</h2>
+    <ul class="not-found-list">
+      {tools.map((t) => (
+        <li>
+          <a href={`/tools/${t.slug}/`} data-tool-id={t.id}>{t.name}</a>
+          <span class="not-found-cat">{CATEGORY_LABELS[t.category]}</span>
+        </li>
+      ))}
+    </ul>
+  </section>
+</BaseLayout>
