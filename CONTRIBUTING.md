@@ -82,6 +82,9 @@ cd apps/site && npx wrangler login && npx wrangler deploy
 - `npm run check` builds `apps/site/dist` (pages, `_headers`, the offline manifest and the DuckDB files) and tests it; `wrangler deploy` uploads that folder and the Worker. Don't deploy a `dist` from `npm run dev`.
 - The first deploy creates the Custom Domain's DNS record and certificate. The `dataopskit.com` zone must be on the same Cloudflare account, and the apex must not already have a CNAME record.
 - After deploying, check the live headers: `curl -sI https://dataopskit.com/tools/jwt-inspector/` and `curl -sI https://dataopskit.com/no-such-page/` (status 404) should both show the [security headers](apps/site/worker/security-headers.js), including `Strict-Transport-Security`.
+- Keep two zone settings in the Cloudflare dashboard as they are. Cloudflare's defaults can change either one:
+  - **Speed → Real user monitoring: disabled.** When it's on, Cloudflare injects its Web Analytics beacon (`static.cloudflareinsights.com`) into every HTML page a browser requests. The CSP blocks it, so each page logs a console error. The local preview doesn't run through Cloudflare, so the tests can't catch this. Check in a real browser: the page should load no script from another origin. `curl` alone isn't enough, because Cloudflare only injects into requests that look like a browser's.
+  - **SSL/TLS → Edge Certificates → Always Use HTTPS: on.** Plain HTTP requests then get a 301 redirect to HTTPS.
 - To deploy from GitHub Actions later, the owner creates a Cloudflare API token with the "Edit Cloudflare Workers" template, adds it as the `CLOUDFLARE_API_TOKEN` repository secret (plus `CLOUDFLARE_ACCOUNT_ID`), and adds a workflow that runs `npm run check` and then `wrangler deploy`. Contributors never need these.
 
 ### Edge analytics and search indexing
