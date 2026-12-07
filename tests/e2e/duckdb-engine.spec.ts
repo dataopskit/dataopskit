@@ -200,7 +200,9 @@ test.describe('DuckDB engine delivery (D-024, D-025, Q-009 design rule 7)', () =
       '/manifest.webmanifest',
       '/favicon.svg',
       '/favicon.ico',
+      '/icons/icon-192.png',
       '/sitemap-index.xml',
+      '/.well-known/security.txt',
       ...astro,
     ];
     for (const path of paths) {
@@ -214,6 +216,12 @@ test.describe('DuckDB engine delivery (D-024, D-025, Q-009 design rule 7)', () =
     for (const path of ['/sw.js', '/offline-manifest.json']) {
       expect((await request.get(path)).headers()['cache-control']).toBe('public, max-age=0, must-revalidate');
     }
+    for (const path of ['/favicon.svg', '/favicon.ico', '/manifest.webmanifest', '/icons/icon-192.png']) {
+      expect((await request.get(path)).headers()['cache-control'], path).toBe('public, max-age=86400');
+    }
+    // The parser-blocking boot script is content-hashed under /_astro/, so it is cached like the rest.
+    expect(astro.some((path) => /^\/_astro\/header-boot\.[\w-]+\.js$/.test(path))).toBe(true);
+    expect(html).not.toContain('src="/header-boot.js"');
 
     const redirect = await request.get('/tools/jwt-inspector', { maxRedirects: 0 });
     expect(redirect.status()).toBe(307);

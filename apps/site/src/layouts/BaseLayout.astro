@@ -8,6 +8,9 @@ import { suggestToolUrl } from '../lib/feedback.ts';
 import { CHANGELOG_PATH, RSS_PATH } from '../lib/release-notes.ts';
 // The hashed /_astro/ URL of the UI font, the same file global.css's @font-face loads.
 import interFontUrl from '../fonts/inter-latin-wght.woff2?url';
+// The hashed /_astro/ URL of the boot script, copied as is (not bundled). Under /_astro/ it is
+// cached for a year, so a page view no longer waits on a revalidation before the first paint.
+import headerBootUrl from '../scripts/header-boot.js?url';
 
 interface Props {
   title: string;
@@ -71,7 +74,7 @@ const quickOpenTools = LIVE_TOOLS.map((tool) => {
     {/* A data block: browsers never run it, so script-src and Trusted Types don't apply. */}
     {jsonLd && <script is:inline type="application/ld+json" set:html={serializeJsonLd(jsonLd)} />}
     <!-- Classic and parser-blocking on purpose: sets the theme and the offline hint before layout. -->
-    <script is:inline src="/header-boot.js"></script>
+    <script is:inline src={headerBootUrl}></script>
   </head>
   <body>
     <a class="skip-link" href="#main-content">Skip to content</a>

@@ -44,7 +44,7 @@ export const LOCAL_DATA_CLEAR_FAILED_EVENT = 'dataopskit:local-data-clear-failed
 export const LOCAL_DATA_CLEARING_EVENT = 'dataopskit:local-data-clearing';
 
 // The last release this browser verified as available offline: only the version and sizes, never
-// user input. On a refresh, public/header-boot.js uses it to show Ready from the first paint, and
+// user input. On a refresh, src/scripts/header-boot.js uses it to show Ready from the first paint, and
 // the control starts in Ready to match. The status check that follows still decides the real state.
 const OFFLINE_HINT_KEY = 'dataopskit:offline-release';
 
@@ -93,7 +93,7 @@ function saveReleaseHint(release: ReleaseHint | null): void {
 
 /** The saved hint, but only while a service worker controls this page: without one, the page did
  * not come from an offline copy and the control waits for the status check. Keep in step with
- * public/header-boot.js. */
+ * src/scripts/header-boot.js. */
 function readReleaseHint(): ReleaseHint | null {
   try {
     if (!navigator.serviceWorker.controller) return null;
