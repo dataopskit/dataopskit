@@ -271,4 +271,12 @@ describe('one source for the headers (Q-009 design rule 7)', () => {
     expect(cacheControlFor('/sw.js')).toBe('public, max-age=0, must-revalidate');
     expect(cacheControlFor('/tools/jwt-inspector/')).toBeUndefined();
   });
+
+  it('caches the unhashed icons and web app manifest for a day', () => {
+    for (const path of ['/favicon.svg', '/favicon.ico', '/manifest.webmanifest', '/icons/icon-192.png']) {
+      expect(cacheControlFor(path), path).toBe('public, max-age=86400');
+    }
+    expect(headersFileText()).toContain('/icons/*\n  ! Cache-Control\n  Cache-Control: public, max-age=86400');
+    expect(cacheControlFor('/favicon.svg.bak')).toBeUndefined();
+  });
 });

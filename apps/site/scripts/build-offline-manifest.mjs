@@ -14,10 +14,11 @@ const DIST_DIR = new URL('../dist', import.meta.url).pathname;
 const FILE_LIMIT_BYTES = 25 * 1024 * 1024;
 
 // Never precached: the service worker itself, sitemaps, the manifest, Cloudflare config files,
-// robots.txt and the link-preview image (for crawlers only), and the 404 page (the server sends it
-// for unknown paths; the service worker never serves it, so caching it only costs space).
+// robots.txt, security.txt and the link-preview image (for crawlers and researchers only), and the 404
+// page (the server sends it for unknown paths; the service worker never serves it, so caching it only
+// costs space).
 const EXCLUDED = new Set(['sw.js', 'offline-manifest.json', '_headers', '_redirects', 'robots.txt', '404.html']);
-const EXCLUDED_DIRS = ['og/'];
+const EXCLUDED_DIRS = ['og/', '.well-known/'];
 
 function walk(dir) {
   const out = [];

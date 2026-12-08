@@ -71,12 +71,19 @@ export const WORKER_FIRST_PATTERNS = ['/duckdb/*'];
 
 const IMMUTABLE = 'public, max-age=31536000, immutable';
 const REVALIDATE = 'public, max-age=0, must-revalidate';
+// Unhashed files every page links to (icons, web app manifest): one day, so a page view does not
+// revalidate each of them. A changed icon reaches browsers within a day.
+const ONE_DAY = 'public, max-age=86400';
 
 /** Cache rules for paths served straight from assets (also written to _headers). */
 export const ASSET_CACHE_RULES = [
   { pattern: '/_astro/*', value: IMMUTABLE },
   { pattern: '/sw.js', value: REVALIDATE },
   { pattern: '/offline-manifest.json', value: REVALIDATE },
+  { pattern: '/favicon.svg', value: ONE_DAY },
+  { pattern: '/favicon.ico', value: ONE_DAY },
+  { pattern: '/manifest.webmanifest', value: ONE_DAY },
+  { pattern: '/icons/*', value: ONE_DAY },
 ];
 
 export function matchesPattern(pattern, pathname) {
