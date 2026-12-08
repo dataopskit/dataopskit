@@ -16,6 +16,8 @@ export const orc03InputSchema = z.object({
 
 export const orc03OptionsSchema = z.object({
   timezone: z.string().max(128, 'Timezone identifier is too long.'),
+  sourceTimezone: z.string().max(128, 'Timezone identifier is too long.').optional(),
+  occurrence: z.enum(['earlier', 'later']).optional(),
 });
 
 export const orc03Tool: ToolDef<TimezoneInput, TimezoneOptions, TimezoneOutput> = {
@@ -23,7 +25,7 @@ export const orc03Tool: ToolDef<TimezoneInput, TimezoneOptions, TimezoneOutput> 
   slug: 'utc-timezone-converter',
   name: 'UTC & Timezone Converter',
   summary:
-    'Convert an explicit ISO 8601 instant (UTC or offset) into any IANA timezone, with date-specific DST offsets and Unix epoch seconds.',
+    'Convert an ISO 8601 instant, or a local wall time in a source timezone, into any IANA timezone, with date-specific DST offsets, DST gaps and repeated hours called out, and Unix epoch seconds.',
   keywords: ['timezone', 'time zone', 'dst', 'daylight saving', 'iso 8601', 'utc offset', 'tz database'],
   category: 'orchestration',
   roles: ['D', 'A', 'P', 'S'],
@@ -37,8 +39,8 @@ export const orc03Tool: ToolDef<TimezoneInput, TimezoneOptions, TimezoneOutput> 
   limits: {
     maxInputBytes: ORC03_MAX_INPUT_BYTES,
     notes: [
-      'Requires ISO 8601 with seconds and Z or an explicit ±HH:mm offset (years 1000–9999; maximum offset ±14:00).',
-      'Bare local wall-clock times without an offset are rejected intentionally to prevent DST ambiguity.',
+      'Takes ISO 8601 with seconds and Z or an explicit ±HH:mm offset (years 1000–9999; maximum offset ±14:00), or a wall time without an offset plus the source timezone it was recorded in.',
+      'A wall time inside a DST spring-forward gap is refused; one in a fall-back hour happens twice, so both instants are listed and you pick which one to use.',
       'Leap seconds (:60) are not supported.',
       'Timezone offsets and DST rules come from your browser or runtime IANA timezone database.',
     ],

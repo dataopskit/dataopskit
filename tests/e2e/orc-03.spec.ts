@@ -72,10 +72,24 @@ test.describe('ORC-03 UTC & Timezone Converter — privacy, DST, and offline che
     await expect(page.locator('[data-field="localIso"]')).toHaveText('2026-01-15T11:00:00.789+11:00');
     await expect(page.locator('[data-field="offset"]')).toHaveText('+11:00');
 
-    // 3. Ambiguous bare wall-clock time rejected
+    // 3. A wall time needs a source timezone; at a fall-back it lists both instants (#4)
     await instantInput.fill('2026-11-01T01:30:00');
     await convertBtn.click();
-    await expect(page.getByRole('alert')).toContainText('INVALID_ISO_FORMAT');
+    await expect(page.getByRole('alert')).toContainText('WALL_TIME_NEEDS_ZONE');
+    const sourceInput = page.getByLabel(/Source IANA timezone/i);
+    await sourceInput.fill('America/New_York');
+    await zoneInput.fill('UTC');
+    await convertBtn.click();
+    await expect(page.locator('[data-field="utc"]')).toHaveText('2026-11-01T05:30:00.000Z');
+    await expect(page.getByText('AMBIGUOUS_WALL_TIME')).toBeVisible();
+    await page.getByLabel(/If the time happens twice/i).selectOption('later');
+    await convertBtn.click();
+    await expect(page.locator('[data-field="utc"]')).toHaveText('2026-11-01T06:30:00.000Z');
+    // A time skipped by spring-forward is refused, not shifted.
+    await instantInput.fill('2026-03-08 02:30');
+    await convertBtn.click();
+    await expect(page.getByRole('alert')).toContainText('WALL_TIME_IN_GAP');
+    await sourceInput.fill('');
 
     // 4. Invalid timezone sentinel rejected
     await instantInput.fill('2026-12-02T18:30:00Z');

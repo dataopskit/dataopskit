@@ -6,7 +6,7 @@ import {
   executeTool,
   type ToolResult,
 } from '@dataopskit/core';
-import type { TimezoneOutput } from './logic.ts';
+import type { Occurrence, TimezoneOptions, TimezoneOutput } from './logic.ts';
 import { orc03Tool } from './tool.ts';
 
 const COMMON_ZONES = [
@@ -25,24 +25,33 @@ export function Orc03ToolUi() {
   const instantId = useId();
   const zoneId = useId();
   const zoneListId = useId();
+  const sourceZoneId = useId();
+  const occurrenceId = useId();
   const shareInputId = useId();
 
   const [instant, setInstant] = useState<string>(orc03Tool.sample.input.instant);
   const [timezone, setTimezone] = useState<string>(orc03Tool.sample.options.timezone);
+  const [sourceTimezone, setSourceTimezone] = useState<string>('');
+  const [occurrence, setOccurrence] = useState<Occurrence>('earlier');
   const [includeInputInLink, setIncludeInputInLink] = useState<boolean>(false);
   const [result, setResult] = useState<ToolResult<TimezoneOutput> | null>(null);
   const [copyMessage, setCopyMessage] = useState<string>('');
   /** What opening a #state= link did: filled the form (info), or could not be read (error). */
   const [linkNotice, setLinkNotice] = useState<{ kind: 'info' | 'error'; text: string } | null>(null);
 
-  async function runConversion(nextInstant: string, nextZone: string) {
+  /** Options for a run or a link; the source fields are left out when unused, so old links stay short. */
+  function optionsFor(nextZone: string, nextSource: string, nextOccurrence: Occurrence): TimezoneOptions {
+    return {
+      timezone: nextZone,
+      ...(nextSource.trim() ? { sourceTimezone: nextSource } : {}),
+      ...(nextOccurrence === 'later' ? { occurrence: nextOccurrence } : {}),
+    };
+  }
+
+  async function runConversion(nextInstant: string, nextZone: string, nextSource = '', nextOccurrence: Occurrence = 'earlier') {
     setCopyMessage('');
     setLinkNotice(null);
-    const res = await executeTool(
-      orc03Tool,
-      { instant: nextInstant },
-      { timezone: nextZone },
-    );
+    const res = await executeTool(orc03Tool, { instant: nextInstant }, optionsFor(nextZone, nextSource, nextOccurrence));
     setResult(res);
   }
 
@@ -54,7 +63,11 @@ export function Orc03ToolUi() {
       return true;
     }
     if (decoded.input || decoded.options) {
-      if (decoded.options) setTimezone(decoded.options.timezone);
+      if (decoded.options) {
+        setTimezone(decoded.options.timezone);
+        setSourceTimezone(decoded.options.sourceTimezone ?? '');
+        setOccurrence(decoded.options.occurrence ?? 'earlier');
+      }
       if (decoded.input) setInstant(decoded.input.instant);
       setLinkNotice({ kind: 'info', text: 'Loaded from a shared link. Select Convert locally to run it.' });
       return true;
@@ -80,7 +93,7 @@ export function Orc03ToolUi() {
 
   function handleSubmit(e: FormEvent) {
     e.preventDefault();
-    void runConversion(instant, timezone);
+    void runConversion(instant, timezone, sourceTimezone, occurrence);
   }
 
   function handleTrySample() {
@@ -88,6 +101,8 @@ export function Orc03ToolUi() {
     const sampleZone = orc03Tool.sample.options.timezone;
     setInstant(sampleInstant);
     setTimezone(sampleZone);
+    setSourceTimezone('');
+    setOccurrence('earlier');
     void runConversion(sampleInstant, sampleZone);
   }
 
@@ -112,7 +127,7 @@ export function Orc03ToolUi() {
     const encoded = encodeToolHash(
       orc03Tool,
       {
-        options: { timezone },
+        options: optionsFor(timezone, sourceTimezone, occurrence),
         input: includeInputInLink ? { instant } : undefined,
       },
       { includeInput: includeInputInLink },
@@ -127,7 +142,7 @@ export function Orc03ToolUi() {
       setCopyMessage(
         encoded.includesInput
           ? 'Copied link (includes your timestamp in #hash — never sent to a server).'
-          : 'Copied link (timezone option only — your timestamp is excluded).',
+          : 'Copied link (timezone options only — your timestamp is excluded).',
       );
     } catch {
       setCopyMessage('Clipboard unavailable. Share URL: ' + shareUrl);
@@ -139,7 +154,7 @@ export function Orc03ToolUi() {
       <form className="tool-panel" onSubmit={handleSubmit} noValidate>
         <div className="field-group">
           <label className="field-label" htmlFor={instantId}>
-            ISO 8601 instant (with explicit offset)
+            Date and time: an ISO 8601 instant, or a wall time
           </label>
           <input
             id={instantId}
@@ -153,9 +168,47 @@ export function Orc03ToolUi() {
             autoComplete="off"
           />
           <p className="field-hint">
-            Include seconds and Z or ±HH:mm (for example 2026-12-02T10:30:00-08:00). Bare wall-clock
-            times are rejected to avoid DST ambiguity.
+            An instant has seconds and Z or ±HH:mm (2026-12-02T10:30:00-08:00). A wall time has no
+            offset (2026-11-01 01:30) and needs the source timezone below.
           </p>
+        </div>
+
+        <div className="field-group">
+          <label className="field-label" htmlFor={sourceZoneId}>
+            Source IANA timezone (for a wall time)
+          </label>
+          <input
+            id={sourceZoneId}
+            name="sourceTimezone"
+            type="text"
+            list={zoneListId}
+            className="text-input mono"
+            value={sourceTimezone}
+            onChange={(e) => setSourceTimezone(e.target.value)}
+            placeholder="America/New_York"
+            spellCheck={false}
+            autoComplete="off"
+          />
+          <p className="field-hint">
+            Where the wall time was recorded. Ignored for an instant with an offset. A time skipped by a
+            DST change is refused; a time that happens twice lists both instants.
+          </p>
+        </div>
+
+        <div className="field-group">
+          <label className="field-label" htmlFor={occurrenceId}>
+            If the time happens twice
+          </label>
+          <select
+            id={occurrenceId}
+            name="occurrence"
+            className="text-input"
+            value={occurrence}
+            onChange={(e) => setOccurrence(e.target.value === 'later' ? 'later' : 'earlier')}
+          >
+            <option value="earlier">Use the earlier instant (before the clocks go back)</option>
+            <option value="later">Use the later instant (after the clocks go back)</option>
+          </select>
         </div>
 
         <div className="field-group">
@@ -218,7 +271,7 @@ export function Orc03ToolUi() {
             </p>
           ) : (
             <p className="field-hint">
-              Shared links store only the destination timezone in the URL #hash and exclude your
+              Shared links store only the timezone options in the URL #hash and exclude your
               timestamp by default.
             </p>
           )}
@@ -248,7 +301,7 @@ export function Orc03ToolUi() {
 
         {!result && linkNotice?.kind !== 'error' && (
           <p className="muted-copy" role="status" aria-live="polite">
-            {linkNotice?.text ?? 'Enter an explicit ISO 8601 instant or click Try a sample.'}
+            {linkNotice?.text ?? 'Enter an ISO 8601 instant, or a wall time with its source timezone, or click Try a sample.'}
           </p>
         )}
 
@@ -275,6 +328,16 @@ export function Orc03ToolUi() {
             )}
 
             <dl className="kv-grid">
+              {result.output.source && (
+                <div className="kv-item kv-wide">
+                  <dt>Read as</dt>
+                  <dd className="mono" data-field="source">
+                    {result.output.source.wallTime} in {result.output.source.timezone} ({result.output.source.offset})
+                    {result.output.source.occurrences.length > 1 &&
+                      `, the ${result.output.source.chosen} of ${result.output.source.occurrences.join(' and ')}`}
+                  </dd>
+                </div>
+              )}
               <div className="kv-item kv-wide">
                 <dt>Destination local time (ISO)</dt>
                 <dd className="mono" data-field="localIso">
