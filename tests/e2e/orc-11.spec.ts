@@ -146,6 +146,22 @@ test.describe('ORC-11 dbt artifact analyzer', () => {
     await expectCleanNetwork(request, baseURL, w, [PRIVATE_PROJECT, PRIVATE_HOST]);
   });
 
+  test('the data dictionary downloads as CSV, and its status goes when another manifest is read (#14)', async ({ page }) => {
+    await page.goto(PAGE);
+    await manifestInput(page).setInputFiles(json('manifest.json', JSON.parse(MANIFEST.toString())));
+    const bar = page.getByRole('group', { name: 'Data dictionary' });
+    const status = bar.locator('xpath=following-sibling::p[@role="status"][1]');
+    const csv = await downloadFrom(page, 'the data dictionary as CSV');
+    expect(csv.fileName).toBe('lakeside_analytics-data-dictionary.csv');
+    expect(csv.text.split(/\r?\n/)[0]).toBe('model,column,type,description,tests,tags');
+    await expect(status).toContainText('Saved lakeside_analytics-data-dictionary.csv');
+
+    // Another project read into the same tab: the old status must not describe the new dictionary.
+    await manifestInput(page).setInputFiles(json('manifest.json', privateArtifacts().manifest));
+    await expect(page.getByRole('region', { name: 'dbt analysis' })).toContainText(PRIVATE_PROJECT);
+    await expect(status).toHaveText('');
+  });
+
   test('the home drop zone offers ORC-11 for a manifest and opens it in place', async ({ page, context, request, baseURL }) => {
     const w = await watch(page, context);
     await page.goto('/', { waitUntil: 'networkidle' });

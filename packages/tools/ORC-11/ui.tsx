@@ -288,7 +288,9 @@ function saveText(text: string, mime: string, name: string) {
 
 /** The data dictionary (#14): every model column with its declared type, description, tests and tags. */
 function DictionaryBar({ cov }: { cov: Coverage }) {
-  const [message, setMessage] = useState('');
+  // The status belongs to the coverage it was saved from, so it goes when another manifest is read.
+  const [saved, setSaved] = useState<{ cov: Coverage; text: string } | null>(null);
+  const message = saved?.cov === cov ? saved.text : '';
   const rows = useMemo(() => dictionaryRows(cov), [cov]);
   const base = `${(cov.project || 'dbt').replace(/[^A-Za-z0-9_-]+/g, '_').slice(0, 100)}-data-dictionary`;
   const count = `${n(rows.length)} ${rows.length === 1 ? 'row' : 'rows'}`;
@@ -296,15 +298,15 @@ function DictionaryBar({ cov }: { cov: Coverage }) {
   function save(kind: 'csv' | 'md') {
     const name = `${base}.${kind}`;
     saveText(kind === 'csv' ? dictionaryCsv(rows) : dictionaryMarkdown(rows), kind === 'csv' ? 'text/csv' : 'text/markdown', name);
-    setMessage(`Saved ${name}: ${count}. Built in this tab; nothing was uploaded.`);
+    setSaved({ cov, text: `Saved ${name}: ${count}. Built in this tab; nothing was uploaded.` });
   }
 
   async function copy() {
     try {
       await navigator.clipboard.writeText(dictionaryMarkdown(rows));
-      setMessage(`Copied the data dictionary as Markdown: ${count}.`);
+      setSaved({ cov, text: `Copied the data dictionary as Markdown: ${count}.` });
     } catch {
-      setMessage('Clipboard unavailable.');
+      setSaved({ cov, text: 'Clipboard unavailable.' });
     }
   }
 
