@@ -35,13 +35,42 @@ import {
   type PrepareOutcome,
 } from '@dataopskit/tool-dat-03/logic';
 import { cappedSelect, exportChecked, EXPORT_ROW_CAP, type ExportEngine, type ExportFormat, type ExportOutcome } from '@dataopskit/tool-dat-03/export';
-import { decimalParams, displayType, quoteIdent, sqlString, type TypeNode } from '@dataopskit/tool-dat-03/types';
+import { quoteIdent, sqlString } from '@dataopskit/tool-dat-03/types';
 import { scanInProcess, type Scanner } from '@dataopskit/tool-dat-03/scan';
+import {
+  compareSchemas,
+  findDuplicateKeys,
+  joinCondition,
+  keyExpr,
+  keyText,
+  nullKeyRows,
+  rightName,
+  type ColumnPair,
+  type Comparison,
+  type DuplicateKeys,
+  type NullMode,
+  type SchemaDiff,
+  type Side,
+} from './keys.ts';
+
+// The key and NULL logic lives in keys.ts (#11), shared with DAT-18; re-exported so imports of this
+// module keep working.
+export {
+  compareSchemas,
+  DUPLICATE_EXAMPLES,
+  findDuplicateKeys,
+  SIDES,
+  suggestKeys,
+  type ColumnPair,
+  type Comparison,
+  type DuplicateKeys,
+  type NullMode,
+  type SchemaColumn,
+  type SchemaDiff,
+  type Side,
+} from './keys.ts';
 
 const MiB = 1024 * 1024;
-
-export type Side = 'left' | 'right';
-export const SIDES: readonly Side[] = ['left', 'right'];
 
 /**
  * The most data the two files may hold together: CSV and JSON by file size, Parquet by its data
@@ -52,8 +81,6 @@ export const DIFF_COMBINED_LIMIT = 256 * MiB;
 
 /** Rows shown in each preview (changed, removed, added). Downloads hold every differing row. */
 export const DIFF_PREVIEW_ROWS = 50;
-/** Duplicate keys listed per side when the diff is refused. */
-export const DUPLICATE_EXAMPLES = 5;
 /** The most key columns one diff may use. */
 export const MAX_KEYS = 8;
 /** Generous: the largest pair allowed compares in well under this. */
@@ -61,8 +88,6 @@ const DIFF_TIMEOUT_MS = 5 * 60_000;
 
 /** The Limits box line for the combined limit (spec.md quotes it verbatim). */
 export const DIFF_SIZE_LIMITS = `Each file follows Data Studio's limits (Parquet up to ${formatLimit(FILE_LIMITS.Parquet)}, CSV and JSON up to ${formatLimit(FILE_LIMITS.CSV)}), and the two together may hold up to ${formatLimit(DIFF_COMBINED_LIMIT)} of data: CSV and JSON by file size, Parquet by its data uncompressed. Both files and the comparison share the engine's 1 GB of memory, so a larger pair is refused before it is compared.`;
-
-export type NullMode = 'equal' | 'distinct';
 
 export interface DiffOptions {
   /** Key columns, present on both sides. */
@@ -83,121 +108,6 @@ const info = (code: string, message: string): DataDiagnostic => ({ level: 'info'
 const count = (n: number) => n.toLocaleString('en-US');
 const plural = (n: number, word: string, many = `${word}s`) => `${count(n)} ${n === 1 ? word : many}`;
 const toNumber = (v: unknown): number => (typeof v === 'number' ? v : Number(v ?? 0));
-
-// ---------------------------------------------------------------------------
-// Types and how a pair of columns is compared
-
-const INTEGER_TYPES = new Set(['TINYINT', 'SMALLINT', 'INTEGER', 'BIGINT', 'HUGEINT', 'UTINYINT', 'USMALLINT', 'UINTEGER', 'UBIGINT', 'UHUGEINT']);
-const FLOAT_TYPES = new Set(['FLOAT', 'REAL', 'DOUBLE', 'DOUBLE PRECISION']);
-
-type NumericClass = 'integer' | 'decimal' | 'float' | null;
-
-function numericClass(type: TypeNode): NumericClass {
-  if (type.kind !== 'scalar') return null;
-  if (INTEGER_TYPES.has(type.name)) return 'integer';
-  if (decimalParams(type)) return 'decimal';
-  if (FLOAT_TYPES.has(type.name)) return 'float';
-  return null;
-}
-
-const scaleOf = (type: TypeNode) => decimalParams(type)?.scale ?? 0;
-
-/**
- * How a common column's values are compared:
- * - same: one type on both sides; compared as they are.
- * - exact: integer or DECIMAL on both sides, different types; compared as DECIMAL(38, s), exactly.
- * - double: a FLOAT or DOUBLE against another number; compared as DOUBLE (approximate).
- * - text: other different types; compared as their text (CAST AS VARCHAR).
- */
-export type Comparison = 'same' | 'exact' | 'double' | 'text';
-
-export interface ColumnPair {
-  name: string;
-  left: string;
-  right: string;
-  comparison: Comparison;
-  /** Numeric on both sides: the tolerance applies. */
-  numeric: boolean;
-  /** For 'same' and 'exact' numeric columns: the scale both sides are cast to. */
-  scale: number;
-  /** The right file's name, when it differs from `name` in case only. */
-  rightName?: string;
-}
-
-function pairOf(name: string, left: TypeNode, right: TypeNode): ColumnPair {
-  const l = displayType(left);
-  const r = displayType(right);
-  const lc = numericClass(left);
-  const rc = numericClass(right);
-  const numeric = lc !== null && rc !== null;
-  const scale = Math.max(scaleOf(left), scaleOf(right));
-  let comparison: Comparison;
-  if (l === r) comparison = 'same';
-  else if (numeric && lc !== 'float' && rc !== 'float') comparison = 'exact';
-  else if (numeric) comparison = 'double';
-  else comparison = 'text';
-  return { name, left: l, right: r, comparison, numeric, scale };
-}
-
-export interface SchemaColumn {
-  name: string;
-  type: string;
-}
-
-export interface SchemaDiff {
-  /** Columns on both sides, in the left file's order. */
-  common: ColumnPair[];
-  /** Only in the left file: removed. */
-  removed: SchemaColumn[];
-  /** Only in the right file: added. */
-  added: SchemaColumn[];
-  /** Common columns whose type differs. */
-  typeChanged: ColumnPair[];
-}
-
-/**
- * Matches columns by name, exactly. Two names that differ only in case are one column to DuckDB,
- * so they are matched too (the left name is shown).
- */
-export function compareSchemas(left: Pick<ImportedTable, 'columns'>, right: Pick<ImportedTable, 'columns'>): SchemaDiff {
-  const rightByName = new Map<string, { name: string; type: TypeNode }>();
-  for (const c of right.columns) {
-    if (!rightByName.has(c.name)) rightByName.set(c.name, c);
-  }
-  const rightByLower = new Map<string, { name: string; type: TypeNode }>();
-  for (const c of right.columns) {
-    const key = c.name.toLowerCase();
-    if (!rightByLower.has(key)) rightByLower.set(key, c);
-  }
-  const used = new Set<string>();
-  const common: ColumnPair[] = [];
-  const removed: SchemaColumn[] = [];
-  for (const c of left.columns) {
-    const match = rightByName.get(c.name) ?? rightByLower.get(c.name.toLowerCase());
-    if (match && !used.has(match.name)) {
-      used.add(match.name);
-      const pair = pairOf(c.name, c.type, match.type);
-      common.push(match.name === c.name ? pair : { ...pair, rightName: match.name });
-    } else removed.push({ name: c.name, type: displayType(c.type) });
-  }
-  const added = right.columns.filter((c) => !used.has(c.name)).map((c) => ({ name: c.name, type: displayType(c.type) }));
-  return { common, removed, added, typeChanged: common.filter((c) => c.comparison !== 'same') };
-}
-
-/** The right file's name for a common column (it may differ in case only). */
-function rightName(pair: ColumnPair): string {
-  return pair.rightName ?? pair.name;
-}
-
-/**
- * Suggested keys: the first common column named like an identifier (id, *_id, *_key, key),
- * else the first common column. The person can always choose others.
- */
-export function suggestKeys(schema: SchemaDiff): string[] {
-  const named = schema.common.find((c) => /(^|_)(id|key)$/i.test(c.name) || /^(id|key)$/i.test(c.name));
-  const first = named ?? schema.common[0];
-  return first ? [first.name] : [];
-}
 
 // ---------------------------------------------------------------------------
 // Options
@@ -245,22 +155,6 @@ export function checkOptions(schema: SchemaDiff, options: DiffOptions): DataDiag
 /** A table's ordinal column, which numbers its records in file order. */
 const ordOf = (alias: string, table: Pick<ImportedTable, 'ordinal'>) => `${alias}.${quoteIdent(table.ordinal)}`;
 
-/** Key expressions for one side. Different key types are matched as HUGEINT (both integer) or as text. */
-function keyExpr(pair: ColumnPair, alias: 'l' | 'r'): string {
-  const col = `${alias}.${quoteIdent(alias === 'l' ? pair.name : rightName(pair))}`;
-  if (pair.comparison === 'same') return col;
-  const bothIntegers = pair.numeric && pair.comparison === 'exact' && pair.scale === 0 && !/DECIMAL/.test(pair.left + pair.right);
-  return bothIntegers ? `TRY_CAST(${col} AS HUGEINT)` : `CAST(${col} AS VARCHAR)`;
-}
-
-/**
- * The join condition: one equality per key, each between one side's expression and the other's,
- * so DuckDB runs a hash join. NULL = NULL matches with IS NOT DISTINCT FROM; NULL distinct uses =.
- */
-function joinCondition(keys: readonly ColumnPair[], nulls: NullMode): string {
-  const op = nulls === 'equal' ? 'IS NOT DISTINCT FROM' : '=';
-  return keys.map((k) => `${keyExpr(k, 'l')} ${op} ${keyExpr(k, 'r')}`).join(' AND ');
-}
 
 interface Tolerance {
   abs: { value: string; scale: number } | null;
@@ -362,61 +256,6 @@ function statusExpr(plan: DiffPlan, changed: readonly string[]): string {
 
 // ---------------------------------------------------------------------------
 // Duplicate keys
-
-export interface DuplicateKeys {
-  side: Side;
-  /** Distinct key values that occur more than once. */
-  groups: number;
-  /** Records holding one of them. */
-  rows: number;
-  /** Up to DUPLICATE_EXAMPLES of them, as text, with how often each occurs. */
-  examples: Array<{ key: Array<string | null>; count: number }>;
-}
-
-/**
- * Key values that occur more than once on one side. Under NULL distinct, a key holding a NULL
- * never matches, so it can't multiply rows and isn't counted.
- */
-export async function findDuplicateKeys(engine: QueryEngine, plan: DiffPlan, side: Side, signal?: AbortSignal): Promise<DuplicateKeys> {
-  const table = side === 'left' ? plan.left : plan.right;
-  const cols = plan.keys.map((k) => quoteIdent(side === 'left' ? k.name : rightName(k)));
-  const where = plan.nulls === 'distinct' ? `WHERE ${cols.map((c) => `${c} IS NOT NULL`).join(' AND ')}` : '';
-  const ord = quoteIdent(table.ordinal);
-  const grouped = `SELECT ${cols.map((c, i) => `CAST(${c} AS VARCHAR) AS k${i}`).join(', ')}, count(*) AS n, min(${ord}) AS f FROM ${rowsSql(table)} ${where} GROUP BY ${cols.join(', ')} HAVING count(*) > 1`;
-  const totals = await engine.query(`SELECT count(*) AS groups, coalesce(sum(n), 0) AS rows FROM (${grouped})`, { maxRows: 1, timeoutMs: DIFF_TIMEOUT_MS, signal });
-  const groups = toNumber(totals.rows[0]?.groups);
-  if (groups === 0) return { side, groups: 0, rows: 0, examples: [] };
-  const sample = await engine.query(`SELECT * FROM (${grouped}) ORDER BY f LIMIT ${DUPLICATE_EXAMPLES}`, {
-    maxRows: DUPLICATE_EXAMPLES,
-    timeoutMs: DIFF_TIMEOUT_MS,
-    signal,
-  });
-  return {
-    side,
-    groups,
-    rows: toNumber(totals.rows[0]?.rows),
-    examples: sample.rows.map((row) => ({
-      key: cols.map((_, i) => (row[`k${i}`] == null ? null : String(row[`k${i}`]))),
-      count: toNumber(row.n),
-    })),
-  };
-}
-
-/** Rows whose key holds a NULL, per side: they never match under NULL distinct. */
-async function nullKeyRows(engine: QueryEngine, plan: DiffPlan, side: Side, signal?: AbortSignal): Promise<number> {
-  const table = side === 'left' ? plan.left : plan.right;
-  const cols = plan.keys.map((k) => quoteIdent(side === 'left' ? k.name : rightName(k)));
-  const r = await engine.query(`SELECT count(*) AS n FROM ${rowsSql(table)} WHERE ${cols.map((c) => `${c} IS NULL`).join(' OR ')}`, {
-    maxRows: 1,
-    timeoutMs: DIFF_TIMEOUT_MS,
-    signal,
-  });
-  return toNumber(r.rows[0]?.n);
-}
-
-function keyText(key: ReadonlyArray<string | null>): string {
-  return key.map((v) => (v === null ? 'NULL' : JSON.stringify(v))).join(', ');
-}
 
 export function duplicateDiagnostic(found: readonly DuplicateKeys[], keys: readonly string[]): DataDiagnostic {
   const parts = found
