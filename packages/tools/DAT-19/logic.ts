@@ -715,9 +715,9 @@ export function doctorFile(input: Dat19Input, options: Dat19Options): ToolResult
         action,
       });
     }
-    const repaired = fields.map((f, c) => fix(f, dataRecords, c));
+    // Dropped records are not checked for mojibake, as truncated fields are not: the count covers what the cleaned file holds.
     if (action === 'dropped') continue;
-    emit(repaired, quotedEmpty);
+    emit(fields.map((f, c) => fix(f, dataRecords, c)), quotedEmpty);
     written += 1;
   }
 

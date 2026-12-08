@@ -356,6 +356,18 @@ describe('mojibake', () => {
     expect(fixed.repairs).toContain('Repaired mojibake in 4 values.');
   });
 
+  it('counts only values the cleaned file keeps', () => {
+    const text = 'id,name\n1,CafÃ©\n2,ZoÃ«,extra\n3\n';
+    const bytes = new TextEncoder().encode(text);
+    // Undecided ragged records are still checked.
+    expect(ok('x.csv', {}, bytes).output.mojibake.values).toBe(2);
+    const dropped = ok('x.csv', { fixMojibake: true, shortRecords: 'drop', longRecords: 'drop' }, bytes).output;
+    expect(dropped.mojibake.values).toBe(1);
+    expect(dropped.mojibake.listed.map((m) => m.after)).toEqual(['Café']);
+    expect(dropped.repairs).toContain('Repaired mojibake in 1 value.');
+    expect(cleanedText(dropped)).toBe('id,name\n1,Café\n');
+  });
+
   it('only reverses sequences that form valid UTF-8', () => {
     expect(repairMojibake('CafÃ©')).toBe('Café');
     expect(repairMojibake('â‚¬5')).toBe('€5');

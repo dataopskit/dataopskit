@@ -351,8 +351,14 @@ export function Dat19ToolUi() {
   const [dragging, setDragging] = useState(false);
   const worker = useRef<Worker | null>(null);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  // Bumped by every stop(): a file read that finishes after Clear, the sample, Cancel or another file is discarded.
+  const generation = useRef(0);
+  // The options a slow file read runs with are the ones on screen when it finishes, not when it started.
+  const latestOptions = useRef(options);
+  latestOptions.current = options;
 
   function stop() {
+    generation.current += 1;
     if (timer.current) clearTimeout(timer.current);
     timer.current = null;
     worker.current?.terminate();
@@ -395,16 +401,23 @@ export function Dat19ToolUi() {
       });
       return;
     }
+    const reading = generation.current;
+    setResult(null);
+    setStatus('');
+    setBusy(true);
     let bytes: Uint8Array;
     try {
       bytes = new Uint8Array(await picked.arrayBuffer());
     } catch {
+      if (reading !== generation.current) return;
+      stop();
       setResult({ ok: false, diagnostics: [{ level: 'error', code: 'FILE_ERROR', message: `${picked.name} could not be read.` }] });
       return;
     }
+    if (reading !== generation.current) return;
     const input = { name: picked.name, bytes };
     setFile(input);
-    run(input, options);
+    run(input, latestOptions.current);
   }
 
   function change(next: Partial<Dat19Options>) {
@@ -442,6 +455,7 @@ export function Dat19ToolUi() {
     return () => {
       window.removeEventListener('dragover', prevent);
       window.removeEventListener('drop', prevent);
+      generation.current += 1;
       if (timer.current) clearTimeout(timer.current);
       worker.current?.terminate();
     };
