@@ -4,7 +4,20 @@ import { NodeDuckDBEngine } from '@dataopskit/engines/node';
 import { importFile } from '@dataopskit/tool-dat-03/logic';
 import { diagnosticShape, fixtureBytes, fixtureNames, oracle } from '../DAT-03/test-support.ts';
 import { dat01Tool } from './tool.ts';
-import { formatDouble, formatRational, formatSqrtRational, isqrt, parseDecimal, PROFILE_COLUMNS, profileRows, profileTable } from './logic.ts';
+import {
+  DICTIONARY_COLUMNS,
+  dictionaryCsv,
+  dictionaryMarkdown,
+  dictionaryRows,
+  formatDouble,
+  formatRational,
+  formatSqrtRational,
+  isqrt,
+  parseDecimal,
+  PROFILE_COLUMNS,
+  profileRows,
+  profileTable,
+} from './logic.ts';
 
 const EXPECTED = new URL('./expected/', import.meta.url);
 const enc = new TextEncoder();
@@ -226,5 +239,65 @@ describe('profile downloads (issue #58)', () => {
       ['b', 'BIGINT', 1, 0, null, null, 'a', 'b', null, null, null],
     ]);
     expect(PROFILE_COLUMNS).toHaveLength(11);
+  });
+});
+
+describe('data dictionary export (#13)', () => {
+  const base = { missing: 0, empty: 0, distinct: 0, top: [] as [unknown, number][], min: null, max: null, mean: null, median: null, stddev: null };
+
+  it('lays out one row per column with the NULL share, samples and an empty description', () => {
+    const output = {
+      rows: 3,
+      columns: {
+        id: { ...base, distinct: 3, top: [[1, 1], [2, 1], [3, 1]] as [unknown, number][] },
+        note: { ...base, missing: 1, distinct: 2, top: [['x', 1], ['', 1]] as [unknown, number][] },
+        big: { ...base, missing: 2, distinct: null, top: null },
+      },
+    };
+    const schema = [
+      { name: 'id', type: 'BIGINT' },
+      { name: 'note', type: 'VARCHAR' },
+      { name: 'big', type: 'VARCHAR' },
+      { name: 'gone', type: 'X' },
+    ];
+    expect(dictionaryRows(output, schema)).toEqual([
+      ['id', 'BIGINT', '0', 3, [1, 2, 3], ''],
+      ['note', 'VARCHAR', '33.33', 2, ['x', ''], ''],
+      ['big', 'VARCHAR', '66.67', null, null, ''],
+    ]);
+    expect(DICTIONARY_COLUMNS).toEqual(['column', 'type', 'null_percent', 'distinct', 'sample_values', 'description']);
+  });
+
+  it('gives no NULL share for a table with no records', () => {
+    expect(dictionaryRows({ rows: 0, columns: { a: base } }, [{ name: 'a', type: 'VARCHAR' }])).toEqual([['a', 'VARCHAR', null, 0, [], '']]);
+  });
+
+  it('writes the description as empty text in CSV and keeps NULL distinct from it', () => {
+    const csv = dictionaryCsv([['a', 'VARCHAR', null, null, null, '']]);
+    expect(csv).toBe('column,type,null_percent,distinct,sample_values,description\na,VARCHAR,,,,""\n');
+  });
+
+  it('escapes pipes, backticks and line breaks in Markdown and keeps every column', () => {
+    const rows = Array.from({ length: 25 }, (_, i) => [`c${i}`, 'BIGINT', '0', 1, [i], '']);
+    rows.push(['a|b `c`\nd', 'VARCHAR', '100', 0, [], '']);
+    const md = dictionaryMarkdown(rows).trimEnd().split('\n');
+    expect(md).toHaveLength(28);
+    expect(md[0]).toBe('| column | type | null\\_percent | distinct | sample\\_values | description |');
+    expect(md[27]).toBe('| a\\|b \\`c\\`<br>d | VARCHAR | 100 | 0 | [] |  |');
+  });
+
+  it('builds a dictionary from a profiled file, with an all-NULL column at 100%', async () => {
+    const result = await csv('id,empty_col,name\n1,,a\n2,,b\n2,,\n');
+    if (!result.ok) throw new Error('profile failed');
+    const rows = dictionaryRows(result.output, [
+      { name: 'id', type: 'BIGINT' },
+      { name: 'empty_col', type: 'VARCHAR' },
+      { name: 'name', type: 'VARCHAR' },
+    ]);
+    expect(rows).toEqual([
+      ['id', 'BIGINT', '0', 2, ['2', '1'], ''], // BIGINT values stay exact base-10 text
+      ['empty_col', 'VARCHAR', '100', 0, [], ''],
+      ['name', 'VARCHAR', '33.33', 2, ['a', 'b'], ''],
+    ]);
   });
 });

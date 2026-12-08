@@ -5,6 +5,7 @@
 3. Look at **Column shapes**: a card per column. Its strip shows present, NULL and empty-text rows. Below it, a number or date column has a histogram of its values, and a text column has its top values as bars. Hover a bar, or focus a chart and use the arrow keys, to read exact counts.
 4. Read one row per column: missing (NULL), empty text, distinct values, the top three values with their counts, min and max, and for numbers the mean, median and sample standard deviation.
 5. To keep the profile, click **CSV**, **JSON** or **NDJSON**, or **Copy as Markdown** for a ticket. Each file has one row per column. Top values are a list of `{value, count}`; in CSV they're written as JSON text.
+   For documentation, use **Data dictionary**: **CSV** or **Markdown** saves one row per column with its type, the share of NULL records, the distinct count, sample values and an empty `description` column to fill in. **Copy dictionary as Markdown** copies every column, not just the first 20.
 6. Switch to **Preview**, **DDL** or **SQL** to keep working on the same file.
 
 ## Examples
