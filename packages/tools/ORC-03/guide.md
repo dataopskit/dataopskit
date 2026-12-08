@@ -10,16 +10,14 @@
 ### 1. Crossing a Daylight Saving Time spring-forward boundary (`America/New_York`, 2026)
 - `2026-03-08T06:59:59Z` → `2026-03-08T01:59:59-05:00` (EST)
 - `2026-03-08T07:00:00Z` → `2026-03-08T03:00:00-04:00` (EDT — 02:00 local time does not exist)
+- The wall time `2026-03-08 02:30` with source `America/New_York` is refused (`WALL_TIME_IN_GAP`): it never happened, and the tool says so instead of shifting it.
 
 ### 2. Distinguishing repeated wall-clock times at fall-back (`America/New_York`, 2026)
 - `2026-11-01T05:30:00Z` → `2026-11-01T01:30:00-04:00` (first 01:30, EDT)
 - `2026-11-01T06:30:00Z` → `2026-11-01T01:30:00-05:00` (second 01:30, EST)
+- The wall time `2026-11-01 01:30` with source `America/New_York` maps to both. The result uses the earlier (`05:30Z`) and lists both; choose **Use the later instant** for `06:30Z`.
 
-### 3. A wall time in a source timezone
-- `2026-11-01 01:30` in `America/New_York` happens twice: at `-04:00` (`05:30Z`) and an hour later at `-05:00` (`06:30Z`). The result uses the earlier one and lists both; choose **Use the later instant** for the other.
-- `2026-03-08 02:30` in `America/New_York` never happened: the clocks jumped from 02:00 to 03:00. The tool says so instead of shifting the time.
-
-### 4. Non-integer offsets and 30-minute DST
+### 3. Non-integer offsets and 30-minute DST
 - `2026-12-02T18:30:00Z` in `Asia/Kolkata` → `2026-12-03T00:00:00+05:30`
 - `2026-12-02T18:30:00Z` in `Asia/Kathmandu` → `2026-12-03T00:15:00+05:45`
 - `Australia/Lord_Howe` shifts by 30 minutes between winter (`+10:30`) and summer DST (`+11:00`).
