@@ -72,6 +72,7 @@ export const orc11Tool: ToolDef<Orc11Input, Orc11Options, Orc11Output> = {
       'Reads manifest v12 and run_results v6, which dbt 1.8 to 2.0 write. Older versions back to manifest v7 and run_results v4 (dbt 1.3) are read with a warning.',
       'A static snapshot of the files you open: no live warehouse metadata, query history or row counts beyond what dbt recorded. SQL and Jinja in the artifacts are never run.',
       `Coverage counts the root project's models and generic, singular and unit tests. Lineage follows depends_on, up to ${MAX_LINEAGE_DEPTH} levels and ${MAX_LINEAGE_ENTRIES} rows per tree, and leaves tests out.`,
+      'The data dictionary lists declared column types only: warehouse types live in catalog.json, which is not read.',
       'The critical path adds execution times along dependencies. dbt runs on several threads, so it is a lower bound for the run, not a schedule.',
     ],
   },

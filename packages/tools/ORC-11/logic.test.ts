@@ -19,6 +19,10 @@ import {
   type Orc11Options,
   type Orc11Output,
   typeBadge,
+  DICTIONARY_COLUMNS,
+  dictionaryCsv,
+  dictionaryMarkdown,
+  dictionaryRows,
 } from './logic.ts';
 import { ORC11_DETECTS, ORC11_SAMPLE_INPUT, orc11Tool } from './tool.ts';
 
@@ -326,8 +330,8 @@ describe('coverage', () => {
       }),
     ).output.coverage!;
     expect(m.rows[0]!.columns).toEqual([
-      { name: 'ID', described: true, tests: 1, declared: true },
-      { name: 'email', described: false, tests: 1, declared: false },
+      { name: 'ID', described: true, tests: 1, description: 'key', dataType: '', tags: [], testNames: ['t1'], declared: true },
+      { name: 'email', described: false, tests: 1, description: '', dataType: '', tags: [], testNames: ['x'], declared: false },
     ]);
     expect(m).toMatchObject({ models: 1, otherPackageModels: 1, tests: 2 });
   });
@@ -437,5 +441,55 @@ describe('home drop zone', () => {
     expect(detect('catalog.json', fixture('edge/catalog.json'))).toMatchObject({ kind: 'match', label: 'dbt manifest.json' });
     expect(detect('other.json', '{"metadata": {}, "results": []}')).toMatchObject({ kind: 'match', label: 'dbt run_results.json' });
     expect(detect('data.json', '{"nodes": {}}')).toMatchObject({ kind: 'unknown' });
+  });
+});
+
+describe('data dictionary (#14)', () => {
+  it('lists every column of the sample with its declared type, description, tests and tags', () => {
+    const rows = dictionaryRows(sample.output.coverage!);
+    const orders = rows.filter((r) => r[0] === 'stg_shop__orders');
+    expect(orders.map((r) => [r[1], r[4]])).toEqual([
+      ['order_id', 'not_null, unique'],
+      ['customer_id', 'not_null, relationships'],
+      ['status', 'accepted_values'],
+      ['ordered_at', ''],
+    ]);
+    for (const r of rows) expect(r).toHaveLength(DICTIONARY_COLUMNS.length);
+    expect(rows.filter((r) => r[1] !== '')).toHaveLength(sample.output.coverage!.columns);
+  });
+
+  it('keeps a model with no columns as a row to fill in, and a column only a test names', () => {
+    const cov = analyze(
+      manifestOf({
+        'model.p.bare': model('bare'),
+        'model.p.a': model('a', [], {
+          columns: { id: { name: 'id', description: 'Key | primary', data_type: 'bigint', tags: ['pii', 'core'] } },
+        }),
+        'test.p.t1': { name: 'not_null_a_id', resource_type: 'test', package_name: 'p', depends_on: { nodes: ['model.p.a'] }, column_name: 'id', attached_node: 'model.p.a', test_metadata: { name: 'not_null', kwargs: {} } },
+        'test.p.t2': { name: 'assert_email', resource_type: 'test', package_name: 'p', depends_on: { nodes: ['model.p.a'] }, column_name: 'email', attached_node: 'model.p.a' },
+      }),
+    ).output.coverage!;
+    expect(dictionaryRows(cov)).toEqual([
+      ['a', 'id', 'bigint', 'Key | primary', 'not_null', 'pii, core'],
+      ['a', 'email', '', '', 'assert_email', ''],
+      ['bare', '', '', '', '', ''],
+    ]);
+  });
+
+  it('writes CSV with quoting and Markdown with escaping', () => {
+    const rows = [
+      ['m', 'id', 'bigint', 'Line one\nline "two", with | pipe', 'not_null, unique', ''],
+      ['m', 'x_y', '', '<b>`code`</b>', '', 'a*b'],
+    ];
+    expect(dictionaryCsv(rows)).toBe(
+      'model,column,type,description,tests,tags\nm,id,bigint,"Line one\nline ""two"", with | pipe","not_null, unique",\nm,x_y,,<b>`code`</b>,,a*b\n',
+    );
+    expect(dictionaryMarkdown(rows).split('\n')).toEqual([
+      '| model | column | type | description | tests | tags |',
+      '| --- | --- | --- | --- | --- | --- |',
+      '| m | id | bigint | Line one<br>line "two", with \\| pipe | not\\_null, unique |   |',
+      '| m | x\\_y |   | &lt;b&gt;\\`code\\`&lt;/b&gt; |   | a\\*b |',
+      '',
+    ]);
   });
 });

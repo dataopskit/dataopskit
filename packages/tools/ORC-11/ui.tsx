@@ -3,6 +3,9 @@ import { executeTool, type Diagnostic, type ToolResult } from '@dataopskit/core'
 import {
   artifactKindOf,
   DEFAULT_LINEAGE_DEPTH,
+  dictionaryCsv,
+  dictionaryMarkdown,
+  dictionaryRows,
   formatSeconds,
   lineageView,
   MAX_LINEAGE_DEPTH,
@@ -269,6 +272,68 @@ function Timing({ run, nodes, hasLineage, onFocus }: { run: RunSummary; nodes: G
 
 type ColumnFilter = 'gaps' | 'undescribed' | 'untested' | 'all';
 
+/** Saves text built in this tab through a Blob URL. Nothing is uploaded. */
+function saveText(text: string, mime: string, name: string) {
+  const url = URL.createObjectURL(new Blob([text], { type: mime }));
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = name;
+  link.hidden = true;
+  document.body.append(link);
+  link.click();
+  link.remove();
+  // Revoked later, not at once: some browsers read the URL after click() returns.
+  setTimeout(() => URL.revokeObjectURL(url), 60_000);
+}
+
+/** The data dictionary (#14): every model column with its declared type, description, tests and tags. */
+function DictionaryBar({ cov }: { cov: Coverage }) {
+  // The status belongs to the coverage it was saved from, so it goes when another manifest is read.
+  const [saved, setSaved] = useState<{ cov: Coverage; text: string } | null>(null);
+  const message = saved?.cov === cov ? saved.text : '';
+  const rows = useMemo(() => dictionaryRows(cov), [cov]);
+  const base = `${(cov.project || 'dbt').replace(/[^A-Za-z0-9_-]+/g, '_').slice(0, 100)}-data-dictionary`;
+  const count = `${n(rows.length)} ${rows.length === 1 ? 'row' : 'rows'}`;
+
+  function save(kind: 'csv' | 'md') {
+    const name = `${base}.${kind}`;
+    saveText(kind === 'csv' ? dictionaryCsv(rows) : dictionaryMarkdown(rows), kind === 'csv' ? 'text/csv' : 'text/markdown', name);
+    setSaved({ cov, text: `Saved ${name}: ${count}. Built in this tab; nothing was uploaded.` });
+  }
+
+  async function copy() {
+    try {
+      await navigator.clipboard.writeText(dictionaryMarkdown(rows));
+      setSaved({ cov, text: `Copied the data dictionary as Markdown: ${count}.` });
+    } catch {
+      setSaved({ cov, text: 'Clipboard unavailable.' });
+    }
+  }
+
+  return (
+    <>
+      <h3 className="orc11-subheading">Data dictionary</h3>
+      <p className="field-hint">
+        One row per model column: model, column, declared type, description, tests and tags. A model with no columns gets one row to fill in. Types are blank unless the project declares them.
+      </p>
+      <div className="button-row" role="group" aria-label="Data dictionary">
+        <button type="button" className="btn btn-subtle" aria-label="Download the data dictionary as CSV" onClick={() => save('csv')}>
+          CSV
+        </button>
+        <button type="button" className="btn btn-subtle" aria-label="Download the data dictionary as Markdown" onClick={() => save('md')}>
+          Markdown
+        </button>
+        <button type="button" className="btn btn-subtle" onClick={() => void copy()}>
+          Copy dictionary as Markdown
+        </button>
+      </div>
+      <p className="muted-copy" role="status" aria-live="polite">
+        {message}
+      </p>
+    </>
+  );
+}
+
 function CoverageView({ cov, onFocus }: { cov: Coverage; onFocus: (id: string) => void }) {
   const filterId = useId();
   const [filter, setFilter] = useState<ColumnFilter>('gaps');
@@ -366,6 +431,7 @@ function CoverageView({ cov, onFocus }: { cov: Coverage; onFocus: (id: string) =
           )}
         />
       )}
+      {cov.models > 0 && <DictionaryBar cov={cov} />}
     </section>
   );
 }
