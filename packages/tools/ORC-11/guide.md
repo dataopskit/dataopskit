@@ -5,6 +5,8 @@
 3. Read the report top-down: failures and warnings, timing and the critical path, test and documentation coverage, then lineage. Select any resource name to see what it reads from and what reads from it.
 4. Lineage opens as a **Graph** on a wide screen: upstream to the left, downstream to the right. Borders show each resource's run status: red for an error or failure, amber for a warning, grey for a skip, green for success. Select a node, or focus the graph and press Enter on one, to center the lineage on it. Tick **Highlight the critical path** to trace it, and click **Download SVG** to save the picture. **Tree** lists every resource.
 
+5. Under **Data dictionary**, click **CSV** or **Markdown** to save one row per model column (model, column, declared type, description, tests, tags), or **Copy dictionary as Markdown** to paste it into a docs page or ticket.
+
 ## Worked example
 
 - **Input:** the sample, a synthetic `dbt build` of an invented shop project.
@@ -15,6 +17,7 @@
 - **Ephemeral models** have no run result, so they show no time, but they still sit on the critical path.
 - **The graph draws the 60 nearest resources.** A bigger lineage says how many are left out; the Tree lists them all. A cycle draws as an edge that loops back below the nodes.
 - **Coverage** counts only the root project's models, not installed packages.
+- **Types in the data dictionary** are blank unless the project declares `data_type` in its YAML. dbt records warehouse types in `catalog.json` (from `dbt docs generate`), which this tool doesn't read.
 - **catalog.json** also opens with `metadata` and `nodes`; the home page may offer this tool for it, and the tool names the file as a catalog.
 
 ## FAQ

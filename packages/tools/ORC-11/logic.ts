@@ -63,6 +63,9 @@ export interface Orc11Options {
 export interface ColumnInfo {
   name: string;
   description: string;
+  /** The declared data_type, or '' when the project declared none. */
+  dataType: string;
+  tags: string[];
 }
 
 /** A resource in the lineage graph: anything but tests and unit tests. */
@@ -136,6 +139,12 @@ export interface ColumnCoverage {
   name: string;
   described: boolean;
   tests: number;
+  description: string;
+  /** The declared data_type, or ''. dbt fills it only when the project declares it (spec.md). */
+  dataType: string;
+  tags: string[];
+  /** Generic test names (not_null, unique, …) or singular test names, sorted, without repeats. */
+  testNames: string[];
   /** False for a column that only a test names, with no YAML entry. */
   declared: boolean;
 }
@@ -315,6 +324,8 @@ interface Resource {
   /** For a test. */
   attachedTo: string | null;
   column: string | null;
+  /** For a test: the generic test's name (test_metadata.name), else the test's own name. */
+  testName: string;
 }
 
 const MANIFEST_SECTIONS = ['nodes', 'sources', 'exposures', 'metrics', 'semantic_models', 'saved_queries', 'unit_tests'] as const;
@@ -332,6 +343,8 @@ function readColumns(v: unknown): ColumnInfo[] {
   return Object.entries(v).map(([key, c]) => ({
     name: isObject(c) ? str(c.name) || key : key,
     description: isObject(c) ? str(c.description).trim() : '',
+    dataType: isObject(c) ? str(c.data_type).trim() : '',
+    tags: isObject(c) ? strings(c.tags) : [],
   }));
 }
 
@@ -369,6 +382,7 @@ function readResources(manifest: Json, diagnostics: Diagnostic[]): Map<string, R
         parents: [...new Set(dependsOn)],
         attachedTo: type === 'test' ? str(entry.attached_node) || null : null,
         column: type === 'test' ? str(entry.column_name) || str(testKwargs.column_name) || null : null,
+        testName: type === 'test' ? (isObject(entry.test_metadata) && str(entry.test_metadata.name)) || str(entry.name) : '',
       });
     }
   }
@@ -721,7 +735,18 @@ function readCoverage(resources: Map<string, Resource>, project: string): Covera
       continue;
     }
     const columns = new Map<string, ColumnCoverage>();
-    for (const c of r.columns) columns.set(columnKey(c.name), { name: c.name, described: Boolean(c.description), tests: 0, declared: true });
+    for (const c of r.columns) {
+      columns.set(columnKey(c.name), {
+        name: c.name,
+        described: Boolean(c.description),
+        tests: 0,
+        description: c.description,
+        dataType: c.dataType,
+        tags: c.tags,
+        testNames: [],
+        declared: true,
+      });
+    }
     columnMaps.set(r.id, columns);
     models.set(r.id, { id: r.id, name: r.name, package: r.package, path: r.path, described: Boolean(r.description), tests: 0, unitTests: 0, columns: [] });
   }
@@ -739,8 +764,9 @@ function readCoverage(resources: Map<string, Resource>, project: string): Covera
         if (r.column) {
           const columns = columnMaps.get(target)!;
           const key = columnKey(r.column);
-          const c = columns.get(key) ?? { name: r.column, described: false, tests: 0, declared: false };
+          const c = columns.get(key) ?? { name: r.column, described: false, tests: 0, description: '', dataType: '', tags: [], testNames: [], declared: false };
           c.tests += 1;
+          if (r.testName && !c.testNames.includes(r.testName)) c.testNames.push(r.testName);
           columns.set(key, c);
         }
       } else if (resources.get(target)?.type === 'source') {
@@ -763,6 +789,7 @@ function readCoverage(resources: Map<string, Resource>, project: string): Covera
   for (const m of rows) {
     m.columns = [...columnMaps.get(m.id)!.values()];
     for (const c of m.columns) {
+      c.testNames.sort();
       columns += 1;
       if (c.described) describedColumns += 1;
       if (c.tests) testedColumns += 1;
@@ -962,4 +989,45 @@ export function criticalSet(run: RunSummary | null): { ids: Set<string>; edges: 
   const edges = new Set<string>();
   for (let k = 1; k < steps.length; k += 1) edges.add(`${steps[k - 1]!.id}>${steps[k]!.id}`);
   return { ids: new Set(steps.map((s) => s.id)), edges };
+}
+
+// ---------------------------------------------------------------------------
+// Data dictionary (#14): one row per documented or tested column, from the coverage rows.
+
+export const DICTIONARY_COLUMNS = ['model', 'column', 'type', 'description', 'tests', 'tags'] as const;
+
+/**
+ * Rows of the data dictionary, in the coverage table's order (models by name, columns as declared).
+ * Tests and tags are comma-separated. A model with no columns gets one row with only its name, so it
+ * still shows up as something to document. Every cell is a string; an undeclared type is ''.
+ */
+export function dictionaryRows(cov: Coverage): string[][] {
+  return cov.rows.flatMap((m) =>
+    m.columns.length === 0
+      ? [[m.name, '', '', '', '', '']]
+      : m.columns.map((c) => [m.name, c.name, c.dataType, c.description, c.testNames.join(', '), c.tags.join(', ')]),
+  );
+}
+
+/** RFC 4180 CSV: a field is quoted when it holds a comma, a quote or a line break. Values are never changed (no formula escaping), as in the other exports. */
+export function dictionaryCsv(rows: readonly (readonly string[])[]): string {
+  const field = (v: string) => (v === '' ? '' : /[",\r\n]/.test(v) ? `"${v.replaceAll('"', '""')}"` : v);
+  return [DICTIONARY_COLUMNS.join(','), ...rows.map((r) => r.map(field).join(','))].join('\n') + '\n';
+}
+
+/**
+ * A GitHub-flavored Markdown table of every row. HTML is written as entities, pipes, backslashes and
+ * emphasis characters are escaped, and line breaks become <br>, so a description can't break the
+ * table or inject markup.
+ */
+export function dictionaryMarkdown(rows: readonly (readonly string[])[]): string {
+  const cell = (v: string) =>
+    v
+      .replaceAll('&', '&amp;')
+      .replaceAll('<', '&lt;')
+      .replaceAll('>', '&gt;')
+      .replace(/[\\|*_`]/g, (c) => `\\${c}`)
+      .replace(/\r\n|\r|\n/g, '<br>');
+  const line = (cells: readonly string[]) => `| ${cells.map((c) => cell(c) || ' ').join(' | ')} |`;
+  return [line(DICTIONARY_COLUMNS), line(DICTIONARY_COLUMNS.map(() => '---')), ...rows.map(line)].join('\n') + '\n';
 }
