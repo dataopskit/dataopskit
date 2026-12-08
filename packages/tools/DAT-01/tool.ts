@@ -10,7 +10,7 @@ import { profileTable, type ProfileOutput } from './logic.ts';
 /** Spec "Limits" text (packages/tools/DAT-01/spec.md), verbatim. */
 export const DAT01_LIMITS = [
   'NULL and empty text are counted separately. Above 100,000 rows, distinct values are estimated on scalar columns, and some statistics are unavailable.',
-  'The profile downloads as CSV, JSON or NDJSON, built in this browser. JSON and NDJSON refuse NaN and Infinity, which JSON cannot hold; CSV keeps them.',
+  'The profile downloads as CSV, JSON or NDJSON, and as a data dictionary in CSV or Markdown, built in this browser. JSON and NDJSON refuse NaN and Infinity, which JSON cannot hold; CSV keeps them.',
   STUDIO_SIZE_LIMITS,
 ] as const;
 

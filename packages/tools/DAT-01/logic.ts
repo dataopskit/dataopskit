@@ -11,6 +11,7 @@
 import type { QueryEngine } from '@dataopskit/core';
 import { ensureInput, INPUT_SQL, ROWS_SQL, type DataDiagnostic, type ImportedTable } from '@dataopskit/tool-dat-03/logic';
 import { decimalParams, quoteIdent, type TypeNode } from '@dataopskit/tool-dat-03/types';
+import { csvText, markdownTable } from '@dataopskit/tool-dat-03/export';
 
 /** Up to this many rows every count is exact (spec.md). */
 export const EXACT_ROW_LIMIT = 100_000;
@@ -384,6 +385,34 @@ export function profileRows(output: ProfileOutput, columns: ReadonlyArray<{ name
     const top = p.top === null ? null : p.top.map(([value, n]) => ({ value, count: n }));
     return [[name, type, p.missing, p.empty, p.distinct, top, p.min, p.max, p.mean, p.median, p.stddev]];
   });
+}
+
+/**
+ * The profile as a data dictionary (#13): one row per column, with an empty description to fill
+ * in. null_percent is the share of all records that are NULL, rounded half to even to at most two
+ * decimals; it is null for a table with no records. sample_values are the top values without their
+ * counts, and null when top values were not computed (above 100,000 rows).
+ */
+export const DICTIONARY_COLUMNS = ['column', 'type', 'null_percent', 'distinct', 'sample_values', 'description'] as const;
+
+export function dictionaryRows(output: ProfileOutput, columns: ReadonlyArray<{ name: string; type: string }>): unknown[][] {
+  return columns.flatMap(({ name, type }) => {
+    if (!Object.prototype.hasOwnProperty.call(output.columns, name)) return [];
+    const p = output.columns[name]!;
+    const nullPercent = output.rows === 0 ? null : formatRational(BigInt(p.missing) * 100n, BigInt(output.rows), 2);
+    const samples = p.top === null ? null : p.top.map(([value]) => value);
+    return [[name, type, nullPercent, p.distinct, samples, '']];
+  });
+}
+
+/** The dictionary as CSV, every column. The empty description is written as "" (empty text, not NULL). */
+export function dictionaryCsv(rows: readonly (readonly unknown[])[]): string {
+  return csvText(DICTIONARY_COLUMNS, rows);
+}
+
+/** The dictionary as a GitHub-flavored Markdown table of every column, escaped as markdownTable does. */
+export function dictionaryMarkdown(rows: readonly (readonly unknown[])[]): string {
+  return markdownTable(DICTIONARY_COLUMNS, rows, rows.length);
 }
 
 // ---------------------------------------------------------------------------

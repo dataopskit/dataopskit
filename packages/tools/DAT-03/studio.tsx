@@ -591,7 +591,12 @@ export interface DownloadSource {
  * bytes it already holds to the Downloads folder.
  */
 export function saveFile(file: ExportedFile, name: string): void {
-  const url = URL.createObjectURL(new Blob([file.bytes as BlobPart], { type: file.mime }));
+  saveBytes(file.bytes, file.mime, name);
+}
+
+/** saveFile for bytes that are not one of the export formats, such as a Markdown file. */
+export function saveBytes(bytes: Uint8Array, mime: string, name: string): void {
+  const url = URL.createObjectURL(new Blob([bytes as BlobPart], { type: mime }));
   const link = document.createElement('a');
   link.href = url;
   link.download = name;
