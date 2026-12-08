@@ -22,7 +22,7 @@ const TOOLS = [
   {
     id: 'ORC-03',
     path: '/tools/utc-timezone-converter/',
-    field: 'ISO 8601 instant (with explicit offset)',
+    field: 'Date and time: an ISO 8601 instant, or a wall time',
     value: '2026-03-08T07:30:00Z',
     state: { input: { instant: '2026-03-08T07:30:00Z' }, options: { timezone: 'America/New_York' } },
     run: 'Convert locally',
