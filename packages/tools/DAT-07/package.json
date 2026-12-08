@@ -7,6 +7,7 @@
   "exports": {
     ".": "./tool.ts",
     "./logic": "./logic.ts",
+    "./keys": "./keys.ts",
     "./ui": "./ui.tsx"
   },
   "dependencies": {
