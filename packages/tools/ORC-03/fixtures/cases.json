@@ -238,10 +238,10 @@
       "expectedCode": "EMPTY_INPUT"
     },
     {
-      "name": "ambiguous bare local wall-clock time without offset",
+      "name": "bare wall-clock time without a source timezone",
       "input": { "instant": "2026-11-01T01:30:00" },
       "options": { "timezone": "America/New_York" },
-      "expectedCode": "INVALID_ISO_FORMAT"
+      "expectedCode": "WALL_TIME_NEEDS_ZONE"
     },
     {
       "name": "missing seconds",

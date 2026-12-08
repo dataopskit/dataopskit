@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { executeTool } from '@dataopskit/core';
 import fixtures from './fixtures/cases.json' with { type: 'json' };
-import { ORC03_MAX_INPUT_BYTES } from './logic.ts';
+import { convertTimezone, formatOffset, ORC03_MAX_INPUT_BYTES, type TimezoneOptions } from './logic.ts';
 import { orc03Tool } from './tool.ts';
 
 describe('ORC-03 UTC and timezone converter', () => {
@@ -44,5 +44,110 @@ describe('ORC-03 UTC and timezone converter', () => {
       expect(res.output.utc).toBe('2026-12-02T18:30:00.000Z');
       expect(res.output.localIso).toBe('2026-12-03T00:00:00+05:30');
     }
+  });
+});
+
+describe('ORC-03 wall time in a source timezone (#4)', () => {
+  const run = (instant: string, options: TimezoneOptions) => convertTimezone({ instant }, options);
+  const ok = (instant: string, options: TimezoneOptions) => {
+    const res = run(instant, options);
+    if (!res.ok) throw new Error(res.diagnostics.map((d) => d.code).join());
+    return res;
+  };
+  const codes = (instant: string, options: TimezoneOptions) => run(instant, options).diagnostics.map((d) => d.code);
+
+  it('reads an ordinary wall time with that date\'s offset, in T or space form, with or without seconds', () => {
+    for (const instant of ['2026-07-04 12:00', '2026-07-04T12:00', '2026-07-04 12:00:00', '2026-07-04T12:00:00.000']) {
+      const res = ok(instant, { timezone: 'UTC', sourceTimezone: 'America/New_York' });
+      expect(res.output.utc).toBe('2026-07-04T16:00:00.000Z');
+      expect(res.output.source).toEqual({
+        timezone: 'America/New_York',
+        wallTime: '2026-07-04T12:00:00',
+        offset: '-04:00',
+        occurrences: ['2026-07-04T16:00:00.000Z'],
+        chosen: 'only',
+      });
+      expect(res.diagnostics).toEqual([]);
+    }
+    expect(ok('2026-01-15 12:00', { timezone: 'Asia/Kolkata', sourceTimezone: 'America/New_York' }).output.localIso).toBe('2026-01-15T22:30:00+05:30');
+  });
+
+  it('keeps milliseconds of a wall time', () => {
+    const res = ok('2026-07-04 12:00:00.5', { timezone: 'UTC', sourceTimezone: 'Europe/London' });
+    expect(res.output.utc).toBe('2026-07-04T11:00:00.500Z');
+    expect(res.output.source?.wallTime).toBe('2026-07-04T12:00:00.500');
+  });
+
+  it('refuses a wall time in the spring-forward gap and says why', () => {
+    const res = run('2026-03-08 02:30', { timezone: 'UTC', sourceTimezone: 'America/New_York' });
+    expect(res.ok).toBe(false);
+    expect(res.diagnostics[0]?.code).toBe('WALL_TIME_IN_GAP');
+    expect(res.diagnostics[0]?.message).toContain('jumped forward 1 hour');
+    expect(res.diagnostics[0]?.message).toContain('-05:00 to -04:00');
+    expect(res.diagnostics[0]?.message).toContain('2026-03-08T07:30:00.000Z');
+    // The edges of the gap: 01:59 exists, 02:00 doesn't, 03:00 does.
+    expect(ok('2026-03-08 01:59', { timezone: 'UTC', sourceTimezone: 'America/New_York' }).output.utc).toBe('2026-03-08T06:59:00.000Z');
+    expect(codes('2026-03-08 02:00', { timezone: 'UTC', sourceTimezone: 'America/New_York' })).toEqual(['WALL_TIME_IN_GAP']);
+    expect(ok('2026-03-08 03:00', { timezone: 'UTC', sourceTimezone: 'America/New_York' }).output.utc).toBe('2026-03-08T07:00:00.000Z');
+  });
+
+  it('lists both instants of a fall-back wall time and uses the one chosen', () => {
+    const earlier = ok('2026-11-01 01:30', { timezone: 'UTC', sourceTimezone: 'America/New_York' });
+    expect(earlier.output.utc).toBe('2026-11-01T05:30:00.000Z');
+    expect(earlier.output.source).toMatchObject({ offset: '-04:00', occurrences: ['2026-11-01T05:30:00.000Z', '2026-11-01T06:30:00.000Z'], chosen: 'earlier' });
+    expect(earlier.diagnostics.map((d) => [d.level, d.code])).toEqual([['warning', 'AMBIGUOUS_WALL_TIME']]);
+    expect(earlier.diagnostics[0]?.message).toContain('first at -04:00 (2026-11-01T05:30:00.000Z), then at -05:00 (2026-11-01T06:30:00.000Z)');
+
+    const later = ok('2026-11-01 01:30', { timezone: 'UTC', sourceTimezone: 'America/New_York', occurrence: 'later' });
+    expect(later.output.utc).toBe('2026-11-01T06:30:00.000Z');
+    expect(later.output.source).toMatchObject({ offset: '-05:00', chosen: 'later' });
+    // Outside the repeated hour there is one instant and no warning.
+    expect(codes('2026-11-01 02:00', { timezone: 'UTC', sourceTimezone: 'America/New_York', occurrence: 'later' })).toEqual([]);
+  });
+
+  it('handles a 30-minute DST shift (Australia/Lord_Howe)', () => {
+    // Spring forward on 2026-10-04: 02:00 +10:30 becomes 02:30 +11:00.
+    expect(codes('2026-10-04 02:15', { timezone: 'UTC', sourceTimezone: 'Australia/Lord_Howe' })).toEqual(['WALL_TIME_IN_GAP']);
+    expect(run('2026-10-04 02:15', { timezone: 'UTC', sourceTimezone: 'Australia/Lord_Howe' }).diagnostics[0]?.message).toContain('jumped forward 30 minutes');
+    expect(ok('2026-10-04 02:30', { timezone: 'UTC', sourceTimezone: 'Australia/Lord_Howe' }).output.utc).toBe('2026-10-03T15:30:00.000Z');
+    // Fall back on 2026-04-05: 02:00 +11:00 becomes 01:30 +10:30, so 01:30 to 01:59 happen twice.
+    const fold = ok('2026-04-05 01:45', { timezone: 'UTC', sourceTimezone: 'Australia/Lord_Howe' });
+    expect(fold.output.source?.occurrences).toEqual(['2026-04-04T14:45:00.000Z', '2026-04-04T15:15:00.000Z']);
+  });
+
+  it('handles a zone with a non-hour offset and no DST (Asia/Kathmandu)', () => {
+    expect(ok('2026-12-03 00:15', { timezone: 'UTC', sourceTimezone: 'Asia/Kathmandu' }).output.utc).toBe('2026-12-02T18:30:00.000Z');
+  });
+
+  it('needs a valid source timezone only for a wall time', () => {
+    expect(codes('2026-07-04 12:00', { timezone: 'UTC' })).toEqual(['WALL_TIME_NEEDS_ZONE']);
+    expect(codes('2026-07-04 12:00', { timezone: 'UTC', sourceTimezone: '  ' })).toEqual(['WALL_TIME_NEEDS_ZONE']);
+    expect(codes('2026-07-04 12:00', { timezone: 'UTC', sourceTimezone: 'Mars/Olympus' })).toEqual(['INVALID_SOURCE_TIMEZONE']);
+    // An explicit instant ignores the source timezone, even an invalid one.
+    const res = ok('2026-07-04T12:00:00Z', { timezone: 'UTC', sourceTimezone: 'Mars/Olympus' });
+    expect(res.output.source).toBeNull();
+    expect(res.output.utc).toBe('2026-07-04T12:00:00.000Z');
+  });
+
+  it('validates the calendar of a wall time', () => {
+    expect(codes('2026-02-30 12:00', { timezone: 'UTC', sourceTimezone: 'UTC' })).toEqual(['INVALID_DATE_OR_OFFSET']);
+    expect(codes('2026-07-04 24:00', { timezone: 'UTC', sourceTimezone: 'UTC' })).toEqual(['INVALID_DATE_OR_OFFSET']);
+    expect(codes('2026-07-04 12', { timezone: 'UTC', sourceTimezone: 'UTC' })).toEqual(['INVALID_ISO_FORMAT']);
+  });
+
+  it('formats offsets, including second-resolution ones', () => {
+    expect(formatOffset(-18_000_000)).toBe('-05:00');
+    expect(formatOffset(37_800_000)).toBe('+10:30');
+    expect(formatOffset(0)).toBe('+00:00');
+    expect(formatOffset(-17_762_000)).toBe('-04:56:02');
+  });
+
+  it('accepts old shared links that carry only the destination timezone', async () => {
+    const res = await executeTool(orc03Tool, { instant: '2026-12-02T18:30:00Z' }, { timezone: 'Asia/Kolkata' });
+    expect(res.ok).toBe(true);
+    const wall = await executeTool(orc03Tool, { instant: '2026-11-01 01:30' }, { timezone: 'UTC', sourceTimezone: 'America/New_York', occurrence: 'later' });
+    expect(wall.ok && wall.output.utc).toBe('2026-11-01T06:30:00.000Z');
+    const bad = await executeTool(orc03Tool, { instant: '2026-11-01 01:30' }, { timezone: 'UTC', occurrence: 'middle' });
+    expect(bad.ok).toBe(false);
   });
 });
