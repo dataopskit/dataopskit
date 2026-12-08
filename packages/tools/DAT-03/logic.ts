@@ -120,7 +120,12 @@ export interface DataDiagnostic extends Diagnostic {
   record?: number;
   expected?: number;
   actual?: number;
+  /** A CSV file that won't import: DAT-19, the CSV File Load Doctor, can show why and repair it (#12). */
+  doctor?: boolean;
 }
+
+/** DAT-19's page. A path, not an import, so DAT-03 doesn't depend on DAT-19; DAT-19's tests check it. */
+export const FILE_LOAD_DOCTOR_PATH = '/tools/csv-file-load-doctor/';
 
 export interface CsvFormat {
   kind: 'CSV';
@@ -634,7 +639,12 @@ export async function prepareImport(input: InputFile, options: ImportOptions = {
       const { code, message, record, expected, actual } = found;
       return {
         ok: false,
-        diagnostics: [error(code, message, code === 'RAGGED_ROW' ? { record, expected, actual } : {})],
+        diagnostics: [
+          error(code, message, {
+            ...(code === 'RAGGED_ROW' ? { record, expected, actual } : {}),
+            ...(code === 'RAGGED_ROW' || code === 'INVALID_FORMAT' ? { doctor: true } : {}),
+          }),
+        ],
       };
     }
     const columns: Column[] = found.columns.map((name, i) => ({

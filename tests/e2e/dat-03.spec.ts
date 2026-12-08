@@ -72,6 +72,8 @@ test.describe('DAT-03 Parquet, CSV and JSON viewer', () => {
     await chooseFile(page, 'ragged.csv', fixture('ragged.csv'), 'text/csv');
     await expect(page.getByRole('alert')).toContainText('RAGGED_ROW');
     await expect(page.getByRole('alert')).toContainText('Record 2 has 1 field; the header has 2.');
+    // It points to the CSV File Load Doctor (#12).
+    await expect(page.getByRole('alert').getByRole('link', { name: 'Open the CSV File Load Doctor' })).toHaveAttribute('href', '/tools/csv-file-load-doctor/');
 
     // A tied header asks for the delimiter; choosing one imports it.
     await chooseFile(page, 'PRIVATE_SENTINEL.csv', Buffer.from('a,b;PRIVATE_SENTINEL\n1,2;3\n'), 'text/csv');

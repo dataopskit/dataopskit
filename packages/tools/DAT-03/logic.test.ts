@@ -78,6 +78,17 @@ describe('DAT-03 CSV edge cases', () => {
     expect(diagnosticShape(wide.diagnostics).diagnosticDetails).toEqual([{ code: 'RAGGED_ROW', record: 1, expected: 2, actual: 3 }]);
   });
 
+  it('points a CSV file that will not import to the CSV File Load Doctor (#12)', async () => {
+    const ragged = await csv('a,b\n1,2,3\n');
+    expect(ragged.diagnostics[0]).toMatchObject({ code: 'RAGGED_ROW', doctor: true });
+    const latin1 = await view('latin1.csv', Uint8Array.from([0x61, 0x0a, 0xe9, 0x0a]));
+    expect(latin1.diagnostics[0]).toMatchObject({ code: 'INVALID_FORMAT', doctor: true });
+    // A JSON file is not the doctor's.
+    const bad = await view('bad.json', enc.encode('{"a": }'));
+    expect(bad.diagnostics[0]?.code).toBe('INVALID_FORMAT');
+    expect(bad.diagnostics[0]).not.toHaveProperty('doctor');
+  });
+
   it('reads a header-less single column with comma as the default and still checks widths', async () => {
     const one = await csv('value\nx\ny\n');
     expect(one.ok && one.output.schema).toEqual([['value', 'VARCHAR']]);

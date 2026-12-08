@@ -18,6 +18,7 @@ import {
   type Dat19Output,
 } from './logic.ts';
 import { dat19Tool, SAMPLE_FILE } from './tool.ts';
+import { FILE_LOAD_DOCTOR_PATH } from '../DAT-03/logic.ts';
 
 const fixture = (name: string) => new Uint8Array(readFileSync(new URL(`fixtures/${name}`, import.meta.url)));
 
@@ -403,6 +404,9 @@ describe('the sample', () => {
 });
 
 describe('helpers', () => {
+  it("is the page DAT-03's CSV errors link to", () => {
+    expect(FILE_LOAD_DOCTOR_PATH).toBe(`/tools/${dat19Tool.slug}/`);
+  });
   it('names the cleaned file safely', () => {
     expect(cleanedName('Orders Export (1).CSV', ',')).toBe('Orders_Export_1_.clean.csv');
     expect(cleanedName('data.txt', '\t')).toBe('data.clean.tsv');

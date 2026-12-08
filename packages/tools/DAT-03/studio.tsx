@@ -16,6 +16,7 @@ import {
   DELIMITER_NAMES,
   describeFormat,
   engineDiagnostic,
+  FILE_LOAD_DOCTOR_PATH,
   formatSize,
   importFile,
   inputSize,
@@ -131,6 +132,12 @@ export function DiagnosticList({ diagnostics }: { diagnostics: readonly DataDiag
       {diagnostics.map((d, i) => (
         <li key={`${d.code}-${i}`} className={`diagnostic diagnostic-${d.level}`}>
           <strong className="mono">{d.code}</strong> {d.message}
+          {d.doctor ? (
+            <>
+              {' '}
+              <a href={FILE_LOAD_DOCTOR_PATH}>Open the CSV File Load Doctor</a> to see why and repair the file.
+            </>
+          ) : null}
         </li>
       ))}
     </ul>
