@@ -29,7 +29,8 @@
     "packages/tools/ORC-11",
     "packages/tools/DAT-07",
     "packages/tools/DBX-07",
-    "packages/tools/SQL-13"
+    "packages/tools/SQL-13",
+    "packages/tools/DAT-19"
   ],
   "scripts": {
     "dev": "npm --workspace @dataopskit/site run dev",

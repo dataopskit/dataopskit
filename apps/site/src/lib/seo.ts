@@ -40,6 +40,7 @@ export const TOOL_TITLES: Readonly<Record<string, string>> = {
   'DAT-07': 'Data Diff: compare two CSV, Parquet or JSON files by key',
   'SQL-13': 'Data Type Mapper: Snowflake, Databricks, BigQuery, Postgres',
   'DBX-07': 'Delta Lake Log Explorer: _delta_log history, schema and small files',
+  'DAT-19': 'CSV File Load Doctor: fix encoding, delimiter and ragged rows',
 };
 
 /** The part of a tool definition this module reads. */

@@ -42,6 +42,8 @@
     "packages/tools/NET-01/**/*.tsx",
     "packages/tools/ORC-03/**/*.ts",
     "packages/tools/ORC-03/**/*.tsx",
+    "packages/tools/DAT-19/**/*.ts",
+    "packages/tools/DAT-19/**/*.tsx",
     "tests/**/*.ts",
     "vitest.config.ts",
     "playwright.config.ts",
