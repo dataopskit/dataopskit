@@ -81,6 +81,10 @@ checkbox, and their links never carry input (`url-state.ts` enforces this).
   never scrolls sideways.
 - **Copy feedback:** one `<p className="toast-status" role="status" aria-live="polite">` at the end
   of the tool, which the Copy and share actions write to.
+- **Read-only code and output** (raw JSON, generated SQL, lists to paste elsewhere): `CodeBlock`
+  from `@dataopskit/ui`, not a bare `<pre>`. It is focusable, so Cmd/Ctrl + A selects only its text,
+  and it has a copy icon that reports its own result beside it (#53). An editable query box gets a
+  `CopyButton` in its corner, as SQL Studio's editor does.
 - **Test hooks:** put `data-field="…"` on values the tests read, rather than matching CSS classes.
 - **Charts:** colours from the `--viz-*` tokens, on a `.stage-grid` backdrop where it helps. Give the
   chart one name (the `<svg>`'s label or a caption). A chart library's inline styles and unroled

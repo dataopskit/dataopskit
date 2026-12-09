@@ -1,0 +1,77 @@
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { describe, expect, it, vi } from 'vitest';
+import { CodeBlock, CopyButton, copyText, COPY_MESSAGES, isSelectAll, keepSelectAllInside } from './index.ts';
+
+const key = (over: Partial<Parameters<typeof isSelectAll>[0]> = {}) => ({ key: 'a', metaKey: false, ctrlKey: false, altKey: false, shiftKey: false, ...over });
+
+describe('select-all inside a box (#53)', () => {
+  it('is Cmd + A or Ctrl + A, upper or lower case, and nothing else', () => {
+    expect(isSelectAll(key({ metaKey: true }))).toBe(true);
+    expect(isSelectAll(key({ ctrlKey: true }))).toBe(true);
+    expect(isSelectAll(key({ key: 'A', ctrlKey: true }))).toBe(true);
+    expect(isSelectAll(key())).toBe(false);
+    expect(isSelectAll(key({ key: 'c', metaKey: true }))).toBe(false);
+    expect(isSelectAll(key({ metaKey: true, shiftKey: true }))).toBe(false);
+    expect(isSelectAll(key({ ctrlKey: true, altKey: true }))).toBe(false);
+  });
+
+  it('selects only the element and stops the page-wide select-all', () => {
+    const range = { selectNodeContents: vi.fn() };
+    const selection = { removeAllRanges: vi.fn(), addRange: vi.fn() };
+    const element = { ownerDocument: { createRange: () => range, defaultView: { getSelection: () => selection } } } as unknown as Element;
+    const preventDefault = vi.fn();
+
+    expect(keepSelectAllInside({ ...key({ metaKey: true }), preventDefault }, element)).toBe(true);
+    expect(preventDefault).toHaveBeenCalledOnce();
+    expect(range.selectNodeContents).toHaveBeenCalledWith(element);
+    expect(selection.removeAllRanges).toHaveBeenCalledOnce();
+    expect(selection.addRange).toHaveBeenCalledWith(range);
+
+    // Any other key is left to the browser.
+    expect(keepSelectAllInside({ ...key({ key: 'c', metaKey: true }), preventDefault }, element)).toBe(false);
+    expect(preventDefault).toHaveBeenCalledOnce();
+  });
+});
+
+describe('copyText (#53)', () => {
+  it('reports copied, unavailable and failed', async () => {
+    const writeText = vi.fn(async () => undefined);
+    expect(await copyText('SELECT 1', { writeText })).toBe('copied');
+    expect(writeText).toHaveBeenCalledWith('SELECT 1');
+    expect(await copyText('x', undefined)).toBe('unavailable');
+    expect(await copyText('x', { writeText: async () => Promise.reject(new Error('denied')) })).toBe('failed');
+    // Each outcome tells the user what happened; the failures say how to copy by hand.
+    expect(COPY_MESSAGES.copied).toBe('Copied');
+    for (const message of [COPY_MESSAGES.unavailable, COPY_MESSAGES.failed]) expect(message).toContain('Cmd/Ctrl + C');
+  });
+});
+
+describe('CopyButton and CodeBlock markup (#53)', () => {
+  it('names the icon button, hides the icon from assistive tech, and announces the result', () => {
+    const html = renderToStaticMarkup(createElement(CopyButton, { text: 'SELECT 1', label: 'Copy SQL' }));
+    expect(html).toContain('<button type="button" class="copy-button" aria-label="Copy SQL" title="Copy SQL">');
+    expect(html).toContain('<svg class="copy-icon" viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" focusable="false">');
+    expect(html).toContain('<span class="copy-status" role="status" aria-live="polite"></span>');
+  });
+
+  it('is a focusable, named region with a copy button, and renders text as text', () => {
+    const text = '<img src=x onerror=alert(1)>\nSELECT 1';
+    const html = renderToStaticMarkup(createElement(CodeBlock, { text, label: 'Generator SQL', className: 'mono', 'data-field': 'query' }));
+    expect(html).toMatch(/^<div class="code-box"><pre data-field="query" class="code-block mono" role="region" aria-label="Generator SQL" tabindex="0">/);
+    expect(html).toContain('&lt;img src=x onerror=alert(1)&gt;');
+    expect(html).not.toContain('<img');
+    expect(html).toContain('aria-label="Copy Generator SQL"');
+    // CSP: no inline styles anywhere.
+    expect(html).not.toContain('style=');
+  });
+
+  it('takes a custom copy label, marked-up children and a tool-managed focus', () => {
+    const html = renderToStaticMarkup(
+      createElement(CodeBlock, { text: 'SELECT 1', label: 'Query', copyLabel: 'Copy the query', tabIndex: -1 }, createElement('span', { className: 'kw' }, 'SELECT'), ' 1'),
+    );
+    expect(html).toContain('tabindex="-1"');
+    expect(html).toContain('<span class="kw">SELECT</span> 1');
+    expect(html).toContain('aria-label="Copy the query"');
+  });
+});

@@ -1405,6 +1405,84 @@ main {
   overflow-x: auto;
 }
 
+/* A read-only block with a copy button in its top-right corner (#53, packages/ui CodeBlock). The
+   box carries the block's top margin, so the button lines up with the block itself. */
+.code-box {
+  position: relative;
+  margin: 8px 0 0;
+}
+
+.code-box > .code-block {
+  margin: 0;
+  padding-right: 52px;
+}
+
+.copy-control {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.code-box > .copy-control {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+}
+
+/* On the page's own surface (an editor, a form) the button uses the page colours; inside a code
+   block, whose background is dark in both themes, it uses the code colours. */
+.copy-button {
+  display: inline-grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--surface);
+  color: var(--ink);
+  cursor: pointer;
+}
+
+.copy-button:hover {
+  border-color: var(--muted);
+}
+
+.code-box .copy-button {
+  border-color: rgba(223, 234, 223, 0.3);
+  background: var(--code-bg);
+  color: var(--code-ink);
+}
+
+.code-box .copy-button:hover {
+  border-color: rgba(223, 234, 223, 0.6);
+}
+
+.copy-icon {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.4;
+  stroke-linejoin: round;
+}
+
+.copy-status {
+  max-width: min(60vw, 320px);
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--ink);
+  background: var(--surface);
+  border-radius: 4px;
+}
+
+.code-box .copy-status {
+  color: var(--code-ink);
+  background: var(--code-bg);
+}
+
+.copy-status:not(:empty) {
+  padding: 3px 7px;
+}
+
 .toast-status {
   min-height: 20px;
   margin: 0;

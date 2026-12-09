@@ -7,6 +7,7 @@
     "apps/site",
     "packages/core",
     "packages/charts",
+    "packages/ui",
     "packages/engines",
     "packages/tools/DAT-01",
     "packages/tools/DAT-03",

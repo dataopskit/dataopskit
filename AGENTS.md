@@ -10,6 +10,7 @@ DataOpsKit is a set of browser tools for data and platform engineers. Every tool
 | `packages/core/` | The shared tool contract, URL state, the network check and the Trusted Types helper |
 | `packages/engines/` | The DuckDB-WASM engine that Data Studio and Data diff share |
 | `packages/charts/` | Shared SVG chart components |
+| `packages/ui/` | Small shared React pieces: the copy button and the read-only code block |
 | `packages/tools/<ID>/` | One folder per tool: `tool.ts`, `logic.ts`, `ui.tsx`, `guide.md`, `fixtures/` and tests. Some also have a `spec.md` with the tool's detailed rules |
 | `tests/e2e/` | Playwright tests: journeys, security headers, network and offline checks |
 | `docs/tool-layout-guide.md` | How a tool page is laid out, with a checklist to run before the PR. Keep it in step with the page template and the e2e markup checks |

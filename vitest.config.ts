@@ -5,6 +5,7 @@ export default defineConfig({
     include: [
       'packages/core/src/**/*.test.ts',
       'packages/charts/src/**/*.test.{ts,tsx}',
+      'packages/ui/src/**/*.test.{ts,tsx}',
       'packages/engines/src/**/*.test.ts',
       'packages/engines/scripts/**/*.test.ts',
       'apps/site/worker/**/*.test.ts',
