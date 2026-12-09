@@ -269,3 +269,51 @@ test.describe('Quick-open tool search (issue #69)', () => {
     await context.close();
   });
 });
+
+test.describe('Quick-open offers SQL Crack, as the home page does (#58)', () => {
+  for (const path of ['/changelog/', '/tools/sql-studio/']) {
+    test(`a search about drawing SQL suggests SQL Crack on ${path}, not "No tools match"`, { tag: '@smoke' }, async ({ page }) => {
+      await page.goto(path, { waitUntil: 'networkidle' });
+      await searchButton(page).click();
+      await expect(search(page)).toBeFocused();
+      await page.keyboard.type('visualize sql');
+
+      const crack = dialog(page).getByRole('link', { name: /Visualize query flow in SQL Crack/ });
+      await expect(crack).toBeVisible();
+      // The same fixed link as the home page: it never carries the search.
+      await expect(crack).toHaveAttribute('href', 'https://sqlcrack.com/');
+      await expect(crack).toHaveAttribute('target', '_blank');
+      await expect(dialog(page).getByText('External site. Draws SQL as a diagram; your search is not sent.')).toBeVisible();
+      await expect(dialog(page).getByRole('status')).toHaveText(/^No matching DataOpsKit tools · 1 suggestion under the search$/);
+      await expect(dialog(page).getByText('No tools match.')).toBeHidden();
+      await expect(dialog(page).getByRole('link', { name: 'Suggest a tool' })).toBeHidden();
+
+      // Tab stays in the dialog and reaches the link: field, Close, SQL Crack, back to the field.
+      await page.keyboard.press('Tab');
+      await expect(dialog(page).getByRole('button', { name: 'Close' })).toBeFocused();
+      await page.keyboard.press('Tab');
+      await expect(crack).toBeFocused();
+      await page.keyboard.press('Tab');
+      await expect(search(page)).toBeFocused();
+
+      // Any other search with no match still says so, without SQL Crack.
+      await search(page).fill('zzqx nothing');
+      await expect(crack).toBeHidden();
+      await expect(dialog(page).getByText('No tools match.')).toBeVisible();
+      await expect(dialog(page).getByRole('link', { name: 'Suggest a tool' })).toBeVisible();
+    });
+  }
+
+  test('a search that matches tools and also asks about SQL diagrams shows both', async ({ page }) => {
+    await page.goto('/tools/jwt-inspector/', { waitUntil: 'networkidle' });
+    await searchButton(page).click();
+    await page.keyboard.type('sql diagram');
+    const crack = dialog(page).getByRole('link', { name: /Visualize query flow in SQL Crack/ });
+    await expect(crack).toBeVisible();
+    const shown = await options(page).count();
+    if (shown > 0) {
+      await expect(dialog(page).getByRole('status')).toContainText('· 1 suggestion under the search');
+      await expect(dialog(page).getByText('No tools match.')).toBeHidden();
+    }
+  });
+});

@@ -3,11 +3,13 @@
  * button, opens a modal dialog. Typing ranks the server-rendered tool list (BaseLayout.astro) by
  * ID, name, category, summary and keywords, allows one typo when nothing matches exactly, and
  * offers "Did you mean" tools after that (#187). Arrow keys move the selection, Enter opens the
- * selected tool, and Esc closes and returns focus.
+ * selected tool, and Esc closes and returns focus. A search about drawing SQL also offers SQL Crack,
+ * as the home page does (#33, #58): a fixed external link that never carries the search.
  * No network and no storage: the list is built from the registry at build time, and the query
  * lives only in the input.
  */
 import { quickOpenResults, resultLabel, suggestionLabel, type RankableTool } from '../lib/tool-filter.ts';
+import { homeResultLabel, wantsSqlVisualization } from '../lib/home-search.ts';
 
 /**
  * The home page's own tool filter (pages/index.astro). When it is on screen, the shortcuts focus
@@ -49,6 +51,8 @@ export function initQuickOpen() {
   const suggest = document.getElementById('quick-open-suggest');
   const emptyText = document.getElementById('quick-open-empty-text');
   const suggestTool = document.getElementById('quick-open-suggest-tool');
+  const sqlCrack = document.getElementById('quick-open-sql-crack');
+  const sqlCrackLink = document.getElementById('quick-open-sql-crack-link');
 
   const options = [...list.querySelectorAll<HTMLAnchorElement>('a[role="option"]')];
   // Each option renders its ID, name and category label, in that order, as three spans, and
@@ -94,13 +98,18 @@ export function initQuickOpen() {
     }
     active = -1;
     select(0);
+    const crack = Boolean(sqlCrack) && wantsSqlVisualization(input.value);
+    if (sqlCrack) sqlCrack.hidden = !crack;
     if (suggest) suggest.hidden = !result.suggested;
-    empty.hidden = shown.length > 0 && !result.suggested;
+    // When SQL Crack is the only result, the search hasn't failed: no "No tools match" (#33, #58).
+    empty.hidden = (shown.length > 0 && !result.suggested) || (crack && shown.length === 0);
     if (emptyText) emptyText.textContent = result.suggested ? 'Not these?' : 'No tools match.';
     input.setAttribute('aria-expanded', String(shown.length > 0));
     status.textContent = result.suggested
       ? suggestionLabel(result.shown.map((i) => tools[i]!.name))
-      : resultLabel(shown.length, options.length);
+      : crack
+        ? homeResultLabel(shown.length, options.length, 1)
+        : resultLabel(shown.length, options.length);
   }
 
   function open() {
@@ -123,12 +132,13 @@ export function initQuickOpen() {
   });
   const close = document.getElementById('quick-open-close');
   close?.addEventListener('click', () => dialog.close());
-  // Keep Tab inside the dialog (the APG dialog pattern): its tab stops are the field, Close and,
-  // when nothing matches, the "Suggest a tool" link.
+  // Keep Tab inside the dialog (the APG dialog pattern): its tab stops are the field, Close, the
+  // SQL Crack link while it shows and, when nothing matches, the "Suggest a tool" link.
   dialog.addEventListener('keydown', (e) => {
     if (e.key !== 'Tab' || !close) return;
     e.preventDefault();
     const stops: HTMLElement[] = [input, close];
+    if (sqlCrackLink && sqlCrack && !sqlCrack.hidden) stops.push(sqlCrackLink);
     if (suggestTool && !empty.hidden) stops.push(suggestTool);
     const at = stops.indexOf(document.activeElement as HTMLElement);
     stops[(Math.max(at, 0) + (e.shiftKey ? stops.length - 1 : 1)) % stops.length]!.focus();
