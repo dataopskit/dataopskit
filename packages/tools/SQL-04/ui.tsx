@@ -43,6 +43,10 @@ export function SqlPanel({ engine, table, importId, active, incoming, runSample,
   loadSampleRef.current = loadSample;
   // The latest sample request: an older one finishing late never overwrites a newer note.
   const sampleRequest = useRef(0);
+  // A sample load in flight (its own import changes importId), and whether the note on screen is
+  // the sample's: that note describes the sample file, so it goes when the file does (#40).
+  const samplePending = useRef(false);
+  const sampleNoteShown = useRef(false);
 
   /**
    * Loads the sample and says so only once it is open (#40). Until then the note says it is loading;
@@ -51,14 +55,21 @@ export function SqlPanel({ engine, table, importId, active, incoming, runSample,
   /** Any other note supersedes a sample still loading. */
   function sayNote(text: string) {
     sampleRequest.current += 1;
+    samplePending.current = false;
+    sampleNoteShown.current = false;
     setNote(text);
   }
 
   function openSample(load: () => Promise<boolean>, loadedNote: string) {
     const request = ++sampleRequest.current;
+    samplePending.current = true;
+    sampleNoteShown.current = true;
     setNote(SAMPLE_LOADING);
     void load().then((opened) => {
-      if (request === sampleRequest.current) setNote(opened ? loadedNote : '');
+      if (request !== sampleRequest.current) return;
+      samplePending.current = false;
+      sampleNoteShown.current = opened;
+      setNote(opened ? loadedNote : '');
     });
   }
 
@@ -104,12 +115,14 @@ export function SqlPanel({ engine, table, importId, active, incoming, runSample,
     sayNote(`Opened ${incoming.name} in the editor. Review it, then press Run.`);
   }, [incoming]);
 
-  // A new file discards results (and any late output of a Run still in flight).
+  // A new file discards results (and any late output of a Run still in flight). Closing the sample or
+  // opening another file also takes the sample's note with it; the sample's own import doesn't (#40).
   useEffect(() => {
     runId.current += 1;
     controller.current?.abort();
     controller.current = null;
     setRun({ phase: 'idle' });
+    if (sampleNoteShown.current && !samplePending.current) sayNote('');
   }, [importId]);
 
   // Once a file has loaded here, focus goes to the editor so the next step is typing or Ctrl/⌘ + Enter.
