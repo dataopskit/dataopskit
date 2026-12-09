@@ -257,11 +257,15 @@ function matcherMatches(m: FileMatcher, s: Sniffed): boolean {
 const TEXT_EXTENSIONS: ReadonlySet<string> = new Set(['.csv', '.tsv', '.json', '.ndjson', '.jsonl', '.sql', '.txt']);
 
 /**
- * How a text-format file that isn't UTF-8 is encoded, as far as its first bytes say: UTF-16 by its
- * byte order mark, else "not UTF-8" when there is no NUL byte (a single-byte encoding such as
+ * How a text-format file that isn't UTF-8 is encoded, as far as its first bytes say: UTF-32 or UTF-16
+ * by its byte order mark, else "not UTF-8" when there is no NUL byte (a single-byte encoding such as
  * Windows-1252), else null: NUL bytes without a byte order mark read as binary.
  */
 function otherEncoding(head: Uint8Array): string | null {
+  // UTF-32 LE's mark (FF FE 00 00) starts like UTF-16 LE's (FF FE), so it is checked first.
+  if ((head[0] === 0xff && head[1] === 0xfe && head[2] === 0 && head[3] === 0) || (head[0] === 0 && head[1] === 0 && head[2] === 0xfe && head[3] === 0xff)) {
+    return 'UTF-32';
+  }
   if ((head[0] === 0xff && head[1] === 0xfe) || (head[0] === 0xfe && head[1] === 0xff)) return 'UTF-16';
   return head.includes(0) ? null : 'not UTF-8';
 }

@@ -44,6 +44,10 @@ describe('detectFile (issue #62)', () => {
     for (const bom of [[0xff, 0xfe, 0x61, 0x00], [0xfe, 0xff, 0x00, 0x61]]) {
       expect(detectFile(sample('orders.tsv', new Uint8Array(bom)), TOOLS)).toEqual({ kind: 'unknown', label: 'TSV, UTF-16' });
     }
+    // UTF-32's marks, including LE's, which starts like UTF-16 LE's.
+    for (const bom of [[0xff, 0xfe, 0x00, 0x00, 0x61, 0x00, 0x00, 0x00], [0x00, 0x00, 0xfe, 0xff, 0x00, 0x00, 0x00, 0x61]]) {
+      expect(detectFile(sample('orders.csv', new Uint8Array(bom)), TOOLS)).toEqual({ kind: 'unknown', label: 'CSV, UTF-32' });
+    }
     // Not for a binary format's extension, nor for a file with no known extension.
     expect(detectFile(sample('fake.parquet', latin1), TOOLS)).toEqual({ kind: 'unknown', label: 'Binary file' });
     expect(detectFile(sample('orders', latin1), TOOLS)).toEqual({ kind: 'unknown', label: 'Binary file' });
