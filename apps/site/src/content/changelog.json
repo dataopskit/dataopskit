@@ -118,7 +118,7 @@
     "detail": "All 16 tools reflow at 320 CSS pixels in both themes. Wide tables scroll inside their own panels."
   },
   {
-    "id": "quick-open",
+    "id": "quick-open-search",
     "launch": true,
     "published": "2026-12-05T21:32:01Z",
     "title": "Find tools from any page",

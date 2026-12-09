@@ -45,3 +45,26 @@ test('the home page exposes new tools and the changelog publishes a matching RSS
   const anchors = await page.locator('.release-notes article').evaluateAll((articles) => articles.map((article) => '#' + article.id));
   expect(feed.items.map((item) => new URL(item.link!).hash)).toEqual(anchors);
 });
+
+test('quick-open search works on /changelog/ and no element IDs collide (#54)', async ({ page }) => {
+  await page.goto('/changelog/', { waitUntil: 'networkidle' });
+  const duplicates = await page.evaluate(() => {
+    const seen = new Set<string>();
+    const dupes: string[] = [];
+    for (const el of document.querySelectorAll('[id]')) {
+      if (seen.has(el.id)) dupes.push(el.id);
+      seen.add(el.id);
+    }
+    return dupes;
+  });
+  expect(duplicates).toEqual([]);
+
+  const dialog = page.locator('dialog#quick-open');
+  await page.locator('#quick-open-toggle').click();
+  await expect(dialog).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(dialog).toBeHidden();
+
+  await page.keyboard.press('/');
+  await expect(dialog).toBeVisible();
+});
