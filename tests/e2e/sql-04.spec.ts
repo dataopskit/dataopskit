@@ -327,6 +327,24 @@ test.describe('SQL-04 empty state, #sample and SQL Crack (#25)', () => {
     await expect(page.getByRole('button', { name: 'Try a sample', exact: true })).toHaveCount(1);
   });
 
+  // #40: the "Loaded…" note waits for the sample to open. If the engine can't start, the studio's
+  // error stands alone: no success note, and no "Loading…" left behind.
+  test('a sample that fails to load shows its error and no Loaded note (#40)', async ({ page }) => {
+    await page.route('**/duckdb/**', (route) => route.fulfill({ status: 404, body: '' }));
+    const status = page.getByRole('status');
+    const loadedNote = status.filter({ hasText: 'Loaded the sample orders file' });
+    const loadingNote = status.filter({ hasText: 'Loading the sample orders file' });
+
+    for (const start of ['link', 'button'] as const) {
+      if (start === 'link') await page.goto(`${PAGE}#sample`, { waitUntil: 'networkidle' });
+      else await page.locator('[data-field="sql-empty-state"]').getByRole('button', { name: 'Load sample data', exact: true }).click();
+      await expect(page.locator('.studio-status'), start).toContainText('Could not open orders.csv');
+      await expect(loadedNote, start).toHaveCount(0);
+      await expect(loadingNote, start).toHaveCount(0);
+      await expect(page.getByRole('button', { name: 'Run', exact: true }), start).toBeDisabled();
+    }
+  });
+
   test('#sample on another Data Studio page opens nothing', async ({ page }) => {
     await page.goto('/tools/parquet-csv-json-viewer/#sample', { waitUntil: 'networkidle' });
     await page.getByRole('tab', { name: 'SQL', exact: true }).click();

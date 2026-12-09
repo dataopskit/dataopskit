@@ -62,8 +62,12 @@ export interface StudioPanelProps {
   retype?: (column: string, type: string) => void;
   /** Opens the studio's file picker, as "Choose a file" does. Undefined while a file is being read. */
   openFile?: () => void;
-  /** Loads the CSV sample without running anything for this panel. Undefined while a file is being read. */
-  loadSample?: () => void;
+  /**
+   * Loads the CSV sample without running anything for this panel. Resolves true once the sample is the
+   * active file; false if it failed or another file replaced it first (issue #40). Undefined while a
+   * file is being read.
+   */
+  loadSample?: () => Promise<boolean>;
   /** True for the panel the page opened at: the tool page's own panel (SQL-04 reads `#sample` only then). */
   startPanel?: boolean;
 }
@@ -246,8 +250,10 @@ export function DataStudio({
       nextDelimiter: Delimiter | 'auto',
       types: Readonly<Record<string, string>> = {},
       runForPanel?: string,
-    ) => {
+    ): Promise<boolean> => {
       const id = ++selection.current;
+      // True once this file is the active one; a failure or a newer selection leaves it false (#40).
+      let opened = false;
       clearDataset(id);
       const controller = new AbortController();
       pendingImport.current = controller;
@@ -279,17 +285,17 @@ export function DataStudio({
       let prepared: PreparedImport;
       try {
         const checked = await prepareImport(input, { delimiter: nextDelimiter, columnTypes: types, signal: controller.signal }, workerScanner);
-        if (id !== selection.current) return;
+        if (id !== selection.current) return false;
         if (!checked.ok) {
           if (checked.diagnostics.some((d) => d.code === 'AMBIGUOUS_DIALECT')) setLastFile(input);
           fail(checked.diagnostics);
-          return;
+          return false;
         }
         prepared = checked.prepared;
       } catch (failure) {
         // A superseded selection aborts its scan; fail() ignores it then.
         fail([scanFailure(failure, size)]);
-        return;
+        return false;
       }
 
       await mutateRelation(async () => {
@@ -337,6 +343,7 @@ export function DataStudio({
         setSamplePanel(runForPanel);
         setLastFile(input);
         setDiagnostics(loaded.diagnostics);
+        opened = true;
         setPhase('ready');
         setStatus(
           `${name}: ${loaded.rowCount.toLocaleString('en-US')} ${loaded.rowCount === 1 ? 'record' : 'records'}, ${loaded.columns.length} ${
@@ -344,6 +351,7 @@ export function DataStudio({
           }.`,
         );
       }).catch((failure) => fail([engineDiagnostic(failure, 'Reading the file')]));
+      return opened && id === selection.current;
     },
     [clearDataset, mutateRelation, startEngine],
   );
@@ -444,7 +452,7 @@ export function DataStudio({
 
   const busy = phase === 'starting' || phase === 'reading';
   const openFile = useCallback(() => fileInput.current?.click(), []);
-  const loadSample = useCallback(() => void load(SAMPLE_FILES.csv(), 'auto'), [load]);
+  const loadSample = useCallback(() => load(SAMPLE_FILES.csv(), 'auto'), [load]);
   const panelOwnsSample = panels.some((p) => p.id === initialPanel && p.ownsSample);
   const isCsv = table?.format.kind === 'CSV' || diagnostics.some((d) => d.code === 'AMBIGUOUS_DIALECT');
   const delimiterId = `${ids}-delimiter`;
