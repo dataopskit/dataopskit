@@ -7,13 +7,17 @@ import {
   executeTool,
   sendHandoff,
   sessionStore,
+  type Diagnostic,
   type ToolResult,
 } from '@dataopskit/core';
 import { net01Tool } from './tool.ts';
+import { bitmaskView, type BitmaskView, type CidrOutput } from './logic.ts';
 
 /** The subnet planner takes the network as its block to split (#128). */
 const SUBNET_PLANNER = { id: 'NET-03', slug: 'cidr-overlap-subnet-planner' };
-import { bitmaskView, type BitmaskView, type CidrOutput } from './logic.ts';
+
+/** The info diagnostic shown beside the Network value rather than in the list above (#26). */
+const NORMALIZED = 'HOST_BITS_NORMALIZED';
 
 /**
  * The 32 address bits, network bits filled (#139). One tab stop: arrow keys, Home and End move
@@ -87,6 +91,104 @@ function BitStrip({ view, onPick }: { view: BitmaskView; onPick: (prefix: number
         height={14}
         segments={view.parts.map((p) => ({ key: p.kind, label: p.label, value: p.count }))}
       />
+    </div>
+  );
+}
+
+/** A good result: the three headline values first, then masks, the bit strip and the raw JSON (#26). */
+export function CidrResultView({
+  output: out,
+  diagnostics,
+  onSplit,
+  onPick,
+}: {
+  output: CidrOutput;
+  diagnostics: Diagnostic[];
+  onSplit: () => void;
+  onPick: (prefix: number) => void;
+}) {
+  // The normalization note sits with the Network value it explains (#26); any other
+  // diagnostic keeps the list above the result.
+  const normalized = diagnostics.find((d) => d.code === NORMALIZED);
+  const others = diagnostics.filter((d) => d.code !== NORMALIZED);
+  const view = bitmaskView(out.inputAddress, out.prefixLength);
+  return (
+    <div className="result-content" role="status" aria-live="polite">
+      {others.length > 0 && (
+        <div className="diagnostic-list">
+          {others.map((d, idx) => (
+            <div key={`${d.code}-${idx}`} className={`diagnostic diagnostic-${d.level}`}>
+              <strong className="mono">{d.code}</strong>: {d.message}
+            </div>
+          ))}
+        </div>
+      )}
+
+      {/* The three answers people come for lead the result (#26). */}
+      <dl className="kpi-grid net01-headline" data-field="headline">
+        <div className="kpi-card kpi-card-primary net01-network">
+          <dt className="kpi-label">Network</dt>
+          <dd className="kpi-value mono" data-field="network">{out.network}</dd>
+          {normalized && (
+            <dd className="kpi-sub net01-normalized" data-field="normalized">
+              Normalized from <span className="mono">{`${out.inputAddress}/${out.prefixLength}`}</span>: host
+              bits cleared to the network boundary.
+            </dd>
+          )}
+          <dd className="kv-action">
+            <button type="button" className="btn btn-subtle" onClick={onSplit}>
+              Split in Subnet Planner <span aria-hidden="true">→</span>
+            </button>
+          </dd>
+        </div>
+        <div className="kpi-card">
+          <dt className="kpi-label">Usable hosts</dt>
+          <dd className="kpi-value mono" data-field="usableHosts">{out.usableHosts.toLocaleString('en-US')}</dd>
+          <dd className="kpi-sub mono" data-field="usableRange">{out.usableRange}</dd>
+        </div>
+        <div className="kpi-card net01-range">
+          <dt className="kpi-label">Address range</dt>
+          <dd className="kpi-value mono" data-field="addressRange">
+            <span data-field="firstAddress">{out.firstAddress}</span>
+            {' – '}
+            <span data-field="lastAddress">{out.lastAddress}</span>
+          </dd>
+          <dd className="kpi-sub">
+            <span className="mono" data-field="totalAddresses">{out.totalAddresses.toLocaleString('en-US')}</span>{' '}
+            {out.totalAddresses === 1 ? 'address' : 'addresses'}
+          </dd>
+        </div>
+      </dl>
+
+      <dl className="kv-grid">
+        <div className="kv-item">
+          <dt>Netmask</dt>
+          <dd className="mono" data-field="netmask">{out.netmask}</dd>
+        </div>
+        <div className="kv-item">
+          <dt>Wildcard mask</dt>
+          <dd className="mono" data-field="wildcardMask">{out.wildcardMask}</dd>
+        </div>
+        <div className="kv-item kv-wide">
+          <dt>Broadcast</dt>
+          <dd className="mono" data-field="broadcast">{out.broadcastNote}</dd>
+        </div>
+        {out.binaryNetmask && (
+          <div className="kv-item kv-wide">
+            <dt>Binary netmask</dt>
+            <dd className="mono" data-field="binaryNetmask">{out.binaryNetmask}</dd>
+          </div>
+        )}
+      </dl>
+
+      {view && <BitStrip view={view} onPick={onPick} />}
+
+      <p className="result-note">{out.note}</p>
+
+      <details className="raw-json">
+        <summary>Raw JSON output</summary>
+        <pre className="code-block mono">{JSON.stringify(out, null, 2)}</pre>
+      </details>
     </div>
   );
 }
@@ -223,7 +325,7 @@ export function Net01ToolUi() {
   }
 
   return (
-    <div className="tool-workbench" data-tool-id="NET-01">
+    <div className="tool-workbench net01-tool" data-tool-id="NET-01">
       <form className="tool-panel" onSubmit={handleSubmit} noValidate>
         <div className="field-group">
           <label className="field-label" htmlFor={inputId}>
@@ -276,7 +378,7 @@ export function Net01ToolUi() {
 
         <div className="share-box">
           <div className="share-row">
-            <button type="button" className="btn btn-subtle" onClick={handleCopyLink}>
+            <button type="button" className="btn btn-subtle net01-quiet" onClick={handleCopyLink}>
               Copy share link
             </button>
             <label className="checkbox-row checkbox-small" htmlFor={shareInputId}>
@@ -306,7 +408,7 @@ export function Net01ToolUi() {
           <h2 className="panel-title">Local result</h2>
           <button
             type="button"
-            className="btn btn-subtle"
+            className="btn btn-subtle net01-quiet"
             onClick={handleCopyJson}
             disabled={!result?.ok}
           >
@@ -339,83 +441,12 @@ export function Net01ToolUi() {
         )}
 
         {result && result.ok && (
-          <div className="result-content" role="status" aria-live="polite">
-            {result.diagnostics.length > 0 && (
-              <div className="diagnostic-list">
-                {result.diagnostics.map((d, idx) => (
-                  <div key={`${d.code}-${idx}`} className={`diagnostic diagnostic-${d.level}`}>
-                    <strong className="mono">{d.code}</strong>: {d.message}
-                  </div>
-                ))}
-              </div>
-            )}
-
-            <dl className="kv-grid">
-              <div className="kv-item">
-                <dt>Network</dt>
-                <dd className="mono" data-field="network">{result.output.network}</dd>
-                <dd className="kv-action">
-                  <button type="button" className="btn btn-subtle" onClick={() => sendNetwork(result.output)}>
-                    Split in Subnet Planner <span aria-hidden="true">→</span>
-                  </button>
-                </dd>
-              </div>
-              <div className="kv-item">
-                <dt>Netmask</dt>
-                <dd className="mono" data-field="netmask">{result.output.netmask}</dd>
-              </div>
-              <div className="kv-item">
-                <dt>Wildcard mask</dt>
-                <dd className="mono" data-field="wildcardMask">{result.output.wildcardMask}</dd>
-              </div>
-              <div className="kv-item">
-                <dt>Broadcast</dt>
-                <dd className="mono" data-field="broadcast">{result.output.broadcastNote}</dd>
-              </div>
-              <div className="kv-item">
-                <dt>First address</dt>
-                <dd className="mono" data-field="firstAddress">{result.output.firstAddress}</dd>
-              </div>
-              <div className="kv-item">
-                <dt>Last address</dt>
-                <dd className="mono" data-field="lastAddress">{result.output.lastAddress}</dd>
-              </div>
-              <div className="kv-item">
-                <dt>Total addresses</dt>
-                <dd className="mono" data-field="totalAddresses">
-                  {result.output.totalAddresses.toLocaleString('en-US')}
-                </dd>
-              </div>
-              <div className="kv-item">
-                <dt>Usable hosts</dt>
-                <dd className="mono" data-field="usableHosts">
-                  {result.output.usableHosts.toLocaleString('en-US')}
-                </dd>
-              </div>
-              <div className="kv-item kv-wide">
-                <dt>Usable host range</dt>
-                <dd className="mono" data-field="usableRange">{result.output.usableRange}</dd>
-              </div>
-              {result.output.binaryNetmask && (
-                <div className="kv-item kv-wide">
-                  <dt>Binary netmask</dt>
-                  <dd className="mono" data-field="binaryNetmask">{result.output.binaryNetmask}</dd>
-                </div>
-              )}
-            </dl>
-
-            {(() => {
-              const view = bitmaskView(result.output.inputAddress, result.output.prefixLength);
-              return view && <BitStrip view={view} onPick={(p) => pickPrefix(result.output, p)} />;
-            })()}
-
-            <p className="result-note">{result.output.note}</p>
-
-            <details className="raw-json">
-              <summary>Raw JSON output</summary>
-              <pre className="code-block mono">{JSON.stringify(result.output, null, 2)}</pre>
-            </details>
-          </div>
+          <CidrResultView
+            output={result.output}
+            diagnostics={result.diagnostics}
+            onSplit={() => sendNetwork(result.output)}
+            onPick={(p) => pickPrefix(result.output, p)}
+          />
         )}
 
         <p className="toast-status" role="status" aria-live="polite">

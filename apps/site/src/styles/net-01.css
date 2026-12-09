@@ -60,3 +60,61 @@
 .net01-parts {
   margin-top: 4px;
 }
+
+/* Result hierarchy (#26): Network, Usable hosts and Address range lead the result. Scoped to the
+   tool's root class so the shared .kpi-grid keeps its own layout elsewhere. */
+.net01-headline {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.net01-headline .net01-range {
+  grid-column: 1 / -1;
+}
+.net01-headline .kpi-value {
+  font-size: 20px;
+  letter-spacing: 0;
+}
+.net01-headline .net01-range .kpi-value {
+  font-size: 18px;
+}
+.net01-headline .kpi-sub {
+  overflow-wrap: anywhere;
+}
+/* The normalization note reads with the Network value it explains. */
+.net01-normalized .mono {
+  color: var(--ink);
+}
+.net01-headline .kv-action {
+  margin: 6px 0 0;
+}
+@media (max-width: 560px) {
+  .net01-headline {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* Raw JSON and sharing sit one level below the result: muted, smaller, no lime. */
+.net01-tool .net01-quiet {
+  padding: 4px 10px;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--muted);
+}
+.net01-tool .net01-quiet:hover:not(:disabled) {
+  color: var(--ink);
+  filter: none;
+}
+.net01-tool .share-box {
+  padding-top: 12px;
+  gap: 6px;
+}
+.net01-tool .share-box .field-hint {
+  font-size: 12px;
+}
+.net01-tool .raw-json {
+  border-top: 1px solid var(--line);
+  padding-top: 10px;
+}
+.net01-tool .raw-json summary {
+  font-size: 12px;
+  font-weight: 500;
+}
