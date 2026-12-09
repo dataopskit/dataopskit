@@ -84,7 +84,7 @@ test.describe('Pre-launch catalog (#124)', () => {
     await page.keyboard.press('Escape');
 
     await page.goto('/', { waitUntil: 'networkidle' });
-    await page.getByLabel('Filter tools').fill('sql-07');
+    await page.getByLabel('Find a tool').fill('sql-07');
     const visible = page.locator('#tool-grid [data-tool-card]:visible');
     await expect(visible).toHaveCount(1);
     await expect(visible).toHaveAttribute('data-tool-id', 'SQL-07');

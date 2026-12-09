@@ -39,12 +39,15 @@ async function markupProblems(page: Page): Promise<string[]> {
   });
 }
 
-test('the home page passes the checks, and its heading reads as two sentences', async ({ page }) => {
+test('the home page passes the checks, with its search results and preview showing', async ({ page }) => {
   await page.goto('/');
-  await expect(page.locator('#home-title')).toHaveText(
-    'Browser tools for data and platform engineers. Your data never leaves your machine.',
-  );
-  expect(await page.locator('#home-title').evaluate((h) => h.textContent)).toContain('engineers. ');
+  await expect(page.locator('#home-title')).toHaveText('Browser tools for data and platform engineers');
+  // The hero's search lists, including the SQL Crack link (#24), are in the checked markup too.
+  await page.getByLabel('Find a tool').fill('visualize sql');
+  await expect(page.getByRole('link', { name: /Visualize query flow in SQL Crack/ })).toBeVisible();
+  expect(await markupProblems(page)).toEqual([]);
+  await page.getByLabel('Find a tool').fill('csv');
+  await expect(page.getByRole('list', { name: 'Top matches' })).toBeVisible();
   expect(await markupProblems(page)).toEqual([]);
 });
 

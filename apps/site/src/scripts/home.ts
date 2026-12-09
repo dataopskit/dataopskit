@@ -1,20 +1,42 @@
 /**
- * Homepage quick-jump: chips narrow by category and role, Enter opens the first match. The query
+ * Homepage search (#34, #24): the hero's "Find a tool" field filters the catalog, and the top three
+ * matches show right under it, so a match is in view without scrolling. Category chips and the
+ * role filters (behind "Filters") narrow the catalog. Enter opens the first match. The query
  * matches names, summaries and keywords, allows one typo when nothing matches exactly, and offers
- * "Did you mean" links after that (#187). `/` and
- * ⌘K / Ctrl+K focus the filter through the site-wide handler in scripts/quick-open.ts. No network,
- * no storage: filter state lives only in this page.
+ * "Did you mean" links after that (#187). A search for SQL diagrams offers SQL Crack, a fixed
+ * external link that never carries the query. `/` and ⌘K / Ctrl+K focus the field through the
+ * site-wide handler in scripts/quick-open.ts. No network, no storage: filter state lives only in
+ * this page; starred and recent tools are read as tool IDs (scripts/tool-preferences.ts).
  */
-import { initHomePreferences, initToolStars } from './tool-preferences.ts';
+import { initHomePreferences, initToolStars, onPreferencesChanged } from './tool-preferences.ts';
+import { readToolPreferences } from '../lib/tool-preferences.ts';
+import { wantsSqlVisualization } from '../lib/home-search.ts';
 import { resultLabel, searchTools, type FilterState, type SearchItem } from '../lib/tool-filter.ts';
+
+/** How many matches the hero lists under the search field. */
+const TOP_MATCHES = 3;
+/** How many starred and recent tools the hero lists on a return visit. */
+const SHORTCUTS = 4;
+
+const cardLink = (card: HTMLElement) => card.querySelector<HTMLAnchorElement>('a.tool-card-link');
+const cardName = (card: HTMLElement) => card.querySelector('h3')?.textContent?.trim() ?? '';
+
+/** A link to a card's tool page. Text only: the name comes from the card. */
+function toolLink(card: HTMLElement): HTMLAnchorElement {
+  const link = document.createElement('a');
+  link.href = cardLink(card)?.getAttribute('href') ?? '/';
+  link.textContent = cardName(card);
+  return link;
+}
 
 function init() {
   const panel = document.getElementById('tool-filters');
+  const searchBox = document.getElementById('home-search');
   const field = document.getElementById('tool-filter');
   const statusEl = document.getElementById('tool-filter-status');
   const emptyEl = document.getElementById('tool-filter-empty');
   const clear = document.getElementById('tool-filter-clear');
-  if (!panel || !(field instanceof HTMLInputElement) || !statusEl || !emptyEl) return;
+  if (!panel || !searchBox || !(field instanceof HTMLInputElement) || !statusEl || !emptyEl) return;
   const input: HTMLInputElement = field;
   const status: HTMLElement = statusEl;
   const empty: HTMLElement = emptyEl;
@@ -26,15 +48,25 @@ function init() {
   const chips = [...panel.querySelectorAll<HTMLButtonElement>('button[data-chip]')];
   const state: FilterState = { query: '', category: '', role: '' };
   const suggest = document.getElementById('tool-filter-suggest');
+  const results = document.getElementById('home-results');
+  const matchList = document.getElementById('home-matches');
+  const sqlCrack = document.getElementById('home-sql-crack');
+  // Role filters sit behind "Filters"; the category chips stay in view.
+  const toggle = document.getElementById('tool-filters-toggle');
+  const rolePanel = document.getElementById('tool-role-filters');
+  const filterCount = document.getElementById('tool-filters-count');
   const items: SearchItem[] = cards.map((card) => ({
     search: card.dataset.search ?? '',
     category: card.dataset.category ?? '',
     roles: (card.dataset.roles ?? '').split(' ').filter(Boolean),
   }));
 
-  const firstVisible = () => toolGrid.querySelector<HTMLAnchorElement>(
-    '[data-tool-card]:not([hidden]) a.tool-card-link',
-  );
+  // Visible cards in page order, which favorites and recents may have changed.
+  const visibleCards = () => [...toolGrid.querySelectorAll<HTMLElement>('[data-tool-card]:not([hidden])')];
+  const firstVisible = () => {
+    const card = visibleCards()[0];
+    return card ? cardLink(card) : null;
+  };
 
   /** "Did you mean A, B or C?", each a link to the tool page. Text only: names come from the cards. */
   function showSuggestions(indexes: readonly number[]) {
@@ -44,14 +76,49 @@ function init() {
     if (!indexes.length) return;
     suggest.append('Did you mean ');
     indexes.forEach((index, n) => {
-      const card = cards[index]!;
-      const link = document.createElement('a');
-      link.href = card.querySelector<HTMLAnchorElement>('a.tool-card-link')?.href ?? '/';
-      link.textContent = card.querySelector('h3')?.textContent ?? '';
       if (n > 0) suggest.append(n === indexes.length - 1 ? ' or ' : ', ');
-      suggest.append(link);
+      suggest.append(toolLink(cards[index]!));
     });
     suggest.append('?');
+  }
+
+  /** The hero's list under the search field: the first matches, then SQL Crack when it fits. */
+  function showTopMatches(suggestions: readonly number[]) {
+    if (!results || !matchList) return;
+    const query = state.query.trim();
+    matchList.replaceChildren();
+    if (!query) {
+      results.hidden = true;
+      return;
+    }
+    const shown = visibleCards();
+    const top = shown.length ? shown.slice(0, TOP_MATCHES) : suggestions.map((i) => cards[i]!);
+    if (!shown.length && top.length) {
+      const li = document.createElement('li');
+      li.className = 'home-matches-note';
+      li.textContent = 'No exact match. Did you mean:';
+      matchList.append(li);
+    }
+    for (const card of top) {
+      const li = document.createElement('li');
+      const link = toolLink(card);
+      link.className = 'home-match';
+      li.append(link);
+      matchList.append(li);
+    }
+    if (shown.length > TOP_MATCHES) {
+      const li = document.createElement('li');
+      const more = document.createElement('a');
+      more.href = '#available-tools-heading';
+      more.className = 'home-matches-more';
+      more.textContent = `All ${shown.length} matches below`;
+      li.append(more);
+      matchList.append(li);
+    }
+    matchList.hidden = matchList.childElementCount === 0;
+    const crack = wantsSqlVisualization(query);
+    if (sqlCrack) sqlCrack.hidden = !crack;
+    results.hidden = matchList.hidden && !crack;
   }
 
   function apply() {
@@ -62,10 +129,12 @@ function init() {
     });
     const shown = matches.size;
     showSuggestions(result.suggestions);
+    showTopMatches(result.suggestions);
     for (const chip of chips) {
       const kind = chip.dataset.chip as 'category' | 'role';
       chip.setAttribute('aria-pressed', String(state[kind] === (chip.dataset.value ?? '')));
     }
+    if (filterCount) filterCount.textContent = state.role ? ' · 1' : '';
     empty.hidden = shown > 0;
     status.textContent = resultLabel(shown, cards.length);
   }
@@ -77,6 +146,14 @@ function init() {
     input.value = '';
     apply();
   }
+
+  // Role filters sit behind "Filters"; the category chips stay in view.
+  toggle?.addEventListener('click', () => {
+    if (!rolePanel) return;
+    const open = rolePanel.hidden;
+    rolePanel.hidden = !open;
+    toggle.setAttribute('aria-expanded', String(open));
+  });
 
   input.addEventListener('input', () => {
     state.query = input.value;
@@ -91,7 +168,7 @@ function init() {
         window.location.assign(first.href);
       }
     } else if (e.key === 'ArrowDown') {
-      const first = firstVisible();
+      const first = (results && !results.hidden && results.querySelector<HTMLAnchorElement>('a')) || firstVisible();
       if (first) {
         e.preventDefault();
         first.focus();
@@ -131,9 +208,44 @@ function init() {
 
   initToolStars();
   initHomePreferences(toolGrid);
+  initShortcuts(cards);
+  searchBox.hidden = false;
   panel.hidden = false;
   state.query = input.value;
   apply();
+}
+
+/**
+ * Return visits (#24): starred tools, then recently used ones, as links next to the search. Read
+ * from this browser's tool preferences (tool IDs only); nothing shows on a first visit.
+ */
+function initShortcuts(cards: readonly HTMLElement[]) {
+  const box = document.getElementById('home-shortcuts');
+  const list = document.getElementById('home-shortcuts-list');
+  if (!box || !list) return;
+  const byId = new Map(cards.map((card) => [card.dataset.toolId ?? '', card]));
+  onPreferencesChanged(() => {
+    const { favorites, recent } = readToolPreferences();
+    const starred = new Set(favorites);
+    const ids = [...new Set([...favorites, ...recent])].filter((id) => byId.has(id)).slice(0, SHORTCUTS);
+    list.replaceChildren(
+      ...ids.map((id) => {
+        const li = document.createElement('li');
+        const link = toolLink(byId.get(id)!);
+        if (starred.has(id)) {
+          const star = document.createElement('span');
+          star.className = 'home-shortcut-star';
+          star.setAttribute('aria-hidden', 'true');
+          star.textContent = '★';
+          link.prepend(star, ' ');
+          link.setAttribute('aria-label', `${link.textContent?.replace('★', '').trim()} (starred)`);
+        }
+        li.append(link);
+        return li;
+      }),
+    );
+    box.hidden = ids.length === 0;
+  });
 }
 
 /**

@@ -19,7 +19,7 @@ test.describe('Homepage workbench (issue #34)', () => {
     await trackCsp(page);
     await page.goto('/', { waitUntil: 'networkidle' });
 
-    const filter = page.getByLabel('Filter tools');
+    const filter = page.getByLabel('Find a tool');
     await expect(filter).toBeVisible();
     const total = await page.locator('[data-tool-card]').count();
     await expect(visibleCards(page)).toHaveCount(total);
@@ -62,12 +62,21 @@ test.describe('Homepage workbench (issue #34)', () => {
     await expect(categories.getByRole('button', { name: 'All' })).toHaveAttribute('aria-pressed', 'true');
     await expect(visibleCards(page)).toHaveCount(total);
 
-    // Role chip combines with the query.
+    // Role chips sit behind "Filters" (#24); a role combines with the query.
+    const toggle = page.getByRole('button', { name: 'Filters' });
+    await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    await expect(page.getByRole('group', { name: 'Filter by role' })).toBeHidden();
+    await toggle.click();
+    await expect(toggle).toHaveAttribute('aria-expanded', 'true');
     await page.getByRole('group', { name: 'Filter by role' }).getByRole('button', { name: 'Platform engineer' }).click();
+    await expect(toggle).toHaveText('Filters · 1');
     await filter.fill('cidr');
     // NET-01 (CIDR calculator) and NET-03 (CIDR planner).
     await expect(visibleCards(page)).toHaveCount(2);
     await page.getByRole('button', { name: 'Any role' }).click();
+    await expect(toggle).toHaveText('Filters');
+    await toggle.click();
+    await expect(page.getByRole('group', { name: 'Filter by role' })).toBeHidden();
 
     // Ctrl+K focuses from anywhere; Enter opens the first match.
     await page.getByRole('heading', { level: 1 }).click();
@@ -81,21 +90,24 @@ test.describe('Homepage workbench (issue #34)', () => {
     expect(await cspViolations(page)).toEqual([]);
   });
 
-  test('the catalog leads with the flagship tools and introduces each tool once (#125)', async ({ page }) => {
+  test('the catalog leads with the flagship tools and introduces each tool once (#125, #24)', async ({ page }) => {
     await page.goto('/', { waitUntil: 'networkidle' });
     const cards = page.locator('#tool-grid > article');
     const ids = await cards.evaluateAll((els) => els.map((el) => (el as HTMLElement).dataset.toolId));
     expect(ids.slice(0, 3)).toEqual(['SQL-04', 'SNF-01', 'ORC-01']);
-    await expect(page.locator('#tool-grid .tool-card-featured')).toHaveCount(3);
     expect(new Set(ids).size).toBe(ids.length);
 
-    // No separate "Start with these" or workflow strip: one link per tool in the page's main content.
-    const hrefs = await page.locator('main a[href^="/tools/"]').evaluateAll((links) =>
+    // One link per tool in the catalog; the hero adds only its task links and the preview's link.
+    const hrefs = await page.locator('.home-catalog a[href^="/tools/"]').evaluateAll((links) =>
       links.map((link) => link.getAttribute('href')),
     );
     expect(hrefs.length).toBe(ids.length);
     expect(new Set(hrefs).size).toBe(ids.length);
-    await expect(page.locator('main h2:visible')).toHaveText(['Drop a file to find the right tool', 'Available tools']);
+    await expect(page.locator('main h2:visible')).toHaveText(['Available tools']);
+    // A compact grid (#24): no screenshots, three columns at desktop width.
+    await expect(page.locator('#tool-grid img')).toHaveCount(0);
+    const columns = await page.locator('#tool-grid').evaluate((el) => getComputedStyle(el).gridTemplateColumns.split(' ').length);
+    expect(columns).toBe(3);
 
     // Tool preference transfer sits below the grid, not above it.
     const grid = await page.locator('#tool-grid').boundingBox();

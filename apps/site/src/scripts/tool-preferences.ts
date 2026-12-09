@@ -4,7 +4,7 @@ import {
 } from '../lib/tool-preferences.ts';
 import { LOCAL_DATA_CLEARED_EVENT } from './offline-control.ts';
 
-function onPreferencesChanged(update: () => void): void {
+export function onPreferencesChanged(update: () => void): void {
   window.addEventListener(TOOL_PREFERENCES_CHANGED, update);
   window.addEventListener(LOCAL_DATA_CLEARED_EVENT, () => {
     resetToolPreferencesSnapshot();

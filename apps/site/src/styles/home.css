@@ -1,0 +1,597 @@
+/* Homepage (#24): compact hero with search and "Open a file", a static CSV → SQL → Chart preview,
+   and a quieter catalog. Loaded by pages/index.astro only. Lime is kept for the primary action,
+   selected states and the preview's highlighted result. */
+
+/* ---------- Hero ---------- */
+
+.home-hero {
+  padding: 4px 0 8px;
+}
+
+.home-hero-grid {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.08fr);
+  align-items: center;
+  gap: 28px 40px;
+  border-radius: var(--radius);
+  transition: background-color 120ms ease, outline-color 120ms ease;
+  outline: 2px dashed transparent;
+  outline-offset: 8px;
+}
+
+/* A file is being dragged over the page (scripts/home.ts): the whole first screen is the target. */
+.home-hero-grid.home-drop-zone-active {
+  outline-color: var(--focus);
+  background: var(--info-bg);
+}
+
+.home-hero-grid.home-drop-zone-active::after {
+  content: 'Drop the file to find a tool for it';
+  position: absolute;
+  top: -4px;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  padding: 4px 12px;
+  border-radius: 999px;
+  background: var(--focus);
+  color: #fff;
+  font-size: 13px;
+  font-weight: 650;
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+.home-hero h1 {
+  margin: 0 0 10px;
+  max-width: 15em;
+  font-size: clamp(27px, 3.4vw, 38px);
+  line-height: 1.1;
+  letter-spacing: -0.03em;
+}
+
+.home-hero .hero-lead {
+  font-size: 16px;
+  line-height: 1.5;
+  max-width: 34em;
+}
+
+.home-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: stretch;
+  gap: 10px;
+  margin-top: 20px;
+}
+
+.home-search {
+  flex: 1 1 180px;
+  max-width: none;
+}
+
+.home-search[hidden] {
+  display: none;
+}
+
+.home-search .tool-search-input {
+  min-height: 44px;
+  border-radius: 10px;
+}
+
+.home-open {
+  flex: none;
+  min-height: 44px;
+  gap: 8px;
+}
+
+.home-drop-input {
+  display: none;
+}
+
+.home-privacy {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  margin: 10px 0 0;
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.home-privacy a {
+  color: inherit;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.home-privacy a:hover {
+  color: var(--ink);
+}
+
+.home-privacy .local-dot {
+  margin-right: 2px;
+}
+
+/* Top matches and SQL Crack, under the search while a query is typed. */
+.home-results {
+  margin-top: 10px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--surface);
+  box-shadow: var(--shadow);
+  overflow: hidden;
+}
+
+.home-results[hidden],
+.home-matches[hidden],
+.home-sql-crack[hidden],
+.home-shortcuts[hidden] {
+  display: none;
+}
+
+.home-matches {
+  margin: 0;
+  padding: 4px;
+  list-style: none;
+}
+
+.home-matches a {
+  display: block;
+  padding: 6px 10px;
+  border-radius: 6px;
+  color: var(--ink);
+  font-size: 14px;
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.home-matches a:hover,
+.home-matches a:focus-visible {
+  background: var(--surface-alt);
+}
+
+.home-matches .home-matches-more {
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 500;
+}
+
+.home-matches-note {
+  padding: 6px 10px 2px;
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.home-sql-crack {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 10px;
+  margin: 0;
+  padding: 9px 14px;
+  font-size: 14px;
+}
+
+.home-matches:not([hidden]) + .home-sql-crack {
+  border-top: 1px dashed var(--line);
+}
+
+.home-sql-crack a {
+  font-weight: 650;
+}
+
+.home-sql-crack-note {
+  color: var(--muted);
+  font-size: 12.5px;
+}
+
+/* Starred and recent tools (return visits), and the task links: quiet pills. */
+.home-shortcuts,
+.home-tasks {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 8px;
+  margin-top: 14px;
+}
+
+.home-shortcuts + .home-tasks {
+  margin-top: 8px;
+}
+
+.home-shortcuts-label,
+.home-tasks-label {
+  min-width: 3.2em;
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.8px;
+  text-transform: uppercase;
+}
+
+.home-shortcuts-list,
+.home-tasks ul {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.home-shortcuts-list a,
+.home-tasks a {
+  display: inline-flex;
+  align-items: center;
+  padding: 4px 11px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--ink);
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.4;
+  text-decoration: none;
+}
+
+.home-shortcuts-list a:hover,
+.home-tasks a:hover {
+  border-color: var(--card-hover-border);
+}
+
+.home-shortcut-star {
+  color: var(--accent);
+}
+
+.home-drop-status {
+  margin-top: 12px;
+}
+
+/* ---------- Preview: CSV → SQL → Chart ---------- */
+
+.home-preview {
+  margin: 0;
+  min-width: 0;
+  border-radius: 14px;
+  background: var(--surface);
+  box-shadow: var(--hairline), var(--shadow-lift);
+  overflow: hidden;
+}
+
+.home-preview-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+  padding: 9px 14px;
+  border-bottom: 1px solid var(--line);
+  background: var(--surface-alt);
+  font-size: 13px;
+}
+
+.home-preview-tag {
+  padding: 2px 7px;
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  background: var(--surface);
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.6px;
+  text-transform: uppercase;
+}
+
+.home-preview-file {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.home-preview-try {
+  margin-left: auto;
+  color: var(--accent);
+  font-weight: 650;
+  text-decoration: none;
+}
+
+.home-preview-try:hover {
+  text-decoration: underline;
+}
+
+.home-preview-panes {
+  display: grid;
+  grid-template-columns: minmax(0, 0.95fr) minmax(0, 1.05fr);
+  grid-template-areas:
+    'csv sql'
+    'chart chart';
+  gap: 1px;
+  background: var(--line);
+}
+
+.home-preview-pane {
+  min-width: 0;
+  padding: 12px 14px;
+  background: var(--surface);
+}
+
+.home-preview-csv {
+  grid-area: csv;
+}
+
+.home-preview-sql {
+  grid-area: sql;
+}
+
+.home-preview-chart {
+  grid-area: chart;
+  background: var(--stage-grid);
+}
+
+.home-preview-step {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0 0 8px;
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.6px;
+  text-transform: uppercase;
+}
+
+.home-preview-step span {
+  display: inline-grid;
+  place-items: center;
+  width: 17px;
+  height: 17px;
+  border: 1px solid var(--line);
+  border-radius: 50%;
+  background: var(--surface);
+  color: var(--ink);
+  font-size: 10px;
+  letter-spacing: 0;
+}
+
+.home-preview-table {
+  border-collapse: collapse;
+  font: 12px/1.5 var(--font-mono);
+}
+
+.home-preview-table th {
+  padding: 0 12px 3px 0;
+  border-bottom: 1px solid var(--line);
+  color: var(--muted);
+  font-weight: 600;
+  text-align: left;
+}
+
+.home-preview-table td {
+  padding: 2px 12px 0 0;
+  white-space: nowrap;
+}
+
+.home-preview-table .num {
+  text-align: right;
+}
+
+.home-preview-table .home-preview-null {
+  color: var(--muted);
+  font-style: italic;
+  text-align: right;
+}
+
+.home-preview-code {
+  margin: 0;
+  overflow-x: auto;
+  color: var(--ink);
+  font: 12px/1.6 var(--font-mono);
+  white-space: pre;
+}
+
+.home-preview-code .kw {
+  color: var(--viz-1);
+  font-weight: 600;
+}
+
+.home-preview-code .fn {
+  color: var(--viz-4);
+}
+
+.home-preview-code .str {
+  color: var(--viz-3);
+}
+
+.home-preview-bars {
+  display: block;
+  width: 100%;
+  max-width: 420px;
+  height: auto;
+  overflow: visible;
+}
+
+.home-bar {
+  fill: var(--viz-muted);
+  opacity: 0.45;
+}
+
+.home-bar-top {
+  fill: var(--primary);
+  stroke: var(--primary-edge);
+  stroke-width: 1;
+  opacity: 1;
+}
+
+.home-bar-label {
+  fill: var(--ink);
+  font: 600 11px var(--font-mono);
+}
+
+.home-bar-value {
+  fill: var(--muted);
+  font: 11px var(--font-sans);
+}
+
+/* ---------- Catalog ---------- */
+
+.home-catalog .tools-head {
+  margin-top: 36px;
+}
+
+.home-catalog .tool-filters {
+  gap: 8px;
+}
+
+.home-catalog .tool-filters .chip-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.home-catalog .tool-filters .chip-row[hidden] {
+  display: none;
+}
+
+.home-filters-toggle {
+  color: var(--muted);
+}
+
+.home-filters-toggle[aria-expanded='true'] {
+  border-color: var(--ink);
+  color: var(--ink);
+}
+
+.home-catalog .card-grid {
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr));
+  gap: 12px;
+}
+
+.home-catalog .tool-card {
+  gap: 6px;
+  padding: 14px 16px;
+  border-color: var(--line);
+  box-shadow: none;
+}
+
+.home-catalog .tool-card:hover {
+  border-color: var(--card-hover-border);
+  box-shadow: var(--shadow);
+  transform: none;
+}
+
+.home-catalog .tool-card:focus-within {
+  border-color: var(--focus);
+  box-shadow: 0 0 0 1px var(--focus);
+}
+
+.home-catalog .tool-card h3 {
+  font-size: 16px;
+}
+
+/* Two lines at most; the full summary stays in the page (and in the search text). */
+.home-catalog .tool-card p {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  overflow: hidden;
+  font-size: 13.5px;
+  line-height: 1.45;
+}
+
+.home-catalog .tool-card .badge-live {
+  padding: 1px 7px;
+  border-color: var(--line);
+  background: transparent;
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.home-catalog .tool-card .tool-star {
+  padding: 0 6px;
+  border-color: transparent;
+  font-size: 16px;
+}
+
+.home-catalog .tool-card .tool-star[aria-pressed='true'] {
+  border-color: var(--accent-border);
+}
+
+.home-catalog .tool-card-foot {
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px 12px;
+  padding-top: 8px;
+  border-top-style: solid;
+}
+
+.home-catalog .tool-card-link {
+  font-size: 13px;
+}
+
+/* ---------- Narrow screens ---------- */
+
+/* One column: on a phone, the search, "Open a file" and the task links come before the preview. */
+@media (max-width: 900px) {
+  .home-hero-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .home-preview {
+    max-width: 640px;
+  }
+}
+
+@media (max-width: 560px) {
+  .home-hero h1 {
+    font-size: 25px;
+  }
+
+  .home-hero .hero-lead {
+    font-size: 15px;
+  }
+
+  .home-actions {
+    margin-top: 16px;
+  }
+
+  /* No "/" hint on a phone, and the privacy line breaks before "How to verify", not after a dot. */
+  .home-search .kbd,
+  .home-privacy-sep-last {
+    display: none;
+  }
+
+  .home-search .tool-search-input {
+    padding-right: 12px;
+  }
+
+  .home-privacy {
+    column-gap: 6px;
+  }
+
+  .home-privacy a {
+    flex-basis: 100%;
+    padding-left: 16px;
+  }
+
+  .home-preview-panes {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-areas:
+      'csv'
+      'sql'
+      'chart';
+  }
+
+  .home-hero-grid.home-drop-zone-active::after {
+    white-space: normal;
+    text-align: center;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .home-hero-grid {
+    transition: none;
+  }
+}

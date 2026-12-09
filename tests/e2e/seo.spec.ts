@@ -127,36 +127,20 @@ test.describe('Search titles, descriptions and structured data (#54)', () => {
     }
   });
 
-  test('the home page says what the site is and features flagship tools with lazy screenshots', async ({ page }) => {
+  test('the home page says what the site is and leads with the flagship tools', async ({ page }) => {
     await trackCsp(page);
     await page.goto('/');
     await expect(page).toHaveTitle('DataOpsKit: local-first tools for data and platform engineers');
     await expect(page.getByRole('heading', { level: 1 })).toContainText('data and platform engineers');
     await expect(page.locator('main')).not.toContainText('placeholder');
 
-    // The flagship cards lead the tool grid (#125).
-    const featured = page.locator('#tool-grid .tool-card-featured');
-    await expect(featured).toHaveCount(3);
-    for (const name of ['Open SQL Studio', 'Open Snowflake Warehouse Idle Credits', 'Open Scheduler-aware Cron Lab']) {
-      await expect(featured.getByRole('link', { name })).toBeVisible();
+    // The flagship tools lead the tool grid (#125); the hero preview shows the product (#24), so
+    // the cards carry no screenshots.
+    const first = page.locator('#tool-grid > article').locator('a.tool-card-link');
+    for (const [n, name] of ['Open SQL Studio', 'Open Snowflake Warehouse Idle Credits', 'Open Scheduler-aware Cron Lab'].entries()) {
+      await expect(first.nth(n)).toHaveText(new RegExp(`^${name}`));
     }
-    // One visible screenshot per card, for the current theme, each sized and lazy with alt text.
-    const visible = featured.locator('img:visible');
-    await expect(visible).toHaveCount(3);
-    for (const img of await featured.locator('img').all()) {
-      await expect(img).toHaveAttribute('loading', 'lazy');
-      await expect(img).toHaveAttribute('width', '1000');
-      await expect(img).toHaveAttribute('height', '625');
-      expect((await img.getAttribute('alt'))?.length).toBeGreaterThan(20);
-      expect(await img.getAttribute('src')).toMatch(/^\/screens\/[a-z-]+-(light|dark)\.webp$/);
-    }
-    await visible.first().scrollIntoViewIfNeeded();
-    await expect.poll(() => visible.first().evaluate((el) => (el as HTMLImageElement).naturalWidth)).toBe(1000);
-
-    // Switching the theme swaps every screenshot.
-    const before = await visible.first().getAttribute('src');
-    await page.locator('#theme-toggle').click();
-    await expect(featured.locator('img:visible').first()).not.toHaveAttribute('src', before!);
+    await expect(page.locator('main img')).toHaveCount(0);
     expect(await cspViolations(page)).toEqual([]);
   });
 });
