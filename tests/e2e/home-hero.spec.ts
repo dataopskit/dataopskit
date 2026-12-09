@@ -67,6 +67,24 @@ test.describe('Homepage hero (#24)', () => {
     await expect(csvTable(page)).toBeVisible();
     await expect(sqlCode(page)).toBeVisible();
     await expect(sampleFold(page)).toBeHidden();
+    // Only a browser that opens the fold with CSS hides its summary: every rule that hides it sits in
+    // @supports selector(::details-content), so a browser without it keeps the summary to click.
+    const hideRules = await page.evaluate(() => {
+      const found: string[][] = [];
+      const walk = (rules: CSSRuleList, guards: string[]) => {
+        for (const rule of rules) {
+          const inner = rule instanceof CSSSupportsRule ? [...guards, rule.conditionText] : guards;
+          if (rule instanceof CSSStyleRule && rule.selectorText.includes('home-preview-more') && !rule.selectorText.includes('::') && rule.style.display === 'none') {
+            found.push(inner);
+          }
+          if ('cssRules' in rule) walk((rule as CSSGroupingRule).cssRules, inner);
+        }
+      };
+      for (const sheet of document.styleSheets) walk(sheet.cssRules, []);
+      return found;
+    });
+    expect(hideRules.length).toBeGreaterThan(0);
+    for (const guards of hideRules) expect(guards.join(' '), 'summary hidden only under @supports').toMatch(/selector\(::details-content\)/);
     const csvBox = (await csvTable(page).boundingBox())!;
     const sqlBox = (await sqlCode(page).boundingBox())!;
     const chartBox = (await preview.locator('.home-preview-bars').boundingBox())!;

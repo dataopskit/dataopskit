@@ -323,7 +323,9 @@
 }
 
 /* The CSV and SQL steps side by side. On wider screens the fold is always open and its summary
-   hidden (#33); phones get "View sample CSV and SQL" (Narrow screens, below). */
+   hidden (#33); phones get "View sample CSV and SQL" (Narrow screens, below). Only a browser that
+   can open the fold with CSS (::details-content) hides the summary; others keep it on wide screens
+   too, so the CSV and SQL stay reachable. */
 .home-preview-source-panes {
   display: grid;
   grid-template-columns: minmax(0, 0.95fr) minmax(0, 1.05fr);
@@ -332,12 +334,14 @@
 }
 
 @media (min-width: 561px) {
-  .home-preview-more {
-    display: none;
-  }
+  @supports selector(::details-content) {
+    .home-preview-more {
+      display: none;
+    }
 
-  .home-preview-source::details-content {
-    content-visibility: visible;
+    .home-preview-source::details-content {
+      content-visibility: visible;
+    }
   }
 }
 
