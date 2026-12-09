@@ -11,6 +11,8 @@
     "packages/core/src/**/*.ts",
     "packages/charts/src/**/*.ts",
     "packages/charts/src/**/*.tsx",
+    "packages/ui/src/**/*.ts",
+    "packages/ui/src/**/*.tsx",
     "packages/engines/src/**/*.ts",
     "packages/engines/scripts/**/*.ts",
     "packages/engines/scripts/**/*.d.mts",
