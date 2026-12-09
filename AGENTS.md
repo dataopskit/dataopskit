@@ -28,6 +28,7 @@ DataOpsKit is a set of browser tools for data and platform engineers. Every tool
 - Render user data with `textContent` or framework escaping only. Never `innerHTML`.
 - Never execute user-provided code (Python, shell, Terraform, remote SQL). Parse declarative files only. SQL runs only in the local DuckDB-WASM sandbox, and only when the user clicks Run.
 - Every tool ships with a sample, fixtures, edge-case tests and a short "Limits" box.
+- A change people can see on the site (a new tool, a new feature, a visible fix) adds a "What's new" entry to `apps/site/src/content/changelog.json` in the same PR. It feeds `/changelog/` and the RSS feed. Leave `launch` off, list in `tools` only the tools the change is about (one that isn't in the launch catalog shows a New badge for 30 days), and add the PR numbers in `pullRequests`, filling in your own once the PR is open. Skip it for tests, tooling, docs and dev-only fixes.
 - Lay out tool pages as [docs/tool-layout-guide.md](docs/tool-layout-guide.md) describes, and run its checklist before opening the PR.
 - Mark a tool `beta` or `stable` only if it works and has tests. `stable` also needs the [release checklist](CONTRIBUTING.md#release-checklist). Don't overstate.
 - Cite a source for external claims in guides and specs (pricing, vendor behaviour). Mark anything unverified as unverified.

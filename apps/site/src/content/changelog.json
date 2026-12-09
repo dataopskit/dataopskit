@@ -1,5 +1,52 @@
 [
   {
+    "id": "home-csv-doctor",
+    "published": "2026-12-09T07:16:40Z",
+    "title": "A CSV that won't open goes to the CSV File Load Doctor",
+    "detail": "Drop a CSV that isn't UTF-8 on the home page, such as one saved in Windows-1252, and it's described as \"CSV, not UTF-8\" rather than a binary file. The home page offers to diagnose it in the CSV File Load Doctor, which opens right there with the file already chosen. The file never leaves your browser.",
+    "tools": ["DAT-19"],
+    "pullRequests": [46, 47]
+  },
+  {
+    "id": "home-page-quicker",
+    "published": "2026-12-09T07:16:36Z",
+    "title": "A quicker home page",
+    "detail": "The home page is more compact: open a file or search right away, and see a sample CSV become a SQL query and a chart. When no DataOpsKit tool matches a search about visualizing SQL, it suggests SQL Crack and says why. On a phone the preview is shorter. When a file opens on the home page, the tool reports whether it loaded, and the tool page and guide open in a new tab so your file stays open.",
+    "pullRequests": [29, 39, 45]
+  },
+  {
+    "id": "sql-studio-start",
+    "published": "2026-12-09T07:12:52Z",
+    "title": "SQL Studio: a clearer start",
+    "detail": "With no file open, SQL Studio offers two things: open a file, or load the sample orders file and its query. Nothing runs until you press Run. The note that the sample loaded appears only once it has, and goes when the file is closed or replaced. A link to SQL Crack visualizes a query's structure; it never carries your query.",
+    "tools": ["SQL-04"],
+    "pullRequests": [28, 37, 41]
+  },
+  {
+    "id": "cidr-answer-first",
+    "published": "2026-12-09T05:06:05Z",
+    "title": "CIDR calculator: the answer first",
+    "detail": "The result leads with the network, the number of usable hosts and the address range. Usable range and Full block range say which addresses you can assign and which the block covers; for /31 and /32 they're the same.",
+    "tools": ["NET-01"],
+    "pullRequests": [27, 36]
+  },
+  {
+    "id": "timezone-local-times",
+    "published": "2026-12-08T10:14:31Z",
+    "title": "Convert a local time with its time zone",
+    "detail": "The UTC & Timezone Converter reads a time without an offset, such as 2026-11-01 01:30, in the time zone you name. A time the clocks skip when they go forward is refused, with the jump explained. A time that happens twice when they go back shows both instants and lets you choose.",
+    "tools": ["ORC-03"],
+    "pullRequests": [22]
+  },
+  {
+    "id": "data-dictionary",
+    "published": "2026-12-08T10:14:27Z",
+    "title": "Export a data dictionary",
+    "detail": "The Column Profiler downloads a data dictionary as CSV or Markdown: one row per column with its type, percentage of nulls, distinct count and sample values, plus an empty description to fill in. The dbt Artifact Analyzer builds one from a manifest: each model's columns with their declared type, description, tests and tags.",
+    "tools": ["DAT-01", "ORC-11"],
+    "pullRequests": [19, 20]
+  },
+  {
     "id": "csv-file-load-doctor",
     "published": "2026-12-08T12:00:00Z",
     "title": "New: CSV File Load Doctor",
