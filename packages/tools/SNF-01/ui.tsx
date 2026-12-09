@@ -5,6 +5,7 @@ import { BarChart, formatNumber, useFrameWidth } from '@dataopskit/charts';
 import { estimateIdleCost, MAX_BYTES, parseCreditRate, warehouseCredits, type Report } from './logic.ts';
 import { snf01Tool } from './tool.ts';
 import query from './generator.sql?raw';
+import { CodeBlock } from '@dataopskit/ui';
 
 function Table({
   title,
@@ -477,7 +478,7 @@ export function Snf01ToolUi({ initialFile }: { initialFile?: File }) {
         <div className="snf-query-header">
           <details className="snf-query-details">
             <summary>Snowflake export query</summary>
-            <pre className="code-block">{query}</pre>
+            <CodeBlock label="Snowflake export query" copyLabel="Copy Snowflake export query" text={query} />
           </details>
           <button
             type="button"

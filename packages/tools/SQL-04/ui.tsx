@@ -8,6 +8,7 @@ import { claimsSqlFile, DEFAULT_QUERY, exportQuery, isSampleHash, MAX_ROWS, MAX_
 import { sql04Tool } from './tool.ts';
 import { SqlEditor, type SqlEditorHandle } from './editor-control.tsx';
 import { ChartView } from './chart-view.tsx';
+import { CopyButton } from '@dataopskit/ui';
 
 /**
  * SQL Crack visualizes a query's structure; this page runs it on a local file (issue #25). The same
@@ -228,7 +229,11 @@ export function SqlPanel({ engine, table, importId, active, incoming, runSample,
           </div>
         </div>
       )}
-      <SqlEditor id={editorId} handle={editor} value={sql} columns={table?.columns} change={setSql} run={(query) => void execute(query)} />
+      {/* Copy sits in the editor's top-right corner and copies the query as it is now (#53). */}
+      <div className="sql-editor-box">
+        <SqlEditor id={editorId} handle={editor} value={sql} columns={table?.columns} change={setSql} run={(query) => void execute(query)} />
+        <CopyButton text={sql} label="Copy SQL query" />
+      </div>
       <div className="button-row">
         <button type="button" className="btn btn-primary" onClick={() => void execute(sql)} disabled={!canRun}>
           {run.phase === 'running' ? 'Running…' : 'Run'}

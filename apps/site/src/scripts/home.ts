@@ -14,6 +14,8 @@ import { initHomePreferences, initToolStars, onPreferencesChanged } from './tool
 import { readToolPreferences } from '../lib/tool-preferences.ts';
 import { homeResultLabel, wantsSqlVisualization } from '../lib/home-search.ts';
 import { searchTools, type FilterState, type SearchItem } from '../lib/tool-filter.ts';
+import { copyText, COPY_MESSAGES } from '@dataopskit/ui/copy';
+import { keepSelectAllInside } from '@dataopskit/ui/select-all';
 
 /** How many matches the hero lists under the search field. */
 const TOP_MATCHES = 3;
@@ -330,3 +332,21 @@ function initDropZone() {
 
 init();
 initDropZone();
+
+// The preview's SQL (#53): Cmd/Ctrl + A selects only the query, and the icon copies it. Plain DOM
+// helpers from @dataopskit/ui, so the home page still loads no React or tool code.
+const previewSql = document.getElementById('home-preview-sql-code');
+const previewCopy = document.getElementById('home-preview-sql-copy');
+const previewStatus = document.getElementById('home-preview-sql-status');
+if (previewSql && previewCopy && previewStatus) {
+  previewSql.addEventListener('keydown', (event) => keepSelectAllInside(event, previewSql));
+  let cleared: ReturnType<typeof setTimeout> | undefined;
+  previewCopy.addEventListener('click', () => {
+    clearTimeout(cleared);
+    previewStatus.textContent = '';
+    void copyText(previewSql.textContent ?? '').then((outcome) => {
+      previewStatus.textContent = COPY_MESSAGES[outcome];
+      if (outcome === 'copied') cleared = setTimeout(() => (previewStatus.textContent = ''), 2000);
+    });
+  });
+}

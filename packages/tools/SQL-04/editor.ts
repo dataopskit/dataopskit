@@ -90,7 +90,9 @@ const theme = EditorView.theme({
   },
   '&.cm-focused': { outline: '2px solid var(--focus)', outlineOffset: '2px' },
   '.cm-scroller': { overflow: 'auto', minHeight: '8rem', maxHeight: '28rem', lineHeight: '1.5' },
-  '.cm-content': { caretColor: 'var(--ink)', padding: '8px' },
+  // The editable area fills the box (#53): a click anywhere in it puts the cursor in the query, so
+  // Cmd/Ctrl + A then selects the query, not the page. The right padding keeps text clear of Copy.
+  '.cm-content': { caretColor: 'var(--ink)', padding: '8px 52px 8px 8px', minHeight: '8rem' },
   '.cm-tooltip': { color: 'var(--ink)', backgroundColor: 'var(--surface)', borderColor: 'var(--line)' },
   '.cm-tooltip-autocomplete > ul > li[aria-selected]': { color: 'var(--info-ink)', backgroundColor: 'var(--info-bg)' },
   '.cm-matchingBracket': { backgroundColor: 'var(--info-bg)', outline: '1px solid var(--focus)' },

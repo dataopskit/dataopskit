@@ -12,6 +12,7 @@
   "dependencies": {
     "@dataopskit/charts": "*",
     "@dataopskit/core": "*",
+    "@dataopskit/ui": "*",
     "@observablehq/plot": "0.6.19",
     "zod": "4.6.7"
   },

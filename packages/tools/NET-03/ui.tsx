@@ -16,6 +16,7 @@ import type {
   SplitOutput,
 } from './logic.ts';
 import { net03Tool } from './tool.ts';
+import { CodeBlock } from '@dataopskit/ui';
 
 const SAMPLE = net03Tool.sample;
 
@@ -369,9 +370,7 @@ function AggregateResult({ out }: { out: AggregateOutput }) {
         Exact cover: the CIDRs below contain every input address and no others. {out.redundantCount} input{' '}
         {out.redundantCount === 1 ? 'entry was' : 'entries were'} already covered by others.
       </p>
-      <pre className="code-block mono" data-field="aggregate" aria-label="Covering CIDRs">
-        {all.join('\n')}
-      </pre>
+      <CodeBlock className="mono" data-field="aggregate" label="Covering CIDRs" text={all.join('\n')} />
     </>
   );
 }
@@ -466,9 +465,7 @@ function SplitResult({ out, onCopy }: { out: SplitOutput; onCopy: (r: MapRegion)
           None: the subnets fill the block.
         </p>
       ) : (
-        <pre className="code-block mono" data-field="unused" aria-label="Unused space as CIDRs">
-          {out.unused.join('\n')}
-        </pre>
+        <CodeBlock className="mono" data-field="unused" label="Unused space as CIDRs" text={out.unused.join('\n')} />
       )}
     </>
   );
@@ -850,7 +847,7 @@ export function Net03ToolUi() {
             )}
             <details className="raw-json">
               <summary>Raw JSON output</summary>
-              <pre className="code-block mono">{JSON.stringify(output, null, 2)}</pre>
+              <CodeBlock className="mono" label="Raw JSON output" copyLabel="Copy raw JSON" text={JSON.stringify(output, null, 2)} />
             </details>
           </div>
         )}

@@ -17,6 +17,7 @@
     "@dataopskit/charts": "*",
     "@dataopskit/core": "*",
     "@dataopskit/engines": "*",
+    "@dataopskit/ui": "*",
     "@dataopskit/tool-dat-01": "*",
     "@dataopskit/tool-dat-03": "*",
     "@dataopskit/tool-dat-07": "*",

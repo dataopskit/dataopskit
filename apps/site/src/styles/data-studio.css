@@ -290,9 +290,19 @@
 }
 
 /* SQL-04 SQL */
+.sql-editor-box {
+  position: relative;
+}
+.sql-editor-box > .copy-control {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  z-index: 1;
+}
 .sql-editor {
   width: 100%;
   min-height: 8rem;
+  padding-right: 52px;
   font-size: 13px;
   line-height: 1.5;
   resize: vertical;
