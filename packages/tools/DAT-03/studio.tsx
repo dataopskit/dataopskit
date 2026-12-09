@@ -59,6 +59,12 @@ export interface StudioPanelProps {
    * so every panel sees the new type. The inferred type clears the override.
    */
   retype?: (column: string, type: string) => void;
+  /** Opens the studio's file picker, as "Choose a file" does. Undefined while a file is being read. */
+  openFile?: () => void;
+  /** Loads the CSV sample without running anything for this panel. Undefined while a file is being read. */
+  loadSample?: () => void;
+  /** True for the panel the page opened at: the tool page's own panel (SQL-04 reads `#sample` only then). */
+  startPanel?: boolean;
 }
 
 export interface StudioPanel {
@@ -424,6 +430,8 @@ export function DataStudio({
   };
 
   const busy = phase === 'starting' || phase === 'reading';
+  const openFile = useCallback(() => fileInput.current?.click(), []);
+  const loadSample = useCallback(() => void load(SAMPLE_FILES.csv(), 'auto'), [load]);
   const isCsv = table?.format.kind === 'CSV' || diagnostics.some((d) => d.code === 'AMBIGUOUS_DIALECT');
   const delimiterId = `${ids}-delimiter`;
 
@@ -545,6 +553,9 @@ export function DataStudio({
               active={panel.id === activeId}
               incoming={incoming[panel.id] ?? null}
               retype={busy ? undefined : retype}
+              openFile={busy ? undefined : openFile}
+              loadSample={busy ? undefined : loadSample}
+              startPanel={panel.id === initialPanel}
             />
           ) : null}
         </div>

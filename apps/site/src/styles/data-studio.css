@@ -302,6 +302,23 @@
   align-items: center;
   margin: 10px 0 4px;
 }
+/* SQL-04 empty state (#25): the next step when no file is open. */
+.sql04-empty {
+  margin: 8px 0 12px;
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--surface);
+}
+.sql04-empty-title {
+  margin: 0;
+}
+.sql04-empty .button-row {
+  margin: 10px 0 0;
+}
+.sql04-crack {
+  margin-top: 4px;
+}
 
 /* DAT-12 rules */
 .rules-options {
