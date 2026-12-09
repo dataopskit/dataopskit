@@ -7,6 +7,13 @@
     "pullRequests": [61]
   },
   {
+    "id": "header-search-sql-crack",
+    "published": "2026-12-09T10:30:00Z",
+    "title": "Search from any page suggests SQL Crack",
+    "detail": "The header search (Search, / or Cmd/Ctrl + K) now works like the home page search: a search about drawing SQL as a diagram, such as \"visualize sql\", offers SQL Crack instead of saying no tools match. It's a fixed link to an external site; your search is not sent.",
+    "pullRequests": [60]
+  },
+  {
     "id": "copy-and-select-all",
     "published": "2026-12-09T08:45:00Z",
     "title": "Copy buttons, and Cmd/Ctrl + A stays in the box",

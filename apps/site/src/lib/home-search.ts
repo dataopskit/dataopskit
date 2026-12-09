@@ -1,7 +1,7 @@
 /**
  * Homepage search extras (#24, #33): the product boundary with SQL Crack, the catalog's result line
- * when a suggestion shows, and the task links under the hero search. Pure functions, no DOM, so
- * Vitest covers them.
+ * when a suggestion shows, and the task links under the hero search. The header search uses the
+ * SQL Crack boundary and result line too (#58). Pure functions, no DOM, so Vitest covers them.
  */
 import { resultLabel } from './tool-filter.ts';
 

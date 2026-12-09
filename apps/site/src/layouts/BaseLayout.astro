@@ -6,6 +6,7 @@ import { CATEGORY_LABELS, LIVE_TOOLS } from '../lib/registry.ts';
 import { resultLabel, searchText } from '../lib/tool-filter.ts';
 import { suggestToolUrl } from '../lib/feedback.ts';
 import { CHANGELOG_PATH, RSS_PATH } from '../lib/release-notes.ts';
+import { SQL_CRACK_URL } from '../lib/home-search.ts';
 // The hashed /_astro/ URL of the UI font, the same file global.css's @font-face loads.
 import interFontUrl from '../fonts/inter-latin-wght.woff2?url';
 // The hashed /_astro/ URL of the boot script, copied as is (not bundled). Under /_astro/ it is
@@ -251,6 +252,12 @@ const quickOpenTools = LIVE_TOOLS.map((tool) => {
             </li>
           ))}
         </ul>
+        <!-- The home page's SQL Crack suggestion, for searches about drawing SQL (#33, #58). A fixed
+             link: it never carries the search. -->
+        <p id="quick-open-sql-crack" class="quick-open-sql-crack" hidden>
+          <a id="quick-open-sql-crack-link" href={SQL_CRACK_URL} target="_blank" rel="noreferrer">Visualize query flow in SQL Crack <span aria-hidden="true">↗</span></a>
+          <span class="quick-open-sql-crack-note">External site. Draws SQL as a diagram; your search is not sent.</span>
+        </p>
         <p id="quick-open-empty" class="quick-open-empty" hidden>
           <span id="quick-open-empty-text">No tools match.</span>
           <a id="quick-open-suggest-tool" href={suggestToolUrl} target="_blank" rel="noreferrer">Suggest a tool</a>
