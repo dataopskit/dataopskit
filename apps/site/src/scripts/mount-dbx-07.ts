@@ -1,3 +1,5 @@
+// Dev only: React Refresh's preamble, which Astro injects only for client: islands (#32). Empty in builds.
+import '@vitejs/plugin-react/preamble';
 import { createElement } from 'react';
 import { hydrateRoot, createRoot } from 'react-dom/client';
 import { Dbx07ToolUi } from '@dataopskit/tool-dbx-07/ui';

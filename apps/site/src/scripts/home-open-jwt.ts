@@ -2,6 +2,8 @@
  * Lazy chunk for the home drop zone (issue #62): the JWT Inspector, mounted in place with the
  * dropped file's text. Detection only offers it for a small text file holding one token.
  */
+// Dev only: React Refresh's preamble, which Astro injects only for client: islands (#32). Empty in builds.
+import '@vitejs/plugin-react/preamble';
 import { createElement } from 'react';
 import { createRoot } from 'react-dom/client';
 import { Idn01ToolUi } from '@dataopskit/tool-idn-01/ui';
