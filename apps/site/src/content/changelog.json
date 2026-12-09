@@ -3,7 +3,8 @@
     "id": "home-read-the-guide",
     "published": "2026-12-09T10:35:00Z",
     "title": "Read the guide goes straight to the guide",
-    "detail": "When a file is open on the home page, Read the guide (new tab) opens the tool page at its guide, so you don't scroll past an empty tool to find it. Your file stays open on the home page."
+    "detail": "When a file is open on the home page, Read the guide (new tab) opens the tool page at its guide, so you don't scroll past an empty tool to find it. Your file stays open on the home page.",
+    "pullRequests": [61]
   },
   {
     "id": "copy-and-select-all",
