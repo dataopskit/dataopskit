@@ -160,21 +160,21 @@ export function CidrResultView({
         </div>
       </dl>
 
-      <dl className="kv-grid">
-        <div className="kv-item">
+      <dl className="kv-list" data-field="details">
+        <div>
           <dt>Netmask</dt>
           <dd className="mono" data-field="netmask">{out.netmask}</dd>
         </div>
-        <div className="kv-item">
+        <div>
           <dt>Wildcard mask</dt>
           <dd className="mono" data-field="wildcardMask">{out.wildcardMask}</dd>
         </div>
-        <div className="kv-item kv-wide">
+        <div>
           <dt>Broadcast</dt>
           <dd className="mono" data-field="broadcast">{out.broadcastNote}</dd>
         </div>
         {out.binaryNetmask && (
-          <div className="kv-item kv-wide">
+          <div>
             <dt>Binary netmask</dt>
             <dd className="mono" data-field="binaryNetmask">{out.binaryNetmask}</dd>
           </div>

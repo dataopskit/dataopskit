@@ -71,6 +71,11 @@ checkbox, and their links never carry input (`url-state.ts` enforces this).
   second `<dd className="kpi-sub">`, never a `<p>` (OBS-03).
 - **Key and value pairs:** `<dl className="kv-grid">` of `<div className="kv-item">`. A per-item
   action goes in its own `<dd className="kv-action">` (ORC-04's Copy buttons).
+- **Secondary details under the headline:** `<dl className="kv-list">` of plain `<div>`s, each
+  holding one `<dt>` and its `<dd>`: one outer border with hairline rows, not a box per field
+  (NET-01's masks). Use it when the facts read as a list; keep `kv-grid` for side-by-side tiles.
+- **Font weights:** stay inside the self-hosted fonts' ranges, Inter 400–700 and JetBrains Mono
+  400–600. A `.kpi-value` set in `.mono` is 600.
 - **Wide tables:** inside `<div className="studio-table-wrap" tabIndex={0} role="region"
   aria-label=…>`, so they scroll on their own and keyboard users can reach them. The page itself
   never scrolls sideways.
