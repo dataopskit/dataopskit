@@ -144,10 +144,14 @@ export function CidrResultView({
         <div className="kpi-card">
           <dt className="kpi-label">Usable hosts</dt>
           <dd className="kpi-value mono" data-field="usableHosts">{out.usableHosts.toLocaleString('en-US')}</dd>
-          <dd className="kpi-sub mono" data-field="usableRange">{out.usableRange}</dd>
+          {/* Labelled so it reads apart from the full block range, which includes network and broadcast (#35). */}
+          <dd className="kpi-sub">
+            Usable range{' '}
+            <span className="mono" data-field="usableRange">{out.usableRange}</span>
+          </dd>
         </div>
         <div className="kpi-card net01-range">
-          <dt className="kpi-label">Address range</dt>
+          <dt className="kpi-label">Full block range</dt>
           <dd className="kpi-value mono" data-field="addressRange">
             <span data-field="firstAddress">{out.firstAddress}</span>
             {' – '}

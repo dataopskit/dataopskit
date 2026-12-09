@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 
-// #26: the NET-01 result leads with Network, Usable hosts and Address range; the normalization note
+// #26: the NET-01 result leads with Network, Usable hosts and Full block range (#35); the normalization note
 // sits with Network; raw JSON and sharing sit one level quieter, and lime stays on the run action,
 // the selected bits and the Network result.
 
@@ -23,11 +23,11 @@ async function calculate(page: Page, cidr: string) {
   await page.getByRole('button', { name: 'Calculate locally', exact: true }).click();
 }
 
-test('NET-01 leads with Network, Usable hosts and Address range, and pairs the note with Network @smoke', async ({ page }) => {
+test('NET-01 leads with Network, Usable hosts and Full block range, and pairs the note with Network @smoke', async ({ page }) => {
   await open(page);
   const result = page.getByRole('region', { name: 'Calculation result' });
   const headline = field(page, 'headline');
-  await expect(headline.locator('dt')).toHaveText(['Network', 'Usable hosts', 'Address range']);
+  await expect(headline.locator('dt')).toHaveText(['Network', 'Usable hosts', 'Full block range']);
   // The headline is the first list in the result, and nothing sits above it on the sample.
   await expect(result.locator('dl').first()).toHaveAttribute('data-field', 'headline');
   await expect(result.locator('.diagnostic-list')).toHaveCount(0);
@@ -35,6 +35,8 @@ test('NET-01 leads with Network, Usable hosts and Address range, and pairs the n
 
   await expect(field(page, 'usableHosts')).toHaveText('254');
   await expect(field(page, 'usableRange')).toHaveText('10.42.5.1 – 10.42.5.254');
+  // #35: the endpoints under the host count say which range they are.
+  await expect(field(page, 'usableRange').locator('xpath=..')).toHaveText('Usable range 10.42.5.1 – 10.42.5.254');
   await expect(field(page, 'addressRange')).toHaveText('10.42.5.0 – 10.42.5.255');
   await expect(field(page, 'totalAddresses')).toHaveText('256');
 

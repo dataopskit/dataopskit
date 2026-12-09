@@ -61,7 +61,7 @@
   margin-top: 4px;
 }
 
-/* Result hierarchy (#26): Network, Usable hosts and Address range lead the result. Scoped to the
+/* Result hierarchy (#26): Network, Usable hosts and Full block range lead the result. Scoped to the
    tool's root class so the shared .kpi-grid keeps its own layout elsewhere. */
 .net01-headline {
   grid-template-columns: repeat(2, minmax(0, 1fr));
