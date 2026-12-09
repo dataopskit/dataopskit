@@ -253,11 +253,33 @@ function matcherMatches(m: FileMatcher, s: Sniffed): boolean {
   return true;
 }
 
-/** Describes a file for people: its signature, else its extension, else text or binary. */
+/** The extensions of text formats, whose label can carry a non-UTF-8 encoding (#43). */
+const TEXT_EXTENSIONS: ReadonlySet<string> = new Set(['.csv', '.tsv', '.json', '.ndjson', '.jsonl', '.sql', '.txt']);
+
+/**
+ * How a text-format file that isn't UTF-8 is encoded, as far as its first bytes say: UTF-16 by its
+ * byte order mark, else "not UTF-8" when there is no NUL byte (a single-byte encoding such as
+ * Windows-1252), else null: NUL bytes without a byte order mark read as binary.
+ */
+function otherEncoding(head: Uint8Array): string | null {
+  if ((head[0] === 0xff && head[1] === 0xfe) || (head[0] === 0xfe && head[1] === 0xff)) return 'UTF-16';
+  return head.includes(0) ? null : 'not UTF-8';
+}
+
+/**
+ * Describes a file for people: its signature, else its extension, else text or binary. A CSV in
+ * Windows-1252 or UTF-16 is "CSV, not UTF-8" or "CSV, UTF-16", not "Binary file" (#43). The label only
+ * describes: no tool reads text that isn't UTF-8 unless it says so.
+ */
 function describe(s: Sniffed): string {
   for (const [prefix, label] of SIGNATURES) if (startsWith(s.sample.head, prefix)) return label;
-  const byExtension = EXTENSION_LABELS[extensionOf(s.sample.name)];
+  const extension = extensionOf(s.sample.name);
+  const byExtension = EXTENSION_LABELS[extension];
   if (byExtension && s.text !== null) return byExtension;
+  if (byExtension && TEXT_EXTENSIONS.has(extension)) {
+    const encoding = otherEncoding(s.sample.head);
+    if (encoding) return `${byExtension}, ${encoding}`;
+  }
   return s.text === null ? 'Binary file' : 'Text';
 }
 
