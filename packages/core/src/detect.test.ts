@@ -35,6 +35,24 @@ describe('detectFile (issue #62)', () => {
     expect(d).toEqual({ kind: 'unknown', label: 'Binary file' });
   });
 
+  it('labels text that is not UTF-8 by its format and encoding, and offers it to no text tool (#43)', () => {
+    // "José" in Windows-1252: é is 0xE9, which is not UTF-8.
+    const latin1 = new Uint8Array([...enc.encode('name\nJos'), 0xe9, 0x0a]);
+    expect(detectFile(sample('orders.csv', latin1), TOOLS)).toEqual({ kind: 'unknown', label: 'CSV, not UTF-8' });
+    expect(detectFile(sample('notes.txt', latin1), TOOLS)).toEqual({ kind: 'unknown', label: 'Text, not UTF-8' });
+    // UTF-16 by its byte order mark, either way round.
+    for (const bom of [[0xff, 0xfe, 0x61, 0x00], [0xfe, 0xff, 0x00, 0x61]]) {
+      expect(detectFile(sample('orders.tsv', new Uint8Array(bom)), TOOLS)).toEqual({ kind: 'unknown', label: 'TSV, UTF-16' });
+    }
+    // UTF-32's marks, including LE's, which starts like UTF-16 LE's.
+    for (const bom of [[0xff, 0xfe, 0x00, 0x00, 0x61, 0x00, 0x00, 0x00], [0x00, 0x00, 0xfe, 0xff, 0x00, 0x00, 0x00, 0x61]]) {
+      expect(detectFile(sample('orders.csv', new Uint8Array(bom)), TOOLS)).toEqual({ kind: 'unknown', label: 'CSV, UTF-32' });
+    }
+    // Not for a binary format's extension, nor for a file with no known extension.
+    expect(detectFile(sample('fake.parquet', latin1), TOOLS)).toEqual({ kind: 'unknown', label: 'Binary file' });
+    expect(detectFile(sample('orders', latin1), TOOLS)).toEqual({ kind: 'unknown', label: 'Binary file' });
+  });
+
   it('matches magic bytes whatever the name says, and describes the content, not the name', () => {
     const parquet = new Uint8Array([...enc.encode('PAR1'), 0, 1, 2, 3, ...enc.encode('PAR1')]);
     const d = detectFile(sample('renamed.csv', parquet), TOOLS);

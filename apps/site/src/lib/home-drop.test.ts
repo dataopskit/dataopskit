@@ -97,6 +97,9 @@ describe('home drop zone catalog (issue #62)', () => {
     // A binary file named .csv, .json or .sql is offered to no one.
     const binary = new Uint8Array([0x00, 0x01, 0xfe, 0xff]);
     for (const name of ['x.csv', 'x.json', 'x.sql']) expect(detect(name, binary)).toEqual({ kind: 'unknown', label: 'Binary file' });
+    // A Windows-1252 or UTF-16 CSV says so (#43); still no Data Studio tool reads it.
+    expect(detect('windows-1252.csv', read('packages/tools/DAT-19/fixtures/windows-1252.csv'))).toEqual({ kind: 'unknown', label: 'CSV, not UTF-8' });
+    expect(detect('utf16le.csv', read('packages/tools/DAT-19/fixtures/utf16le.csv'))).toEqual({ kind: 'unknown', label: 'CSV, UTF-16' });
     // A .parquet name without the PAR1 header is not Parquet.
     expect(detect('fake.parquet', text('a,b\n1,2\n')).kind).toBe('unknown');
     // A JWT named .csv is still a JWT first.
