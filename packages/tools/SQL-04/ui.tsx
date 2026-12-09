@@ -4,17 +4,25 @@ import { decodeToolHash, watchSharedLinks, encodeToolHash } from '@dataopskit/co
 import type { DataDiagnostic, ImportedTable } from '@dataopskit/tool-dat-03/logic';
 import { DiagnosticList, ResultTable, type DownloadSource, type StudioPanel, type StudioPanelProps } from '@dataopskit/tool-dat-03/studio';
 import { downloadName, ENGINE_FORMATS, EXPORT_ROW_CAP } from '@dataopskit/tool-dat-03/export';
-import { claimsSqlFile, DEFAULT_QUERY, exportQuery, MAX_ROWS, MAX_SQL_CHARS, runQuery, TIME_LIMIT_MS, type QueryOutput } from './logic.ts';
+import { claimsSqlFile, DEFAULT_QUERY, exportQuery, isSampleHash, MAX_ROWS, MAX_SQL_CHARS, mayTakeFocus, runQuery, TIME_LIMIT_MS, type QueryOutput } from './logic.ts';
 import { sql04Tool } from './tool.ts';
-import { SqlEditor } from './editor-control.tsx';
+import { SqlEditor, type SqlEditorHandle } from './editor-control.tsx';
 import { ChartView } from './chart-view.tsx';
+
+/**
+ * SQL Crack visualizes a query's structure; this page runs it on a local file (issue #25). The same
+ * address as the site's nav and apps/site/src/lib/owner.ts. A plain link: it never carries the user's SQL.
+ */
+export const SQL_CRACK_URL = 'https://sqlcrack.com/';
+
+const SAMPLE_NOTE = 'Loaded the sample orders file and its query. Review it, then press Run.';
 
 type RunState =
   | { phase: 'idle' }
   | { phase: 'running' }
   | { phase: 'done'; id: number; sql: string; table: ImportedTable; output: QueryOutput | null; diagnostics: DataDiagnostic[]; ms: number };
 
-export function SqlPanel({ engine, table, importId, incoming, runSample }: StudioPanelProps) {
+export function SqlPanel({ engine, table, importId, active, incoming, runSample, openFile, loadSample, startPanel }: StudioPanelProps) {
   const [sql, setSql] = useState(DEFAULT_QUERY);
   const [run, setRun] = useState<RunState>({ phase: 'idle' });
   const [note, setNote] = useState('');
@@ -27,6 +35,11 @@ export function SqlPanel({ engine, table, importId, incoming, runSample }: Studi
   const editorId = useId();
   const shareId = useId();
   const shareWarningId = useId();
+  const editor = useRef<SqlEditorHandle>(null);
+  const activeRef = useRef(active);
+  activeRef.current = active;
+  const loadSampleRef = useRef(loadSample);
+  loadSampleRef.current = loadSample;
 
   // A shared link fills the editor only; it never runs anything.
   /** Fills the form from a #state= link. Never runs the tool (D-012). */
@@ -40,6 +53,13 @@ export function SqlPanel({ engine, table, importId, incoming, runSample }: Studi
     }
   }
   useEffect(() => {
+    // #sample (the home page's handoff) loads the sample and fills its query; Run stays a click.
+    // Only on SQL Studio's own page, so a #sample left on another studio page never replaces a file.
+    if (startPanel && isSampleHash(location.hash) && loadSampleRef.current) {
+      setSql(sql04Tool.sample.input.sql);
+      setNote(SAMPLE_NOTE);
+      loadSampleRef.current();
+    }
     restoreLink(location.hash);
     // Another link pasted into this tab changes only the fragment, so the page doesn't reload (#172).
     return watchSharedLinks((hash) => {
@@ -71,6 +91,25 @@ export function SqlPanel({ engine, table, importId, incoming, runSample }: Studi
     controller.current = null;
     setRun({ phase: 'idle' });
   }, [importId]);
+
+  // Once a file has loaded here, focus goes to the editor so the next step is typing or Ctrl/⌘ + Enter.
+  // Not on first showing this tab with a file already open, and not out of another field.
+  const shownTable = useRef(table);
+  useEffect(() => {
+    if (table === shownTable.current) return;
+    shownTable.current = table;
+    if (!table || !activeRef.current) return;
+    if (mayTakeFocus(document.activeElement, editor.current?.hasFocus() ?? false)) editor.current?.focus();
+  }, [table]);
+
+  function startWithSample() {
+    if (!loadSample) return;
+    // Keep a query the user has already typed; otherwise show the sample's own query.
+    const untouched = sql.trim() === '' || sql === DEFAULT_QUERY;
+    if (untouched) setSql(sql04Tool.sample.input.sql);
+    setNote(untouched ? SAMPLE_NOTE : 'Loading the sample orders file. Your query is unchanged; press Run when ready.');
+    loadSample();
+  }
 
   const canRun = Boolean(engine && table) && run.phase !== 'running';
   const result = run.phase === 'done' && run.table === table ? run : null;
@@ -135,17 +174,29 @@ export function SqlPanel({ engine, table, importId, incoming, runSample }: Studi
         <label htmlFor={editorId} className="panel-title">
           SQL query
         </label>
-        <span className="muted-copy">
-          {table ? (
-            <>
-              Your file is <code>"input"</code>. One read-only query per Run · Ctrl/⌘ + Enter
-            </>
-          ) : (
-            'Open a file first. It becomes the table "input".'
-          )}
-        </span>
+        {table ? (
+          <span className="muted-copy">
+            Your file is <code>"input"</code>. One read-only query per Run · Ctrl/⌘ + Enter
+          </span>
+        ) : null}
       </div>
-      <SqlEditor id={editorId} value={sql} columns={table?.columns} change={setSql} run={(query) => void execute(query)} />
+      {/* No file and none being read (the studio's status line reports a read): the two ways to start. */}
+      {table || !openFile || !loadSample ? null : (
+        <div className="sql04-empty" data-field="sql-empty-state">
+          <p className="sql04-empty-title">
+            <strong>No file is open yet.</strong> Open a Parquet, CSV or JSON file, or load the sample orders. It becomes the table <code>"input"</code>, and it stays in this browser.
+          </p>
+          <div className="button-row">
+            <button type="button" className="btn btn-primary" onClick={openFile}>
+              Open a file
+            </button>
+            <button type="button" className="btn" onClick={startWithSample}>
+              Load sample data
+            </button>
+          </div>
+        </div>
+      )}
+      <SqlEditor id={editorId} handle={editor} value={sql} columns={table?.columns} change={setSql} run={(query) => void execute(query)} />
       <div className="button-row">
         <button type="button" className="btn btn-primary" onClick={() => void execute(sql)} disabled={!canRun}>
           {run.phase === 'running' ? 'Running…' : 'Run'}
@@ -169,6 +220,12 @@ export function SqlPanel({ engine, table, importId, incoming, runSample }: Studi
       </div>
       <p id={shareWarningId} className="field-hint">
         Anyone with a link that includes the query can read it. The link may appear in browser history or chat logs.
+      </p>
+      <p className="field-hint sql04-crack">
+        <a href={SQL_CRACK_URL} target="_blank" rel="noopener noreferrer">
+          Visualize query flow in SQL Crack ↗<span className="visually-hidden"> (opens in a new tab)</span>
+        </a>{' '}
+        SQL Crack is a separate site that draws a query's structure and lineage; this page runs the query on your file. The link carries none of your SQL.
       </p>
       <p className="muted-copy" role="status" aria-live="polite">
         {[note, linkMessage].filter(Boolean).join(' ')}

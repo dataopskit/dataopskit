@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useImperativeHandle, useLayoutEffect, useRef, useState, type Ref } from 'react';
 import type { Column } from '@dataopskit/tool-dat-03/logic';
 import type { mountSqlEditor } from './editor.ts';
 import { MAX_SQL_CHARS } from './logic.ts';
@@ -9,6 +9,14 @@ interface Props {
   columns: readonly Column[] | undefined;
   change: (value: string) => void;
   run: (sql: string) => void;
+  /** Lets the panel move focus into the editor, e.g. once a file has loaded. */
+  handle?: Ref<SqlEditorHandle>;
+}
+
+export interface SqlEditorHandle {
+  focus(): void;
+  /** True when focus is in the editor (CodeMirror or its textarea fallback). */
+  hasFocus(): boolean;
 }
 
 export function SqlEditor(props: Props) {
@@ -18,6 +26,17 @@ export function SqlEditor(props: Props) {
   const current = useRef(props);
   const [ready, setReady] = useState(false);
   const transferFocus = useRef(false);
+
+  useImperativeHandle(props.handle, () => ({
+    focus() {
+      if (editor.current) editor.current.focus();
+      else fallback.current?.focus();
+    },
+    hasFocus() {
+      const active = document.activeElement;
+      return Boolean(active && (active === fallback.current || host.current?.contains(active)));
+    },
+  }), []);
 
   useLayoutEffect(() => {
     if (ready && transferFocus.current) editor.current?.focus();

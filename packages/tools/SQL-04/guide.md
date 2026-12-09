@@ -1,6 +1,6 @@
 ## How to use
 
-1. Drop a Parquet, CSV or JSON file anywhere on this page, or click **Choose a file**. Click **Try a sample** to open the example CSV and run its query in one step.
+1. Drop a Parquet, CSV or JSON file anywhere on this page, or click **Open a file** (or **Choose a file**). **Load sample data** opens the example orders CSV and fills its query without running it; **Try a sample** opens it and runs the query in one step. Once a file has loaded, the cursor is in the editor.
 2. Your file becomes the table `"input"`. Write one query in the editor, for example `SELECT region, count(*) FROM "input" GROUP BY region`. Press Ctrl + Space to see keyword and column suggestions.
 3. Press **Run**, or Ctrl/⌘ + Enter. **Cancel** stops a long query; every Run stops after 30 seconds.
 4. To save the result, click **CSV**, **JSON**, **NDJSON** or **Parquet** above it. The file holds the full result, not only the 1,000 rows shown, up to 1,000,000 rows. **Copy first 20 rows as Markdown** copies a table for a ticket or a pull request.
@@ -13,7 +13,7 @@
 
 **DuckDB's friendly SQL.** `FROM "input" LIMIT 5`, `SUMMARIZE "input"` and `DESCRIBE "input"` all work, as do `WITH` queries and `VALUES`.
 
-**A query from a file or a link.** Drop a `.sql` file, or open a link someone shared, and the query appears in the editor. Nothing runs until you press **Run**.
+**A query from a file or a link.** Drop a `.sql` file, or open a link someone shared, and the query appears in the editor. A link ending in `#sample` opens the sample orders file with its query. Nothing runs until you press **Run**.
 
 **Save an aggregate as Parquet.** Run `SELECT region, sum(quantity) AS units FROM "input" GROUP BY region`, then click **Parquet**. The `HUGEINT` sum is written as `DECIMAL(38,0)`, so every digit survives.
 

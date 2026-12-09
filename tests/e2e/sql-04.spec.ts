@@ -231,6 +231,123 @@ test.describe('SQL-04 SQL Studio', () => {
 });
 
 
+const SAMPLE_QUERY = 'SELECT region, count(*) AS orders, sum(quantity) AS units FROM "input" GROUP BY region ORDER BY orders DESC, region';
+
+/**
+ * Counts messages to the engine's worker that carry `text`, so a test can show the sample query was
+ * never sent to DuckDB, not only that no result is on screen. AsyncDuckDB posts each query's SQL.
+ */
+async function countQueriesSent(page: Page, text: string): Promise<() => Promise<number>> {
+  await page.addInitScript((needle) => {
+    const w = window as unknown as { __sentQueries?: number };
+    w.__sentQueries = 0;
+    const post = Worker.prototype.postMessage;
+    Worker.prototype.postMessage = function (this: Worker, message: unknown, ...rest: unknown[]) {
+      try {
+        if (JSON.stringify(message)?.includes(needle)) w.__sentQueries! += 1;
+      } catch {
+        // Transferables that JSON cannot hold carry no SQL.
+      }
+      return (post as (...args: unknown[]) => void).call(this, message, ...rest);
+    } as typeof Worker.prototype.postMessage;
+  }, text);
+  return () => page.evaluate(() => (window as unknown as { __sentQueries?: number }).__sentQueries ?? 0);
+}
+
+test.describe('SQL-04 empty state, #sample and SQL Crack (#25)', () => {
+  test('#sample loads the sample and fills its query, and nothing runs until Run', { tag: '@smoke' }, async ({ page, context, request, baseURL }) => {
+    const w = await watch(page, context);
+    const sent = await countQueriesSent(page, 'count(*) AS orders');
+    await page.goto(`${PAGE}#sample`, { waitUntil: 'networkidle' });
+
+    await expect(page.locator('.studio-status')).toContainText('orders.csv: 6 records');
+    await expect(sqlEditor(page)).toHaveText(SAMPLE_QUERY);
+    await expect(sqlEditor(page)).toBeFocused();
+    await expect(page.getByRole('status').filter({ hasText: 'Loaded the sample orders file and its query. Review it, then press Run.' })).toBeVisible();
+    await expect(page.locator('[data-field="sql-empty-state"]')).toHaveCount(0);
+    const run = page.getByRole('button', { name: 'Run', exact: true });
+    await expect(run).toBeEnabled();
+
+    // Give a run that should not happen time to show up, then check the engine never got the query.
+    await page.waitForTimeout(500);
+    await expect(results(page)).toHaveCount(0);
+    await expect(page.getByText('Running…')).toHaveCount(0);
+    expect(await sent()).toBe(0);
+    expect(new URL(page.url()).search).toBe('');
+
+    await run.click();
+    await expect(results(page).getByRole('columnheader', { name: /orders/ })).toBeVisible();
+    expect(await sent()).toBeGreaterThan(0);
+
+    expect(await cspViolations(page)).toEqual([]);
+    expect(w.consoleErrors).toEqual([]);
+    await expectCleanNetwork(request, baseURL, w, ['sample', 'region', 'quantity']);
+  });
+
+  test('#sample on another Data Studio page opens nothing', async ({ page }) => {
+    await page.goto('/tools/parquet-csv-json-viewer/#sample', { waitUntil: 'networkidle' });
+    await page.getByRole('tab', { name: 'SQL', exact: true }).click();
+    await expect(page.locator('[data-field="sql-empty-state"]')).toBeVisible();
+    await page.waitForTimeout(500);
+    await expect(page.locator('.studio-status')).toHaveText('');
+    await expect(sqlEditor(page)).not.toHaveText(SAMPLE_QUERY);
+  });
+
+  test('the empty state opens a file or the sample, then puts the cursor in the editor', async ({ page, context, request, baseURL }) => {
+    const w = await watch(page, context);
+    await page.goto(PAGE, { waitUntil: 'networkidle' });
+    const empty = page.locator('[data-field="sql-empty-state"]');
+    await expect(empty).toBeVisible();
+    await expect(empty).toContainText('No file is open yet.');
+    await expect(page.getByRole('button', { name: 'Run', exact: true })).toBeDisabled();
+    w.inputStarted();
+
+    // Open a file: the studio's own picker.
+    const [chooser] = await Promise.all([page.waitForEvent('filechooser'), empty.getByRole('button', { name: 'Open a file', exact: true }).click()]);
+    await chooser.setFiles({ name: 'PRIVATE_SENTINEL.csv', mimeType: 'text/csv', buffer: Buffer.from('amount\n17\n') });
+    await expect(page.locator('.studio-status')).toContainText('PRIVATE_SENTINEL.csv: 1 record');
+    await expect(empty).toHaveCount(0);
+    await expect(sqlEditor(page)).toBeFocused();
+    await sqlEditor(page).press('ControlOrMeta+Enter');
+    await expect(results(page)).toContainText('17');
+
+    // Closing the file brings the empty state back.
+    await page.getByRole('button', { name: 'Close file and clear results' }).click();
+    await expect(empty).toBeVisible();
+
+    // Load sample data: the file and its query, not run.
+    await empty.getByRole('button', { name: 'Load sample data', exact: true }).click();
+    await expect(page.locator('.studio-status')).toContainText('orders.csv: 6 records');
+    await expect(sqlEditor(page)).toHaveText(SAMPLE_QUERY);
+    await expect(sqlEditor(page)).toBeFocused();
+    await expect(results(page)).toHaveCount(0);
+    await sqlEditor(page).press('ControlOrMeta+Enter');
+    await expect(results(page).getByRole('columnheader', { name: /orders/ })).toBeVisible();
+
+    // A query the user typed is kept when they load the sample afterwards.
+    await page.getByRole('button', { name: 'Close file and clear results' }).click();
+    await enterSql(page, 'SELECT count(*) AS PRIVATE_QUERY FROM "input"');
+    await empty.getByRole('button', { name: 'Load sample data', exact: true }).click();
+    await expect(page.locator('.studio-status')).toContainText('orders.csv: 6 records');
+    await expect(sqlEditor(page)).toHaveText('SELECT count(*) AS PRIVATE_QUERY FROM "input"');
+
+    expect(await cspViolations(page)).toEqual([]);
+    expect(w.consoleErrors).toEqual([]);
+    await expectCleanNetwork(request, baseURL, w, ['PRIVATE_SENTINEL', 'PRIVATE_QUERY']);
+  });
+
+  test('links to SQL Crack without the query', async ({ page }) => {
+    await page.goto(PAGE, { waitUntil: 'networkidle' });
+    const link = page.getByRole('link', { name: /Visualize query flow in SQL Crack/ });
+    await expect(link).toHaveAttribute('href', 'https://sqlcrack.com/');
+    await expect(link).toHaveAttribute('target', '_blank');
+    await expect(link).toHaveAttribute('rel', 'noopener noreferrer');
+    await chooseFile(page, 'first.csv', Buffer.from('amount\n17\n'), 'text/csv');
+    await enterSql(page, 'SELECT amount AS PRIVATE_QUERY FROM "input"');
+    await expect(link).toHaveAttribute('href', 'https://sqlcrack.com/');
+  });
+});
+
 test('SQL editor loads on demand and completes DuckDB keywords and local schema under CSP', async ({
   page, context, request, baseURL,
 }) => {
