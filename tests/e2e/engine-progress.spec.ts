@@ -42,7 +42,8 @@ test.describe('Engine download progress (#188)', () => {
     });
     w.inputStarted();
 
-    await page.getByRole('button', { name: 'Try a sample', exact: true }).click();
+    // SQL Studio's sample action (#34): it loads the file, which starts the engine, and runs nothing.
+    await page.getByRole('button', { name: 'Load sample data', exact: true }).click();
     const bar = page.getByRole('progressbar', { name: 'Query engine download' });
     await expect(bar).toBeVisible();
     await expect(page.locator('.studio-status')).toHaveText('Downloading the local query engine (about 6 MB)…');

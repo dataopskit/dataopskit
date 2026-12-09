@@ -265,4 +265,5 @@ export function SqlPanel({ engine, table, importId, active, incoming, runSample,
   );
 }
 
-export const sqlPanel: StudioPanel = { id: 'SQL-04', label: 'SQL', Component: SqlPanel, claims: claimsSqlFile };
+// ownsSample: on SQL Studio, "Load sample data" is the one sample action and only Run runs SQL (#34).
+export const sqlPanel: StudioPanel = { id: 'SQL-04', label: 'SQL', Component: SqlPanel, claims: claimsSqlFile, ownsSample: true };

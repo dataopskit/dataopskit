@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import { openOfflinePanel, startOfflineCopy } from './harness/offline.ts';
-import { sample, tools } from './harness/tool-samples.ts';
+import { sampleActions, tools } from './harness/tool-samples.ts';
 
 const WIDTH = 320;
 const HEIGHT = 640;
@@ -63,7 +63,7 @@ for (const colorScheme of ['light', 'dark'] as const) {
           await expect(offline).toHaveAttribute('data-offline-state', 'ready');
           await checkReflow(page, `${path} idle`);
           const action = tools[path]!;
-          await button(page, sample).click();
+          for (const name of sampleActions(action)) await button(page, name).click();
           const output = page.locator(action.output);
           // SQL Studio and the other Data Studio tools boot DuckDB-WASM first (#147).
           await expect(output, `${path} sample has results`).toBeVisible({ timeout: 30_000 });

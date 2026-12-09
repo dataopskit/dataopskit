@@ -21,6 +21,13 @@ async function runSql(page: Page, sql: string) {
 
 const results = (page: Page) => page.locator('.studio-sql .studio-table-wrap');
 
+/** SQL Studio's one sample action (#34): Load sample data opens the file and its query, then Run runs it. */
+async function loadAndRunSample(page: Page) {
+  await page.locator('[data-field="sql-empty-state"]').getByRole('button', { name: 'Load sample data', exact: true }).click();
+  await expect(page.locator('.studio-status')).toContainText('orders.csv: 6 records');
+  await page.getByRole('button', { name: 'Run', exact: true }).click();
+}
+
 test.describe('SQL-04 SQL Studio', () => {
   test('runs one read-only query at a time on the file; blocks the rest; no request carries input', { tag: '@smoke' }, async ({ page, context, request, baseURL }) => {
     const w = await watch(page, context);
@@ -161,8 +168,7 @@ test.describe('SQL-04 SQL Studio', () => {
 
   test('refuses a download over 1,000,000 rows or JSON holding NaN, and COPY in the editor stays blocked', async ({ page }) => {
     await page.goto(PAGE, { waitUntil: 'networkidle' });
-    await page.getByRole('button', { name: 'Try a sample', exact: true }).click();
-    await expect(page.locator('.studio-status')).toContainText('orders.csv: 6 records');
+    await loadAndRunSample(page);
     await expect(results(page).getByRole('columnheader', { name: /orders/ })).toBeVisible();
     await runSql(page, 'SELECT * FROM range(1000001)');
     await page.getByRole('button', { name: 'Download CSV', exact: true }).click();
@@ -180,8 +186,7 @@ test.describe('SQL-04 SQL Studio', () => {
 
   test('cancels a running query from outside the engine, and the next Run works', async ({ page }) => {
     await page.goto(PAGE, { waitUntil: 'networkidle' });
-    await page.getByRole('button', { name: 'Try a sample', exact: true }).click();
-    await expect(page.locator('.studio-status')).toContainText('orders.csv: 6 records');
+    await loadAndRunSample(page);
     await expect(results(page).getByRole('columnheader', { name: /orders/ })).toBeVisible();
     await runSql(page, HEAVY);
     await expect(page.getByRole('button', { name: 'Running…' })).toBeVisible();
@@ -194,8 +199,7 @@ test.describe('SQL-04 SQL Studio', () => {
   test('stops a query at the 30-second deadline, and the next Run works', async ({ page }) => {
     test.setTimeout(120_000);
     await page.goto(PAGE, { waitUntil: 'networkidle' });
-    await page.getByRole('button', { name: 'Try a sample', exact: true }).click();
-    await expect(page.locator('.studio-status')).toContainText('orders.csv: 6 records');
+    await loadAndRunSample(page);
     await expect(results(page).getByRole('columnheader', { name: /orders/ })).toBeVisible();
     const started = Date.now();
     await runSql(page, HEAVY);
@@ -224,9 +228,11 @@ test.describe('SQL-04 SQL Studio', () => {
     await chooseFile(page, 'ordinary.csv', Buffer.from('amount\n17\n'), 'text/csv');
     await expect(page.locator('.studio-status')).toContainText('ordinary.csv: 1 record');
     await expect(results(page)).toHaveCount(0);
-    await page.getByRole('button', { name: 'Try a sample', exact: true }).click();
-    await expect(results(page).getByRole('columnheader', { name: /orders/ })).toBeVisible();
-    await expect(sqlEditor(page)).toContainText('GROUP BY region');
+    // The dropped .sql query is the user's: the sample keeps it, and Run runs it on the sample.
+    await page.getByRole('button', { name: 'Close file and clear results' }).click();
+    await loadAndRunSample(page);
+    await expect(sqlEditor(page)).toHaveText('SELECT 7 AS seven');
+    await expect(results(page).getByRole('columnheader', { name: 'seven' })).toBeVisible();
   });
 });
 
@@ -282,6 +288,43 @@ test.describe('SQL-04 empty state, #sample and SQL Crack (#25)', () => {
     expect(await cspViolations(page)).toEqual([]);
     expect(w.consoleErrors).toEqual([]);
     await expectCleanNetwork(request, baseURL, w, ['sample', 'region', 'quantity']);
+  });
+
+  test('the empty state has one sample action, and nothing runs until Run (#34)', { tag: '@smoke' }, async ({ page }) => {
+    const sent = await countQueriesSent(page, 'count(*) AS orders');
+    await page.goto(PAGE, { waitUntil: 'networkidle' });
+    const sampleButtons = page.getByRole('button', { name: /sample/i });
+    // Load sample data is the one CSV sample; the drop bar's Try a sample (which runs SQL) is left out here.
+    // Try a Parquet sample opens a different file and, like Load sample data, runs nothing.
+    await expect(sampleButtons).toHaveText(['Try a Parquet sample', 'Load sample data']);
+    await expect(page.locator('[data-field="sql-empty-state"]').getByRole('button', { name: /sample/i })).toHaveText(['Load sample data']);
+
+    await page.getByRole('button', { name: 'Load sample data', exact: true }).click();
+    await expect(page.locator('.studio-status')).toContainText('orders.csv: 6 records');
+    await expect(sqlEditor(page)).toHaveText(SAMPLE_QUERY);
+    const run = page.getByRole('button', { name: 'Run', exact: true });
+    await expect(run).toBeEnabled();
+    await page.waitForTimeout(500);
+    await expect(results(page)).toHaveCount(0);
+    expect(await sent()).toBe(0);
+    // With a file open there is still no one-click run of the sample.
+    await expect(page.getByRole('button', { name: 'Try a sample', exact: true })).toHaveCount(0);
+
+    await run.click();
+    await expect(results(page).getByRole('columnheader', { name: /orders/ })).toBeVisible();
+    expect(await sent()).toBeGreaterThan(0);
+
+    // The Parquet sample loads and runs nothing either.
+    await page.getByRole('button', { name: 'Close file and clear results' }).click();
+    await page.getByRole('button', { name: 'Try a Parquet sample', exact: true }).click();
+    await expect(page.locator('.studio-status')).toContainText('orders.parquet:');
+    await page.waitForTimeout(500);
+    await expect(results(page)).toHaveCount(0);
+    await expect(page.getByText('Running…')).toHaveCount(0);
+
+    // The other Data Studio pages keep their own Try a sample.
+    await page.goto('/tools/parquet-csv-json-viewer/', { waitUntil: 'networkidle' });
+    await expect(page.getByRole('button', { name: 'Try a sample', exact: true })).toHaveCount(1);
   });
 
   test('#sample on another Data Studio page opens nothing', async ({ page }) => {
@@ -412,7 +455,7 @@ test.describe('SQL-04 Chart view', () => {
     const w = await watch(page, context);
     await page.goto(PAGE, { waitUntil: 'networkidle' });
     w.inputStarted();
-    await page.getByRole('button', { name: 'Try a sample', exact: true }).click();
+    await loadAndRunSample(page);
     await expect(results(page)).toContainText('3 rows');
     const view = page.getByRole('group', { name: 'Result view' });
     await expect(view.getByRole('button', { name: 'Table' })).toHaveAttribute('aria-pressed', 'true');
@@ -483,7 +526,7 @@ test.describe('SQL-04 Chart view', () => {
       await page.emulateMedia({ colorScheme });
       await page.setViewportSize({ width: 320, height: 900 });
       await page.goto(PAGE, { waitUntil: 'networkidle' });
-      await page.getByRole('button', { name: 'Try a sample', exact: true }).click();
+      await loadAndRunSample(page);
       await page.getByRole('group', { name: 'Result view' }).getByRole('button', { name: 'Chart' }).click();
       await expect(chart(page).getByRole('img')).toBeVisible();
       const { width, scrollWidth } = await page.evaluate(async () => {

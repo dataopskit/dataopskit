@@ -6,7 +6,7 @@
  * - aria-label sits only on elements that may carry a name (axe `aria-prohibited-attr`).
  */
 import { expect, test, type Page } from '@playwright/test';
-import { sample, tools } from './harness/tool-samples.ts';
+import { sampleActions, tools } from './harness/tool-samples.ts';
 
 async function markupProblems(page: Page): Promise<string[]> {
   return page.evaluate(() => {
@@ -51,10 +51,11 @@ test('the home page passes the checks, with its search results and preview showi
   expect(await markupProblems(page)).toEqual([]);
 });
 
-for (const [slug, { output }] of Object.entries(tools)) {
+for (const [slug, tool] of Object.entries(tools)) {
+  const { output } = tool;
   test(`${slug} sample result passes the markup checks`, async ({ page }) => {
     await page.goto(`/tools/${slug}/`);
-    await page.getByRole('button', { name: sample, exact: true }).click();
+    for (const name of sampleActions(tool)) await page.getByRole('button', { name, exact: true }).click();
     await expect(page.locator(output).first()).toBeVisible({ timeout: 30_000 });
     expect(await markupProblems(page)).toEqual([]);
   });
