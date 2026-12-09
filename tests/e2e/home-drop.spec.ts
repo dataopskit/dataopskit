@@ -75,16 +75,19 @@ test.describe('Home drop zone (issue #62)', () => {
     await expect(page.locator('#home-tool-root .studio-status')).toContainText('PRIVATE_HOME_FILE.csv: 2 records, 2 columns.');
     const records = page.getByRole('region', { name: 'All 2 records' });
     await expect(records.getByRole('cell', { name: 'PRIVATE_HOME_VALUE' })).toBeVisible();
-    await expect(status(page)).toHaveText('Opened PRIVATE_HOME_FILE.csv in Parquet, CSV and JSON Viewer, below.');
+    await expect(status(page)).toHaveText('Opened Parquet, CSV and JSON Viewer below.');
     expect(new URL(page.url()).pathname).toBe('/');
     expect(new URL(page.url()).hash).toBe('');
-    // The tool page link carries nothing but the tool.
-    await expect(page.getByRole('link', { name: 'Tool page and guide' })).toHaveAttribute('href', '/tools/parquet-csv-json-viewer/');
+    // The tool page link carries nothing but the tool, and opens in a new tab so the file stays open here (#44).
+    const toolPage = page.getByRole('link', { name: 'Tool page and guide (new tab)' });
+    await expect(toolPage).toHaveAttribute('href', '/tools/parquet-csv-json-viewer/');
+    await expect(toolPage).toHaveAttribute('target', '_blank');
+    await expect(toolPage).toHaveAttribute('rel', 'noopener');
 
     // A file dropped on the open studio is the studio's, not the home page's.
     await dropFile(page, '#home-tool-root .studio-dropzone', 'orders.parquet', fixture('orders-snappy.parquet'));
     await expect(page.locator('#home-tool-root .studio-status')).toContainText('orders.parquet: 3 records, 7 columns.');
-    await expect(status(page)).toHaveText('Opened PRIVATE_HOME_FILE.csv in Parquet, CSV and JSON Viewer, below.');
+    await expect(status(page)).toHaveText('Opened Parquet, CSV and JSON Viewer below.');
 
     // A .sql file goes to SQL Studio alone, and opens in its editor.
     await dropFile(page, '#home-drop-zone', 'report.sql', Buffer.from(SQL));
@@ -179,6 +182,18 @@ test.describe('Home drop zone (issue #62)', () => {
     await expect(offers(page)).toContainText('Parquet, CSV and JSON Viewer: files over 256.0 MiB are not read.');
   });
 
+  // #42: the home page says which tool opened; the tool says whether the file loaded. A file that
+  // fails to load (here, the engine can't download) is never announced as opened.
+  test('a file the tool fails to load is not announced as opened (#42)', async ({ page }) => {
+    await page.route('**/duckdb/**', (route) => route.fulfill({ status: 404, body: '' }));
+    await page.goto('/', { waitUntil: 'networkidle' });
+    await dropFile(page, 'main', 'PRIVATE_HOME_FILE.csv', Buffer.from(CSV), 'text/csv');
+    await offers(page).getByRole('button', { name: 'Open in Parquet, CSV and JSON Viewer' }).click();
+    await expect(page.locator('#home-tool-root .studio-status')).toContainText('Could not open PRIVATE_HOME_FILE.csv');
+    await expect(status(page)).toHaveText('Opened Parquet, CSV and JSON Viewer below.');
+    await expect(status(page)).not.toContainText('PRIVATE_HOME_FILE');
+  });
+
   test.describe('a mount still in flight', () => {
     /** Holds the Data Studio stylesheet, which the studio mount awaits, until release() is called. */
     async function holdStudioStyles(page: Page) {
@@ -237,7 +252,7 @@ test.describe('Home drop zone (issue #62)', () => {
       await expect(status(page)).toHaveText('Opening PRIVATE_HOME_FILE.csv in Column Profiler…');
 
       styles.release();
-      await expect(status(page)).toHaveText('Opened PRIVATE_HOME_FILE.csv in Column Profiler, below.');
+      await expect(status(page)).toHaveText('Opened Column Profiler below.');
       await expect(page.getByRole('heading', { level: 2, name: 'Column Profiler' })).toBeFocused();
       await expect(page.locator('#home-tool-root .studio-status')).toContainText('PRIVATE_HOME_FILE.csv: 2 records, 2 columns.');
       await styles.settled();
