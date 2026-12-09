@@ -156,7 +156,9 @@ async function openTool(file: File, tool: DropTool) {
   close = cleanup;
   rememberTool(tool.id);
   clearOffers();
-  status.textContent = `Opened ${file.name} in ${tool.name}, below.`;
+  // The tool's own status line says which file is active and whether it loaded (#42): the file may
+  // still fail to load (the engine, say), and the user can open another file inside the tool.
+  status.textContent = `Opened ${tool.name} below.`;
   title.focus();
 }
 
