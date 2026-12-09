@@ -678,6 +678,27 @@ button:disabled {
   font-size: 14px;
 }
 
+/* SQL Crack under the matches, as on the home page (#58). */
+.quick-open-sql-crack {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 10px;
+  margin: 0;
+  padding: 8px 10px;
+  font-size: 14px;
+}
+
+.quick-open-sql-crack a {
+  font-weight: 650;
+}
+
+.quick-open-sql-crack-note {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.quick-open-sql-crack[hidden],
 .quick-open-empty[hidden],
 .quick-open-suggest[hidden] {
   display: none;
