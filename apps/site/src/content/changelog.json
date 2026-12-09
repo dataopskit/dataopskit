@@ -1,5 +1,13 @@
 [
   {
+    "id": "copy-and-select-all",
+    "published": "2026-12-09T08:45:00Z",
+    "title": "Copy buttons, and Cmd/Ctrl + A stays in the box",
+    "detail": "Click anywhere in SQL Studio's query box, or in a block of output such as raw JSON, and Cmd/Ctrl + A selects only that text, not the whole page. Each of these boxes also has a copy icon in its corner.",
+    "tools": ["SQL-04", "IDN-01", "NET-01", "NET-02", "NET-03", "ORC-03", "SNF-01", "SQL-13"],
+    "pullRequests": [56]
+  },
+  {
     "id": "home-csv-doctor",
     "published": "2026-12-09T07:16:40Z",
     "title": "A CSV that won't open goes to the CSV File Load Doctor",

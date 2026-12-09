@@ -8,6 +8,7 @@ import {
 } from '@dataopskit/core';
 import { type ClassifierOutput } from './logic.ts';
 import { net02Tool } from './tool.ts';
+import { CodeBlock } from '@dataopskit/ui';
 export function Net02ToolUi() {
   const inputId = useId(),
     shareId = useId();
@@ -269,9 +270,7 @@ export function Net02ToolUi() {
             </p>
             <details className="raw-json">
               <summary>Raw JSON output</summary>
-              <pre className="code-block mono">
-                {JSON.stringify(output, null, 2)}
-              </pre>
+              <CodeBlock className="mono" label="Raw JSON output" copyLabel="Copy raw JSON" text={JSON.stringify(output, null, 2)} />
             </details>
           </>
         )}

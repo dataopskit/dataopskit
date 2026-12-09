@@ -8,6 +8,7 @@ import {
 } from '@dataopskit/core';
 import type { Occurrence, TimezoneOptions, TimezoneOutput } from './logic.ts';
 import { orc03Tool } from './tool.ts';
+import { CodeBlock } from '@dataopskit/ui';
 
 const COMMON_ZONES = [
   'UTC',
@@ -376,7 +377,7 @@ export function Orc03ToolUi() {
 
             <details className="raw-json">
               <summary>Raw JSON output</summary>
-              <pre className="code-block mono">{JSON.stringify(result.output, null, 2)}</pre>
+              <CodeBlock className="mono" label="Raw JSON output" copyLabel="Copy raw JSON" text={JSON.stringify(result.output, null, 2)} />
             </details>
           </div>
         )}

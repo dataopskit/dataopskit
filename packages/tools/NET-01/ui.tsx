@@ -12,6 +12,7 @@ import {
 } from '@dataopskit/core';
 import { net01Tool } from './tool.ts';
 import { bitmaskView, type BitmaskView, type CidrOutput } from './logic.ts';
+import { CodeBlock } from '@dataopskit/ui';
 
 /** The subnet planner takes the network as its block to split (#128). */
 const SUBNET_PLANNER = { id: 'NET-03', slug: 'cidr-overlap-subnet-planner' };
@@ -191,7 +192,7 @@ export function CidrResultView({
 
       <details className="raw-json">
         <summary>Raw JSON output</summary>
-        <pre className="code-block mono">{JSON.stringify(out, null, 2)}</pre>
+        <CodeBlock className="mono" label="Raw JSON output" copyLabel="Copy raw JSON" text={JSON.stringify(out, null, 2)} />
       </details>
     </div>
   );

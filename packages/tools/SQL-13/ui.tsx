@@ -15,6 +15,7 @@ import {
   type Rating,
 } from './logic.ts';
 import { sql13Tool } from './tool.ts';
+import { keepSelectAllInside } from '@dataopskit/ui/select-all';
 
 function RatingBadge({ rating }: { rating: Rating }) {
   return <span className={`sql13-rating sql13-rating-${rating}`}>{RATING_NAMES[rating]}</span>;
@@ -355,7 +356,15 @@ export function Sql13ToolUi() {
             {output.columnList && (
               <div className="kv-item">
                 <h3 className="kpi-label">Column list for {PLATFORM_NAMES[output.target]}</h3>
-                <pre className="mono sql13-columns" data-field="columnList">
+                {/* Focusable, so Cmd/Ctrl + A selects only the list (#53); Copy column list is below. */}
+                <pre
+                  className="mono sql13-columns"
+                  data-field="columnList"
+                  role="region"
+                  aria-label={`Column list for ${PLATFORM_NAMES[output.target]}`}
+                  tabIndex={0}
+                  onKeyDown={(event) => keepSelectAllInside(event, event.currentTarget)}
+                >
                   {output.columnList}
                 </pre>
                 <button

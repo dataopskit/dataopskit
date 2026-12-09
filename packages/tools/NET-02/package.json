@@ -12,6 +12,7 @@
   "dependencies": {
     "@dataopskit/core": "*",
     "@dataopskit/tool-net-01": "*",
+    "@dataopskit/ui": "*",
     "zod": "4.6.7"
   },
   "peerDependencies": {

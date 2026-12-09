@@ -12,6 +12,7 @@
   "dependencies": {
     "@dataopskit/charts": "*",
     "@dataopskit/core": "*",
+    "@dataopskit/ui": "*",
     "zod": "4.6.7"
   },
   "peerDependencies": {

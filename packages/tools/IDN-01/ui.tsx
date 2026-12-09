@@ -5,6 +5,7 @@ import { layoutSegments } from '@dataopskit/charts/geometry';
 import { segmentLengths, tokenLifetime, type Lifetime, type SegmentLengths } from './logic.ts';
 import type { JwtOutput } from './logic.ts';
 import { idn01Tool } from './tool.ts';
+import { CodeBlock } from '@dataopskit/ui';
 
 /** Where a numeric date claim can go (#128). Only the number is sent, never the token. */
 const EPOCH_CONVERTER = { id: 'ORC-04', slug: 'unix-epoch-converter' };
@@ -329,16 +330,12 @@ export function Idn01ToolUi({ initialToken }: { initialToken?: string }) {
 
             <div>
               <h3 className="panel-title">Header</h3>
-              <pre className="code-block mono" data-field="header" id="idn01-header" tabIndex={-1}>
-                {JSON.stringify(result.output.header, null, 2)}
-              </pre>
+              <CodeBlock className="mono" data-field="header" id="idn01-header" tabIndex={-1} label="Header" copyLabel="Copy header JSON" text={JSON.stringify(result.output.header, null, 2)} />
             </div>
 
             <div>
               <h3 className="panel-title">Claims</h3>
-              <pre className="code-block mono" data-field="claims" id="idn01-claims" tabIndex={-1}>
-                {JSON.stringify(result.output.claims, null, 2)}
-              </pre>
+              <CodeBlock className="mono" data-field="claims" id="idn01-claims" tabIndex={-1} label="Claims" copyLabel="Copy claims JSON" text={JSON.stringify(result.output.claims, null, 2)} />
             </div>
           </div>
         )}

@@ -409,8 +409,19 @@
   text-align: right;
 }
 
+.home-preview-code-box {
+  position: relative;
+}
+
+.home-preview-code-box > .copy-control {
+  position: absolute;
+  top: 0;
+  right: 0;
+}
+
 .home-preview-code {
   margin: 0;
+  padding-right: 44px;
   overflow-x: auto;
   color: var(--ink);
   font: 12px/1.6 var(--font-mono);

@@ -196,12 +196,25 @@ const studioPath = `${toolPath('SQL-04')}#sample`;
               </div>
               <div class="home-preview-pane home-preview-sql">
                 <p class="home-preview-step mono"><span aria-hidden="true">2</span> SQL</p>
-                <pre class="home-preview-code"><code><span class="kw">SELECT</span> region,
+                {/* Focusable, so Cmd/Ctrl + A selects only the query, with a copy icon (#53, scripts/home.ts).
+                    The icon is CopyIcon's markup from packages/ui. */}
+                <div class="home-preview-code-box">
+                <pre class="home-preview-code" id="home-preview-sql-code" tabindex="0" role="region" aria-label="Sample SQL query"><code><span class="kw">SELECT</span> region,
        <span class="fn">count</span>(*) <span class="kw">AS</span> orders,
        <span class="fn">sum</span>(quantity) <span class="kw">AS</span> units
 <span class="kw">FROM</span> <span class="str">"input"</span>
 <span class="kw">GROUP BY</span> region
 <span class="kw">ORDER BY</span> orders <span class="kw">DESC</span>, region</code></pre>
+                <span class="copy-control">
+                  <span class="copy-status" id="home-preview-sql-status" role="status" aria-live="polite"></span>
+                  <button type="button" class="copy-button" id="home-preview-sql-copy" aria-label="Copy SQL query" title="Copy SQL query">
+                    <svg class="copy-icon" viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" focusable="false">
+                      <rect x="5.5" y="5.5" width="8.5" height="8.5" rx="1.5" />
+                      <path d="M10.5 3.5V3a1.5 1.5 0 0 0-1.5-1.5H3A1.5 1.5 0 0 0 1.5 3v6A1.5 1.5 0 0 0 3 10.5h.5" />
+                    </svg>
+                  </button>
+                </span>
+                </div>
               </div>
             </div>
           </details>
