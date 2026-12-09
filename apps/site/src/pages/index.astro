@@ -9,7 +9,7 @@ import { CATEGORY_LABELS, LIVE_TOOLS, ROLE_LABELS } from '../lib/registry.ts';
 import { newToolIds, releaseNotes } from '../lib/release-notes.ts';
 import { resultLabel, searchText, uniqueInOrder } from '../lib/tool-filter.ts';
 import { dropCatalog } from '../lib/home-drop.ts';
-import { HOME_TASKS, SQL_CRACK_URL } from '../lib/home-search.ts';
+import { HOME_TASKS, NO_MATCHING_TOOLS, SQL_CRACK_URL } from '../lib/home-search.ts';
 import { previewRecords, previewResult } from '../lib/home-preview.ts';
 import { FEATURED, HOME_DESCRIPTION, HOME_TITLE, websiteJsonLd } from '../lib/seo.ts';
 import { SAMPLE_FILES } from '@dataopskit/tool-dat-03';
@@ -133,13 +133,15 @@ const studioPath = `${toolPath('SQL-04')}#sample`;
         </p>
 
         {/* Filled by scripts/home.ts while a search is typed: the top matches, and SQL Crack for
-             SQL-diagram searches. Names and links come from the cards; nothing from the query. */}
+             SQL-diagram searches. Names and links come from the cards; nothing from the query.
+             When SQL Crack is the only result, the line under it says no DataOpsKit tool matched (#33). */}
         <div class="home-results" id="home-results" hidden>
           <ul class="home-matches" id="home-matches" aria-label="Top matches"></ul>
           <p class="home-sql-crack" id="home-sql-crack" hidden>
             <a href={SQL_CRACK_URL} target="_blank" rel="noreferrer">Visualize query flow in SQL Crack <span aria-hidden="true">↗</span></a>
             <span class="home-sql-crack-note">External site. Draws SQL as a diagram; your search is not sent.</span>
           </p>
+          <p class="home-results-none" id="home-results-none" hidden>{NO_MATCHING_TOOLS}</p>
         </div>
 
         {/* Starred and recent tools, on return visits (scripts/home.ts). Tool IDs only. */}
@@ -159,7 +161,9 @@ const studioPath = `${toolPath('SQL-04')}#sample`;
 
       </div>
 
-      {/* A static picture of SQL Studio's sample: markup and SVG only, no engine. */}
+      {/* A static picture of SQL Studio's sample: markup and SVG only, no engine. On a phone the chart
+           and "Try this in SQL Studio" come first and the CSV and SQL fold into "View sample CSV and
+           SQL" (#33); wider screens show all three steps (home.css opens the fold with CSS alone). */}
       <figure class="home-preview" aria-labelledby="home-preview-caption">
         <div class="home-preview-bar">
           <span class="home-preview-tag">Sample data</span>
@@ -167,33 +171,38 @@ const studioPath = `${toolPath('SQL-04')}#sample`;
           <a class="home-preview-try" href={studioPath}>Try this in SQL Studio <span aria-hidden="true">→</span></a>
         </div>
         <div class="home-preview-panes">
-          <div class="home-preview-pane home-preview-csv">
-            <p class="home-preview-step mono"><span aria-hidden="true">1</span> CSV</p>
-            <table class="home-preview-table">
-              <caption class="visually-hidden">The first {sampleRecords.rows.length} records of {sampleFile.name}</caption>
-              <thead>
-                <tr>{sampleRecords.columns.map((c) => <th scope="col">{c}</th>)}</tr>
-              </thead>
-              <tbody>
-                {sampleRecords.rows.map((row) => (
-                  <tr>
-                    {row.map((cell, i) => (
-                      cell === '' ? <td class="home-preview-null">NULL</td> : <td class:list={[i === 2 && 'num']}>{cell}</td>
+          <details class="home-preview-source">
+            <summary class="home-preview-more">View sample CSV and SQL</summary>
+            <div class="home-preview-source-panes">
+              <div class="home-preview-pane home-preview-csv">
+                <p class="home-preview-step mono"><span aria-hidden="true">1</span> CSV</p>
+                <table class="home-preview-table">
+                  <caption class="visually-hidden">The first {sampleRecords.rows.length} records of {sampleFile.name}</caption>
+                  <thead>
+                    <tr>{sampleRecords.columns.map((c) => <th scope="col">{c}</th>)}</tr>
+                  </thead>
+                  <tbody>
+                    {sampleRecords.rows.map((row) => (
+                      <tr>
+                        {row.map((cell, i) => (
+                          cell === '' ? <td class="home-preview-null">NULL</td> : <td class:list={[i === 2 && 'num']}>{cell}</td>
+                        ))}
+                      </tr>
                     ))}
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-          <div class="home-preview-pane home-preview-sql">
-            <p class="home-preview-step mono"><span aria-hidden="true">2</span> SQL</p>
-            <pre class="home-preview-code"><code><span class="kw">SELECT</span> region,
+                  </tbody>
+                </table>
+              </div>
+              <div class="home-preview-pane home-preview-sql">
+                <p class="home-preview-step mono"><span aria-hidden="true">2</span> SQL</p>
+                <pre class="home-preview-code"><code><span class="kw">SELECT</span> region,
        <span class="fn">count</span>(*) <span class="kw">AS</span> orders,
        <span class="fn">sum</span>(quantity) <span class="kw">AS</span> units
 <span class="kw">FROM</span> <span class="str">"input"</span>
 <span class="kw">GROUP BY</span> region
 <span class="kw">ORDER BY</span> orders <span class="kw">DESC</span>, region</code></pre>
-          </div>
+              </div>
+            </div>
+          </details>
           <div class="home-preview-pane home-preview-chart">
             <p class="home-preview-step mono"><span aria-hidden="true">3</span> Chart · orders by region</p>
             <table class="visually-hidden">
@@ -282,7 +291,9 @@ const studioPath = `${toolPath('SQL-04')}#sample`;
     </div>
 
     <div class="filter-empty" id="tool-filter-empty" hidden>
-      <p>No tools match these filters.</p>
+      {/* While SQL Crack is suggested under the search, the second line replaces the first (#33). */}
+      <p id="tool-filter-none">No tools match these filters.</p>
+      <p id="tool-filter-none-suggested" hidden>{NO_MATCHING_TOOLS}. See the suggestion under the search.</p>
       <p id="tool-filter-suggest" class="filter-suggest" hidden></p>
       <span class="filter-empty-actions">
         <button type="button" class="btn btn-subtle" id="tool-filter-clear">Clear filters</button>
