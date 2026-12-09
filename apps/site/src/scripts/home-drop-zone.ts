@@ -144,7 +144,7 @@ async function openTool(file: File, tool: DropTool) {
   }
   if (id !== selection) return;
   title.textContent = tool.name;
-  toolLink.href = `/tools/${tool.slug}/`;
+  toolLink.href = `/tools/${tool.slug}/#guide`;
   workbench.hidden = false;
   // Each mount gets its own host, so a mount still in flight never shares a React container with a newer one.
   const host = document.createElement('div');

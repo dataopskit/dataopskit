@@ -78,9 +78,10 @@ test.describe('Home drop zone (issue #62)', () => {
     await expect(status(page)).toHaveText('Opened Parquet, CSV and JSON Viewer below.');
     expect(new URL(page.url()).pathname).toBe('/');
     expect(new URL(page.url()).hash).toBe('');
-    // The tool page link carries nothing but the tool, and opens in a new tab so the file stays open here (#44).
-    const toolPage = page.getByRole('link', { name: 'Tool page and guide (new tab)' });
-    await expect(toolPage).toHaveAttribute('href', '/tools/parquet-csv-json-viewer/');
+    // The guide link carries nothing but the tool, and opens in a new tab so the file stays open here (#44),
+    // at the tool page's guide rather than its top (#59).
+    const toolPage = page.getByRole('link', { name: 'Read the guide (new tab)' });
+    await expect(toolPage).toHaveAttribute('href', '/tools/parquet-csv-json-viewer/#guide');
     await expect(toolPage).toHaveAttribute('target', '_blank');
     await expect(toolPage).toHaveAttribute('rel', 'noopener');
 
@@ -201,7 +202,7 @@ test.describe('Home drop zone (issue #62)', () => {
     const doctor = page.locator('#home-tool-root');
     await expect(doctor.locator('[data-field="encoding"]')).toHaveText('Windows-1252 (Latin-1)');
     await expect(doctor.getByText('José').first()).toBeVisible();
-    await expect(page.getByRole('link', { name: 'Tool page and guide' })).toHaveAttribute('href', '/tools/csv-file-load-doctor/');
+    await expect(page.getByRole('link', { name: 'Read the guide (new tab)' })).toHaveAttribute('href', '/tools/csv-file-load-doctor/#guide');
 
     // A .json file that isn't UTF-8 is not offered to the Doctor.
     await dropFile(page, 'main', 'PRIVATE_HOME_FILE.json', Buffer.from([0x7b, 0xe9, 0x7d]), 'application/json');
@@ -306,5 +307,29 @@ test.describe('Home drop zone (issue #62)', () => {
       await expect.poll(() => engineWorkers(page)).toBe(0);
       expect(w).toEqual([]);
     });
+  });
+});
+
+test.describe('Read the guide (#59)', () => {
+  test('every tool page has the #guide anchor the home page links to', async ({ page, request }) => {
+    await page.goto('/', { waitUntil: 'networkidle' });
+    const paths = await page.locator('a.tool-card-link').evaluateAll((links) => links.map((a) => a.getAttribute('href')!));
+    expect(paths.length).toBeGreaterThanOrEqual(16);
+    for (const path of paths) {
+      const html = await (await request.get(path)).text();
+      expect(html.match(/<article class="guide-article" id="guide"/g), path).toHaveLength(1);
+    }
+  });
+
+  test('the link lands on the guide, not the top of the tool page', async ({ page }) => {
+    await page.goto('/tools/csv-file-load-doctor/#guide', { waitUntil: 'networkidle' });
+    const guide = page.getByRole('article', { name: 'CSV File Load Doctor guide' });
+    await expect(guide).toBeInViewport();
+    // Its first heading is in view below the sticky header, not hidden under it.
+    const heading = guide.getByRole('heading', { level: 2 }).first();
+    await expect(heading).toBeInViewport();
+    const top = (await heading.boundingBox())!.y;
+    const headerBottom = (await page.locator('header').first().boundingBox())!;
+    expect(top).toBeGreaterThanOrEqual(headerBottom.y + headerBottom.height - 1);
   });
 });

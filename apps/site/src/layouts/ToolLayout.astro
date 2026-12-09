@@ -105,7 +105,8 @@ const relatedTools = LIVE_TOOLS.filter(
     </ul>
   </section>
 
-  <article class="guide-article" aria-label={`${tool.name} guide`}>
+  {/* #guide: the home page's "Read the guide" link lands here (#59). Guides don't share a first heading. */}
+  <article class="guide-article" id="guide" aria-label={`${tool.name} guide`}>
     <slot name="guide" />
   </article>
 
