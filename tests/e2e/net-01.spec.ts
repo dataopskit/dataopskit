@@ -31,7 +31,7 @@ test('NET-01 leads with Network, Usable hosts and Address range, and pairs the n
   // The headline is the first list in the result, and nothing sits above it on the sample.
   await expect(result.locator('dl').first()).toHaveAttribute('data-field', 'headline');
   await expect(result.locator('.diagnostic-list')).toHaveCount(0);
-  await expect(result.locator('.kv-grid dt')).toHaveText(['Netmask', 'Wildcard mask', 'Broadcast']);
+  await expect(field(page, 'details').locator('dt')).toHaveText(['Netmask', 'Wildcard mask', 'Broadcast']);
 
   await expect(field(page, 'usableHosts')).toHaveText('254');
   await expect(field(page, 'usableRange')).toHaveText('10.42.5.1 – 10.42.5.254');
@@ -156,6 +156,8 @@ for (const colorScheme of ['light', 'dark'] as const) {
     await page.emulateMedia({ colorScheme });
     await page.setViewportSize({ width: 320, height: 900 });
     await open(page);
+    // The binary netmask is the widest secondary value (#30).
+    await page.getByLabel('Show 32-bit binary netmask').check();
     for (const cidr of ['255.255.255.255/32', '0.0.0.0/0', '172.16.200.9/12']) {
       await calculate(page, cidr);
       await expect(field(page, 'headline')).toBeVisible();
@@ -168,7 +170,61 @@ for (const colorScheme of ['light', 'dark'] as const) {
       });
       expect(scrollWidth, `${cidr} overflows the page at ${width}px`).toBeLessThanOrEqual(width);
       expect(cards, `${cidr} overflows a headline card`).toEqual([0, 0, 0]);
+      const rows = await page.evaluate(() =>
+        [...document.querySelectorAll('[data-field="details"] > div')].map((r) => r.scrollWidth - r.clientWidth),
+      );
+      expect(rows.length, `${cidr} details`).toBe(4);
+      expect(rows.every((r) => r === 0), `${cidr} overflows a details row`).toBe(true);
     }
     await field(page, 'headline').screenshot({ path: info.outputPath(`net01-headline-320-${colorScheme}.png`) });
+    await field(page, 'details').screenshot({ path: info.outputPath(`net01-details-320-${colorScheme}.png`) });
+  });
+
+  // #30: the secondary fields are one hairline-divided list, not a box per field, and every weight
+  // stays inside the self-hosted fonts' ranges (Inter 400-700, JetBrains Mono 400-600).
+  test(`NET-01 secondary fields are one divided list (${colorScheme})`, async ({ page }, info) => {
+    await page.emulateMedia({ colorScheme });
+    await open(page);
+    await page.getByLabel('Show 32-bit binary netmask').check();
+    await calculate(page, '10.0.0.0/8');
+    const details = field(page, 'details');
+    await expect(details.locator('dt')).toHaveText(['Netmask', 'Wildcard mask', 'Broadcast', 'Binary netmask']);
+    const look = await details.evaluate((list) => {
+      const css = (el: Element) => getComputedStyle(el);
+      const rows = [...list.children].map((row) => ({
+        tag: row.tagName,
+        top: css(row).borderTopWidth,
+        bottom: css(row).borderBottomWidth,
+        left: css(row).borderLeftWidth,
+        bg: css(row).backgroundColor,
+        dt: css(row.querySelector('dt')!).color,
+        ddWeight: css(row.querySelector('dd')!).fontWeight,
+        ddBorder: css(row.querySelector('dd')!).borderTopWidth,
+      }));
+      const muted = getComputedStyle(document.documentElement).getPropertyValue('--muted').trim();
+      const probe = document.createElement('i');
+      document.body.append(probe);
+      probe.style.color = muted;
+      const mutedRgb = getComputedStyle(probe).color;
+      probe.remove();
+      const kpiWeights = [...document.querySelectorAll('.kpi-value')].map((v) => ({
+        mono: v.classList.contains('mono'),
+        weight: Number(css(v).fontWeight),
+      }));
+      return { outer: css(list).borderTopWidth, radius: css(list).borderTopLeftRadius, rows, mutedRgb, kpiWeights };
+    });
+    expect(look.outer).toBe('1px');
+    expect(look.radius).toBe('8px');
+    look.rows.forEach((row, i) => {
+      expect(row.tag).toBe('DIV');
+      expect(row.top, `row ${i + 1} top`).toBe(i === 0 ? '0px' : '1px');
+      expect([row.bottom, row.left, row.ddBorder]).toEqual(['0px', '0px', '0px']);
+      expect(row.bg).toBe('rgba(0, 0, 0, 0)');
+      expect(row.dt).toBe(look.mutedRgb);
+      expect(row.ddWeight).toBe('600');
+    });
+    expect(look.kpiWeights.length).toBe(3);
+    for (const k of look.kpiWeights) expect(k.weight).toBe(k.mono ? 600 : 700);
+    await details.screenshot({ path: info.outputPath(`net01-details-${colorScheme}.png`) });
   });
 }

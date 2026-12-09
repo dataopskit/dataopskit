@@ -56,7 +56,9 @@
   --header-bg: rgba(20, 23, 21, 0.86);
   --on-lime: #151816;
   /* Chart and diagram colours: Okabe-Ito order (blue, orange, green, pink, yellow, violet), each
-     at least 3:1 against --surface and --surface-alt. --viz-grid and --viz-bg are decorative. */
+     at least 3:1 against --surface and --surface-alt. --viz-axis also colours tick labels, which
+     are text: at least 4.5:1 against --bg, --surface, --surface-alt and --viz-bg (#30). --viz-grid
+     and --viz-bg are decorative. */
   --viz-1: #0b6bb0;
   --viz-2: #c45200;
   --viz-3: #00866a;
@@ -67,7 +69,7 @@
   --viz-warn: #a85f00;
   --viz-err: #c62828;
   --viz-muted: #7a807c;
-  --viz-axis: #6b716d;
+  --viz-axis: #646a66;
   --viz-grid: rgba(21, 24, 22, 0.14);
   --viz-bg: #fafaf8;
   /* The dot-grid stage behind diagrams and charts (.stage-grid, ORC-02, SNF-01). */
@@ -109,7 +111,9 @@
     --hairline: inset 0 1px 0 rgba(255, 255, 255, 0.06), inset 0 0 0 1px rgba(255, 255, 255, 0.08);
     --header-bg: rgba(9, 11, 13, 0.8);
     /* Chart and diagram colours: Okabe-Ito order (blue, orange, green, pink, yellow, violet), each
-       at least 3:1 against --surface and --surface-alt. --viz-grid and --viz-bg are decorative. */
+       at least 3:1 against --surface and --surface-alt. --viz-axis also colours tick labels, which
+       are text: at least 4.5:1 against --bg, --surface, --surface-alt and --viz-bg (#30). --viz-grid
+       and --viz-bg are decorative. */
     --viz-1: #5fb0ff;
     --viz-2: #f08a3c;
     --viz-3: #2fc79a;
@@ -160,7 +164,9 @@
   --hairline: inset 0 1px 0 rgba(255, 255, 255, 0.06), inset 0 0 0 1px rgba(255, 255, 255, 0.08);
   --header-bg: rgba(9, 11, 13, 0.8);
   /* Chart and diagram colours: Okabe-Ito order (blue, orange, green, pink, yellow, violet), each
-     at least 3:1 against --surface and --surface-alt. --viz-grid and --viz-bg are decorative. */
+     at least 3:1 against --surface and --surface-alt. --viz-axis also colours tick labels, which
+     are text: at least 4.5:1 against --bg, --surface, --surface-alt and --viz-bg (#30). --viz-grid
+     and --viz-bg are decorative. */
   --viz-1: #5fb0ff;
   --viz-2: #f08a3c;
   --viz-3: #2fc79a;
@@ -319,7 +325,7 @@ button:disabled {
   border-radius: 8px;
   background: var(--lime);
   color: var(--on-lime);
-  font-weight: 800;
+  font-weight: 700;
   font-size: 14px;
 }
 
@@ -1337,6 +1343,42 @@ main {
   font-weight: inherit;
 }
 
+/* Secondary key-value fields as one list with hairline dividers, not a box per field (#30).
+   Opt-in: .kv-grid and .kv-item keep their look in every tool that uses them. Each row is a <div>
+   holding one <dt> and its <dd>. An action <dd> (.kv-action) keeps its own styles. */
+.kv-list {
+  margin: 0;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+
+.kv-list > div {
+  display: grid;
+  grid-template-columns: minmax(7rem, 11rem) minmax(0, 1fr);
+  gap: 2px 16px;
+  align-items: baseline;
+  padding: 9px 12px;
+}
+
+.kv-list > div + div {
+  border-top: 1px solid var(--line);
+}
+
+.kv-list dt {
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.kv-list dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.kv-list dd:not(.kv-action) {
+  font-size: 14px;
+  font-weight: 600;
+}
+
 .result-note {
   margin: 0;
   font-size: 13px;
@@ -1611,6 +1653,10 @@ main {
 
   .kv-grid {
     grid-template-columns: 1fr;
+  }
+
+  .kv-list > div {
+    grid-template-columns: minmax(0, 1fr);
   }
 }
 
@@ -2032,7 +2078,7 @@ main {
 .kpi-value {
   margin: 0;
   font-size: 24px;
-  font-weight: 750;
+  font-weight: 700;
   line-height: 1.2;
   letter-spacing: -0.4px;
   font-variant-numeric: tabular-nums;
@@ -2043,6 +2089,12 @@ main {
   margin: 0;
   font-size: 13px;
   color: var(--muted);
+}
+
+/* Weights stay inside the self-hosted fonts' ranges (@font-face above): Inter 400-700,
+   JetBrains Mono 400-600. A KPI value set in .mono would otherwise ask for a weight the font lacks. */
+.kpi-value.mono {
+  font-weight: 600;
 }
 
 /* Data Studio format summary reads as KPI tiles */

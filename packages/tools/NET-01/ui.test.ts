@@ -29,7 +29,7 @@ describe('NET-01 result hierarchy (#26)', () => {
       'Binary netmask',
     ]);
     // The headline list comes first: nothing but the result above it.
-    expect(html.indexOf('net01-headline')).toBeLessThan(html.indexOf('kv-grid'));
+    expect(html.indexOf('net01-headline')).toBeLessThan(html.indexOf('kv-list'));
     expect(html).not.toContain('diagnostic-list');
   });
 
