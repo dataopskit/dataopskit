@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { HOME_TASKS, SQL_CRACK_URL, wantsSqlVisualization } from './home-search.ts';
+import { HOME_TASKS, homeResultLabel, SQL_CRACK_URL, wantsSqlVisualization } from './home-search.ts';
 import { CATEGORY_LABELS, LIVE_TOOLS } from './registry.ts';
 import { searchItem, searchTools } from './tool-filter.ts';
 import { ownerLinks } from './owner.ts';
@@ -52,5 +52,20 @@ describe('SQL Crack boundary (#24)', () => {
   it('links to the same fixed URL as the About page', () => {
     expect(SQL_CRACK_URL).toBe('https://sqlcrack.com/');
     expect(ownerLinks().some((l) => l.url === SQL_CRACK_URL)).toBe(true);
+  });
+});
+
+describe('catalog result line with a suggestion (#33)', () => {
+  it('reads as the usual count with no suggestion', () => {
+    expect(homeResultLabel(9, 9, 0)).toBe('Showing all 9 tools');
+    expect(homeResultLabel(2, 9, 0)).toBe('Showing 2 of 9 tools');
+    expect(homeResultLabel(0, 9, 0)).toBe('No tools match (9 available)');
+  });
+
+  it('counts the suggestion, so a search that gets one never says "No tools match"', () => {
+    expect(homeResultLabel(0, 9, 1)).toBe('No matching DataOpsKit tools · 1 suggestion under the search');
+    expect(homeResultLabel(2, 9, 1)).toBe('Showing 2 of 9 tools · 1 suggestion under the search');
+    expect(homeResultLabel(0, 9, 2)).toBe('No matching DataOpsKit tools · 2 suggestions under the search');
+    expect(homeResultLabel(0, 9, 1)).not.toMatch(/No tools match/);
   });
 });

@@ -4,14 +4,16 @@
  * role filters (behind "Filters") narrow the catalog. Enter opens the first match. The query
  * matches names, summaries and keywords, allows one typo when nothing matches exactly, and offers
  * "Did you mean" links after that (#187). A search for SQL diagrams offers SQL Crack, a fixed
- * external link that never carries the query. `/` and ⌘K / Ctrl+K focus the field through the
+ * external link that never carries the query; it counts as a result, so the catalog then says "No
+ * matching DataOpsKit tools" rather than "No tools match" (#33). While a search is typed, narrow
+ * screens hide the sample preview so the matches come first (home.css). `/` and ⌘K / Ctrl+K focus the field through the
  * site-wide handler in scripts/quick-open.ts. No network, no storage: filter state lives only in
  * this page; starred and recent tools are read as tool IDs (scripts/tool-preferences.ts).
  */
 import { initHomePreferences, initToolStars, onPreferencesChanged } from './tool-preferences.ts';
 import { readToolPreferences } from '../lib/tool-preferences.ts';
-import { wantsSqlVisualization } from '../lib/home-search.ts';
-import { resultLabel, searchTools, type FilterState, type SearchItem } from '../lib/tool-filter.ts';
+import { homeResultLabel, wantsSqlVisualization } from '../lib/home-search.ts';
+import { searchTools, type FilterState, type SearchItem } from '../lib/tool-filter.ts';
 
 /** How many matches the hero lists under the search field. */
 const TOP_MATCHES = 3;
@@ -51,6 +53,10 @@ function init() {
   const results = document.getElementById('home-results');
   const matchList = document.getElementById('home-matches');
   const sqlCrack = document.getElementById('home-sql-crack');
+  const resultsNone = document.getElementById('home-results-none');
+  const hero = document.getElementById('home-drop');
+  const emptyNone = document.getElementById('tool-filter-none');
+  const emptySuggested = document.getElementById('tool-filter-none-suggested');
   // Role filters sit behind "Filters"; the category chips stay in view.
   const toggle = document.getElementById('tool-filters-toggle');
   const rolePanel = document.getElementById('tool-role-filters');
@@ -82,14 +88,18 @@ function init() {
     suggest.append('?');
   }
 
-  /** The hero's list under the search field: the first matches, then SQL Crack when it fits. */
-  function showTopMatches(suggestions: readonly number[]) {
-    if (!results || !matchList) return;
+  /**
+   * The hero's list under the search field: the first matches, then SQL Crack when it fits, with
+   * "No matching DataOpsKit tools" under it when it is the only result. Returns whether SQL Crack shows.
+   */
+  function showTopMatches(suggestions: readonly number[]): boolean {
     const query = state.query.trim();
+    hero?.classList.toggle('home-hero-searching', query !== '');
+    if (!results || !matchList) return false;
     matchList.replaceChildren();
     if (!query) {
       results.hidden = true;
-      return;
+      return false;
     }
     const shown = visibleCards();
     const top = shown.length ? shown.slice(0, TOP_MATCHES) : suggestions.map((i) => cards[i]!);
@@ -116,9 +126,11 @@ function init() {
       matchList.append(li);
     }
     matchList.hidden = matchList.childElementCount === 0;
-    const crack = wantsSqlVisualization(query);
+    const crack = Boolean(sqlCrack) && wantsSqlVisualization(query);
     if (sqlCrack) sqlCrack.hidden = !crack;
+    if (resultsNone) resultsNone.hidden = !(crack && matchList.hidden);
     results.hidden = matchList.hidden && !crack;
+    return crack;
   }
 
   function apply() {
@@ -129,14 +141,18 @@ function init() {
     });
     const shown = matches.size;
     showSuggestions(result.suggestions);
-    showTopMatches(result.suggestions);
+    const crack = showTopMatches(result.suggestions);
     for (const chip of chips) {
       const kind = chip.dataset.chip as 'category' | 'role';
       chip.setAttribute('aria-pressed', String(state[kind] === (chip.dataset.value ?? '')));
     }
     if (filterCount) filterCount.textContent = state.role ? ' · 1' : '';
     empty.hidden = shown > 0;
-    status.textContent = resultLabel(shown, cards.length);
+    if (emptyNone && emptySuggested) {
+      emptyNone.hidden = crack;
+      emptySuggested.hidden = !crack;
+    }
+    status.textContent = homeResultLabel(shown, cards.length, crack ? 1 : 0);
   }
 
   function reset() {

@@ -1,7 +1,9 @@
 /**
- * Homepage search extras (#24): the product boundary with SQL Crack, and the task links under the
- * hero search. Pure functions, no DOM, so Vitest covers them.
+ * Homepage search extras (#24, #33): the product boundary with SQL Crack, the catalog's result line
+ * when a suggestion shows, and the task links under the hero search. Pure functions, no DOM, so
+ * Vitest covers them.
  */
+import { resultLabel } from './tool-filter.ts';
 
 /** SQL Crack's home page. A plain, fixed link: it never carries the query or any other input. */
 export const SQL_CRACK_URL = 'https://sqlcrack.com/';
@@ -44,6 +46,20 @@ export function wantsSqlVisualization(query: string): boolean {
   if (q.length < 3) return false;
   if (SQL_CRACK_PHRASES.some((phrase) => q.includes(phrase))) return true;
   return SQL_WORD.test(q) && VISUAL_WORD.test(q);
+}
+
+/** Said where no DataOpsKit tool matches but a suggestion shows, instead of "No tools match" (#33). */
+export const NO_MATCHING_TOOLS = 'No matching DataOpsKit tools';
+
+/**
+ * The catalog's result line (#33). A suggestion under the search (SQL Crack) counts as a result, so
+ * a search that gets one never reads as failed: "No matching DataOpsKit tools · 1 suggestion under
+ * the search", not "No tools match".
+ */
+export function homeResultLabel(shown: number, total: number, suggestions: number): string {
+  if (suggestions <= 0) return resultLabel(shown, total);
+  const extra = `${suggestions} ${suggestions === 1 ? 'suggestion' : 'suggestions'} under the search`;
+  return `${shown === 0 ? NO_MATCHING_TOOLS : resultLabel(shown, total)} · ${extra}`;
 }
 
 /**

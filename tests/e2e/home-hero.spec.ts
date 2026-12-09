@@ -1,7 +1,9 @@
 /**
  * The homepage hero, preview and catalog (#24): search and "Open a file" side by side, one quiet
  * privacy line, task links, a static CSV → SQL → Chart preview that never loads the engine, the
- * SQL Crack link for SQL-diagram searches, and starred and recent tools on return visits.
+ * SQL Crack link for SQL-diagram searches, and starred and recent tools on return visits. #33: the
+ * SQL Crack suggestion counts as a result, and on a phone the preview leads with the chart and
+ * folds the CSV and SQL into "View sample CSV and SQL".
  */
 import { expect, test, type Page } from '@playwright/test';
 import { cspViolations, expectCleanNetwork, watch } from './data-studio.ts';
@@ -9,6 +11,12 @@ import { cspViolations, expectCleanNetwork, watch } from './data-studio.ts';
 const search = (page: Page) => page.getByLabel('Find a tool');
 const topMatches = (page: Page) => page.getByRole('list', { name: 'Top matches' });
 const sqlCrack = (page: Page) => page.getByRole('link', { name: /Visualize query flow in SQL Crack/ });
+const sampleFold = (page: Page) => page.locator('.home-preview-more');
+const csvTable = (page: Page) => page.getByRole('table', { name: 'The first 6 records of orders.csv' });
+const sqlCode = (page: Page) => page.locator('.home-preview-code');
+const tryInStudio = (page: Page) => page.getByRole('link', { name: 'Try this in SQL Studio' });
+/** Visible text saying no tool matched, anywhere on the page (quick-open's hidden copy aside). */
+const noToolsMatch = (page: Page) => page.getByText(/No tools match/).filter({ visible: true });
 
 test.describe('Homepage hero (#24)', () => {
   test('search, Open a file, privacy line, task links and a static preview, with no engine load', { tag: '@smoke' }, async ({
@@ -55,6 +63,15 @@ test.describe('Homepage hero (#24)', () => {
     await expect(preview.locator('.home-bar-value').first()).toHaveText('3 orders · 4 units');
     const tryIt = preview.getByRole('link', { name: 'Try this in SQL Studio' });
     await expect(tryIt).toHaveAttribute('href', '/tools/sql-studio/#sample');
+    // Desktop keeps all three steps in view: the phone fold (#33) is open, with no summary to click.
+    await expect(csvTable(page)).toBeVisible();
+    await expect(sqlCode(page)).toBeVisible();
+    await expect(sampleFold(page)).toBeHidden();
+    const csvBox = (await csvTable(page).boundingBox())!;
+    const sqlBox = (await sqlCode(page).boundingBox())!;
+    const chartBox = (await preview.locator('.home-preview-bars').boundingBox())!;
+    expect(sqlBox.x, 'CSV and SQL side by side').toBeGreaterThan(csvBox.x + csvBox.width);
+    expect(chartBox.y, 'the chart under them').toBeGreaterThan(Math.max(csvBox.y + csvBox.height, sqlBox.y + sqlBox.height));
 
     // Nothing of the SQL engine loads with the home page.
     expect(w.requests.filter((r) => r.url.includes('/duckdb/') || /\.wasm(\?|$)/.test(r.url))).toEqual([]);
@@ -126,6 +143,44 @@ test.describe('Homepage hero (#24)', () => {
     expect(await cspViolations(page)).toEqual([]);
   });
 
+  test('a SQL Crack suggestion counts as a result, not a failed search (#33)', { tag: '@smoke' }, async ({ page, context }) => {
+    const w = await watch(page, context);
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await page.goto('/', { waitUntil: 'networkidle' });
+    const status = page.locator('#tool-filter-status');
+
+    await search(page).fill('visualize sql');
+    await expect(sqlCrack(page)).toBeVisible();
+    // Right under the suggestion: plainly not a DataOpsKit tool. No "No tools match" anywhere.
+    const none = page.locator('#home-results-none');
+    await expect(none).toHaveText('No matching DataOpsKit tools');
+    const crackBox = (await page.locator('#home-sql-crack').boundingBox())!;
+    const noneBox = (await none.boundingBox())!;
+    expect(Math.abs(noneBox.y - (crackBox.y + crackBox.height))).toBeLessThan(2);
+    await expect(noToolsMatch(page)).toHaveCount(0);
+    await expect(status).toHaveText('No matching DataOpsKit tools · 1 suggestion under the search');
+    await expect(page.locator('#tool-filter-empty')).toContainText('No matching DataOpsKit tools. See the suggestion under the search.');
+    await expect(page.locator('#tool-filter-empty').getByRole('button', { name: 'Clear filters' })).toBeVisible();
+
+    // Plain task words still find their tool, with no suggestion and no note.
+    await search(page).fill('query a CSV');
+    await expect(topMatches(page).getByRole('link')).toHaveText(['SQL Studio']);
+    await expect(sqlCrack(page)).toBeHidden();
+    await expect(none).toBeHidden();
+    await search(page).fill('compare two files');
+    await expect(topMatches(page).getByRole('link')).toHaveText(['Data Diff and Reconciliation']);
+    await expect(none).toBeHidden();
+
+    // A search with nothing at all still says so, with the usual empty state.
+    await search(page).fill('zzzz-no-tool');
+    await expect(page.getByText('No tools match these filters.')).toBeVisible();
+    await expect(status).toHaveText(/^No tools match \(\d+ available\)$/);
+    await expect(page.locator('#tool-filter-none-suggested')).toBeHidden();
+
+    expect(await cspViolations(page)).toEqual([]);
+    expect(w.consoleErrors).toEqual([]);
+  });
+
   test('more than three matches link to the catalog; a typo still lists close tools', async ({ page }) => {
     await page.goto('/', { waitUntil: 'networkidle' });
     await search(page).fill('cron');
@@ -152,3 +207,56 @@ test.describe('Homepage hero (#24)', () => {
     await expect(shortcuts).toBeInViewport();
   });
 });
+
+for (const colorScheme of ['light', 'dark'] as const) {
+  test.describe(`Phone preview at 390 x 844 (#33, ${colorScheme})`, () => {
+    test.use({ colorScheme, viewport: { width: 390, height: 844 } });
+
+    test('the chart and Try link are in the first screen; the CSV and SQL open on demand', { tag: '@smoke' }, async ({
+      page,
+      context,
+      request,
+      baseURL,
+    }) => {
+      const w = await watch(page, context);
+      await page.goto('/', { waitUntil: 'networkidle' });
+      await expect(page.locator('html')).toHaveAttribute('data-theme', colorScheme);
+      expect(await page.evaluate(() => window.scrollY)).toBe(0);
+
+      // First screen: the chart and "Try this in SQL Studio", with the fold closed under the chart.
+      await expect(page.locator('.home-preview-bars')).toBeInViewport({ ratio: 1 });
+      await expect(tryInStudio(page)).toBeInViewport({ ratio: 1 });
+      await expect(sampleFold(page)).toHaveText('View sample CSV and SQL');
+      await expect(sampleFold(page)).toBeInViewport();
+      await expect(csvTable(page)).toBeHidden();
+      await expect(sqlCode(page)).toBeHidden();
+      const chart = (await page.locator('.home-preview-bars').boundingBox())!;
+      expect((await sampleFold(page).boundingBox())!.y).toBeGreaterThan(chart.y + chart.height);
+
+      // On demand: the CSV, then the SQL, under the summary. Closing folds them away again.
+      await sampleFold(page).click();
+      await expect(page.locator('.home-preview-source')).toHaveAttribute('open', '');
+      await expect(csvTable(page)).toBeVisible();
+      await expect(sqlCode(page)).toBeVisible();
+      await expect(sqlCode(page)).toContainText('GROUP BY region');
+      expect((await sqlCode(page).boundingBox())!.y).toBeGreaterThan((await csvTable(page).boundingBox())!.y);
+      await sampleFold(page).click();
+      await expect(csvTable(page)).toBeHidden();
+
+      // While a search is typed, its results come before the sample: the preview steps aside.
+      await search(page).fill('sql');
+      await expect(page.locator('.home-preview')).toBeHidden();
+      await expect(topMatches(page)).toBeInViewport({ ratio: 1 });
+      await expect(page.getByRole('heading', { name: 'Available tools' })).toBeInViewport({ ratio: 1 });
+      await search(page).fill('');
+      await expect(page.locator('.home-preview')).toBeVisible();
+
+      // Still a static picture: nothing of the SQL engine loads.
+      expect(w.requests.filter((r) => r.url.includes('/duckdb/') || /\.wasm(\?|$)/.test(r.url))).toEqual([]);
+      expect(page.workers()).toEqual([]);
+      expect(await cspViolations(page)).toEqual([]);
+      expect(w.consoleErrors).toEqual([]);
+      await expectCleanNetwork(request, baseURL, w, []);
+    });
+  });
+}

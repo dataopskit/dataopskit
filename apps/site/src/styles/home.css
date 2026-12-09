@@ -125,6 +125,7 @@
 .home-results[hidden],
 .home-matches[hidden],
 .home-sql-crack[hidden],
+.home-results-none[hidden],
 .home-shortcuts[hidden] {
   display: none;
 }
@@ -183,6 +184,15 @@
 .home-sql-crack-note {
   color: var(--muted);
   font-size: 12.5px;
+}
+
+/* SQL Crack is the only result (#33): say plainly that it is not a DataOpsKit tool match. */
+.home-results-none {
+  margin: 0;
+  padding: 7px 14px 9px;
+  border-top: 1px dashed var(--line);
+  color: var(--muted);
+  font-size: 13px;
 }
 
 /* Starred and recent tools (return visits), and the task links: quiet pills. */
@@ -299,26 +309,42 @@
 
 .home-preview-panes {
   display: grid;
-  grid-template-columns: minmax(0, 0.95fr) minmax(0, 1.05fr);
+  grid-template-columns: minmax(0, 1fr);
   grid-template-areas:
-    'csv sql'
-    'chart chart';
+    'source'
+    'chart';
   gap: 1px;
   background: var(--line);
+}
+
+.home-preview-source {
+  grid-area: source;
+  min-width: 0;
+}
+
+/* The CSV and SQL steps side by side. On wider screens the fold is always open and its summary
+   hidden (#33); phones get "View sample CSV and SQL" (Narrow screens, below). */
+.home-preview-source-panes {
+  display: grid;
+  grid-template-columns: minmax(0, 0.95fr) minmax(0, 1.05fr);
+  gap: 1px;
+  background: var(--line);
+}
+
+@media (min-width: 561px) {
+  .home-preview-more {
+    display: none;
+  }
+
+  .home-preview-source::details-content {
+    content-visibility: visible;
+  }
 }
 
 .home-preview-pane {
   min-width: 0;
   padding: 12px 14px;
   background: var(--surface);
-}
-
-.home-preview-csv {
-  grid-area: csv;
-}
-
-.home-preview-sql {
-  grid-area: sql;
 }
 
 .home-preview-chart {
@@ -542,6 +568,11 @@
   .home-preview {
     max-width: 640px;
   }
+
+  /* While a search is typed, its matches come first: the sample steps aside until it is cleared (#33). */
+  .home-hero-searching .home-preview {
+    display: none;
+  }
 }
 
 @media (max-width: 560px) {
@@ -576,12 +607,67 @@
     padding-left: 16px;
   }
 
+  /* The chart and "Try this in SQL Studio" first; the CSV and SQL open on demand (#33). */
   .home-preview-panes {
-    grid-template-columns: minmax(0, 1fr);
     grid-template-areas:
-      'csv'
-      'sql'
-      'chart';
+      'chart'
+      'source';
+  }
+
+  .home-preview-chart .home-preview-step span {
+    display: none;
+  }
+
+  .home-preview-source {
+    background: var(--surface);
+  }
+
+  .home-preview-more {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-height: 44px;
+    padding: 0 14px;
+    color: var(--ink);
+    font-size: 14px;
+    font-weight: 600;
+    cursor: pointer;
+    list-style: none;
+  }
+
+  .home-preview-more::-webkit-details-marker {
+    display: none;
+  }
+
+  .home-preview-more::before {
+    content: '';
+    width: 7px;
+    height: 7px;
+    border-right: 2px solid var(--muted);
+    border-bottom: 2px solid var(--muted);
+    transform: rotate(-45deg);
+    transition: transform 120ms ease;
+  }
+
+  .home-preview-source[open] > .home-preview-more::before {
+    transform: rotate(45deg);
+  }
+
+  .home-preview-more:hover {
+    background: var(--surface-alt);
+  }
+
+  /* The preview clips its corners, so the focus ring sits inside the row. */
+  .home-preview-more:focus-visible {
+    outline-offset: -3px;
+  }
+
+  .home-preview-source[open] > .home-preview-more {
+    border-bottom: 1px solid var(--line);
+  }
+
+  .home-preview-source-panes {
+    grid-template-columns: minmax(0, 1fr);
   }
 
   .home-hero-grid.home-drop-zone-active::after {
@@ -591,7 +677,8 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .home-hero-grid {
+  .home-hero-grid,
+  .home-preview-more::before {
     transition: none;
   }
 }
