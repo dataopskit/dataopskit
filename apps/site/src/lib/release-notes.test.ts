@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { expect, it } from 'vitest';
 import { launchToolIds, newToolIds, releaseFeed, releaseNotes } from './release-notes.ts';
 import { LIVE_TOOLS } from './registry.ts';
@@ -43,6 +44,21 @@ it('uses unique changelog anchors and known live tool IDs', () => {
   expect(new Set(ids).size).toBe(ids.length);
   expect(releaseNotes.every((entry) => Number.isFinite(Date.parse(entry.published)))).toBe(true);
   for (const id of releaseNotes.flatMap((entry) => entry.tools ?? [])) expect(live.has(id)).toBe(true);
+});
+
+it('never collides with static element IDs in BaseLayout or changelog.astro (#54)', () => {
+  const sources = [
+    readFileSync(new URL('../layouts/BaseLayout.astro', import.meta.url), 'utf8'),
+    readFileSync(new URL('../pages/changelog.astro', import.meta.url), 'utf8'),
+  ];
+  const reserved = new Set<string>();
+  for (const src of sources) {
+    for (const match of src.matchAll(/\bid="([^"]+)"/g)) reserved.add(match[1]!);
+  }
+  expect(reserved.has('quick-open')).toBe(true);
+  for (const entry of releaseNotes) {
+    expect(reserved.has(entry.id), `changelog entry id "${entry.id}" collides with a layout element ID`).toBe(false);
+  }
 });
 
 it('serializes titles and descriptions as XML and publishes absolute item links', () => {
