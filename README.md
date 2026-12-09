@@ -24,6 +24,12 @@ Tool pages load only the site's own files. A strict Content Security Policy bloc
 |---|---|---|
 | DAT-07 | Data diff and reconciliation (CSV, Parquet, JSON) | beta |
 
+**File load doctor.** Find out why a CSV file won't load: encoding, delimiter, quoting, ragged records and mojibake. Repair only what you choose, and download clean UTF-8.
+
+| ID | Tool | Status |
+|---|---|---|
+| DAT-19 | CSV file load doctor (UTF-8, UTF-16, Windows-1252; ragged records; mojibake) | beta |
+
 **Analyzers and utilities.**
 
 | ID | Tool | Status |

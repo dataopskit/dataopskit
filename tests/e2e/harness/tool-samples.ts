@@ -14,6 +14,7 @@ export const tools: Record<string, Sample> = {
   'date-format-translator': { output: '[data-target="spark"] [data-field="pattern"]' },
   'data-type-mapper': { output: '[aria-label="Mapped types table"]', scrolls: true },
   'data-diff': { output: '[aria-label="Changed rows"]', scrolls: true },
+  'csv-file-load-doctor': { output: '[aria-label="Ragged records"]' },
   'delta-log-explorer': { output: '[aria-label="Commit history table"]', scrolls: true },
   'dbt-artifact-analyzer': { output: '[aria-label="Failures and warnings table"]' },
   'data-quality-rule-generator': { output: '.studio-rules textarea' },

@@ -1,5 +1,12 @@
 [
   {
+    "id": "csv-file-load-doctor",
+    "published": "2026-12-08T12:00:00Z",
+    "title": "New: CSV File Load Doctor",
+    "detail": "Find out why a CSV file won't load. The doctor reads UTF-8, UTF-16 and Windows-1252 (Latin-1), works out the delimiter, quote and escape, and lists ragged records and mojibake. Nothing is repaired until you choose how, and the cleaned file downloads as UTF-8.",
+    "tools": ["DAT-19"]
+  },
+  {
     "id": "charts-fill-width",
     "launch": true,
     "published": "2026-12-06T22:00:00Z",
