@@ -27,7 +27,8 @@ const SHOTS = [
     name: 'data-studio',
     path: '/tools/sql-studio/',
     prepare: async (page) => {
-      await page.getByRole('button', { name: 'Try a sample', exact: true }).click();
+      // SQL Studio's one sample action (#34): it loads the file and runs nothing.
+      await page.getByRole('button', { name: 'Load sample data', exact: true }).click();
       // Loading a file resets the editor, so type the query only once the sample is in.
       await page.getByText('orders.csv:').waitFor({ timeout: 30_000 });
       await page

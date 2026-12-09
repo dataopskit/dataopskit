@@ -4,7 +4,12 @@ export const sample = 'Try a sample';
 export interface Sample {
   output: string;
   scrolls?: boolean;
+  /** The buttons that show the sample result, in order, when it is not the one "Try a sample". */
+  actions?: readonly string[];
 }
+
+/** The buttons to click, in order, for a tool's sample result. */
+export const sampleActions = (tool: Sample): readonly string[] => tool.actions ?? [sample];
 
 export const tools: Record<string, Sample> = {
   'airflow-logical-date-explainer': { output: '.orc02-table-wrap', scrolls: true },
@@ -27,7 +32,8 @@ export const tools: Record<string, Sample> = {
   'schema-to-ddl': { output: '.studio-ddl textarea' },
   'slo-error-budget-calculator': { output: '[data-field="budgetPercent"]' },
   'snowflake-warehouse-idle-credits': { output: '[aria-label="Report"]' },
-  'sql-studio': { output: '.studio-sql .studio-table-wrap' },
+  // SQL Studio's one sample action loads the sample; Run runs it (#34).
+  'sql-studio': { output: '.studio-sql .studio-table-wrap', actions: ['Load sample data', 'Run'] },
   'unix-epoch-converter': { output: '[data-field="isoUtc"]' },
   'utc-timezone-converter': { output: '[data-field="localIso"]' },
 };

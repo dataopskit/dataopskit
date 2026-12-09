@@ -35,7 +35,7 @@ One `.button-row` under the inputs, in this order:
 | Button | Class | Notes |
 |---|---|---|
 | The run action, named for what it does ("Convert epoch", "Calculate locally") | `btn btn-primary`, `type="submit"` | Runs only when selected, never on typing. A page opened with no link may show the sample already run (NET-01 and ORC-03 do). |
-| **Try a sample** | `btn` | Fills the inputs from `tool.sample` and runs it. The e2e harness clicks this exact label. |
+| **Try a sample** | `btn` | Fills the inputs from `tool.sample` and runs it. The e2e harness clicks this exact label. SQL Studio (SQL-04) has none: its empty state's **Load sample data** loads the sample without running it, so only **Run** runs SQL there, and `tests/e2e/harness/tool-samples.ts` lists its buttons in `actions`. |
 | **Clear** | `btn` | Empties input and result, and unticks "Include input in link". |
 
 - Multi-line inputs also run on **Ctrl+Enter** or **⌘+Enter** (IDN-01, NET-03 and SWE-01 do this).

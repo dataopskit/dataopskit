@@ -3,9 +3,10 @@ import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { decodeToolHash, isSharedLinkHash } from '@dataopskit/core';
 import type { ImportedTable } from '@dataopskit/tool-dat-03/logic';
-import type { StudioPanelProps } from '@dataopskit/tool-dat-03/studio';
+import { DataStudio, type StudioPanelProps } from '@dataopskit/tool-dat-03/studio';
 import { SAMPLE_FILES } from '@dataopskit/tool-dat-03';
 import { OWNER } from '../../../apps/site/src/lib/owner.ts';
+import { STUDIO_PANELS } from '../../../apps/site/src/lib/data-studio.ts';
 import { isSampleHash, mayTakeFocus, SAMPLE_HASH } from './logic.ts';
 import { sql04Tool } from './tool.ts';
 import { SQL_CRACK_URL, SqlPanel } from './ui.tsx';
@@ -54,6 +55,30 @@ describe('SQL-04 empty state (#25)', () => {
     expect(html).not.toContain('sql-empty-state');
     expect(html).not.toContain('>Load sample data<');
     expect(html).toContain('One read-only query per Run');
+  });
+});
+
+describe('SQL Studio has one sample action (#34)', () => {
+  /** A Data Studio page as it is served: every panel, opened at `initialPanel`. */
+  const page = (initialPanel: string) => renderToStaticMarkup(createElement(DataStudio, { panels: STUDIO_PANELS, initialPanel }));
+  /** The labels of the buttons that mention a sample, in page order. */
+  const sampleButtons = (html: string) => [...html.matchAll(/<button[^>]*>([^<]*sample[^<]*)<\/button>/gi)].map((m) => m[1]);
+
+  it('offers Load sample data, which runs nothing, and leaves out the drop bar\'s Try a sample, which runs SQL', () => {
+    const html = page(sql04Tool.id);
+    // Try a Parquet sample opens a different file and runs nothing either.
+    expect(sampleButtons(html)).toEqual(['Try a Parquet sample', 'Load sample data']);
+  });
+
+  it('keeps Try a sample on the other Data Studio pages', () => {
+    for (const id of ['DAT-03', 'DAT-01', 'SQL-07', 'DAT-12']) {
+      expect(STUDIO_PANELS.some((p) => p.id === id), id).toBe(true);
+      expect(sampleButtons(page(id)), id).toEqual(['Try a sample', 'Try a Parquet sample']);
+    }
+  });
+
+  it('is opted into by the SQL panel only', () => {
+    expect(STUDIO_PANELS.filter((p) => p.ownsSample).map((p) => p.id)).toEqual([sql04Tool.id]);
   });
 });
 

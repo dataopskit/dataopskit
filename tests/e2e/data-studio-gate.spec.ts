@@ -46,11 +46,14 @@ test.describe('Data Studio lite gate', () => {
     await expect(page.getByRole('status').filter({ hasText: 'TYPE_OVERRIDE' })).toContainText('"amount" VARCHAR (inferred DECIMAL(6,2))');
     await profileThenDdl(page, 'amount', { distinct: '5', ddl: /"amount" TEXT,\n {2}"quantity" BIGINT,/ });
 
-    // Every Data Studio page opens and runs offline.
+    // Every Data Studio page opens and runs offline. SQL Studio's one sample action loads the
+    // sample without running it (#34), so its query runs on Run.
     for (const path of PAGES.slice(1)) {
       await page.goto(path, { waitUntil: 'domcontentloaded' });
-      await page.getByRole('button', { name: 'Try a sample', exact: true }).click();
+      const sqlStudio = path === '/tools/sql-studio/';
+      await page.getByRole('button', { name: sqlStudio ? 'Load sample data' : 'Try a sample', exact: true }).click();
       await expect(page.locator('.studio-status')).toContainText('orders.csv: 6 records, 7 columns.');
+      if (sqlStudio) await page.getByRole('button', { name: 'Run', exact: true }).click();
     }
     const sampleResult = page.locator('.studio-sql .studio-table-wrap');
     await expect(sampleResult.getByRole('columnheader', { name: /orders/ })).toBeVisible();

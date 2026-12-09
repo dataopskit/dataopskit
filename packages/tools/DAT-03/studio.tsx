@@ -74,6 +74,12 @@ export interface StudioPanel {
   Component: (props: StudioPanelProps) => ReactNode;
   /** Files this panel takes itself instead of importing them as data, e.g. .sql. */
   claims?: (fileName: string) => boolean;
+  /**
+   * The panel's empty state offers the CSV sample itself, loaded but not run (SQL-04, issue #34). On
+   * the page that opens at this panel the drop bar leaves out "Try a sample", which runs it, so the
+   * page has one sample action. Other pages keep "Try a sample".
+   */
+  ownsSample?: boolean;
 }
 
 type Phase = 'empty' | 'starting' | 'reading' | 'ready' | 'failed';
@@ -439,6 +445,7 @@ export function DataStudio({
   const busy = phase === 'starting' || phase === 'reading';
   const openFile = useCallback(() => fileInput.current?.click(), []);
   const loadSample = useCallback(() => void load(SAMPLE_FILES.csv(), 'auto'), [load]);
+  const panelOwnsSample = panels.some((p) => p.id === initialPanel && p.ownsSample);
   const isCsv = table?.format.kind === 'CSV' || diagnostics.some((d) => d.code === 'AMBIGUOUS_DIALECT');
   const delimiterId = `${ids}-delimiter`;
 
@@ -460,9 +467,11 @@ export function DataStudio({
           <button ref={chooseButton} type="button" className="btn btn-primary" onClick={() => fileInput.current?.click()}>
             Choose a file
           </button>
-          <button type="button" className="btn" onClick={() => void load(SAMPLE_FILES.csv(), 'auto', {}, activeId)}>
-            Try a sample
-          </button>
+          {panelOwnsSample ? null : (
+            <button type="button" className="btn" onClick={() => void load(SAMPLE_FILES.csv(), 'auto', {}, activeId)}>
+              Try a sample
+            </button>
+          )}
           <button type="button" className="btn" onClick={() => void load(SAMPLE_FILES.parquet(), 'auto')}>
             Try a Parquet sample
           </button>
