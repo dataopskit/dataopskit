@@ -173,6 +173,47 @@ test.describe('Home drop zone (issue #62)', () => {
     await expectCleanNetwork(request, baseURL, w, MARKERS);
   });
 
+  // #43: a CSV no tool can open, such as one in Windows-1252, goes to the CSV File Load Doctor in place.
+  test('a CSV that is not UTF-8 is offered to CSV File Load Doctor, which reads it here; nothing leaves the page (#43)', async ({
+    page,
+    context,
+    request,
+    baseURL,
+  }) => {
+    const w = await watch(page, context);
+    await page.goto('/', { waitUntil: 'networkidle' });
+    w.inputStarted();
+    // "José" in Windows-1252: é is the single byte 0xE9, which is not UTF-8.
+    const text = 'id;name\r\n1;PRIVATE_HOME_VALUE\r\n2;José\r\n';
+    const bytes = Buffer.from([...text].map((c) => (c === 'é' ? 0xe9 : c.charCodeAt(0))));
+    await dropFile(page, 'main', 'PRIVATE_HOME_FILE.csv', bytes, 'text/csv');
+    await expect(status(page)).toHaveText(
+      /^PRIVATE_HOME_FILE\.csv \(.+, \d+ bytes\): no tool can open it as data\. CSV File Load Doctor can find out why\.$/,
+    );
+    await expect(offers(page).getByRole('button')).toHaveText(['Diagnose in CSV File Load Doctor']);
+    // The Doctor is the answer, so no "Suggest a tool".
+    await expect(page.locator('#home-drop-unknown')).toBeHidden();
+
+    await offers(page).getByRole('button', { name: 'Diagnose in CSV File Load Doctor' }).click();
+    await expect(workbench(page)).toBeVisible();
+    await expect(page.getByRole('heading', { level: 2, name: 'CSV File Load Doctor' })).toBeFocused();
+    await expect(status(page)).toHaveText(/^Opened .*CSV File Load Doctor,? below\.$/);
+    const doctor = page.locator('#home-tool-root');
+    await expect(doctor.locator('[data-field="encoding"]')).toHaveText('Windows-1252 (Latin-1)');
+    await expect(doctor.getByText('José').first()).toBeVisible();
+    await expect(page.getByRole('link', { name: 'Tool page and guide' })).toHaveAttribute('href', '/tools/csv-file-load-doctor/');
+
+    // A .json file that isn't UTF-8 is not offered to the Doctor.
+    await dropFile(page, 'main', 'PRIVATE_HOME_FILE.json', Buffer.from([0x7b, 0xe9, 0x7d]), 'application/json');
+    await expect(status(page)).toHaveText(/: no tool for this file yet\.$/);
+    await expect(offers(page)).toBeHidden();
+
+    expect(new URL(page.url()).pathname + new URL(page.url()).search + new URL(page.url()).hash).toBe('/');
+    expect(await cspViolations(page)).toEqual([]);
+    expect(w.consoleErrors).toEqual([]);
+    await expectCleanNetwork(request, baseURL, w, MARKERS);
+  });
+
   test('an oversized file is named with the limit and opens nothing', async ({ page }) => {
     await page.goto('/', { waitUntil: 'networkidle' });
     // 300 MiB of CSV, past Data Studio's 256 MiB CSV limit (issue #57); detection reads only the first 64 KiB.

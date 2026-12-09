@@ -341,7 +341,8 @@ function Report({ out, onSave }: { out: Dat19Output; onSave: () => void }) {
   );
 }
 
-export function Dat19ToolUi() {
+/** `initialFile` opens on mount: the home page hands over a CSV no other tool can read (#43). */
+export function Dat19ToolUi({ initialFile }: { initialFile?: File }) {
   const fileId = useId();
   const [file, setFile] = useState<Dat19Input | null>(null);
   const [options, setOptions] = useState<Dat19Options>(DEFAULT_OPTIONS);
@@ -459,6 +460,12 @@ export function Dat19ToolUi() {
       if (timer.current) clearTimeout(timer.current);
       worker.current?.terminate();
     };
+  }, []);
+
+  useEffect(() => {
+    if (initialFile) void open(initialFile);
+    // Runs once, on mount.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   const output = result?.ok ? result.output : null;

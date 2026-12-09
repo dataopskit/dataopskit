@@ -8,7 +8,7 @@ import CategoryIcon from '../components/CategoryIcon.astro';
 import { CATEGORY_LABELS, LIVE_TOOLS, ROLE_LABELS } from '../lib/registry.ts';
 import { newToolIds, releaseNotes } from '../lib/release-notes.ts';
 import { resultLabel, searchText, uniqueInOrder } from '../lib/tool-filter.ts';
-import { dropCatalog } from '../lib/home-drop.ts';
+import { doctorTool, dropCatalog } from '../lib/home-drop.ts';
 import { HOME_TASKS, NO_MATCHING_TOOLS, SQL_CRACK_URL } from '../lib/home-search.ts';
 import { previewRecords, previewResult } from '../lib/home-preview.ts';
 import { FEATURED, HOME_DESCRIPTION, HOME_TITLE, websiteJsonLd } from '../lib/seo.ts';
@@ -46,6 +46,8 @@ const newlyAdded = newToolIds(releaseNotes, new Date());
 
 // The drop zone's detection rules (issue #62), built into the page so the home script loads no tool code.
 const dropTools = dropCatalog(LIVE_TOOLS);
+// Offered for a CSV no tool can open, such as one that isn't UTF-8 (#43).
+const doctor = doctorTool(LIVE_TOOLS);
 
 const toolPath = (id: string): string => {
   const tool = LIVE_TOOLS.find((t) => t.id === id);
@@ -74,7 +76,7 @@ const studioPath = `${toolPath('SQL-04')}#sample`;
 >
   {/* The first screen. Files dropped anywhere on the page come to the drop zone (scripts/home.ts);
        #home-drop-zone is the area that lights up while a file is dragged over the page. */}
-  <section class="home-hero" id="home-drop" aria-labelledby="home-title" data-catalog={JSON.stringify(dropTools)}>
+  <section class="home-hero" id="home-drop" aria-labelledby="home-title" data-catalog={JSON.stringify(dropTools)} data-doctor={JSON.stringify(doctor)}>
     <div class="home-hero-grid" id="home-drop-zone">
       <div class="home-hero-copy">
         <h1 id="home-title">Browser tools for data and platform engineers</h1>
