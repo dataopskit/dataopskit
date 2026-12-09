@@ -46,7 +46,7 @@ test('the home page exposes new tools and the changelog publishes a matching RSS
   expect(feed.items.map((item) => new URL(item.link!).hash)).toEqual(anchors);
 });
 
-test('quick-open search works on /changelog/ and no element IDs collide (#54)', async ({ page }) => {
+test('quick-open search works on /changelog/ and no element IDs collide (#54) @smoke', async ({ page }) => {
   await page.goto('/changelog/', { waitUntil: 'networkidle' });
   const duplicates = await page.evaluate(() => {
     const seen = new Set<string>();
