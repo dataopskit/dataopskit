@@ -4,7 +4,8 @@ import { detectFile, SNIFF_BYTES, type FileSample } from '@dataopskit/core';
 import { idn01Tool } from '@dataopskit/tool-idn-01';
 import { snf01Tool } from '@dataopskit/tool-snf-01';
 import { LIVE_TOOLS } from './registry.ts';
-import { dropCatalog, formatSize, IN_PLACE } from './home-drop.ts';
+import { doctorTool, dropCatalog, formatSize, IN_PLACE, offersDiagnosis } from './home-drop.ts';
+import { dat19Tool } from '@dataopskit/tool-dat-19';
 import { STUDIO_PANELS } from './data-studio.ts';
 import { FILE_LIMITS } from '@dataopskit/tool-dat-03/logic';
 
@@ -132,5 +133,30 @@ describe('home drop zone catalog (issue #62)', () => {
     expect(formatSize(1)).toBe('1 byte');
     expect(formatSize(2150)).toBe('2.1 KiB');
     expect(formatSize(30 * 1024 * 1024)).toBe('30.0 MiB');
+  });
+});
+
+describe('CSV File Load Doctor on the home page (#43)', () => {
+  it('is offered by name, opened in place, with its own input limit', () => {
+    expect(doctorTool(LIVE_TOOLS)).toEqual({
+      id: 'DAT-19',
+      name: dat19Tool.name,
+      slug: dat19Tool.slug,
+      opener: 'doctor',
+      detects: [],
+      maxInputBytes: dat19Tool.limits.maxInputBytes,
+    });
+    expect(doctorTool([])).toBeNull();
+    // It declares no detects, so it never joins the detection catalog.
+    expect(catalog.some((t) => t.id === 'DAT-19')).toBe(false);
+  });
+
+  it('is offered for delimited text names only', () => {
+    for (const name of ['orders.csv', 'ORDERS.TSV', 'export.txt', ' padded.csv ']) expect(offersDiagnosis(name), name).toBe(true);
+    for (const name of ['orders.json', 'orders.parquet', 'orders.csv.gz', 'orders.sql', 'csv']) expect(offersDiagnosis(name), name).toBe(false);
+  });
+
+  it('is the answer for a Windows-1252 CSV, which no detected tool opens', () => {
+    expect(detect('windows-1252.csv', read('packages/tools/DAT-19/fixtures/windows-1252.csv')).kind).toBe('unknown');
   });
 });

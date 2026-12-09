@@ -6,7 +6,7 @@
  */
 import { rememberTool } from '../lib/tool-preferences.ts';
 import { detectFile, SNIFF_BYTES, type Detection, type ToolMatch } from '@dataopskit/core/detect';
-import { formatSize, type DropTool, type Opener } from '../lib/home-drop.ts';
+import { formatSize, offersDiagnosis, type DropTool, type Opener } from '../lib/home-drop.ts';
 
 type Close = () => Promise<void>;
 type Mount = (root: HTMLElement, file: File, toolId: string) => Promise<Close>;
@@ -17,6 +17,7 @@ const OPENERS: Record<Opener, () => Promise<{ mount: Mount }>> = {
   jwt: () => import('./home-open-jwt.ts'),
   metering: () => import('./home-open-metering.ts'),
   dbt: () => import('./home-open-dbt.ts'),
+  doctor: () => import('./home-open-doctor.ts'),
 };
 
 function element<T extends HTMLElement = HTMLElement>(id: string): T {
@@ -37,6 +38,7 @@ const root = element('home-tool-root');
 
 const catalog = JSON.parse(section.dataset.catalog ?? '[]') as DropTool[];
 const byId = new Map(catalog.map((t) => [t.id, t]));
+const doctor = JSON.parse(section.dataset.doctor ?? 'null') as DropTool | null;
 let selection = 0;
 let close: Close | null = null;
 
@@ -55,7 +57,7 @@ async function closeTool() {
   root.replaceChildren();
 }
 
-function offerItem(file: File, match: ToolMatch, tool: DropTool): HTMLLIElement {
+function offerItem(file: File, match: ToolMatch, tool: DropTool, label = `Open in ${tool.name}`): HTMLLIElement {
   const li = document.createElement('li');
   li.className = 'home-drop-offer';
   li.dataset.toolId = tool.id;
@@ -69,7 +71,7 @@ function offerItem(file: File, match: ToolMatch, tool: DropTool): HTMLLIElement 
   const button = document.createElement('button');
   button.type = 'button';
   button.className = 'btn';
-  button.textContent = `Open in ${tool.name}`;
+  button.textContent = label;
   button.addEventListener('click', () => void openTool(file, tool));
   li.append(button);
   return li;
@@ -80,6 +82,17 @@ function show(file: File, d: Detection) {
   const size = formatSize(file.size);
   if (d.kind === 'empty') {
     status.textContent = `${file.name} is empty. Choose a file with data in it.`;
+    return;
+  }
+  if (d.kind === 'unknown' && doctor && offersDiagnosis(file.name)) {
+    // A CSV no tool can open, such as one that isn't UTF-8: the Doctor says why, and can repair it (#43).
+    const tooLarge = doctor.maxInputBytes !== undefined && file.size > doctor.maxInputBytes;
+    const match: ToolMatch = { id: doctor.id, specific: false, tooLarge, ...(doctor.maxInputBytes !== undefined ? { maxInputBytes: doctor.maxInputBytes } : {}) };
+    offers.append(offerItem(file, match, doctor, `Diagnose in ${doctor.name}`));
+    offers.hidden = false;
+    status.textContent = tooLarge
+      ? `${file.name} (${d.label}, ${size}): no tool can open it here, and it is too large for ${doctor.name}.`
+      : `${file.name} (${d.label}, ${size}): no tool can open it as data. ${doctor.name} can find out why.`;
     return;
   }
   if (d.kind === 'unknown') {

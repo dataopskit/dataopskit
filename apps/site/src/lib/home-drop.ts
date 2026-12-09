@@ -7,9 +7,9 @@ import type { DetectableTool, ToolDef } from '@dataopskit/core';
 /**
  * How a tool opens on the home page. "studio" mounts Data Studio at that tool's panel;
  * "jwt" mounts IDN-01 with the file's text; "metering" mounts SNF-01 with the file; "dbt" mounts
- * ORC-11 with the manifest or run results.
+ * ORC-11 with the manifest or run results; "doctor" mounts DAT-19 with a CSV no tool could open.
  */
-export type Opener = 'studio' | 'jwt' | 'metering' | 'dbt';
+export type Opener = 'studio' | 'jwt' | 'metering' | 'dbt' | 'doctor';
 
 export const IN_PLACE: Readonly<Record<string, Opener>> = {
   'DAT-03': 'studio',
@@ -43,6 +43,34 @@ export function dropCatalog(tools: readonly ToolDef<any, any, any>[]): DropTool[
       ...(t.limits.maxInputBytes !== undefined ? { maxInputBytes: t.limits.maxInputBytes } : {}),
     }];
   });
+}
+
+/** CSV File Load Doctor: offered for a delimited text file that no tool can open (#43). */
+export const DOCTOR_ID = 'DAT-19';
+const DIAGNOSE_EXTENSIONS: readonly string[] = ['.csv', '.tsv', '.txt'];
+
+/**
+ * The CSV File Load Doctor, when it is live, as the drop zone offers it. It declares no `detects`:
+ * the home page offers it by name, only when detection finds no tool for the file (#43).
+ */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+export function doctorTool(tools: readonly ToolDef<any, any, any>[]): DropTool | null {
+  const t = tools.find((tool) => tool.id === DOCTOR_ID);
+  if (!t) return null;
+  return {
+    id: t.id,
+    name: t.name,
+    slug: t.slug,
+    opener: 'doctor',
+    detects: [],
+    ...(t.limits.maxInputBytes !== undefined ? { maxInputBytes: t.limits.maxInputBytes } : {}),
+  };
+}
+
+/** True for a .csv, .tsv or .txt name: the files the Doctor is offered for when nothing else opens them. */
+export function offersDiagnosis(fileName: string): boolean {
+  const name = fileName.trim().toLowerCase();
+  return DIAGNOSE_EXTENSIONS.some((ext) => name.endsWith(ext));
 }
 
 /** "2.1 KiB", "30.0 MiB": file sizes for the drop zone's messages. */
