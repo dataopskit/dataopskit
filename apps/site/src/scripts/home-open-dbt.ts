@@ -2,6 +2,8 @@
  * Lazy chunk for the home drop zone (issue #62): the dbt Artifact Analyzer, mounted in place with the
  * dropped manifest.json or run_results.json.
  */
+// Dev only: React Refresh's preamble, which Astro injects only for client: islands (#32). Empty in builds.
+import '@vitejs/plugin-react/preamble';
 import { createElement } from 'react';
 import { createRoot } from 'react-dom/client';
 import { Orc11ToolUi } from '@dataopskit/tool-orc-11/ui';

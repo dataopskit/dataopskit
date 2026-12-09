@@ -2,6 +2,8 @@
  * Lazy chunk for the home drop zone (issue #62): Snowflake Warehouse Idle Credits, mounted in
  * place with the dropped metering export.
  */
+// Dev only: React Refresh's preamble, which Astro injects only for client: islands (#32). Empty in builds.
+import '@vitejs/plugin-react/preamble';
 import { createElement } from 'react';
 import { createRoot } from 'react-dom/client';
 import { Snf01ToolUi } from '@dataopskit/tool-snf-01/ui';
