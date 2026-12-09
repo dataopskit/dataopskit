@@ -131,7 +131,7 @@ test.describe('Home drop zone (issue #62)', () => {
     await expect(workbench(page)).toBeHidden();
     await expect(page.locator('#home-tool-root')).toBeEmpty();
     await expect(status(page)).toHaveText('File closed. Nothing was kept.');
-    await expect(page.getByRole('button', { name: 'Choose a file' })).toBeFocused();
+    await expect(page.getByRole('button', { name: 'Open a file' })).toBeFocused();
 
     expect(new URL(page.url()).pathname + new URL(page.url()).search + new URL(page.url()).hash).toBe('/');
     await expectNothingStored(page);
@@ -145,7 +145,7 @@ test.describe('Home drop zone (issue #62)', () => {
     await page.goto('/', { waitUntil: 'networkidle' });
     w.inputStarted();
 
-    const choose = page.getByRole('button', { name: 'Choose a file' });
+    const choose = page.getByRole('button', { name: 'Open a file' });
     await choose.focus();
     await expect(choose).toBeFocused();
     const [chooser] = await Promise.all([page.waitForEvent('filechooser'), page.keyboard.press('Enter')]);

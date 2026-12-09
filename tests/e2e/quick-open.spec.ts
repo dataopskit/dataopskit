@@ -144,7 +144,7 @@ test.describe('Quick-open tool search (issue #69)', () => {
 
   test('home page: the keys focus the in-page filter; the header button opens quick-open', async ({ page }) => {
     await page.goto('/', { waitUntil: 'networkidle' });
-    const filter = page.getByLabel('Filter tools');
+    const filter = page.getByLabel('Find a tool');
 
     await page.locator('body').press('/');
     await expect(filter).toBeFocused();
@@ -209,7 +209,7 @@ test.describe('Quick-open tool search (issue #69)', () => {
     expect(await cspViolations(page)).toEqual([]);
 
     await page.goto('/', { waitUntil: 'networkidle' });
-    const filter = page.getByLabel('Filter tools');
+    const filter = page.getByLabel('Find a tool');
     const visible = page.locator('#tool-grid [data-tool-card]:visible');
     await filter.fill('timestmp');
     await expect(page.locator('#tool-grid [data-tool-id="ORC-04"]')).toBeVisible();

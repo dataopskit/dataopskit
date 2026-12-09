@@ -1,6 +1,6 @@
 /**
- * Pre-launch home and tool pages (#125): on a phone the drop zone or the tool search is in the
- * first screen; a tool page's privacy strip is one line with "How to verify" behind a disclosure;
+ * Pre-launch home and tool pages (#125, #24): on a phone the tool search and "Open a file" are in
+ * the first screen; a tool page's privacy strip is one line with "How to verify" behind a disclosure;
  * and the guide's Gotchas and FAQ are folded behind closed <details>, every word still in the
  * static HTML, with the FAQPage structured data built from the same guide as before.
  */
@@ -33,21 +33,27 @@ for (const colorScheme of ['light', 'dark'] as const) {
   test.describe(`Phone first screen at 390 x 844 (${colorScheme})`, () => {
     test.use({ colorScheme, viewport: { width: 390, height: 844 } });
 
-    test('the drop zone or the tool search is in view without scrolling, with a one-line privacy note', async ({ page }) => {
+    test('the tool search and Open a file are in view without scrolling, with a quiet privacy line', async ({ page }) => {
       await trackCsp(page);
       await page.goto('/', { waitUntil: 'networkidle' });
       await expect(page.locator('html')).toHaveAttribute('data-theme', colorScheme);
       expect(await page.evaluate(() => window.scrollY)).toBe(0);
-      const drop = await inFirstScreen(page, '#home-drop-zone');
-      const search = await inFirstScreen(page, '#tool-filter');
-      expect(drop || search, 'drop zone or search in the first screen').toBe(true);
-      await expect(page.getByRole('button', { name: 'Choose a file' })).toBeInViewport({ ratio: 1 });
+      expect(await inFirstScreen(page, '#tool-filter'), 'search in the first screen').toBe(true);
+      await expect(page.getByRole('button', { name: 'Open a file' })).toBeInViewport({ ratio: 1 });
+      // Search and Open a file share a row.
+      const search = await page.locator('#tool-filter').boundingBox();
+      const open = await page.getByRole('button', { name: 'Open a file' }).boundingBox();
+      expect(Math.abs(search!.y - open!.y)).toBeLessThan(4);
+      // The task links come before the preview.
+      const tasks = await page.getByRole('navigation', { name: 'Common tasks' }).boundingBox();
+      const preview = await page.locator('.home-preview').boundingBox();
+      expect(tasks!.y + tasks!.height).toBeLessThanOrEqual(preview!.y);
 
-      // The four privacy chips read as one line on a phone ("·" separators are CSS, not text).
-      const facts = page.getByRole('list', { name: 'Privacy guarantees' });
-      expect((await facts.innerText()).replace(/\s+/g, ' ').trim()).toBe('Runs in your browser 0 uploads Works offline');
-      const box = await facts.boundingBox();
-      expect(box!.height).toBeLessThan(30);
+      // One quiet privacy line replaces the four chips (#24); "·" separators are hidden from readers.
+      const privacy = page.locator('.home-privacy');
+      await expect(privacy).toBeInViewport({ ratio: 1 });
+      expect((await privacy.innerText()).replace(/[\s·]+/g, ' ').trim()).toBe('Runs locally in your browser No login, no upload How to verify');
+      expect((await privacy.boundingBox())!.height).toBeLessThan(48);
       expect(await cspViolations(page)).toEqual([]);
     });
   });

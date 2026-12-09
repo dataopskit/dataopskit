@@ -1695,35 +1695,6 @@ main {
   font: 600 12px/1 var(--font-mono);
 }
 
-/* Hero facts strip */
-.hero-facts {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-  margin: 16px 0 0;
-  padding: 0;
-  list-style: none;
-}
-
-.hero-facts li {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  padding: 4px 10px;
-  border-radius: 999px;
-  border: 1px solid var(--line);
-  background: var(--surface);
-  color: var(--muted);
-  font-size: 13px;
-  font-weight: 600;
-}
-
-.hero-facts .local-indicator {
-  border-color: var(--accent-border);
-  background: var(--accent-bg);
-  color: var(--accent);
-}
-
 .local-dot {
   position: relative;
   width: 8px;
@@ -1748,53 +1719,6 @@ main {
 }
 
 /* Home drop zone (issue #62) */
-.home-drop {
-  margin: 6px 0 8px;
-}
-
-.home-drop-zone {
-  display: flex;
-  align-items: center;
-  gap: 14px 18px;
-  padding: 18px 20px;
-  border: 1.5px dashed var(--line);
-  border-radius: var(--radius);
-  background: var(--surface);
-  transition: border-color 120ms ease, background-color 120ms ease;
-}
-
-.home-drop-zone-active {
-  border-color: var(--focus);
-  background: var(--info-bg);
-}
-
-.home-drop-icon {
-  flex: none;
-  color: var(--accent);
-}
-
-.home-drop-body {
-  flex: 1 1 auto;
-  min-width: 0;
-}
-
-.home-drop-title {
-  margin: 0 0 4px;
-  font-size: 17px;
-  letter-spacing: -0.2px;
-}
-
-.home-drop-lead {
-  margin: 0;
-  color: var(--muted);
-  font-size: 14px;
-  line-height: 1.5;
-}
-
-.home-drop-zone .btn {
-  flex: none;
-}
-
 .home-drop-input {
   display: none;
 }
@@ -1890,16 +1814,6 @@ main {
 
 .home-workbench-link {
   font-size: 14px;
-}
-
-@media (max-width: 560px) {
-  .home-drop-zone {
-    flex-wrap: wrap;
-  }
-
-  .home-drop-icon {
-    display: none;
-  }
 }
 
 /* Tools section: heading, filter, chips */
@@ -2249,60 +2163,6 @@ main {
   margin-top: 28px;
   padding-top: 14px;
   border-top: 1px dashed var(--line);
-}
-
-/* Home, phones (#125): the drop zone sits in the first screen at 390 x 844. Shorter hero, no
-   eyebrow, and the privacy chips read as one line. */
-@media (max-width: 480px) {
-  main:has(.home-hero) {
-    padding-top: 14px;
-  }
-
-  .home-hero {
-    padding-bottom: 14px;
-  }
-
-  .home-hero .eyebrow {
-    display: none;
-  }
-
-  .home-hero h1 {
-    font-size: 24px;
-    letter-spacing: -0.5px;
-  }
-
-  .home-hero .hero-lead {
-    font-size: 15px;
-    line-height: 1.5;
-  }
-
-  .home-hero .hero-facts {
-    gap: 0;
-    margin-top: 10px;
-  }
-
-  .home-hero .hero-facts li {
-    padding: 0;
-    border: 0;
-    background: none;
-    font-size: 13px;
-  }
-
-  .home-hero .hero-facts li + li::before {
-    content: '·';
-    margin: 0 6px;
-    color: var(--muted);
-  }
-
-  .home-hero .hero-fact-more,
-  .home-hero .hero-fact-wide {
-    display: none;
-  }
-
-  .home-drop-zone {
-    gap: 10px;
-    padding: 14px 16px;
-  }
 }
 
 /* About page (#63): the guide card's typography, with a little more room between sections. */

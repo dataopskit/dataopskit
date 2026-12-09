@@ -2,13 +2,17 @@
 import BaseLayout from '../layouts/BaseLayout.astro';
 import ToolCard from '../components/ToolCard.astro';
 import '../styles/tool-preferences.css';
+import '../styles/home.css';
 import { suggestToolUrl } from '../lib/feedback.ts';
 import CategoryIcon from '../components/CategoryIcon.astro';
 import { CATEGORY_LABELS, LIVE_TOOLS, ROLE_LABELS } from '../lib/registry.ts';
 import { newToolIds, releaseNotes } from '../lib/release-notes.ts';
 import { resultLabel, searchText, uniqueInOrder } from '../lib/tool-filter.ts';
 import { dropCatalog } from '../lib/home-drop.ts';
+import { HOME_TASKS, SQL_CRACK_URL } from '../lib/home-search.ts';
+import { previewRecords, previewResult } from '../lib/home-preview.ts';
 import { FEATURED, HOME_DESCRIPTION, HOME_TITLE, websiteJsonLd } from '../lib/seo.ts';
+import { SAMPLE_FILES } from '@dataopskit/tool-dat-03';
 
 type CategoryKey = keyof typeof CATEGORY_LABELS;
 type RoleKey = keyof typeof ROLE_LABELS;
@@ -28,13 +32,13 @@ const roles = uniqueInOrder(LIVE_TOOLS.flatMap((t) => [...t.roles] as string[]))
   .sort((a, b) => roleOrder.indexOf(a) - roleOrder.indexOf(b))
   .map((key) => ({ key, label: roleLabel(key) }));
 
-// The catalog leads with the flagship tools (lib/seo.ts FEATURED), each with a screenshot, then
-// the rest in registry order. One grid introduces every tool once; favorites and recently used
-// tools still move to the front (scripts/tool-preferences.ts), and the chips and filter still apply.
-const features = new Map(FEATURED.map((f) => [f.id, f]));
+// The catalog leads with the flagship tools (lib/seo.ts FEATURED), then the rest in registry
+// order. One grid introduces every tool once; favorites and recently used tools still move to the
+// front (scripts/tool-preferences.ts), and the chips and search still apply.
+const featured = new Set(FEATURED.map((f) => f.id));
 const catalog = [
   ...FEATURED.flatMap((f) => LIVE_TOOLS.filter((t) => t.id === f.id)),
-  ...LIVE_TOOLS.filter((t) => !features.has(t.id)),
+  ...LIVE_TOOLS.filter((t) => !featured.has(t.id)),
 ];
 
 const total = LIVE_TOOLS.length;
@@ -42,6 +46,25 @@ const newlyAdded = newToolIds(releaseNotes, new Date());
 
 // The drop zone's detection rules (issue #62), built into the page so the home script loads no tool code.
 const dropTools = dropCatalog(LIVE_TOOLS);
+
+const toolPath = (id: string): string => {
+  const tool = LIVE_TOOLS.find((t) => t.id === id);
+  if (!tool) throw new Error(`Home task link to unknown tool ${id}`);
+  return `/tools/${tool.slug}/`;
+};
+const tasks = HOME_TASKS.map((t) => ({ label: t.label, href: toolPath(t.toolId) }));
+
+// The hero preview (#24): SQL Studio's real sample file and query, with the result worked out
+// here at build time (lib/home-preview.ts), so the home page never loads the SQL engine.
+const sampleFile = SAMPLE_FILES.csv();
+const sampleCsv = new TextDecoder().decode(sampleFile.bytes);
+const sampleRecords = previewRecords(sampleCsv, ['customer', 'region', 'quantity'], 6);
+const result = previewResult(sampleCsv);
+const maxOrders = Math.max(...result.map((r) => r.orders));
+const BAR_MAX = 132;
+const BAR_ROW = 26;
+const chartHeight = result.length * BAR_ROW;
+const studioPath = `${toolPath('SQL-04')}#sample`;
 ---
 <BaseLayout
   title={HOME_TITLE}
@@ -49,49 +72,154 @@ const dropTools = dropCatalog(LIVE_TOOLS);
   canonicalPath="/"
   jsonLd={websiteJsonLd()}
 >
-  <section class="hero home-hero" aria-labelledby="home-title">
-    <p class="eyebrow mono">Local-first · open source · works offline</p>
-    <h1 id="home-title">Browser tools for data and platform engineers.{' '}<br />Your data never leaves your machine.</h1>
-    <p class="hero-lead">
-      Query a Parquet or CSV file with SQL, read a cron expression the way your scheduler does, or find
-      the Snowflake credits your warehouses spend idle. Every tool runs in this tab: no account, no
-      backend, no uploads.
-    </p>
-    {/* On a phone this reads as one line: "Runs in your browser · 0 uploads · Works offline". */}
-    <ul class="hero-facts" aria-label="Privacy guarantees">
-      <li class="local-indicator">
-        <span class="local-dot" aria-hidden="true"></span>
-        Runs in your browser
-      </li>
-      <li><span class="mono">0</span> uploads<span class="hero-fact-more"> · same-origin assets only</span></li>
-      <li class="hero-fact-wide">Verify in DevTools → Network</li>
-      <li>Works offline</li>
-    </ul>
-  </section>
-
-  <section class="home-drop" id="home-drop" aria-labelledby="home-drop-heading" data-catalog={JSON.stringify(dropTools)}>
-    <div class="home-drop-zone" id="home-drop-zone">
-      <svg class="home-drop-icon" width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">
-        <path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"></path>
-        <path d="M14 3v5h5"></path>
-        <path d="M12 18v-6"></path>
-        <path d="m9 15 3-3 3 3"></path>
-      </svg>
-      <div class="home-drop-body">
-        <h2 id="home-drop-heading" class="home-drop-title">Drop a file to find the right tool</h2>
-        <p class="home-drop-lead">
-          CSV, TSV, JSON, NDJSON, Parquet, SQL, a JWT, a dbt manifest or a Snowflake metering export. Drop it anywhere on
-          this page, or choose one. It's read in this tab and never uploaded.
+  {/* The first screen. Files dropped anywhere on the page come to the drop zone (scripts/home.ts);
+       #home-drop-zone is the area that lights up while a file is dragged over the page. */}
+  <section class="home-hero" id="home-drop" aria-labelledby="home-title" data-catalog={JSON.stringify(dropTools)}>
+    <div class="home-hero-grid" id="home-drop-zone">
+      <div class="home-hero-copy">
+        <h1 id="home-title">Browser tools for data and platform engineers</h1>
+        <p class="hero-lead">
+          Query files, debug schedules and inspect infrastructure data. Everything runs in your browser.
         </p>
+
+        <div class="home-actions">
+          <div class="tool-search home-search" id="home-search" hidden>
+            <svg class="tool-search-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true" focusable="false">
+              <circle cx="11" cy="11" r="7"></circle>
+              <path d="m20 20-3.5-3.5"></path>
+            </svg>
+            <label class="visually-hidden" for="tool-filter">Find a tool</label>
+            <input
+              type="search"
+              id="tool-filter"
+              class="tool-search-input"
+              placeholder="Find a tool"
+              autocomplete="off"
+              spellcheck="false"
+              aria-describedby="tool-filter-hint"
+              aria-keyshortcuts="/ Control+K Meta+K"
+            />
+            <kbd class="kbd" aria-hidden="true">/</kbd>
+          </div>
+          <button type="button" class="btn btn-primary home-open" id="home-drop-choose">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">
+              <path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"></path>
+              <path d="M14 3v5h5"></path>
+            </svg>
+            Open a file
+          </button>
+          <input type="file" id="home-drop-input" class="home-drop-input" tabindex="-1" aria-hidden="true" />
+        </div>
+        {/* What a chosen or dropped file can open in (scripts/home-drop-zone.ts): next in the Tab order
+             after "Open a file". */}
+        <p id="home-drop-status" class="home-drop-status" role="status" aria-live="polite"></p>
+        <ul id="home-drop-offers" class="home-drop-offers" aria-label="Tools that can open this file" hidden></ul>
+        <div id="home-drop-unknown" class="home-drop-unknown" hidden>
+          <p>Tell us what you'd do with this kind of file. Describe it; please don't attach the file or paste its contents.</p>
+          <a class="btn btn-subtle" href={suggestToolUrl} target="_blank" rel="noreferrer">Suggest a tool</a>
+        </div>
+        <p id="tool-filter-hint" class="visually-hidden">
+          Press slash or Control K to focus. Enter opens the first match. You can also drop a CSV, Parquet, JSON, SQL,
+          JWT, dbt manifest or Snowflake metering file anywhere on this page.
+        </p>
+
+        <p class="home-privacy">
+          <span class="local-dot" aria-hidden="true"></span>
+          <span>Runs locally in your browser</span>
+          <span class="home-privacy-sep" aria-hidden="true">·</span>
+          <span>No login, no upload</span>
+          <span class="home-privacy-sep home-privacy-sep-last" aria-hidden="true">·</span>
+          <a href="/about/#verify-heading">How to verify</a>
+        </p>
+
+        {/* Filled by scripts/home.ts while a search is typed: the top matches, and SQL Crack for
+             SQL-diagram searches. Names and links come from the cards; nothing from the query. */}
+        <div class="home-results" id="home-results" hidden>
+          <ul class="home-matches" id="home-matches" aria-label="Top matches"></ul>
+          <p class="home-sql-crack" id="home-sql-crack" hidden>
+            <a href={SQL_CRACK_URL} target="_blank" rel="noreferrer">Visualize query flow in SQL Crack <span aria-hidden="true">↗</span></a>
+            <span class="home-sql-crack-note">External site. Draws SQL as a diagram; your search is not sent.</span>
+          </p>
+        </div>
+
+        {/* Starred and recent tools, on return visits (scripts/home.ts). Tool IDs only. */}
+        <div class="home-shortcuts" id="home-shortcuts" hidden>
+          <span class="home-shortcuts-label mono">Yours</span>
+          <ul class="home-shortcuts-list" id="home-shortcuts-list" aria-label="Starred and recent tools"></ul>
+        </div>
+
+        <nav class="home-tasks" aria-label="Common tasks">
+          <span class="home-tasks-label mono" aria-hidden="true">Try</span>
+          <ul>
+            {tasks.map((t) => (
+              <li><a href={t.href}>{t.label}</a></li>
+            ))}
+          </ul>
+        </nav>
+
       </div>
-      <button type="button" class="btn btn-primary" id="home-drop-choose">Choose a file</button>
-      <input type="file" id="home-drop-input" class="home-drop-input" tabindex="-1" aria-hidden="true" />
-    </div>
-    <p id="home-drop-status" class="home-drop-status" role="status" aria-live="polite"></p>
-    <ul id="home-drop-offers" class="home-drop-offers" aria-label="Tools that can open this file" hidden></ul>
-    <div id="home-drop-unknown" class="home-drop-unknown" hidden>
-      <p>Tell us what you'd do with this kind of file. Describe it; please don't attach the file or paste its contents.</p>
-      <a class="btn btn-subtle" href={suggestToolUrl} target="_blank" rel="noreferrer">Suggest a tool</a>
+
+      {/* A static picture of SQL Studio's sample: markup and SVG only, no engine. */}
+      <figure class="home-preview" aria-labelledby="home-preview-caption">
+        <div class="home-preview-bar">
+          <span class="home-preview-tag">Sample data</span>
+          <span class="home-preview-file mono">{sampleFile.name}</span>
+          <a class="home-preview-try" href={studioPath}>Try this in SQL Studio <span aria-hidden="true">→</span></a>
+        </div>
+        <div class="home-preview-panes">
+          <div class="home-preview-pane home-preview-csv">
+            <p class="home-preview-step mono"><span aria-hidden="true">1</span> CSV</p>
+            <table class="home-preview-table">
+              <caption class="visually-hidden">The first {sampleRecords.rows.length} records of {sampleFile.name}</caption>
+              <thead>
+                <tr>{sampleRecords.columns.map((c) => <th scope="col">{c}</th>)}</tr>
+              </thead>
+              <tbody>
+                {sampleRecords.rows.map((row) => (
+                  <tr>
+                    {row.map((cell, i) => (
+                      cell === '' ? <td class="home-preview-null">NULL</td> : <td class:list={[i === 2 && 'num']}>{cell}</td>
+                    ))}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          <div class="home-preview-pane home-preview-sql">
+            <p class="home-preview-step mono"><span aria-hidden="true">2</span> SQL</p>
+            <pre class="home-preview-code"><code><span class="kw">SELECT</span> region,
+       <span class="fn">count</span>(*) <span class="kw">AS</span> orders,
+       <span class="fn">sum</span>(quantity) <span class="kw">AS</span> units
+<span class="kw">FROM</span> <span class="str">"input"</span>
+<span class="kw">GROUP BY</span> region
+<span class="kw">ORDER BY</span> orders <span class="kw">DESC</span>, region</code></pre>
+          </div>
+          <div class="home-preview-pane home-preview-chart">
+            <p class="home-preview-step mono"><span aria-hidden="true">3</span> Chart · orders by region</p>
+            <table class="visually-hidden">
+              <caption>Query result</caption>
+              <thead><tr><th scope="col">region</th><th scope="col">orders</th><th scope="col">units</th></tr></thead>
+              <tbody>
+                {result.map((r) => (
+                  <tr><td>{r.region}</td><td>{r.orders}</td><td>{r.units}</td></tr>
+                ))}
+              </tbody>
+            </table>
+            <svg class="home-preview-bars" viewBox={`0 0 320 ${chartHeight}`} aria-hidden="true" focusable="false">
+              {result.map((r, i) => (
+                <g transform={`translate(0 ${i * BAR_ROW})`}>
+                  <text class="home-bar-label" x="0" y="15">{r.region}</text>
+                  <rect class:list={['home-bar', i === 0 && 'home-bar-top']} x="46" y="4" height="16" rx="3" width={Math.round((r.orders / maxOrders) * BAR_MAX)}></rect>
+                  <text class="home-bar-value" x={52 + Math.round((r.orders / maxOrders) * BAR_MAX)} y="16">{r.orders} {r.orders === 1 ? 'order' : 'orders'} · {r.units} {r.units === 1 ? 'unit' : 'units'}</text>
+                </g>
+              ))}
+            </svg>
+          </div>
+        </div>
+        <figcaption id="home-preview-caption" class="visually-hidden">
+          Sample data: SQL Studio runs a GROUP BY query on {sampleFile.name} and charts the orders by region.
+        </figcaption>
+      </figure>
     </div>
   </section>
 
@@ -106,53 +234,37 @@ const dropTools = dropCatalog(LIVE_TOOLS);
     <div id="home-tool-root"></div>
   </section>
 
-  <section class="tools-section" aria-labelledby="available-tools-heading">
+  <section class="tools-section home-catalog" aria-labelledby="available-tools-heading">
     <div class="tools-head">
       <h2 id="available-tools-heading" class="section-heading">Available tools</h2>
       <p id="tool-filter-status" class="filter-status mono" role="status" aria-live="polite">{resultLabel(total, total)}</p>
     </div>
 
     <div class="tool-filters" id="tool-filters" hidden>
-      <div class="tool-search">
-        <svg class="tool-search-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true" focusable="false">
-          <circle cx="11" cy="11" r="7"></circle>
-          <path d="m20 20-3.5-3.5"></path>
-        </svg>
-        <label class="visually-hidden" for="tool-filter">Filter tools</label>
-        <input
-          type="search"
-          id="tool-filter"
-          class="tool-search-input"
-          placeholder="Filter by name, task or keyword"
-          autocomplete="off"
-          spellcheck="false"
-          aria-describedby="tool-filter-hint"
-          aria-keyshortcuts="/ Control+K Meta+K"
-        />
-        <kbd class="kbd" aria-hidden="true">/</kbd>
+      <div class="chip-row" role="group" aria-label="Filter by category">
+        <button type="button" class="chip" data-chip="category" data-value="" aria-pressed="true">All</button>
+        {categories.map((c) => (
+          <button type="button" class="chip" data-chip="category" data-value={c.key} aria-pressed="false">
+            <CategoryIcon category={c.key} size={14} />
+            {c.label}
+            <span class="chip-count mono" aria-hidden="true">{c.count}</span>
+          </button>
+        ))}
+        <button type="button" class="chip home-filters-toggle" id="tool-filters-toggle" aria-expanded="false" aria-controls="tool-role-filters">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true" focusable="false">
+            <path d="M4 6h16M7 12h10M10 18h4"></path>
+          </svg>
+          Filters<span class="home-filters-count" id="tool-filters-count"></span>
+        </button>
       </div>
-      <p id="tool-filter-hint" class="visually-hidden">Press slash or Control K to focus. Enter opens the first match.</p>
-
-      <div class="chip-rows">
-        <div class="chip-row" role="group" aria-label="Filter by category">
-          <button type="button" class="chip" data-chip="category" data-value="" aria-pressed="true">All</button>
-          {categories.map((c) => (
-            <button type="button" class="chip" data-chip="category" data-value={c.key} aria-pressed="false">
-              <CategoryIcon category={c.key} size={14} />
-              {c.label}
-              <span class="chip-count mono" aria-hidden="true">{c.count}</span>
-            </button>
-          ))}
-        </div>
-        <div class="chip-row" role="group" aria-label="Filter by role">
-          <span class="chip-row-label mono" aria-hidden="true">Role</span>
-          <button type="button" class="chip" data-chip="role" data-value="" aria-pressed="true">Any role</button>
-          {roles.map((r) => (
-            <button type="button" class="chip" data-chip="role" data-value={r.key} aria-pressed="false">
-              {r.label}
-            </button>
-          ))}
-        </div>
+      <div class="chip-row" id="tool-role-filters" role="group" aria-label="Filter by role" hidden>
+        <span class="chip-row-label mono" aria-hidden="true">Role</span>
+        <button type="button" class="chip" data-chip="role" data-value="" aria-pressed="true">Any role</button>
+        {roles.map((r) => (
+          <button type="button" class="chip" data-chip="role" data-value={r.key} aria-pressed="false">
+            {r.label}
+          </button>
+        ))}
       </div>
     </div>
 
@@ -160,7 +272,6 @@ const dropTools = dropCatalog(LIVE_TOOLS);
       {catalog.map((tool) => (
         <ToolCard
           tool={tool}
-          feature={features.get(tool.id)}
           isNew={newlyAdded.has(tool.id)}
           data-tool-card=""
           data-search={searchText({ ...tool, categoryLabel: categoryLabel(tool.category) })}
