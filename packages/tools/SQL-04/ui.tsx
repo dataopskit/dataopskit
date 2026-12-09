@@ -16,6 +16,7 @@ import { ChartView } from './chart-view.tsx';
 export const SQL_CRACK_URL = 'https://sqlcrack.com/';
 
 const SAMPLE_NOTE = 'Loaded the sample orders file and its query. Review it, then press Run.';
+const SAMPLE_LOADING = 'Loading the sample orders file…';
 
 type RunState =
   | { phase: 'idle' }
@@ -40,6 +41,37 @@ export function SqlPanel({ engine, table, importId, active, incoming, runSample,
   activeRef.current = active;
   const loadSampleRef = useRef(loadSample);
   loadSampleRef.current = loadSample;
+  // The latest sample request: an older one finishing late never overwrites a newer note.
+  const sampleRequest = useRef(0);
+  // A sample load in flight (its own import changes importId), and whether the note on screen is
+  // the sample's: that note describes the sample file, so it goes when the file does (#40).
+  const samplePending = useRef(false);
+  const sampleNoteShown = useRef(false);
+
+  /**
+   * Loads the sample and says so only once it is open (#40). Until then the note says it is loading;
+   * if the file or the engine fails, the note clears and the studio's own error stands alone.
+   */
+  /** Any other note supersedes a sample still loading. */
+  function sayNote(text: string) {
+    sampleRequest.current += 1;
+    samplePending.current = false;
+    sampleNoteShown.current = false;
+    setNote(text);
+  }
+
+  function openSample(load: () => Promise<boolean>, loadedNote: string) {
+    const request = ++sampleRequest.current;
+    samplePending.current = true;
+    sampleNoteShown.current = true;
+    setNote(SAMPLE_LOADING);
+    void load().then((opened) => {
+      if (request !== sampleRequest.current) return;
+      samplePending.current = false;
+      sampleNoteShown.current = opened;
+      setNote(opened ? loadedNote : '');
+    });
+  }
 
   // A shared link fills the editor only; it never runs anything.
   /** Fills the form from a #state= link. Never runs the tool (D-012). */
@@ -47,9 +79,9 @@ export function SqlPanel({ engine, table, importId, active, incoming, runSample,
     const decoded = decodeToolHash(sql04Tool, hash);
     if (decoded.ok && decoded.input?.sql !== undefined) {
       setSql(decoded.input.sql);
-      setNote('Opened the query from the link. Review it, then press Run.');
+      sayNote('Opened the query from the link. Review it, then press Run.');
     } else if (!decoded.ok) {
-      setNote(`The link's query could not be read: ${decoded.message}`);
+      sayNote(`The link's query could not be read: ${decoded.message}`);
     }
   }
   useEffect(() => {
@@ -57,8 +89,7 @@ export function SqlPanel({ engine, table, importId, active, incoming, runSample,
     // Only on SQL Studio's own page, so a #sample left on another studio page never replaces a file.
     if (startPanel && isSampleHash(location.hash) && loadSampleRef.current) {
       setSql(sql04Tool.sample.input.sql);
-      setNote(SAMPLE_NOTE);
-      loadSampleRef.current();
+      openSample(loadSampleRef.current, SAMPLE_NOTE);
     }
     restoreLink(location.hash);
     // Another link pasted into this tab changes only the fragment, so the page doesn't reload (#172).
@@ -77,19 +108,21 @@ export function SqlPanel({ engine, table, importId, active, incoming, runSample,
     if (!incoming) return;
     const text = incoming.text.replace(/^﻿/, '');
     if (text.length > MAX_SQL_CHARS) {
-      setNote(`${incoming.name} is longer than ${MAX_SQL_CHARS.toLocaleString('en-US')} characters, so it was not opened.`);
+      sayNote(`${incoming.name} is longer than ${MAX_SQL_CHARS.toLocaleString('en-US')} characters, so it was not opened.`);
       return;
     }
     setSql(text);
-    setNote(`Opened ${incoming.name} in the editor. Review it, then press Run.`);
+    sayNote(`Opened ${incoming.name} in the editor. Review it, then press Run.`);
   }, [incoming]);
 
-  // A new file discards results (and any late output of a Run still in flight).
+  // A new file discards results (and any late output of a Run still in flight). Closing the sample or
+  // opening another file also takes the sample's note with it; the sample's own import doesn't (#40).
   useEffect(() => {
     runId.current += 1;
     controller.current?.abort();
     controller.current = null;
     setRun({ phase: 'idle' });
+    if (sampleNoteShown.current && !samplePending.current) sayNote('');
   }, [importId]);
 
   // Once a file has loaded here, focus goes to the editor so the next step is typing or Ctrl/⌘ + Enter.
@@ -107,8 +140,7 @@ export function SqlPanel({ engine, table, importId, active, incoming, runSample,
     // Keep a query the user has already typed; otherwise show the sample's own query.
     const untouched = sql.trim() === '' || sql === DEFAULT_QUERY;
     if (untouched) setSql(sql04Tool.sample.input.sql);
-    setNote(untouched ? SAMPLE_NOTE : 'Loading the sample orders file. Your query is unchanged; press Run when ready.');
-    loadSample();
+    openSample(loadSample, untouched ? SAMPLE_NOTE : 'Loaded the sample orders file. Your query is unchanged; press Run when ready.');
   }
 
   const canRun = Boolean(engine && table) && run.phase !== 'running';
@@ -129,7 +161,7 @@ export function SqlPanel({ engine, table, importId, active, incoming, runSample,
     const id = ++runId.current;
     const abort = new AbortController();
     controller.current = abort;
-    setNote('');
+    sayNote('');
     setRun({ phase: 'running' }); // clears the previous result and errors
     const started = performance.now();
     const outcome = await runQuery(engine, table, query, abort.signal);

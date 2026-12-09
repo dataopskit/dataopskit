@@ -18,7 +18,7 @@ const props = (over: Partial<StudioPanelProps> = {}): StudioPanelProps => ({
   active: true,
   incoming: null,
   openFile: () => undefined,
-  loadSample: () => undefined,
+  loadSample: () => Promise.resolve(true),
   startPanel: true,
   ...over,
 });
