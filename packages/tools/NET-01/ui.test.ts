@@ -17,12 +17,12 @@ async function render(cidr: string, includeBinary = false): Promise<string> {
 const labels = (html: string) => [...html.matchAll(/<dt[^>]*>([^<]+)<\/dt>/g)].map((m) => m[1]);
 
 describe('NET-01 result hierarchy (#26)', () => {
-  it('leads with Network, Usable hosts and Address range, then the masks', async () => {
+  it('leads with Network, Usable hosts and Full block range, then the masks', async () => {
     const html = await render('10.42.5.17/24', true);
     expect(labels(html)).toEqual([
       'Network',
       'Usable hosts',
-      'Address range',
+      'Full block range',
       'Netmask',
       'Wildcard mask',
       'Broadcast',
@@ -59,6 +59,10 @@ describe('NET-01 result hierarchy (#26)', () => {
     const h24 = await render('10.42.5.17/24');
     expect(field(h24, 'usableHosts')).toBe('254');
     expect(field(h24, 'usableRange')).toBe('10.42.5.1 – 10.42.5.254');
+    // #35: the usable endpoints are labelled, so they read apart from the full block range.
+    expect(h24).toContain(
+      '<dd class="kpi-sub">Usable range <span class="mono" data-field="usableRange">10.42.5.1 – 10.42.5.254</span></dd>',
+    );
     expect(field(h24, 'firstAddress')).toBe('10.42.5.0');
     expect(field(h24, 'lastAddress')).toBe('10.42.5.255');
     expect(field(h24, 'totalAddresses')).toBe('256');
