@@ -32,7 +32,7 @@ const formatDate = new Intl.DateTimeFormat('en-US', { dateStyle: 'long', timeZon
           <h2>{entry.title}</h2>
           <p>{entry.detail}</p>
           {entry.tools && (
-            <ul class="release-links" aria-label="New tools">
+            <ul class="release-links" aria-label="Tools">
               {entry.tools.flatMap((id) => {
                 const tool = tools.get(id);
                 return tool ? [<li><a href={`/tools/${tool.slug}/`}>{tool.name}</a></li>] : [];
