@@ -22,11 +22,14 @@ interface LiveTool {
   sample: string;
   valid: { value: string; expected: string };
   invalid: { value: string; code: string };
-  /** A shared link for the tool, if it has them, and what Run shows for it. */
-  link?: { state: Record<string, unknown>; value: string; expected: string };
+  /**
+   * A shared link for the tool, if it has them, and what Run shows for it; `typed` is what the
+   * valid value shows with the link's options.
+   */
+  link?: { state: Record<string, unknown>; value: string; expected: string; typed: string };
 }
 
-export const LIVE_TOOLS: LiveTool[] = [
+const LIVE_TOOLS: LiveTool[] = [
   {
     id: 'NET-01',
     path: '/tools/ipv4-cidr-calculator/',
@@ -37,7 +40,7 @@ export const LIVE_TOOLS: LiveTool[] = [
     sample: '10.42.5.0/24',
     valid: { value: '192.168.1.77/26', expected: '192.168.1.64/26' },
     invalid: { value: '192.168.1.77/33', code: 'INVALID_CIDR_FORMAT' },
-    link: { state: { input: { cidr: '172.20.4.0/22' }, options: { includeBinary: true } }, value: '172.20.4.0/22', expected: '172.20.4.0/22' },
+    link: { state: { input: { cidr: '172.20.4.0/22' }, options: { includeBinary: true } }, value: '172.20.4.0/22', expected: '172.20.4.0/22', typed: '192.168.1.64/26' },
   },
   {
     id: 'ORC-03',
@@ -53,6 +56,7 @@ export const LIVE_TOOLS: LiveTool[] = [
       state: { input: { instant: '2026-03-08T07:30:00Z' }, options: { timezone: 'America/New_York' } },
       value: '2026-03-08T07:30:00Z',
       expected: '2026-03-08T03:30:00-04:00',
+      typed: '2026-01-14T19:00:00-05:00',
     },
   },
   {
@@ -165,7 +169,7 @@ for (const tool of LIVE_TOOLS) {
         // After that run, typing runs live again.
         await input.fill(tool.valid.value);
         await page.clock.runFor(250);
-        await expect(shown(page, tool)).toContainText(tool.valid.expected);
+        await expect(shown(page, tool)).toContainText(shared.typed);
       });
 
       test('a #state= link pasted into the open tab waits for one explicit run, even mid-typing (D-012, #172)', async ({ page }) => {

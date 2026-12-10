@@ -161,7 +161,8 @@ export function Orc03ToolUi() {
   }
 
   async function handleCopyJson() {
-    if (!result || !result.ok) return;
+    // Only a result for the inputs on screen is copied, never one kept while they change (#5).
+    if (!result || !result.ok || !current) return;
     try {
       await navigator.clipboard.writeText(JSON.stringify(result.output, null, 2));
       setCopyMessage('Copied JSON result to clipboard.');
@@ -346,7 +347,7 @@ export function Orc03ToolUi() {
             type="button"
             className="btn btn-subtle"
             onClick={handleCopyJson}
-            disabled={!result?.ok}
+            disabled={!result?.ok || !current}
           >
             Copy JSON
           </button>
