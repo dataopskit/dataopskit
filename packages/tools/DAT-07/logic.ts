@@ -257,6 +257,9 @@ function statusExpr(plan: DiffPlan, changed: readonly string[]): string {
 // ---------------------------------------------------------------------------
 // Duplicate keys
 
+/** DAT-18's page, where repeated keys are analysed. A path, not an import: DAT-18 imports this package. DAT-18's tests check it. */
+export const JOIN_CHECKER_PATH = '/tools/join-checker/';
+
 export function duplicateDiagnostic(found: readonly DuplicateKeys[], keys: readonly string[]): DataDiagnostic {
   const parts = found
     .filter((d) => d.groups > 0)
@@ -269,7 +272,7 @@ export function duplicateDiagnostic(found: readonly DuplicateKeys[], keys: reado
   const named = keys.map((k) => `"${k}"`).join(', ');
   return error(
     'DUPLICATE_KEYS',
-    `The key ${keys.length === 1 ? 'column' : 'columns'} ${named} ${keys.length === 1 ? "doesn't" : "don't"} identify one record: ${parts.join(', and ')}. Nothing was compared, because a join on a repeated key would multiply rows. Add key columns until each key is unique, or remove the duplicates first.`,
+    `The key ${keys.length === 1 ? 'column' : 'columns'} ${named} ${keys.length === 1 ? "doesn't" : "don't"} identify one record: ${parts.join(', and ')}. Nothing was compared, because a join on a repeated key would multiply rows. Add key columns until each key is unique, or remove the duplicates first. Join Checker shows what a join on these keys would return.`,
   );
 }
 

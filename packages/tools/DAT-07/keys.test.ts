@@ -3,7 +3,8 @@ import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { NodeDuckDBEngine } from '@dataopskit/engines/node';
 import { importFile, releaseTable, type ImportedTable } from '@dataopskit/tool-dat-03/logic';
 import * as logic from './logic.ts';
-import { compareSchemas, findDuplicateKeys, joinCondition, keyText, nullKeyRows, suggestKeys, type KeyPlan, type NullMode } from './keys.ts';
+import { compareSchemas, findDuplicateKeys, joinCondition, keyExpr, keyMatch, keyText, nullKeyRows, pairColumns, suggestKeys, type KeyPlan, type NullMode } from './keys.ts';
+import { scalar, parseDuckType } from '@dataopskit/tool-dat-03/types';
 
 const enc = new TextEncoder();
 let engine: NodeDuckDBEngine;
@@ -57,5 +58,17 @@ describe('shared key logic (#11)', () => {
     const plan = await pair('id,v\n1,a\n', 'id,v\n01,a\n', ['id'], 'equal');
     expect(joinCondition(plan.keys, 'equal')).toContain('IS NOT DISTINCT FROM');
     expect(joinCondition(plan.keys, 'distinct')).not.toContain('IS NOT DISTINCT FROM');
+  });
+
+  it('pairs columns with different names, keeping keyExpr unchanged (#11)', () => {
+    const pair = pairColumns({ name: 'customer_id', type: scalar('BIGINT') }, { name: 'id', type: scalar('INTEGER') });
+    expect(pair).toMatchObject({ name: 'customer_id', rightName: 'id', comparison: 'exact' });
+    expect(keyMatch(pair)).toBe('integer');
+    expect(keyExpr(pair, 'r')).toBe('TRY_CAST(r."id" AS HUGEINT)');
+    const decimal = pairColumns({ name: 'id', type: scalar('BIGINT') }, { name: 'id', type: parseDuckType('DECIMAL(3,2)') });
+    expect(decimal.rightName).toBeUndefined();
+    expect(keyMatch(decimal)).toBe('text');
+    expect(keyExpr(decimal, 'l')).toBe('CAST(l."id" AS VARCHAR)');
+    expect(joinCondition([pair], 'equal')).toBe('TRY_CAST(l."customer_id" AS HUGEINT) IS NOT DISTINCT FROM TRY_CAST(r."id" AS HUGEINT)');
   });
 });

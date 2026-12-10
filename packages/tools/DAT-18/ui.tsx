@@ -1,0 +1,563 @@
+/**
+ * DAT-18 · Join Checker page: two files, the join keys and the report.
+ *
+ * - Each file is read only in this browser: DAT-03's checks run first (the CSV/JSON scan in a
+ *   worker), then the locked engine imports it as "left" or "right". The engine starts on the
+ *   first file, never on page load.
+ * - Nothing is kept in the URL (shareInput "never"), so opening a shared link never runs anything.
+ * - Values are rendered with React text only; never innerHTML.
+ */
+import { useCallback, useEffect, useId, useRef, useState } from 'react';
+import type { QueryEngine } from '@dataopskit/core';
+import {
+  engineDiagnostic,
+  ensureInput,
+  formatSize,
+  inputSize,
+  LARGE_FILE_BYTES,
+  releaseTable,
+  scanFailure,
+  type DataDiagnostic,
+  type ImportedTable,
+  type InputFile,
+} from '@dataopskit/tool-dat-03/logic';
+import { workerScanner } from '@dataopskit/tool-dat-03/scan-client';
+import { DiagnosticList, EngineDownload, ResultTable, useEngineProgress, type EngineFactory as StudioEngineFactory } from '@dataopskit/tool-dat-03/studio';
+import {
+  CARDINALITY_TEXT,
+  checkJoin,
+  DEFAULT_OPTIONS,
+  growth,
+  HYGIENE_CHECKS,
+  HYGIENE_LABELS,
+  importSide,
+  keysText,
+  keyText,
+  MAX_KEYS,
+  ORPHAN_EXAMPLES,
+  prepareSide,
+  suggestKeyChoices,
+  TOP_FANOUT,
+  type JoinOptions,
+  type JoinReport,
+  type KeyChoice,
+  type Side,
+} from './logic.ts';
+import { SAMPLE_OPTIONS, SAMPLE_PAIR, tag } from './tool.ts';
+
+type Engine = QueryEngine & { ready(): Promise<void> };
+type EngineFactory = (...args: Parameters<StudioEngineFactory>) => Promise<Engine>;
+
+const defaultEngine: EngineFactory = async (onProgress) => {
+  const { DuckDBEngine } = await import('@dataopskit/engines');
+  return new DuckDBEngine(onProgress ? { onProgress } : {});
+};
+
+interface SideState {
+  name: string;
+  /** The file's size before it is imported; what the engine holds after. */
+  bytes: number;
+  table: ImportedTable | null;
+  busy: boolean;
+  diagnostics: DataDiagnostic[];
+}
+
+const EMPTY_SIDE: SideState = { name: '', bytes: 0, table: null, busy: false, diagnostics: [] };
+
+const SIDE_LABELS: Record<Side, { title: string; hint: string }> = {
+  left: { title: 'Left table', hint: 'The table before JOIN, such as orders.' },
+  right: { title: 'Right table', hint: 'The table after JOIN, such as customers.' },
+};
+
+const count = (n: number | bigint) => n.toLocaleString('en-US');
+const plural = (n: number | bigint, word: string) => `${count(n)} ${word}${n === 1 || n === 1n ? '' : 's'}`;
+
+export function Dat18ToolUi({ createEngine = defaultEngine }: { createEngine?: EngineFactory }) {
+  const ids = useId();
+  const engineRef = useRef<Promise<Engine> | null>(null);
+  const queue = useRef(Promise.resolve());
+  const sideSeq = useRef<Record<Side, number>>({ left: 0, right: 0 });
+  const sideAbort = useRef<Record<Side, AbortController | null>>({ left: null, right: null });
+  const runAbort = useRef<AbortController | null>(null);
+  const runSeq = useRef(0);
+  const fileInputs = useRef<Record<Side, HTMLInputElement | null>>({ left: null, right: null });
+
+  const [sides, setSides] = useState<Record<Side, SideState>>({ left: EMPTY_SIDE, right: EMPTY_SIDE });
+  const sidesRef = useRef(sides);
+  sidesRef.current = sides;
+  const [options, setOptions] = useState<JoinOptions>(DEFAULT_OPTIONS);
+  const [running, setRunning] = useState(false);
+  const [status, setStatus] = useState('');
+  const { percent: enginePercent, onProgress: onEngineProgress, clear: clearEngineProgress } = useEngineProgress(setStatus);
+  const [diagnostics, setDiagnostics] = useState<DataDiagnostic[]>([]);
+  const [report, setReport] = useState<JoinReport | null>(null);
+
+  const startEngine = useCallback(async () => {
+    if (!engineRef.current) {
+      engineRef.current = (async () => {
+        try {
+          const created = await createEngine(onEngineProgress);
+          await created.ready();
+          return created;
+        } finally {
+          clearEngineProgress();
+        }
+      })();
+      engineRef.current.catch(() => {
+        engineRef.current = null;
+      });
+    }
+    return engineRef.current;
+  }, [createEngine, onEngineProgress, clearEngineProgress]);
+
+  /** Imports, releases and checks all change the engine's relations: one at a time. */
+  const serial = useCallback(<T,>(work: () => Promise<T>): Promise<T> => {
+    const task = queue.current.then(work);
+    queue.current = task.then(
+      () => undefined,
+      () => undefined,
+    );
+    return task;
+  }, []);
+
+  const patchSide = (side: Side, patch: Partial<SideState>) => setSides((prev) => ({ ...prev, [side]: { ...prev[side], ...patch } }));
+
+  const clearResult = useCallback(() => {
+    runAbort.current?.abort();
+    runAbort.current = null;
+    runSeq.current += 1;
+    setRunning(false);
+    setReport(null);
+  }, []);
+
+  /** Reads one file into its side. Returns the table, or null when it failed or was superseded. */
+  const loadSide = useCallback(
+    async (side: Side, input: InputFile, otherBytesHint?: number): Promise<ImportedTable | null> => {
+      const id = ++sideSeq.current[side];
+      sideAbort.current[side]?.abort();
+      const controller = new AbortController();
+      sideAbort.current[side] = controller;
+      clearResult();
+      setDiagnostics([]);
+      const previous = sidesRef.current[side].table;
+      const size = inputSize(input);
+      patchSide(side, { name: input.name, bytes: size, table: null, busy: true, diagnostics: [] });
+      setStatus(size >= LARGE_FILE_BYTES ? `Reading ${input.name} (${formatSize(size)}). A file this large takes a while.` : `Reading ${input.name}…`);
+      const started = engineRef.current;
+      if (previous && started) void serial(async () => releaseTable(await started, previous));
+
+      const other = sidesRef.current[side === 'left' ? 'right' : 'left'];
+      const otherBytes = otherBytesHint ?? (other.table?.dataBytes ?? other.bytes);
+      const fail = (errors: DataDiagnostic[]) => {
+        if (id !== sideSeq.current[side]) return null;
+        patchSide(side, { busy: false, diagnostics: tag(errors, side) });
+        setStatus(`Could not open ${input.name}.`);
+        return null;
+      };
+
+      let prepared;
+      try {
+        const checked = await prepareSide(input, otherBytes, { signal: controller.signal }, workerScanner);
+        if (id !== sideSeq.current[side]) return null;
+        if (!checked.ok) return fail(checked.diagnostics);
+        prepared = checked.prepared;
+      } catch (failure) {
+        return fail([scanFailure(failure, size)]);
+      }
+
+      return serial(async () => {
+        if (id !== sideSeq.current[side]) return null;
+        let ready: Engine;
+        try {
+          if (!engineRef.current) setStatus('Starting the local engine…');
+          ready = await startEngine();
+        } catch (failure) {
+          return fail([{ level: 'error', code: 'ENGINE_ERROR', message: `The local engine could not start: ${failure instanceof Error ? failure.message : String(failure)}` }]);
+        }
+        if (id !== sideSeq.current[side]) return null;
+        setStatus(`Reading ${input.name} into the local engine…`);
+        const latestOther = sidesRef.current[side === 'left' ? 'right' : 'left'];
+        const room = otherBytesHint ?? (latestOther.table?.dataBytes ?? latestOther.bytes);
+        const outcome = await importSide(ready, side, input, room, { signal: controller.signal, prepared });
+        if (id !== sideSeq.current[side]) {
+          if (outcome.ok) await releaseTable(ready, outcome.table);
+          return null;
+        }
+        if (!outcome.ok) return fail(outcome.diagnostics);
+        const table = outcome.table;
+        patchSide(side, { busy: false, table, bytes: table.dataBytes ?? size, diagnostics: tag(table.diagnostics, side) });
+        setStatus(`${input.name}: ${plural(table.rowCount, 'record')}, ${plural(table.columns.length, 'column')}.`);
+        return table;
+      }).catch((failure: unknown) => fail([engineDiagnostic(failure, 'Reading the file')]));
+    },
+    [clearResult, serial, startEngine],
+  );
+
+  const left = sides.left.table;
+  const right = sides.right.table;
+
+  // A new pair of files starts from the suggested key, unless the chosen keys still fit.
+  const pairKey = left && right ? `${left.file.path}|${right.file.path}` : '';
+  useEffect(() => {
+    if (!left || !right) return;
+    setOptions((prev) => {
+      const l = new Set(left.columns.map((c) => c.name));
+      const r = new Set(right.columns.map((c) => c.name));
+      if (prev.keys.length > 0 && prev.keys.every((k) => l.has(k.left) && r.has(k.right))) return prev;
+      return { ...prev, keys: suggestKeyChoices(left, right) };
+    });
+    // left and right follow pairKey.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pairKey]);
+
+  const runCheck = useCallback(
+    async (l: ImportedTable, r: ImportedTable, opts: JoinOptions) => {
+      clearResult();
+      const id = runSeq.current;
+      const controller = new AbortController();
+      runAbort.current = controller;
+      setRunning(true);
+      setDiagnostics([]);
+      setStatus('Checking the join…');
+      await serial(async () => {
+        if (id !== runSeq.current) return;
+        const ready = await startEngine();
+        // The engine restarts after a cancel: rebuild the two relations if they are gone.
+        await ensureInput(ready, l, controller.signal);
+        await ensureInput(ready, r, controller.signal);
+        const outcome = await checkJoin(ready, l, r, opts, controller.signal);
+        if (id !== runSeq.current) return;
+        setRunning(false);
+        runAbort.current = null;
+        if (!outcome.ok) {
+          setDiagnostics(outcome.diagnostics);
+          setStatus('Nothing was checked.');
+          return;
+        }
+        const c = outcome.report.counts;
+        setReport(outcome.report);
+        setDiagnostics(outcome.report.diagnostics);
+        setStatus(`Checked: ${outcome.report.cardinality}. INNER JOIN ${plural(c.inner, 'row')}, LEFT JOIN ${plural(c.left, 'row')}, FULL OUTER JOIN ${plural(c.full, 'row')}.`);
+      }).catch((failure: unknown) => {
+        if (id !== runSeq.current) return;
+        setRunning(false);
+        runAbort.current = null;
+        setDiagnostics([engineDiagnostic(failure, 'The join check')]);
+        setStatus('The check stopped.');
+      });
+    },
+    [clearResult, serial, startEngine],
+  );
+
+  async function trySample() {
+    const l = SAMPLE_PAIR.left();
+    const r = SAMPLE_PAIR.right();
+    setOptions(SAMPLE_OPTIONS);
+    const [lt, rt] = await Promise.all([loadSide('left', l, r.bytes.byteLength), loadSide('right', r, l.bytes.byteLength)]);
+    if (lt && rt) await runCheck(lt, rt, SAMPLE_OPTIONS);
+  }
+
+  function closeAll() {
+    clearResult();
+    for (const side of ['left', 'right'] as const) {
+      sideSeq.current[side] += 1;
+      sideAbort.current[side]?.abort();
+      const table = sidesRef.current[side].table;
+      const started = engineRef.current;
+      if (table && started) void serial(async () => releaseTable(await started, table));
+    }
+    setSides({ left: EMPTY_SIDE, right: EMPTY_SIDE });
+    setOptions(DEFAULT_OPTIONS);
+    setDiagnostics([]);
+    setStatus('Files closed. Results cleared.');
+  }
+
+  const setOption = (patch: Partial<JoinOptions>) => {
+    clearResult();
+    setDiagnostics([]);
+    setOptions((prev) => ({ ...prev, ...patch }));
+  };
+  const setKey = (i: number, patch: Partial<KeyChoice>) => setOption({ keys: options.keys.map((k, j) => (j === i ? { ...k, ...patch } : k)) });
+
+  const anyBusy = sides.left.busy || sides.right.busy || running;
+  const nullsName = `${ids}-nulls`;
+
+  return (
+    <div className="data-studio join-tool" data-phase={running ? 'checking' : report ? 'ready' : 'idle'}>
+      <div className="studio-dropzone">
+        <p className="studio-drop-title">
+          <strong>Choose two Parquet, CSV or JSON files</strong> and the keys you would join them on. They stay in this browser.
+        </p>
+        <div className="button-row">
+          <button type="button" className="btn btn-primary" onClick={() => void trySample()} disabled={anyBusy}>
+            Try a sample
+          </button>
+          {sides.left.name || sides.right.name ? (
+            <button type="button" className="btn btn-subtle" onClick={closeAll}>
+              Close files and clear results
+            </button>
+          ) : null}
+        </div>
+        <div className="join-sides">
+          {(['left', 'right'] as const).map((side) => {
+            const state = sides[side];
+            const labelId = `${ids}-${side}-label`;
+            return (
+              <section key={side} className="join-side" aria-labelledby={labelId} data-side={side}>
+                <h2 id={labelId} className="join-side-title">
+                  {SIDE_LABELS[side].title}
+                </h2>
+                <p className="field-hint">{SIDE_LABELS[side].hint}</p>
+                <button type="button" className="btn" disabled={state.busy} onClick={() => fileInputs.current[side]?.click()}>
+                  {state.name ? `Choose another ${side} file` : `Choose the ${side} file`}
+                </button>
+                <input
+                  ref={(el) => {
+                    fileInputs.current[side] = el;
+                  }}
+                  type="file"
+                  className="studio-file-input"
+                  accept=".parquet,.csv,.tsv,.txt,.json,.ndjson,.jsonl"
+                  tabIndex={-1}
+                  aria-hidden="true"
+                  data-side-input={side}
+                  onChange={(e) => {
+                    const file = e.target.files?.[0];
+                    e.target.value = '';
+                    if (file) void loadSide(side, { name: file.name, file });
+                  }}
+                />
+                <p className="join-side-file">
+                  {state.busy ? (
+                    <>Reading {state.name}…</>
+                  ) : state.table ? (
+                    <>
+                      <span className="mono">{state.name}</span> · {plural(state.table.rowCount, 'record')} · {plural(state.table.columns.length, 'column')}
+                    </>
+                  ) : state.name ? (
+                    <>
+                      <span className="mono">{state.name}</span> was not opened.
+                    </>
+                  ) : (
+                    'No file yet.'
+                  )}
+                </p>
+                <DiagnosticList diagnostics={state.diagnostics} />
+              </section>
+            );
+          })}
+        </div>
+      </div>
+
+      <p className="studio-status" role="status" aria-live="polite">
+        {status}
+      </p>
+      <EngineDownload percent={enginePercent} />
+
+      {left && right ? (
+        <form
+          className="join-options"
+          aria-label="Join options"
+          onSubmit={(e) => {
+            e.preventDefault();
+            void runCheck(left, right, options);
+          }}
+        >
+          <fieldset className="join-keys">
+            <legend className="field-label">Join keys</legend>
+            <p className="field-hint">Each key is a column of the left file equal to a column of the right file: ON left.a = right.b AND …</p>
+            {options.keys.map((k, i) => (
+              <div key={i} className="join-key-row" data-key-row={i}>
+                <div className="field-group">
+                  <label className="field-label" htmlFor={`${ids}-l${i}`}>
+                    Left column{options.keys.length > 1 ? ` ${i + 1}` : ''}
+                  </label>
+                  <select id={`${ids}-l${i}`} className="text-input mono" value={k.left} onChange={(e) => setKey(i, { left: e.target.value })}>
+                    {left.columns.map((c) => (
+                      <option key={c.name} value={c.name}>
+                        {c.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <span className="join-key-eq" aria-hidden="true">
+                  =
+                </span>
+                <div className="field-group">
+                  <label className="field-label" htmlFor={`${ids}-r${i}`}>
+                    Right column{options.keys.length > 1 ? ` ${i + 1}` : ''}
+                  </label>
+                  <select id={`${ids}-r${i}`} className="text-input mono" value={k.right} onChange={(e) => setKey(i, { right: e.target.value })}>
+                    {right.columns.map((c) => (
+                      <option key={c.name} value={c.name}>
+                        {c.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                {options.keys.length > 1 ? (
+                  <button type="button" className="btn btn-subtle join-key-remove" onClick={() => setOption({ keys: options.keys.filter((_, j) => j !== i) })}>
+                    Remove key {i + 1}
+                  </button>
+                ) : null}
+              </div>
+            ))}
+            {options.keys.length < MAX_KEYS ? (
+              <button
+                type="button"
+                className="btn btn-subtle"
+                onClick={() => setOption({ keys: [...options.keys, { left: left.columns[0]?.name ?? '', right: right.columns[0]?.name ?? '' }] })}
+              >
+                Add a key column
+              </button>
+            ) : null}
+          </fieldset>
+          <fieldset className="join-nulls">
+            <legend className="field-label">NULL keys</legend>
+            <label>
+              <input type="radio" name={nullsName} checked={options.nulls === 'distinct'} onChange={() => setOption({ nulls: 'distinct' })} /> NULL never matches (SQL =)
+            </label>
+            <label>
+              <input type="radio" name={nullsName} checked={options.nulls === 'equal'} onChange={() => setOption({ nulls: 'equal' })} /> NULL matches NULL (IS NOT DISTINCT FROM)
+            </label>
+          </fieldset>
+          <div className="button-row">
+            <button type="submit" className="btn btn-primary" disabled={anyBusy}>
+              {running ? 'Checking…' : 'Check join'}
+            </button>
+            {running ? (
+              <button type="button" className="btn btn-subtle" onClick={clearResult}>
+                Cancel
+              </button>
+            ) : null}
+          </div>
+        </form>
+      ) : null}
+
+      <section className="tool-panel result-panel join-result" aria-label="Join check result">
+        <h2 className="panel-title">Local result</h2>
+        <DiagnosticList diagnostics={diagnostics} />
+        {report ? <JoinReportView report={report} /> : <p className="muted-copy">Choose two files and the keys, then select Check join. The join itself never runs.</p>}
+      </section>
+    </div>
+  );
+}
+
+function JoinReportView({ report }: { report: JoinReport }) {
+  const { counts, sides } = report;
+  const kpis: Array<[string, string, bigint, string]> = [
+    ['inner', 'INNER JOIN', counts.inner, `${plural(report.matchedKeys, 'matched key')}`],
+    ['left', 'LEFT JOIN', counts.left, growth(counts.left, sides.left.rows, 'left')],
+    ['right', 'RIGHT JOIN', counts.right, growth(counts.right, sides.right.rows, 'right')],
+    ['full', 'FULL OUTER JOIN', counts.full, `${plural(sides.left.orphanRows + sides.right.orphanRows, 'unmatched record')}`],
+  ];
+  const measures: Array<[string, number, number]> = [
+    ['Records', sides.left.rows, sides.right.rows],
+    ['Distinct keys', sides.left.distinctKeys, sides.right.distinctKeys],
+    ['Most records for one key', sides.left.maxPerKey, sides.right.maxPerKey],
+    ['Keys that repeat', sides.left.duplicates.groups, sides.right.duplicates.groups],
+    ['Records with a NULL key', sides.left.nullKeyRows, sides.right.nullKeyRows],
+    ['Unmatched keys', sides.left.orphanKeys, sides.right.orphanKeys],
+    ['Unmatched records', sides.left.orphanRows, sides.right.orphanRows],
+  ];
+  return (
+    <>
+      <dl className="kpi-grid join-kpis">
+        <div className="kpi-card kpi-card-primary" data-kpi="cardinality">
+          <dt className="kpi-label">Cardinality</dt>
+          <dd className="kpi-value mono">{report.cardinality}</dd>
+          <dd className="kpi-sub">{CARDINALITY_TEXT[report.cardinality]}</dd>
+        </div>
+        {kpis.map(([key, label, value, sub]) => (
+          <div key={key} className="kpi-card" data-kpi={key}>
+            <dt className="kpi-label">{label}</dt>
+            <dd className="kpi-value">{count(value)}</dd>
+            <dd className="kpi-sub">{sub}</dd>
+          </div>
+        ))}
+      </dl>
+      <p className="muted-copy">
+        Row counts each join type would return, from grouped key counts: the join was not run. Keyed on <span className="mono">{keysText(report.keys)}</span>; NULL{' '}
+        {report.options.nulls === 'distinct' ? 'never matches' : 'matches NULL'}.
+      </p>
+      {report.manyToManyKeys > 0 ? (
+        <p className="result-note" data-field="many-to-many">
+          {plural(report.manyToManyKeys, 'matched key')} {report.manyToManyKeys === 1 ? 'repeats' : 'repeat'} on both sides, so each copy on the left pairs with each copy on
+          the right. If one side should hold one record per key, deduplicate it or add key columns before you join.
+        </p>
+      ) : null}
+
+      <h3>Per side</h3>
+      <ResultTable caption="Keys per side" columns={['Measure', 'Left', 'Right']} rows={measures.map(([m, l, r]) => [m, count(l), count(r)])} />
+
+      <h3>Keys that fan out the most</h3>
+      {report.fanout.length === 0 ? (
+        <p className="muted-copy">No matched key repeats on either side: every matched record pairs with exactly one record.</p>
+      ) : (
+        <>
+          <p className="muted-copy">
+            {plural(report.fanoutKeys, 'matched key')} {report.fanoutKeys === 1 ? 'holds' : 'hold'} more than one record on a side.
+            {report.fanoutKeys > report.fanout.length ? ` The ${TOP_FANOUT} that add the most rows:` : ''}
+          </p>
+          <ResultTable
+            caption="Keys that fan out the most"
+            columns={['Key', 'Left records', 'Right records', 'Joined rows']}
+            rows={report.fanout.map((f) => [keyText(f.key), count(f.left), count(f.right), count(f.rows)])}
+          />
+        </>
+      )}
+
+      <h3>Unmatched keys</h3>
+      {(['left', 'right'] as const).map((side) => {
+        const s = sides[side];
+        const title = `${side === 'left' ? 'Left' : 'Right'} keys with no match`;
+        if (s.orphanKeys === 0) return <p key={side} className="muted-copy">Every {side} key has a match.</p>;
+        return (
+          <div key={side}>
+            <p className="muted-copy">
+              {plural(s.orphanKeys, `${side} key`)} on {plural(s.orphanRows, 'record')}: an INNER JOIN drops them
+              {side === 'left' ? '; a LEFT JOIN keeps them with NULLs on the right' : '; a RIGHT JOIN keeps them with NULLs on the left'}.
+              {s.orphanKeys > s.orphans.length ? ` The first ${ORPHAN_EXAMPLES}, in file order:` : ''}
+            </p>
+            <ResultTable caption={title} columns={['Key', 'Records']} rows={s.orphans.map((o) => [keyText(o.key), count(o.count)])} />
+          </div>
+        );
+      })}
+
+      <h3>Key hygiene</h3>
+      <HygieneView report={report} />
+    </>
+  );
+}
+
+function HygieneView({ report }: { report: JoinReport }) {
+  const rows = HYGIENE_CHECKS.flatMap((check) => {
+    const found = report.hygiene.filter((h) => h.check === check);
+    if (found.length === 0) return [];
+    const of = (side: Side) => {
+      const h = found.find((x) => x.side === side);
+      return h ? `${plural(h.keys, 'key')} (${plural(h.rows, 'record')})` : '0';
+    };
+    const ex = found[0]!.examples[0];
+    const example = ex ? `${keyText(ex.key)} (${found[0]!.side}) would match ${keyText(ex.other)}` : '';
+    return [[HYGIENE_LABELS[check], of('left'), of('right'), example]];
+  });
+  const typeNotes = report.diagnostics.filter((d) => d.code === 'KEY_TYPE_MISMATCH');
+  return (
+    <>
+      {rows.length === 0 ? (
+        <p className="muted-copy">No unmatched key would match after trimming whitespace, ignoring case or dropping leading zeros.</p>
+      ) : (
+        <>
+          <p className="muted-copy">Unmatched keys that would match the other side if keys were compared more loosely, one check at a time.</p>
+          <ResultTable caption="Key hygiene" columns={['Check', 'Left unmatched', 'Right unmatched', 'Example']} rows={rows} />
+        </>
+      )}
+      <p className="result-note" data-field="key-types">
+        {typeNotes.length === 0
+          ? 'Key types: each key has one type on both sides, or two integer types, so numbers and text are never mixed.'
+          : `Key types: ${typeNotes.length === 1 ? 'one key is' : `${typeNotes.length} keys are`} matched as text because the two files type ${typeNotes.length === 1 ? 'it' : 'them'} differently. See KEY_TYPE_MISMATCH above.`}
+      </p>
+    </>
+  );
+}

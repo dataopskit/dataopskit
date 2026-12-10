@@ -1,0 +1,7 @@
+customer_id,name,segment,valid_from
+C001,Synthetic Customer 1,retail,2026-01-01
+C002,Synthetic Customer 2,wholesale,2026-01-01
+C002,Synthetic Customer 2,retail,2026-09-15
+C003,Synthetic Customer 3,retail,2026-01-01
+C004,Synthetic Customer 4,retail,2026-01-01
+C005,Synthetic Customer 5,wholesale,2026-01-01

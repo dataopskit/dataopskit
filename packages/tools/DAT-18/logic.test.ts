@@ -1,0 +1,336 @@
+import { readFileSync } from 'node:fs';
+import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
+import { executeTool } from '@dataopskit/core';
+import { NodeDuckDBEngine } from '@dataopskit/engines/node';
+import { importFile, releaseTable, rowsSql, type ImportedTable } from '@dataopskit/tool-dat-03/logic';
+import { joinCondition, keyTypeDiagnostics, pairColumns } from '@dataopskit/tool-dat-07/keys';
+import { JOIN_CHECKER_PATH } from '@dataopskit/tool-dat-07/logic';
+import { scalar } from '@dataopskit/tool-dat-03/types';
+import { DAT18_LIMITS, dat18Tool, SAMPLE_OPTIONS, SAMPLE_PAIR, type JoinInput } from './tool.ts';
+import {
+  cardinalityOf,
+  checkJoin,
+  checkOptions,
+  combinedLimitDiagnostic,
+  countsSql,
+  DEFAULT_OPTIONS,
+  growth,
+  JOIN_COMBINED_LIMIT,
+  keyText,
+  normalizeSql,
+  planJoin,
+  prepareSide,
+  projectCounts,
+  suggestKeyChoices,
+  WORK_TABLES,
+  type JoinOptions,
+  type JoinReport,
+  type KeyChoice,
+} from './logic.ts';
+
+const FIXTURES = new URL('./fixtures/', import.meta.url);
+const fixture = (name: string) => ({ name, bytes: new Uint8Array(readFileSync(new URL(name, FIXTURES))) });
+const enc = new TextEncoder();
+const csv = (name: string, text: string) => ({ name, bytes: enc.encode(text) });
+
+let engine: NodeDuckDBEngine;
+const open: ImportedTable[] = [];
+
+beforeAll(async () => {
+  engine = new NodeDuckDBEngine();
+  await engine.ready();
+}, 60_000);
+
+afterEach(async () => {
+  while (open.length > 0) await releaseTable(engine, open.pop()!);
+});
+
+afterAll(async () => {
+  await engine.close();
+});
+
+type File = { name: string; bytes: Uint8Array };
+
+async function load(left: File, right: File) {
+  const l = await importFile(engine, left, { relation: 'left' });
+  const r = await importFile(engine, right, { relation: 'right' });
+  if (!l.ok || !r.ok) throw new Error(`Fixture did not import: ${JSON.stringify(l.ok ? r : l)}`);
+  open.push(l.table, r.table);
+  return { left: l.table, right: r.table };
+}
+
+async function check(left: File, right: File, options: Partial<JoinOptions> & { keys: readonly KeyChoice[] }): Promise<JoinReport> {
+  const t = await load(left, right);
+  const outcome = await checkJoin(engine, t.left, t.right, { ...DEFAULT_OPTIONS, ...options });
+  if (!outcome.ok) throw new Error(JSON.stringify(outcome.diagnostics));
+  return outcome.report;
+}
+
+/** The same join, actually run: COUNT(*) over each join type, on keys.ts's own condition. */
+async function realCounts(left: File, right: File, options: JoinOptions) {
+  const t = await load(left, right);
+  const plan = planJoin(t.left, t.right, options);
+  const on = joinCondition(plan.keys, options.nulls);
+  const out: Record<string, bigint> = {};
+  for (const [name, join] of [
+    ['inner', 'INNER JOIN'],
+    ['left', 'LEFT JOIN'],
+    ['right', 'RIGHT JOIN'],
+    ['full', 'FULL OUTER JOIN'],
+  ] as const) {
+    const r = await engine.query(`SELECT CAST(count(*) AS VARCHAR) AS n FROM ${rowsSql(t.left)} AS l ${join} ${rowsSql(t.right)} AS r ON ${on}`);
+    out[name] = BigInt(String(r.rows[0]!.n));
+  }
+  while (open.length > 0) await releaseTable(engine, open.pop()!);
+  return out;
+}
+
+const run = (input: JoinInput, options: JoinOptions = SAMPLE_OPTIONS) => executeTool(dat18Tool, input, options, { engine });
+const one = (left: string, right = left): KeyChoice[] => [{ left, right }];
+
+describe('DAT-18 sample (orders.csv joined to customers.csv)', () => {
+  it('reports N:M, the exact counts, orphans, NULL keys, fan-out and hygiene', async () => {
+    const result = await run({ left: SAMPLE_PAIR.left(), right: SAMPLE_PAIR.right() });
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    const r = result.output;
+    expect(r.cardinality).toBe('N:M');
+    // C001 2×1 + C002 3×2 + C003 1×1 = 9; left orphans c003, "C004 ", C009, NULL; right C004, C005.
+    expect(r.counts).toEqual({ inner: 9n, left: 13n, right: 11n, full: 15n });
+    expect(r.sides.left).toMatchObject({ rows: 10, distinctKeys: 7, maxPerKey: 3, nullKeyRows: 1, orphanKeys: 4, orphanRows: 4 });
+    expect(r.sides.right).toMatchObject({ rows: 6, distinctKeys: 5, maxPerKey: 2, nullKeyRows: 0, orphanKeys: 2, orphanRows: 2 });
+    expect(r.sides.left.orphans.map((o) => keyText(o.key))).toEqual(['"c003"', '"C004 "', '"C009"', 'NULL']);
+    expect(r.sides.right.duplicates).toMatchObject({ groups: 1, rows: 2 });
+    expect(r).toMatchObject({ matchedKeys: 3, fanoutKeys: 2, manyToManyKeys: 1 });
+    expect(r.fanout).toEqual([
+      { key: ['C002'], left: 3, right: 2, rows: 6n },
+      { key: ['C001'], left: 2, right: 1, rows: 2n },
+    ]);
+    expect(r.hygiene.map((h) => [h.check, h.side, h.keys, h.rows])).toEqual([
+      ['whitespace', 'left', 1, 1],
+      ['whitespace', 'right', 1, 1],
+      ['case', 'left', 1, 1],
+    ]);
+    expect(r.hygiene[0]!.examples).toEqual([{ key: ['C004 '], other: ['C004'] }]);
+    expect(r.hygiene[2]!.examples).toEqual([{ key: ['c003'], other: ['C003'] }]);
+    expect(result.diagnostics.map((d) => d.code)).toEqual(['NULL_KEYS']);
+  });
+
+  it('matches the real join on the sample, under both NULL rules', async () => {
+    for (const nulls of ['distinct', 'equal'] as const) {
+      const options = { ...SAMPLE_OPTIONS, nulls };
+      const real = await realCounts(SAMPLE_PAIR.left(), SAMPLE_PAIR.right(), options);
+      const report = await check(SAMPLE_PAIR.left(), SAMPLE_PAIR.right(), options);
+      expect(report.counts, nulls).toEqual(real);
+    }
+  });
+
+  it('suggests customer_id when no key is given', async () => {
+    const result = await run({ left: SAMPLE_PAIR.left(), right: SAMPLE_PAIR.right() }, { ...SAMPLE_OPTIONS, keys: [] });
+    expect(result.ok && result.output.options.keys).toEqual(one('customer_id'));
+  });
+
+  it('drops its work tables and releases both files', async () => {
+    await run({ left: SAMPLE_PAIR.left(), right: SAMPLE_PAIR.right() });
+    for (const t of Object.values(WORK_TABLES)) await expect(engine.query(`SELECT * FROM ${t}`)).rejects.toThrow();
+    await expect(engine.query('SELECT * FROM "left"')).rejects.toThrow();
+  });
+
+  it('returns READER_UNAVAILABLE without an engine', async () => {
+    const result = await executeTool(dat18Tool, { left: SAMPLE_PAIR.left(), right: SAMPLE_PAIR.right() }, SAMPLE_OPTIONS);
+    expect(result.diagnostics.map((d) => d.code)).toEqual(['READER_UNAVAILABLE']);
+  });
+
+  it('is where Data Diff sends repeated keys (DUPLICATE_KEYS)', () => {
+    expect(JOIN_CHECKER_PATH).toBe(`/tools/${dat18Tool.slug}/`);
+  });
+
+  it('has a Limits box and is beta', () => {
+    expect(dat18Tool.status).toBe('beta');
+    expect(dat18Tool.limits.notes).toBe(DAT18_LIMITS);
+    expect(DAT18_LIMITS.join(' ')).toContain('never run');
+  });
+});
+
+describe('projected counts match the real join on every fixture (#11)', () => {
+  const cases: Array<[string, string, string, KeyChoice[]]> = [
+    ['1:1', 'one_to_one_left.csv', 'one_to_one_right.csv', one('id')],
+    ['1:N', 'one_to_many_left.csv', 'one_to_many_right.csv', one('customer_id')],
+    ['N:M', 'many_to_many_left.csv', 'many_to_many_right.csv', one('k')],
+    ['composite, different names', 'composite_left.csv', 'composite_right.csv', [{ left: 'region', right: 'area' }, { left: 'id', right: 'ref' }]],
+    ['BIGINT vs DECIMAL', 'mixed_types_left.csv', 'mixed_types_right.csv', one('id')],
+    ['number vs text', 'number_text_left.csv', 'number_text_right.csv', one('code')],
+    ['header only', 'header_only.csv', 'one_to_one_right.csv', [{ left: 'account_id', right: 'id' }]],
+  ];
+  for (const [label, l, r, keys] of cases) {
+    for (const nulls of ['distinct', 'equal'] as const) {
+      it(`${label}, NULL ${nulls}`, async () => {
+        const options = { keys, nulls };
+        const real = await realCounts(fixture(l), fixture(r), options);
+        const report = await check(fixture(l), fixture(r), options);
+        expect(report.counts).toEqual(real);
+        // Each side's records are its matched ones plus its unmatched ones.
+        expect(report.counts.left - report.counts.inner).toBe(BigInt(report.sides.left.orphanRows));
+        expect(report.counts.right - report.counts.inner).toBe(BigInt(report.sides.right.orphanRows));
+      });
+    }
+  }
+
+  it('names each fixture’s cardinality', async () => {
+    const card = async (l: string, r: string, keys: KeyChoice[], nulls: JoinOptions['nulls'] = 'distinct') =>
+      (await check(fixture(l), fixture(r), { keys, nulls })).cardinality;
+    expect(await card('one_to_one_left.csv', 'one_to_one_right.csv', one('id'))).toBe('1:1');
+    expect(await card('one_to_many_left.csv', 'one_to_many_right.csv', one('customer_id'))).toBe('1:N');
+    expect(await card('one_to_many_right.csv', 'one_to_many_left.csv', one('customer_id'))).toBe('N:1');
+    expect(await card('many_to_many_left.csv', 'many_to_many_right.csv', one('k'))).toBe('N:M');
+  });
+});
+
+describe('an N:M join too large to run', () => {
+  it('counts 4.9 billion rows from 140 KB files without running the join', async () => {
+    // 70,000 × 70,000 rows on account_id 1: run as a SELECT, the join would need tens of GB.
+    const report = await check(fixture('fanout_nm_left.csv'), fixture('fanout_nm_right.csv'), { keys: one('account_id') });
+    expect(report.cardinality).toBe('N:M');
+    expect(report.counts).toEqual({ inner: 4_900_000_001n, left: 4_900_000_002n, right: 4_900_000_002n, full: 4_900_000_003n });
+    expect(report.fanout[0]).toEqual({ key: ['1'], left: 70_000, right: 70_000, rows: 4_900_000_000n });
+    expect(report.manyToManyKeys).toBe(1);
+    expect(report.sides.left.orphans).toEqual([{ key: ['3'], count: 1 }]);
+    expect(report.sides.right.orphans).toEqual([{ key: ['4'], count: 1 }]);
+  }, 30_000);
+
+  it('sums past 2^63 as HUGEINT, and BigInt keeps every digit', async () => {
+    // Two keys each held 3e9 × 4e9 times: the product alone overflows BIGINT.
+    await engine.query(
+      `CREATE OR REPLACE TABLE ${WORK_TABLES.pairs} AS SELECT * FROM (VALUES (3000000000, 4000000000, NULL), (3000000000, 4000000000, NULL), (5, NULL, NULL), (NULL, 7, NULL)) AS t(ln, rn, unused)`,
+    );
+    try {
+      const row = (await engine.query(countsSql())).rows[0]!;
+      expect(row.inner_rows).toBe('24000000000000000000');
+      const counts = projectCounts(BigInt(String(row.inner_rows)), BigInt(String(row.left_orphan_rows)), BigInt(String(row.right_orphan_rows)));
+      expect(counts).toEqual({ inner: 24000000000000000000n, left: 24000000000000000005n, right: 24000000000000000007n, full: 24000000000000000012n });
+      expect(counts.full.toLocaleString('en-US')).toBe('24,000,000,000,000,000,012');
+    } finally {
+      await engine.query(`DROP TABLE IF EXISTS ${WORK_TABLES.pairs}`);
+    }
+  });
+});
+
+describe('NULL keys', () => {
+  it('never match under SQL =, and pair every NULL with every NULL under IS NOT DISTINCT FROM', async () => {
+    const distinct = await check(fixture('many_to_many_left.csv'), fixture('many_to_many_right.csv'), { keys: one('k'), nulls: 'distinct' });
+    // A: 2×3, B: 1×2 → 8. Left orphans: 2 NULL + 3 C; right: 1 NULL + 1 D.
+    expect(distinct.counts).toEqual({ inner: 8n, left: 13n, right: 10n, full: 15n });
+    expect(distinct.sides.left).toMatchObject({ nullKeyRows: 2, orphanRows: 5 });
+    // NULL keys don't repeat under SQL =: only A and C repeat on the left.
+    expect(distinct.sides.left.duplicates.groups).toBe(2);
+    const equal = await check(fixture('many_to_many_left.csv'), fixture('many_to_many_right.csv'), { keys: one('k'), nulls: 'equal' });
+    // Plus NULL: 2×1.
+    expect(equal.counts).toEqual({ inner: 10n, left: 13n, right: 11n, full: 14n });
+    expect(equal.sides.left.duplicates.groups).toBe(3);
+    expect(equal.diagnostics.find((d) => d.code === 'NULL_KEYS')?.message).toContain('IS NOT DISTINCT FROM');
+  });
+
+  it('treats a composite key with any NULL part as a NULL key', async () => {
+    const report = await check(fixture('composite_left.csv'), fixture('composite_right.csv'), {
+      keys: [{ left: 'region', right: 'area' }, { left: 'id', right: 'ref' }],
+    });
+    // (EU,1) 1×1, (US,1) 2×2 = 5; (NULL,3) never matches.
+    expect(report.counts.inner).toBe(5n);
+    expect(report.sides.left.nullKeyRows).toBe(1);
+    expect(report.sides.right.orphans.map((o) => keyText(o.key))).toEqual(['"US", "2"', 'NULL, "3"']);
+  });
+});
+
+describe('key types and hygiene', () => {
+  it('warns once when BIGINT meets DECIMAL, with the shared KEY_TYPE_MISMATCH', async () => {
+    const report = await check(fixture('mixed_types_left.csv'), fixture('mixed_types_right.csv'), { keys: one('id') });
+    expect(report.keys[0]).toMatchObject({ left: 'BIGINT', right: 'DECIMAL(3,2)' });
+    expect(report.diagnostics.map((d) => d.code)).toEqual(['KEY_TYPE_MISMATCH']);
+    expect(report.diagnostics[0]!.message).toContain('such as 1 and 1.00');
+    // Matched as text: "1" and "1.00" differ.
+    expect(report.counts.inner).toBe(0n);
+  });
+
+  it('flags a number against text, and the leading zeros and whitespace that keep keys apart', async () => {
+    const report = await check(fixture('number_text_left.csv'), fixture('number_text_right.csv'), { keys: one('code') });
+    expect(report.diagnostics[0]).toMatchObject({ code: 'KEY_TYPE_MISMATCH' });
+    expect(report.diagnostics[0]!.message).toContain('a number against text');
+    expect(report.counts.inner).toBe(1n);
+    const found = Object.fromEntries(report.hygiene.map((h) => [`${h.check}/${h.side}`, h.examples]));
+    expect(found['leading-zeros/left']).toEqual([{ key: ['42'], other: ['042'] }]);
+    expect(found['leading-zeros/right']).toEqual([{ key: ['042'], other: ['42'] }]);
+    expect(found['whitespace/left']).toEqual([{ key: ['1001'], other: ['1001 '] }]);
+  });
+
+  it('matches two integer types exactly, with no warning', async () => {
+    const t = await load(csv('l.csv', 'id\n1\n2\n'), csv('r.csv', 'id\n1\n9223372036854775807\n'));
+    expect(t.left.columns[0]!.type).toEqual(scalar('BIGINT'));
+    const outcome = await checkJoin(engine, t.left, t.right, { keys: one('id'), nulls: 'distinct' });
+    expect(outcome.ok && outcome.report.diagnostics).toEqual([]);
+    expect(outcome.ok && outcome.report.counts.inner).toBe(1n);
+  });
+
+  it('keeps leading zeros: a CSV column of zero-padded codes is read as text (guide.md)', async () => {
+    const t = await load(csv('l.csv', 'code\n00042\n00043\n'), csv('r.csv', 'code\n42\n43\n'));
+    expect(t.left.columns[0]!.type).toEqual(scalar('VARCHAR'));
+    const outcome = await checkJoin(engine, t.left, t.right, { keys: one('code'), nulls: 'distinct' });
+    expect(outcome.ok && outcome.report.hygiene.map((h) => `${h.check}/${h.side}/${h.keys}`)).toEqual(['leading-zeros/left/2', 'leading-zeros/right/2']);
+  });
+
+  it('normalizes loosely in SQL', async () => {
+    const r = await engine.query(
+      `SELECT ${normalizeSql('whitespace', "'\t a b \n'")} AS w, ${normalizeSql('case', "'AbC'")} AS c, ${normalizeSql('leading-zeros', "'007'")} AS z, ${normalizeSql('leading-zeros', "'000'")} AS z0, ${normalizeSql('leading-zeros', "'0.5'")} AS zd`,
+    );
+    expect(r.rows[0]).toEqual({ w: 'a b', c: 'abc', z: '7', z0: '0', zd: '0.5' });
+  });
+
+  it('keyTypeDiagnostics stays quiet for keys of one type', () => {
+    const same = pairColumns({ name: 'id', type: scalar('VARCHAR') }, { name: 'id', type: scalar('VARCHAR') });
+    const ints = pairColumns({ name: 'id', type: scalar('INTEGER') }, { name: 'id', type: scalar('BIGINT') });
+    const dates = pairColumns({ name: 'd', type: scalar('DATE') }, { name: 'ts', type: scalar('TIMESTAMP') });
+    expect(keyTypeDiagnostics([same, ints])).toEqual([]);
+    expect(keyTypeDiagnostics([dates])[0]!.message).toMatch(/^The key "d" = "ts" is DATE on the left and TIMESTAMP on the right\./);
+  });
+});
+
+describe('options and limits', () => {
+  it('refuses no key, a missing column and a key chosen twice', async () => {
+    const t = await load(SAMPLE_PAIR.left(), SAMPLE_PAIR.right());
+    expect(checkOptions(t.left, t.right, DEFAULT_OPTIONS).map((d) => d.code)).toEqual(['NO_KEY']);
+    expect(checkOptions(t.left, t.right, { ...DEFAULT_OPTIONS, keys: [{ left: 'order_id', right: 'nope' }] }).map((d) => d.message)).toEqual([
+      'The right file has no column "nope".',
+    ]);
+    expect(checkOptions(t.left, t.right, { ...DEFAULT_OPTIONS, keys: [...one('customer_id'), ...one('customer_id')] }).map((d) => d.code)).toEqual(['NO_KEY']);
+    const outcome = await checkJoin(engine, t.left, t.right, { ...DEFAULT_OPTIONS, keys: one('missing', 'customer_id') });
+    expect(outcome.ok).toBe(false);
+    expect(!outcome.ok && outcome.diagnostics.map((d) => d.code)).toEqual(['KEY_MISSING']);
+  });
+
+  it('suggests a shared identifier, else the first column of each file', () => {
+    const cols = (...names: string[]) => ({ columns: names.map((name) => ({ name, type: scalar('VARCHAR'), required: false })) });
+    expect(suggestKeyChoices(cols('name', 'customer_id'), cols('CUSTOMER_ID', 'x'))).toEqual([{ left: 'customer_id', right: 'CUSTOMER_ID' }]);
+    expect(suggestKeyChoices(cols('a', 'b'), cols('c'))).toEqual([{ left: 'a', right: 'c' }]);
+    expect(suggestKeyChoices(cols(), cols('c'))).toEqual([]);
+  });
+
+  it('refuses a pair over the combined limit before reading it', async () => {
+    const big = csv('big.csv', 'id\n1\n');
+    const outcome = await prepareSide(big, JOIN_COMBINED_LIMIT);
+    expect(outcome.ok).toBe(false);
+    expect(!outcome.ok && outcome.diagnostics[0]!.code).toBe('FILE_LIMIT');
+    expect(combinedLimitDiagnostic(null).message).toContain('Join Checker reads up to 256 MiB');
+  });
+
+  it('refuses an empty file with DAT-03’s diagnostic, naming the side', async () => {
+    const result = await run({ left: csv('empty.csv', ''), right: SAMPLE_PAIR.right() });
+    expect(result.ok).toBe(false);
+    expect(result.diagnostics[0]!.message).toMatch(/^Left file: /);
+  });
+
+  it('describes cardinality and growth', () => {
+    expect([cardinalityOf(false, false), cardinalityOf(false, true), cardinalityOf(true, false), cardinalityOf(true, true)]).toEqual(['1:1', '1:N', 'N:1', 'N:M']);
+    expect(growth(13n, 10, 'left')).toBe('+3 rows vs 10 left records');
+    expect(growth(10n, 10, 'left')).toBe('same as the 10 left records');
+    expect(growth(9n, 10, 'left')).toBe('−1 row vs 10 left records');
+  });
+});
