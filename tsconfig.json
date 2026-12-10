@@ -48,6 +48,8 @@
     "packages/tools/DAT-19/**/*.tsx",
     "packages/tools/DAT-18/**/*.ts",
     "packages/tools/DAT-18/**/*.tsx",
+    "packages/tools/SWE-04/**/*.ts",
+    "packages/tools/SWE-04/**/*.tsx",
     "tests/**/*.ts",
     "vitest.config.ts",
     "playwright.config.ts",
