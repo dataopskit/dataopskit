@@ -20,21 +20,31 @@ export function Swe01ToolUi() {
     [options, setOptions] = useState<CodecOptions>(swe01Tool.sample.options),
     [result, setResult] = useState<ToolResult<CodecOutput> | null>(null),
     [message, setMessage] = useState('');
-  /** Fills the form from a #state= link. Never runs the tool (D-012). */
-  function restoreLink(hash: string) {
+  const [linkError, setLinkError] = useState('');
+  /**
+   * Fills the form from a #state= link. Never runs the tool (D-012). A link that can't be read
+   * changes nothing and says so in an alert; `onValid` runs only once the link has been read, so
+   * nothing announces "Loaded" before then.
+   */
+  function restoreLink(hash: string, onValid?: () => void) {
     const d = decodeToolHash(swe01Tool, hash);
-    if (d.ok) {
-      // shareInput "never": only options come back, even from an older link that carries input.
-      if (d.options) setOptions(d.options);
-    } else setMessage(d.message);
+    if (!d.ok) {
+      setLinkError(`${d.message} Nothing was loaded from it, and nothing ran.`);
+      return;
+    }
+    setLinkError('');
+    onValid?.();
+    // shareInput "never": only options come back, even from an older link that carries input.
+    if (d.options) setOptions(d.options);
   }
   useEffect(() => {
     restoreLink(location.hash);
     // Another link pasted into this tab changes only the fragment, so the page doesn't reload (#172).
     return watchSharedLinks((hash) => {
-      setResult(null);
-      setMessage('Loaded the settings from the new link. Nothing ran: run it when you are ready.');
-      restoreLink(hash);
+      restoreLink(hash, () => {
+        setResult(null);
+        setMessage('Loaded the settings from the new link. Nothing ran: run it when you are ready.');
+      });
     });
   }, []);
   function change(next: CodecOptions) {
@@ -44,6 +54,7 @@ export function Swe01ToolUi() {
   }
   async function transform(next = text, opt = options) {
     setMessage('');
+    setLinkError('');
     setResult(await executeTool(swe01Tool, { text: next }, opt));
   }
   function run(e: FormEvent) {
@@ -304,6 +315,13 @@ export function Swe01ToolUi() {
                     : 'One URL component: + stays a literal plus on decode.'}
             </p>
           </>
+        )}
+        {linkError && (
+          <div className="diagnostic-list" role="alert">
+            <p className="diagnostic diagnostic-error">
+              <strong>INVALID_HASH</strong>: {linkError}
+            </p>
+          </div>
         )}
         <p className="toast-status" role="status" aria-live="polite">
           {message}
