@@ -1542,6 +1542,11 @@ main {
   white-space: nowrap;
 }
 
+/* Beside the heading, with the header's buttons still at the far end. */
+.result-header .live-status {
+  margin-inline-end: auto;
+}
+
 .result-panel[data-live='updating'],
 .result-panel[data-live='stale'] {
   border: 1px dashed var(--line);
