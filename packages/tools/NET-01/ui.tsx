@@ -10,9 +10,10 @@ import {
   type Diagnostic,
   type ToolResult,
 } from '@dataopskit/core';
+import { useLiveRun } from '@dataopskit/core/live';
 import { net01Tool } from './tool.ts';
 import { bitmaskView, type BitmaskView, type CidrOutput } from './logic.ts';
-import { CodeBlock } from '@dataopskit/ui';
+import { CodeBlock, FieldError, LiveStatus } from '@dataopskit/ui';
 
 /** The subnet planner takes the network as its block to split (#128). */
 const SUBNET_PLANNER = { id: 'NET-03', slug: 'cidr-overlap-subnet-planner' };
@@ -202,6 +203,7 @@ export function Net01ToolUi() {
   const inputId = useId();
   const binaryId = useId();
   const shareInputId = useId();
+  const errorId = useId();
 
   const [cidr, setCidr] = useState<string>(net01Tool.sample.input.cidr);
   const [includeBinary, setIncludeBinary] = useState<boolean>(
@@ -212,8 +214,23 @@ export function Net01ToolUi() {
   const [copyMessage, setCopyMessage] = useState<string>('');
   /** What opening a #state= link did: filled the form (info), or could not be read (error). */
   const [linkNotice, setLinkNotice] = useState<{ kind: 'info' | 'error'; text: string } | null>(null);
+  /** Errors from a live run, shown under the field while the last valid result stays (#6). */
+  const [fieldErrors, setFieldErrors] = useState<Diagnostic[]>([]);
+  const runId = useRef(0);
 
-  async function runCalculation(nextCidr: string, nextBinary: boolean) {
+  // Live results (#6): run once typing pauses. A blank field just clears its errors.
+  const live = useLiveRun(() => {
+    if (!cidr.trim()) setFieldErrors([]);
+    else void runCalculation(cidr, includeBinary, 'live');
+  }, [cidr, includeBinary]);
+
+  /**
+   * A manual run (the button, Try a sample, a bit, the checkbox) replaces the result, errors
+   * included. A live run that fails keeps the last valid result and shows the errors under the field.
+   */
+  async function runCalculation(nextCidr: string, nextBinary: boolean, mode: 'manual' | 'live' = 'manual') {
+    if (mode === 'manual') live.handled([nextCidr, nextBinary]);
+    const id = ++runId.current;
     setCopyMessage('');
     setLinkNotice(null);
     const res = await executeTool(
@@ -221,12 +238,25 @@ export function Net01ToolUi() {
       { cidr: nextCidr },
       { includeBinary: nextBinary },
     );
+    if (id !== runId.current) return;
+    if (mode === 'live' && !res.ok) {
+      setFieldErrors(res.diagnostics);
+      setResult((current) => (current?.ok ? current : null));
+      return;
+    }
+    setFieldErrors([]);
     setResult(res);
   }
 
   /** Fills the form from a #state= link and returns true, or returns false when there is none. Never runs. */
   function restoreLink(hash: string): boolean {
     const decoded = decodeToolHash(net01Tool, hash);
+    if (!decoded.ok || decoded.input || decoded.options) {
+      // Fill the form without a live run: the link waits for one explicit run (D-012, #6).
+      live.pause();
+      runId.current++;
+      setFieldErrors([]);
+    }
     if (!decoded.ok) {
       setLinkNotice({ kind: 'error', text: `${decoded.message} Nothing was run. Enter a CIDR block or click Try a sample.` });
       return true;
@@ -268,6 +298,9 @@ export function Net01ToolUi() {
   }
 
   function handleClear() {
+    live.handled(['', includeBinary]);
+    runId.current++;
+    setFieldErrors([]);
     setCidr('');
     setResult(null);
     setCopyMessage('');
@@ -343,6 +376,8 @@ export function Net01ToolUi() {
             className="text-input mono"
             value={cidr}
             onChange={(e) => setCidr(e.target.value)}
+            aria-invalid={fieldErrors.length > 0 || undefined}
+            aria-describedby={fieldErrors.length > 0 ? errorId : undefined}
             placeholder="10.42.5.17/24"
             spellCheck={false}
             autoComplete="off"
@@ -351,6 +386,7 @@ export function Net01ToolUi() {
           <p className="field-hint">
             Enter IPv4/prefix from /0 to /32. Host bits are normalized to the network boundary.
           </p>
+          <FieldError id={errorId} problems={fieldErrors} />
         </div>
 
         <label className="checkbox-row" htmlFor={binaryId}>
@@ -408,9 +444,14 @@ export function Net01ToolUi() {
         </div>
       </form>
 
-      <section className="tool-panel result-panel" aria-label="Calculation result">
+      <section
+        className="tool-panel result-panel"
+        aria-label="Calculation result"
+        data-live={live.pending ? 'updating' : fieldErrors.length > 0 && result?.ok ? 'stale' : undefined}
+      >
         <div className="result-header">
           <h2 className="panel-title">Local result</h2>
+          <LiveStatus updating={live.pending} stale={fieldErrors.length > 0 && !!result?.ok} />
           <button
             type="button"
             className="btn btn-subtle net01-quiet"
