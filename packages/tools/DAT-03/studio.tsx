@@ -26,6 +26,7 @@ import {
   isBlobValue,
   LARGE_FILE_BYTES,
   MAX_CLAIMED_BYTES,
+  PARQUET_DATA_LIMIT,
   prepareImport,
   releaseTable,
   scanFailure,
@@ -36,6 +37,7 @@ import {
   type PreparedImport,
 } from './logic.ts';
 import { workerScanner } from './scan-client.ts';
+import { combinedLimitDiagnostic, STUDIO_COMBINED_LIMIT } from './budget.ts';
 import { SAMPLE_FILES } from './tool.ts';
 import { FORMAT_LABELS, MARKDOWN_ROWS, markdownTable, type ExportedFile, type ExportFormat, type ExportOutcome } from './export.ts';
 
@@ -74,6 +76,13 @@ export interface StudioPanelProps {
   loadSample?: () => Promise<boolean>;
   /** True for the panel the page opened at: the tool page's own panel (SQL-04 reads `#sample` only then). */
   startPanel?: boolean;
+  /**
+   * What a panel holds in the engine beside "input" (SQL-04's extra tables, issue #8), in data bytes.
+   * While it is above 0, a new file for "input" must fit with it in STUDIO_COMBINED_LIMIT.
+   */
+  reserveBytes?: (bytes: number) => void;
+  /** Changes when the user closes the file: panels drop what they opened beside it. */
+  session?: number;
 }
 
 export interface StudioPanel {
@@ -206,6 +215,11 @@ export function DataStudio({
   const pendingImport = useRef<AbortController | null>(null);
   const selection = useRef(0);
   const relationQueue = useRef(Promise.resolve());
+  // Data bytes panels hold beside "input" (budget.ts); 0 keeps Data Studio's per-file limits only.
+  const reservedBytes = useRef(0);
+  const reserveBytes = useCallback((bytes: number) => {
+    reservedBytes.current = Math.max(0, bytes);
+  }, []);
 
   const [activeId, setActiveId] = useState(panels.some((p) => p.id === initialPanel) ? initialPanel : panels[0]!.id);
   const [seen, setSeen] = useState<ReadonlySet<string>>(() => new Set([activeId]));
@@ -223,6 +237,7 @@ export function DataStudio({
   const [columnTypes, setColumnTypes] = useState<Readonly<Record<string, string>>>({});
   const [dragging, setDragging] = useState(false);
   const [incoming, setIncoming] = useState<Record<string, IncomingText>>({});
+  const [session, setSession] = useState(0);
 
   const activate = useCallback((id: string) => {
     setActiveId(id);
@@ -281,6 +296,16 @@ export function DataStudio({
       types: Readonly<Record<string, string>> = {},
       runForPanel?: string,
     ): Promise<boolean> => {
+      // With tables open beside "input" (issue #8), a new file must fit with them. Checked before the
+      // current file is closed, so a file that doesn't fit leaves everything as it was.
+      const reserved = reservedBytes.current;
+      const sourceSize = source instanceof File ? source.size : inputSize(source);
+      if (reserved > 0 && sourceSize + reserved > STUDIO_COMBINED_LIMIT) {
+        const open = activeFile.current?.table.file.name;
+        setDiagnostics([combinedLimitDiagnostic(sourceSize + reserved)]);
+        setStatus(open ? `${source.name} was not opened, so ${open} is still the active file.` : `${source.name} was not opened.`);
+        return false;
+      }
       const id = ++selection.current;
       // True once this file is the active one; a failure or a newer selection leaves it false (#40).
       let opened = false;
@@ -354,14 +379,23 @@ export function DataStudio({
           columnTypes: types,
           signal: controller.signal,
           prepared,
+          // A Parquet file may hold only what the open tables leave (read from its footer).
+          ...(reserved > 0 ? { parquetDataLimit: Math.min(PARQUET_DATA_LIMIT, STUDIO_COMBINED_LIMIT - reserved) } : {}),
         });
         if (id !== selection.current) {
           if (outcome.ok) await releaseTable(ready, outcome.table);
           return;
         }
+        if (outcome.ok && reserved > 0 && (outcome.table.dataBytes ?? size) + reserved > STUDIO_COMBINED_LIMIT) {
+          await releaseTable(ready, outcome.table);
+          fail([combinedLimitDiagnostic((outcome.table.dataBytes ?? size) + reserved)]);
+          return;
+        }
         if (!outcome.ok) {
           if (outcome.diagnostics.some((d) => d.code === 'AMBIGUOUS_DIALECT')) setLastFile(input);
-          fail(outcome.diagnostics);
+          // A Parquet file over what the open tables leave is over the combined limit, not its own.
+          const overCombined = reserved > 0 && outcome.diagnostics.some((d) => d.code === 'FILE_LIMIT' && /once uncompressed/.test(d.message));
+          fail(overCombined ? [combinedLimitDiagnostic(null)] : outcome.diagnostics);
           return;
         }
 
@@ -449,6 +483,9 @@ export function DataStudio({
 
   function closeFile() {
     clearDataset(++selection.current);
+    // Panels release what they opened beside the file (SQL-04's tables) when the session changes.
+    reservedBytes.current = 0;
+    setSession((n) => n + 1);
     setPhase('empty');
     setStatus('File closed. Results cleared.');
     setDiagnostics([]);
@@ -617,6 +654,8 @@ export function DataStudio({
               openFile={busy ? undefined : openFile}
               loadSample={busy ? undefined : loadSample}
               startPanel={panel.id === initialPanel}
+              reserveBytes={reserveBytes}
+              session={session}
             />
           ) : null}
         </div>

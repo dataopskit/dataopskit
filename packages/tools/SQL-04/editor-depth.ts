@@ -57,5 +57,9 @@ export function historyLabel(sql: string, max = HISTORY_LABEL_CHARS): string {
   return line.length <= max ? line : `${line.slice(0, Math.max(0, max - 1)).trimEnd()}…`;
 }
 
-/** The text a column-list click inserts: the name, double-quoted the way DuckDB reads it. */
-export const columnInsertText = (name: string): string => quoteIdent(name);
+/**
+ * The text a column-list click inserts: the name, double-quoted the way DuckDB reads it. A column of
+ * another table than "input" comes qualified with that table (issue #8): "orders"."id".
+ */
+export const columnInsertText = (name: string, table?: string): string =>
+  table ? `${quoteIdent(table)}.${quoteIdent(name)}` : quoteIdent(name);

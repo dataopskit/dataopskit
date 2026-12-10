@@ -102,28 +102,32 @@ const theme = EditorView.theme({
 
 const parentUpdate = Annotation.define<boolean>();
 
-function language(columns: readonly Column[] | undefined) {
+/** A table the editor completes: "input" first, then SQL Studio's extra tables (issue #8). */
+export interface SchemaTable {
+  name: string;
+  columns: readonly Column[];
+}
+
+function language(tables: readonly SchemaTable[] | undefined) {
   return sql({
     dialect,
     upperCaseKeywords: true,
-    schema: columns && {
-      input: {
-        self: { label: 'input', apply: '"input"', type: 'type' },
-        children: columns.map(({ name }) => ({
-          label: name.replaceAll('"', '""'),
-          apply: quoteIdent(name),
-          type: 'property',
-        })),
-      },
-    },
-    defaultTable: columns ? 'input' : undefined,
+    schema: tables && Object.fromEntries(tables.map((table) => [table.name, {
+      self: { label: table.name, apply: quoteIdent(table.name), type: 'type' },
+      children: table.columns.map(({ name }) => ({
+        label: name.replaceAll('"', '""'),
+        apply: quoteIdent(name),
+        type: 'property',
+      })),
+    }])),
+    defaultTable: tables?.[0]?.name,
   });
 }
 
 export function mountSqlEditor(
   host: HTMLDivElement,
   value: string,
-  columns: readonly Column[] | undefined,
+  columns: readonly SchemaTable[] | undefined,
   change: (value: string) => void,
   run: (scope: RunScope) => void,
   tooLong: (length: number) => void = () => {},
@@ -178,7 +182,7 @@ export function mountSqlEditor(
   });
 
   return {
-    update(nextValue: string, nextColumns: readonly Column[] | undefined) {
+    update(nextValue: string, nextColumns: readonly SchemaTable[] | undefined) {
       if (columns !== nextColumns) {
         columns = nextColumns;
         view.dispatch({ effects: schema.reconfigure(language(columns)) });

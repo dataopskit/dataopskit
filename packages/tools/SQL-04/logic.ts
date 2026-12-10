@@ -13,8 +13,9 @@
  * DuckDB's allowed_directories check can be stepped around with /user/./../ (issue #145).
  */
 import type { QueryEngine, QueryResult } from '@dataopskit/core';
-import { ensureInput, rowArrays, type DataDiagnostic, type ImportedTable } from '@dataopskit/tool-dat-03/logic';
+import { rowArrays, type DataDiagnostic, type ImportedTable } from '@dataopskit/tool-dat-03/logic';
 import { sqlString } from '@dataopskit/tool-dat-03/types';
+import { ensureTables } from './tables.ts';
 import {
   cappedSelect,
   EXPORT_ROW_CAP,
@@ -257,11 +258,17 @@ async function columnTypes(engine: QueryEngine, sql: string, result: QueryResult
  * One Run: check the statement, recreate "input" if the engine restarted, run with the row cap
  * and deadline, and return the capped rows. Errors never carry partial output.
  */
-export async function runQuery(engine: QueryEngine, table: ImportedTable, sql: string, signal?: AbortSignal): Promise<RunOutcome> {
+export async function runQuery(
+  engine: QueryEngine,
+  table: ImportedTable,
+  sql: string,
+  signal?: AbortSignal,
+  extras: readonly ImportedTable[] = [],
+): Promise<RunOutcome> {
   try {
     const blocked = await checkStatement(engine, sql, signal);
     if (blocked) return { ok: false, diagnostics: [blocked] };
-    await ensureInput(engine, table, signal);
+    await ensureTables(engine, table, extras, signal);
     const result = await engine.query(sql, { maxRows: MAX_ROWS + 1, timeoutMs: TIME_LIMIT_MS, signal });
     const types = await columnTypes(engine, sql, result, signal);
     if (signal?.aborted) return { ok: false, diagnostics: [queryDiagnostic({ code: 'CANCELLED' })] };
@@ -326,7 +333,7 @@ export async function exportQuery(
   table: ImportedTable,
   sql: string,
   format: ExportFormat,
-  options: { signal?: AbortSignal; cap?: number } = {},
+  options: { signal?: AbortSignal; cap?: number; extras?: readonly ImportedTable[] } = {},
 ): Promise<ExportOutcome> {
   const { signal } = options;
   try {
@@ -336,7 +343,7 @@ export async function exportQuery(
     if (await checkStatement(engine, capped, signal)) {
       return { ok: false, diagnostics: [error('EXPORT_UNAVAILABLE', 'This query runs, but it cannot be wrapped for a download. Rewrite it as a plain SELECT.')] };
     }
-    await ensureInput(engine, table, signal);
+    await ensureTables(engine, table, options.extras ?? [], signal);
     return await exportChecked(engine, capped, format, options);
   } catch (e) {
     return { ok: false, diagnostics: [exportDiagnostic(e)] };
