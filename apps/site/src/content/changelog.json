@@ -1,5 +1,12 @@
 [
   {
+    "id": "paste-anywhere",
+    "published": "2026-12-10T09:21:00Z",
+    "title": "Paste a snippet to find the tool that reads it",
+    "detail": "Paste a JWT, a cron expression, a Unix time, an ISO 8601 time, an IPv4 or IPv6 address or CIDR, JSON or SQL anywhere on the home page (outside a text field), or into the header search (Search, / or Cmd/Ctrl + K), and you get the tools that read it, with why each one is offered. Pick one and it opens with your paste filled in; nothing runs until you run it. The paste goes to the tool in this tab's session storage, which the tool deletes as soon as it reads it, and never in the address. A JWT never goes into storage at all: on the home page the JWT Inspector opens in place, and from the header search it opens empty for you to paste into.",
+    "pullRequests": [73, 78]
+  },
+  {
     "id": "form-field-edges",
     "published": "2026-12-10T08:45:00Z",
     "title": "Form fields have clearer edges",

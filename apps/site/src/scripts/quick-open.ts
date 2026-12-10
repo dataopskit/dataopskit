@@ -7,9 +7,15 @@
  * as the home page does (#33, #58): a fixed external link that never carries the search.
  * No network and no storage: the list is built from the registry at build time, and the query
  * lives only in the input.
+ *
+ * Paste anything (issue #7): pasting a snippet a tool reads (a JWT, cron expression, Unix time, IP
+ * address or CIDR, JSON or SQL) into the field offers those tools instead of searching for the text.
+ * The paste never lands in the field; a click passes it to the tool's page through the
+ * sessionStorage hand-off (scripts/paste-offers.ts), never in the URL. Other pastes search as usual.
  */
 import { quickOpenResults, resultLabel, suggestionLabel, type RankableTool } from '../lib/tool-filter.ts';
 import { homeResultLabel, wantsSqlVisualization } from '../lib/home-search.ts';
+import { offersFor, readPasteCatalog } from './paste-offers.ts';
 
 /**
  * The home page's own tool filter (pages/index.astro). When it is on screen, the shortcuts focus
@@ -53,6 +59,8 @@ export function initQuickOpen() {
   const suggestTool = document.getElementById('quick-open-suggest-tool');
   const sqlCrack = document.getElementById('quick-open-sql-crack');
   const sqlCrackLink = document.getElementById('quick-open-sql-crack-link');
+  const pasteList = document.getElementById('quick-open-paste-offers');
+  const pasteTools = readPasteCatalog(dialog.dataset.paste);
 
   const options = [...list.querySelectorAll<HTMLAnchorElement>('a[role="option"]')];
   // Each option renders its ID, name and category label, in that order, as three spans, and
@@ -84,7 +92,20 @@ export function initQuickOpen() {
     }
   }
 
+  /** The controls of the paste offers while they show, in order. */
+  function pasteControls(): HTMLElement[] {
+    return pasteList && !pasteList.hidden ? [...pasteList.querySelectorAll<HTMLElement>('button, a')] : [];
+  }
+
+  function clearPaste() {
+    if (!pasteList) return;
+    pasteList.replaceChildren();
+    pasteList.hidden = true;
+    list.hidden = false;
+  }
+
   function update() {
+    clearPaste();
     const result = quickOpenResults(tools, input.value);
     shown = result.shown.map((i) => options[i]!);
     for (const option of options) {
@@ -137,7 +158,7 @@ export function initQuickOpen() {
   dialog.addEventListener('keydown', (e) => {
     if (e.key !== 'Tab' || !close) return;
     e.preventDefault();
-    const stops: HTMLElement[] = [input, close];
+    const stops: HTMLElement[] = [input, ...pasteControls(), close];
     if (sqlCrackLink && sqlCrack && !sqlCrack.hidden) stops.push(sqlCrackLink);
     if (suggestTool && !empty.hidden) stops.push(suggestTool);
     const at = stops.indexOf(document.activeElement as HTMLElement);
@@ -146,7 +167,36 @@ export function initQuickOpen() {
   toggle?.addEventListener('click', open);
 
   input.addEventListener('input', update);
+  input.addEventListener('paste', (e) => {
+    if (!pasteList) return;
+    const text = e.clipboardData?.getData('text/plain') ?? '';
+    const view = offersFor(text, pasteTools, {
+      report: (message) => {
+        status.textContent = message;
+      },
+    });
+    // Text no tool reads is a search, pasted into the field as usual.
+    if (!view || view.items.length === 0) return;
+    e.preventDefault();
+    input.value = '';
+    update();
+    // The offers take the list's place until the field is edited again.
+    list.hidden = true;
+    for (const el of [empty, suggest, sqlCrack]) el?.setAttribute('hidden', '');
+    input.setAttribute('aria-expanded', 'false');
+    input.removeAttribute('aria-activedescendant');
+    pasteList.replaceChildren(...view.items);
+    pasteList.hidden = false;
+    status.textContent = view.status;
+  });
   input.addEventListener('keydown', (e) => {
+    const pasted = pasteControls();
+    if (pasted.length > 0 && e.key === 'Enter' && !e.isComposing) {
+      // Enter takes the best offer, as it opens the best match after a search.
+      e.preventDefault();
+      pasted[0]!.click();
+      return;
+    }
     if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
       e.preventDefault();
       select(active + (e.key === 'ArrowDown' ? 1 : -1));
