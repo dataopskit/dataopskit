@@ -136,3 +136,43 @@ test.describe('Cron Lab live defaults', () => {
     await expect(output).toContainText('2026-12-04T09:00:00-08:00');
   });
 });
+
+test.describe('Cron Lab when the preview worker cannot start (#5)', () => {
+  for (const [label, init] of [
+    // new Worker throws, as it does when a policy or the browser refuses it.
+    ['is refused', () => {
+      (window as unknown as { Worker: unknown }).Worker = class {
+        constructor() {
+          throw new TypeError('Worker refused (test)');
+        }
+      };
+    }],
+    // The worker exists but its script fails to load.
+    ['fails to load', () => {
+      (window as unknown as { Worker: unknown }).Worker = class {
+        onmessage: unknown = null;
+        onmessageerror: unknown = null;
+        onerror: ((e: Event) => void) | null = null;
+        postMessage() {
+          setTimeout(() => this.onerror?.(new Event('error')), 50);
+        }
+        terminate() {}
+      };
+    }],
+  ] as const) {
+    test(`clears the busy state when the worker ${label}`, async ({ page }) => {
+      await page.addInitScript(init);
+      await page.goto(path, { waitUntil: 'networkidle' });
+      await page.getByLabel('Cron expression', { exact: true }).fill('0 9 * * *');
+      const button = page.getByRole('button', { name: 'Explain and preview' });
+      await button.click();
+      await expect(page.getByRole('status').filter({ hasText: 'Could not start the local preview worker' })).toBeVisible();
+      await expect(page.getByText('Calculating locally…')).toHaveCount(0);
+      await expect(button).toBeEnabled();
+      // A second try is possible and fails the same way, rather than hanging.
+      await button.click();
+      await expect(page.getByRole('status').filter({ hasText: 'Could not start the local preview worker' })).toBeVisible();
+      await expect(button).toBeEnabled();
+    });
+  }
+});
