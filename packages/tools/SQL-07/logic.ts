@@ -115,6 +115,52 @@ export function defaultTableName(fileName: string): string {
 
 export const defaultsToUnquoted = (target: Target): boolean => target === 'snowflake' || target === 'teradata';
 
+/**
+ * What the DDL editor holds: its text, the generated DDL it started from, and the target and file
+ * that DDL was for. `text !== base` means the user edited it.
+ */
+export interface DdlDraft {
+  text: string;
+  base: string;
+  target: Target;
+  importId: number;
+}
+
+export const isEditedDdl = (draft: DdlDraft): boolean => draft.text !== draft.base;
+
+/** A fresh editor holding the generated DDL. */
+export const freshDdlDraft = (generated: string, target: Target, importId: number): DdlDraft => ({
+  text: generated,
+  base: generated,
+  target,
+  importId,
+});
+
+/**
+ * The editor after the generated DDL changes (#5). An unedited editor follows it. Hand edits are
+ * kept when only the settings change (target, table name, quoting), so a settings change never
+ * overwrites them silently; `ddlEditsKept` then says so. A new file always starts afresh: edits
+ * made for another file's columns don't carry over.
+ */
+export function nextDdlDraft(draft: DdlDraft | null, generated: string, target: Target, importId: number): DdlDraft {
+  if (draft && draft.importId === importId && isEditedDdl(draft)) return draft;
+  return freshDdlDraft(generated, target, importId);
+}
+
+/** The warning shown while the editor keeps edits made under other settings, or null. */
+export function ddlEditsKept(draft: DdlDraft | null, generated: string, target: Target): DataDiagnostic | null {
+  if (!draft || !isEditedDdl(draft) || draft.base === generated) return null;
+  const same = draft.target === target;
+  return {
+    level: 'warning',
+    code: 'DDL_EDITS_KEPT',
+    message:
+      `The settings changed, so the generated ${TARGET_NAMES[target]} DDL changed too. The editor still ` +
+      `holds your edits to the ${same ? 'earlier' : TARGET_NAMES[draft.target]} DDL. Select Replace with ` +
+      'the new DDL to discard your edits and use it.',
+  };
+}
+
 const REGULAR: Record<Target, RegExp> = {
   snowflake: /^[A-Za-z_][A-Za-z0-9_$]*$/,
   delta: /^[A-Za-z_][A-Za-z0-9_]*$/,

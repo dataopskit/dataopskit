@@ -8,6 +8,14 @@
     "pullRequests": [77]
   },
   {
+    "id": "launch-audit-polish",
+    "published": "2026-12-10T08:30:00Z",
+    "title": "Clearer warnings and faster typing in six tools",
+    "detail": "Data Diff now explains when key columns have different types, such as BIGINT 1 against DECIMAL 1.00: those keys are matched as text, so rows can show as removed and added. Schema to DDL keeps your hand edits when you change the target, table name or quoting, and offers to replace them instead of overwriting them. SQL Studio refuses a paste that would take the query past 100,000 characters and says so, rather than dropping it, and a dropped .sql file that isn't UTF-8 is refused with a reason instead of opening garbled. The JSON Formatter no longer slows down on long runs of escaped quotes, and Snowflake Warehouse Idle Credits stays quick while you type a price per credit. A shared link that can't be read now shows the same INVALID_HASH alert in every tool, and nothing says \"Loaded\" until the link has been checked.",
+    "tools": ["DAT-07", "SQL-07", "SQL-04", "DAT-02", "SNF-01", "SWE-01"],
+    "pullRequests": [71]
+  },
+  {
     "id": "join-checker",
     "published": "2026-12-10T06:54:20Z",
     "title": "New: Join Checker",

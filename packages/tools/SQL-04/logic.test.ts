@@ -5,7 +5,7 @@ import { EngineError } from '../../engines/src/duckdb/errors.ts';
 import { importFile, type ImportedTable } from '@dataopskit/tool-dat-03/logic';
 import { diagnosticShape, fixtureBytes, fixtureNames, oracle } from '../DAT-03/test-support.ts';
 import { sql04Tool } from './tool.ts';
-import { checkStatement, exportQuery, MAX_ROWS, runQuery, sqlFromFile, TIME_LIMIT_MS } from './logic.ts';
+import { checkStatement, editedLength, exportQuery, MAX_ROWS, MAX_SQL_CHARS, runQuery, sqlFromFile, sqlTooLongNote, TIME_LIMIT_MS } from './logic.ts';
 
 const EXPECTED = new URL('./expected/', import.meta.url);
 const enc = new TextEncoder();
@@ -298,6 +298,16 @@ describe('SQL-04 runs', () => {
     expect(sqlFromFile('q.sql', enc.encode('﻿SELECT 1'))).toEqual({ ok: true, sql: 'SELECT 1' });
     const bad = sqlFromFile('q.sql', new Uint8Array([0xff, 0xfe, 0x00]));
     expect(bad.ok).toBe(false);
+  });
+
+  it('works out the length an edit would leave, and words the too-long warning (#5)', () => {
+    expect(editedLength(10, 0, 5)).toBe(15);
+    expect(editedLength(10, 10, 3)).toBe(3);
+    expect(editedLength(0, 4, 2)).toBe(2); // a stale selection never goes below zero
+    expect(editedLength(MAX_SQL_CHARS, 1, 1)).toBe(MAX_SQL_CHARS);
+    expect(sqlTooLongNote(123_456)).toBe(
+      'That paste would make the query 123,456 characters long. The editor holds up to 100,000, so nothing was pasted. Shorten it, or split the work into smaller queries.',
+    );
   });
 
   it('never puts the query in a link unless asked', () => {

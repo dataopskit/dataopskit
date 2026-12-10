@@ -234,6 +234,35 @@ test.describe('SQL-04 SQL Studio', () => {
     await expect(sqlEditor(page)).toHaveText('SELECT 7 AS seven');
     await expect(results(page).getByRole('columnheader', { name: 'seven' })).toBeVisible();
   });
+
+  test('a .sql file that is not UTF-8 is refused with a reason, not garbled (#5)', async ({ page }) => {
+    await page.goto(PAGE, { waitUntil: 'networkidle' });
+    await enterSql(page, 'SELECT 1');
+    const utf16 = Buffer.concat([Buffer.from([0xff, 0xfe]), Buffer.from('SELECT 2', 'utf16le')]);
+    await dropFile(page, '.studio-dropzone', 'wide.sql', utf16);
+    await expect(page.getByRole('alert')).toContainText('INVALID_FORMAT');
+    await expect(page.getByRole('alert')).toContainText('wide.sql is UTF-16 text');
+    await dropFile(page, '.studio-dropzone', 'latin.sql', Buffer.from([0x53, 0x45, 0x4c, 0x45, 0x43, 0x54, 0x20, 0x27, 0xe9, 0x27]));
+    await expect(page.getByRole('alert')).toContainText('latin.sql is not UTF-8 text');
+    await expect(sqlEditor(page)).toHaveText('SELECT 1');
+  });
+
+  test('a paste past 100,000 characters is refused whole, and the page says so (#5)', async ({ page }) => {
+    await page.goto(PAGE, { waitUntil: 'networkidle' });
+    await enterSql(page, 'SELECT 1');
+    const warning = page.locator('[data-field="sql-too-long"]');
+    await expect(warning).toHaveCount(0);
+    await sqlEditor(page).press('ControlOrMeta+a');
+    await page.keyboard.insertText('SELECT ' + 'x'.repeat(100_000));
+    await expect(warning).toHaveAttribute('role', 'alert');
+    await expect(warning).toContainText('100,007 characters long. The editor holds up to 100,000, so nothing was pasted.');
+    await expect(sqlEditor(page)).toHaveText('SELECT 1');
+    // The next edit that fits clears the warning.
+    await sqlEditor(page).press('ControlOrMeta+a');
+    await page.keyboard.insertText('SELECT 2');
+    await expect(sqlEditor(page)).toHaveText('SELECT 2');
+    await expect(warning).toHaveCount(0);
+  });
 });
 
 

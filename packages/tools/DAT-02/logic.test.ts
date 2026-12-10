@@ -7,6 +7,7 @@ import {
   MAX_DEPTH,
   MAX_INPUT_BYTES,
   MAX_NODES,
+  scanStringTokens,
   SECRET_SCAN_LIMIT,
   syntaxDiagnostic,
   type JsonOptions,
@@ -273,9 +274,30 @@ describe('DAT-02 secret warning', () => {
       ),
     ).toMatchObject({ ok: false, code: 'HASH_TOO_LARGE' });
   });
-  it('stays fast on a hostile run of escaped quotes', () => {
+  it.each([
+    ['escaped quotes', '"' + '\\"'.repeat(SECRET_SCAN_LIMIT / 2 - 1)],
+    ['an escaped run after a key', '{"token":"' + '\\"'.repeat(SECRET_SCAN_LIMIT / 2 - 8)],
+    ['a lone trailing backslash', '"' + 'a'.repeat(SECRET_SCAN_LIMIT - 2) + '\\'],
+    ['bare quotes', '"'.repeat(SECRET_SCAN_LIMIT)],
+    ['keys with wide gaps', '"a"     :'.repeat(SECRET_SCAN_LIMIT / 9)],
+  ])('reads each character about once on %s', (_name, text) => {
+    expect(text.length).toBeLessThanOrEqual(SECRET_SCAN_LIMIT);
+    const steps = { count: 0 };
+    scanStringTokens(text, steps);
+    // The regex this replaced read about n²/4 characters on escaped quotes (n = 16 Ki).
+    expect(steps.count).toBeLessThanOrEqual(text.length + 1);
     const started = performance.now();
-    findSecretHints('"' + '\\"'.repeat(SECRET_SCAN_LIMIT / 2 - 1));
-    expect(performance.now() - started).toBeLessThan(2_000);
+    findSecretHints(text);
+    expect(performance.now() - started).toBeLessThan(250);
+  });
+  it('finds the same strings as the JSON string grammar', () => {
+    expect(scanStringTokens('{"a" : 1, "b\\"c": "d", "e"}')).toEqual([
+      { token: '"a"', key: true },
+      { token: '"b\\"c"', key: true },
+      { token: '"d"', key: false },
+      { token: '"e"', key: false },
+    ]);
+    expect(scanStringTokens('"ok" "open \\" still open')).toEqual([{ token: '"ok"', key: false }]);
+    expect(scanStringTokens('no strings')).toEqual([]);
   });
 });

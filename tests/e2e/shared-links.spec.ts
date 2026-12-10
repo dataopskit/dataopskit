@@ -89,3 +89,46 @@ for (const tool of TOOLS) {
     });
   });
 }
+
+/**
+ * Every tool that reads #state= links reports one it can't read the same way: an INVALID_HASH
+ * alert, and no "Loaded…" status, on page load and when the link is pasted into an open tab (#5).
+ */
+const LINK_TOOLS = [
+  ['DAT-02', 'json-formatter'],
+  ['NET-01', 'ipv4-cidr-calculator'],
+  ['NET-02', 'ipv4-address-classifier'],
+  ['NET-03', 'cidr-overlap-subnet-planner'],
+  ['OBS-03', 'slo-error-budget-calculator'],
+  ['ORC-01', 'scheduler-cron-lab'],
+  ['ORC-02', 'airflow-logical-date-explainer'],
+  ['ORC-03', 'utc-timezone-converter'],
+  ['ORC-04', 'unix-epoch-converter'],
+  ['SQL-04', 'sql-studio'],
+  ['SQL-12', 'date-format-translator'],
+  ['SQL-13', 'data-type-mapper'],
+  ['SWE-01', 'base64-url-encoder'],
+] as const;
+
+test.describe('links that cannot be read', () => {
+  for (const [id, slug] of LINK_TOOLS) {
+    test(`${id} shows an INVALID_HASH alert and never says Loaded`, async ({ page }) => {
+      const invalidAlert = page.getByRole('alert').filter({ hasText: 'INVALID_HASH' });
+      const loaded = page.getByRole('status').filter({ hasText: /Loaded|Opened the query/ });
+
+      await page.goto(`/tools/${slug}/#state=not-base64-json`, { waitUntil: 'networkidle' });
+      await expect(invalidAlert).toHaveCount(1);
+      await expect(invalidAlert).toContainText(/nothing was run|nothing ran/i);
+      await expect(loaded).toHaveCount(0);
+
+      // Pasted into the open tab: the fragment changes, the page doesn't reload.
+      await page.goto(`/tools/${slug}/`, { waitUntil: 'networkidle' });
+      await expect(invalidAlert).toHaveCount(0);
+      await page.evaluate((hash) => {
+        window.location.hash = hash;
+      }, link({ tool: 'SOME-OTHER-TOOL' }));
+      await expect(invalidAlert).toContainText('different tool');
+      await expect(loaded).toHaveCount(0);
+    });
+  }
+});
