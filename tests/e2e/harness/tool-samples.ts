@@ -23,6 +23,7 @@ export const tools: Record<string, Sample> = {
   'delta-log-explorer': { output: '[aria-label="Commit history table"]', scrolls: true },
   'dbt-artifact-analyzer': { output: '[aria-label="Failures and warnings table"]' },
   'data-quality-rule-generator': { output: '.studio-rules textarea' },
+  'hash-uuid-workbench': { output: '[data-field="sha256-hex"]' },
   'ipv4-address-classifier': { output: '[data-field="address"]' },
   'ipv4-cidr-calculator': { output: '[data-field="network"]' },
   'json-formatter': { output: '[data-field="Root type"]' },

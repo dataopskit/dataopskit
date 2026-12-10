@@ -1,5 +1,13 @@
 [
   {
+    "id": "hash-uuid-workbench",
+    "published": "2026-12-10T07:28:00Z",
+    "title": "New: Hash & UUID Workbench",
+    "detail": "Hash text or a local file with SHA-1, SHA-256, SHA-384 or SHA-512 and check it against an expected hash, generate up to 1,000 UUID v4, UUID v7 or ULID values at once, and paste a UUID or ULID to read its version and the time inside it. It all runs in your browser with Web Crypto; nothing you hash is uploaded or put in a share link.",
+    "tools": ["SWE-04"],
+    "pullRequests": []
+  },
+  {
     "id": "home-read-the-guide",
     "published": "2026-12-09T10:35:00Z",
     "title": "Read the guide goes straight to the guide",

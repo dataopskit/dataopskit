@@ -1,0 +1,32 @@
+{
+  "source": "FIPS 180-4 examples, https://csrc.nist.gov/projects/cryptographic-standards-and-guidelines/example-values (hex grouped in 32-bit words as NIST prints them)",
+  "vectors": [
+    {
+      "message": "abc",
+      "digests": {
+        "SHA-1": "a9993e36 4706816a ba3e2571 7850c26c 9cd0d89d",
+        "SHA-256": "ba7816bf 8f01cfea 414140de 5dae2223 b00361a3 96177a9c b410ff61 f20015ad",
+        "SHA-384": "cb00753f 45a35e8b b5a03d69 9ac65007 272c32ab 0eded163 1a8b605a 43ff5bed 8086072b a1e7cc23 58baeca1 34c825a7",
+        "SHA-512": "ddaf35a1 93617aba cc417349 ae204131 12e6fa4e 89a97ea2 0a9eeee6 4b55d39a 2192992a 274fc1a8 36ba3c23 a3feebbd 454d4423 643ce80e 2a9ac94f a54ca49f"
+      }
+    },
+    {
+      "message": "",
+      "digests": {
+        "SHA-1": "da39a3ee 5e6b4b0d 3255bfef 95601890 afd80709",
+        "SHA-256": "e3b0c442 98fc1c14 9afbf4c8 996fb924 27ae41e4 649b934c a495991b 7852b855",
+        "SHA-384": "38b060a7 51ac9638 4cd9327e b1b1e36a 21fdb711 14be0743 4c0cc7bf 63f6e1da 274edebf e76f65fb d51ad2f1 4898b95b",
+        "SHA-512": "cf83e135 7eefb8bd f1542850 d66d8007 d620e405 0b5715dc 83f4a921 d36ce9ce 47d0d13c 5d85f2b0 ff8318d2 877eec2f 63b931bd 47417a81 a538327a f927da3e"
+      }
+    },
+    {
+      "message": "abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq",
+      "digests": {
+        "SHA-1": "84983e44 1c3bd26e baae4aa1 f95129e5 e54670f1",
+        "SHA-256": "248d6a61 d20638b8 e5c02693 0c3e6039 a33ce459 64ff2167 f6ecedd4 19db06c1",
+        "SHA-384": "3391fddd fc8dc739 3707a65b 1b470939 7cf8b1d1 62af05ab fe8f450d e5f36bc6 b0455a85 20bc4e6f 5fe95b1f e3c8452b",
+        "SHA-512": "204a8fc6 dda82f0a 0ced7beb 8e08a416 57c16ef4 68b228a8 279be331 a703c335 96fd15c1 3b1b07f9 aa1d3bea 57789ca0 31ad85c7 a71dd703 54ec6312 38ca3445"
+      }
+    }
+  ]
+}

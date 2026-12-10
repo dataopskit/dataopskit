@@ -1,0 +1,86 @@
+/* SWE-04 Hash and UUID workbench (#67). Scoped to .swe04, so the home drop zone can load it too.
+   Theme tokens only; no inline styles (CSP). */
+.swe04 .swe04-choices {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 18px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  min-width: 0;
+}
+
+.swe04 .swe04-choices legend {
+  margin-bottom: 6px;
+  padding: 0;
+}
+
+.swe04 .swe04-choice {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 14px;
+  cursor: pointer;
+}
+
+.swe04 .swe04-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(12rem, 1fr));
+  gap: 12px 16px;
+  align-items: start;
+}
+
+.swe04 .swe04-hyphens {
+  align-self: center;
+}
+
+.swe04 .swe04-file {
+  max-width: 100%;
+  font-size: 14px;
+}
+
+/* Digests and IDs wrap instead of scrolling: a 128-digit hex line is one word. */
+.swe04 .code-block.swe04-wrap {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.swe04 .code-block.swe04-ids {
+  max-height: 24rem;
+  overflow-y: auto;
+}
+
+.swe04 .swe04-digest {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+}
+
+.swe04 .swe04-digest-title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 10px;
+  margin: 8px 0 0;
+  font-size: 15px;
+}
+
+.swe04 .swe04-tag {
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.swe04 .swe04-tag[data-state='match'],
+.swe04 .swe04-verdict[data-state='match'] {
+  color: var(--accent);
+}
+
+.swe04 .swe04-tag[data-state='mismatch'],
+.swe04 .swe04-verdict[data-state='mismatch'] {
+  color: var(--error-ink);
+}
+
+.swe04 .swe04-time {
+  font-size: 17px;
+  overflow-wrap: anywhere;
+}

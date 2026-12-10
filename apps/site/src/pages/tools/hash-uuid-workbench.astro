@@ -1,0 +1,18 @@
+---
+import { createElement } from 'react';
+import { renderToString } from 'react-dom/server';
+import { swe04Tool } from '@dataopskit/tool-swe-04';
+import { Swe04ToolUi } from '@dataopskit/tool-swe-04/ui';
+import { Content as GuideContent } from '../../../../../packages/tools/SWE-04/guide.md';
+import ToolLayout from '../../layouts/ToolLayout.astro';
+import '../../styles/swe-04.css';
+
+// Build-time SSR of the empty page (no input); hydrated by an external script.
+const initialHtml = renderToString(createElement(Swe04ToolUi));
+---
+<ToolLayout tool={swe04Tool}>
+  <div id="swe-04-root" slot="tool" set:html={initialHtml} />
+  <GuideContent slot="guide" />
+</ToolLayout>
+
+<script src="../../scripts/mount-swe-04.ts"></script>

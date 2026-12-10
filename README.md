@@ -50,6 +50,7 @@ Tool pages load only the site's own files. A strict Content Security Policy bloc
 | ORC-11 | dbt artifact analyzer (failures, timing, coverage, lineage) | beta |
 | DBX-07 | Delta Lake transaction log explorer (commit history, schema changes, small files) | beta |
 | SQL-13 | Warehouse data type mapper (Snowflake, Databricks, BigQuery, PostgreSQL, Teradata, DuckDB) | beta |
+| SWE-04 | Hash and UUID workbench (SHA-1/256/384/512, UUID v4/v7, ULID) | beta |
 
 Open work is in the [issues](https://github.com/dataopskit/dataopskit/issues).
 
