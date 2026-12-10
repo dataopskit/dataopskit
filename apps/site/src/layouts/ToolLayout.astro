@@ -2,8 +2,10 @@
 import type { ToolDef } from '@dataopskit/core';
 import BaseLayout from './BaseLayout.astro';
 import ToolStar from '../components/ToolStar.astro';
+import FullWidthToggle from '../components/FullWidthToggle.astro';
 import StatusBadge from '../components/StatusBadge.astro';
 import '../styles/tool-preferences.css';
+import '../styles/full-width.css';
 import CategoryIcon from '../components/CategoryIcon.astro';
 import { CATEGORY_LABELS, LIVE_TOOLS, ROLE_LABELS } from '../lib/registry.ts';
 import { toolFeedbackUrl } from '../lib/feedback.ts';
@@ -14,9 +16,11 @@ import { categoryPath } from '../lib/categories.ts';
 interface Props {
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   tool: ToolDef<any, any, any>;
+  /** Offer the Full width toggle, for workbenches with wide tables and graphs (issue #8). */
+  fullWidth?: boolean;
 }
 
-const { tool } = Astro.props;
+const { tool, fullWidth = false } = Astro.props;
 const categoryLabel = CATEGORY_LABELS[tool.category];
 const categoryHref = categoryPath(tool.category);
 const canonicalPath = `/tools/${tool.slug}/`;
@@ -28,6 +32,7 @@ const relatedTools = LIVE_TOOLS.filter(
   title={toolTitle(tool)}
   description={toolDescription(tool)}
   canonicalPath={canonicalPath}
+  wide={fullWidth}
   jsonLd={toolJsonLd(tool, guideFaq(tool.id), { name: categoryLabel, path: categoryHref })}
 >
   <header class="tool-header" data-recent-tool={tool.id}>
@@ -50,6 +55,7 @@ const relatedTools = LIVE_TOOLS.filter(
           Local only · no uploads
         </span>
         <ToolStar id={tool.id} name={tool.name} />
+        {fullWidth && <FullWidthToggle />}
       </div>
     </div>
     <p class="tool-summary">
@@ -58,7 +64,7 @@ const relatedTools = LIVE_TOOLS.filter(
     </p>
   </header>
 
-  <section aria-label={`${tool.name} workbench`}>
+  <section class="tool-workbench" aria-label={`${tool.name} workbench`}>
     <slot name="tool" />
   </section>
 
@@ -157,6 +163,7 @@ const relatedTools = LIVE_TOOLS.filter(
   import { rememberTool } from '../lib/tool-preferences.ts';
   import { initToolStars } from '../scripts/tool-preferences.ts';
   import { initLocalOnlyCheck } from '../scripts/local-only.ts';
+  import { initFullWidthToggle } from '../scripts/full-width.ts';
 
   const id = document.querySelector<HTMLElement>('[data-recent-tool]')?.dataset.recentTool;
   if (id) {
@@ -167,4 +174,5 @@ const relatedTools = LIVE_TOOLS.filter(
   }
   initToolStars();
   initLocalOnlyCheck();
+  initFullWidthToggle();
 </script>

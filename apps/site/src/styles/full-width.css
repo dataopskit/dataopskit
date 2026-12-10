@@ -1,0 +1,37 @@
+/* Full-width layout for wide workbenches (issue #8). ToolLayout marks <main> with .main-wide only on
+   tools that pass `fullWidth`; header-boot.js (and scripts/full-width.ts) set data-full-width="on"
+   on <html> when the user chose it. Only the workbench widens: the title, limits, guide and the
+   rest keep the usual 1,120 px column (1,072 px inside the container's 24 px padding), so text stays
+   readable. A class and a stylesheet, never an inline style: the CSP allows neither style attributes
+   nor <style> elements. */
+html[data-full-width='on'] .main-wide > .container {
+  max-width: none;
+}
+
+html[data-full-width='on'] .main-wide > .container > :not(.tool-workbench) {
+  max-width: 1072px;
+  margin-inline: auto;
+}
+
+.tool-width-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.tool-width-toggle[aria-pressed='true'] {
+  color: var(--accent);
+  background: var(--accent-bg);
+  border-color: var(--accent-border);
+}
+
+/* The toggle changes nothing below the normal column width, so it is hidden there. */
+.tool-width-toggle[hidden] {
+  display: none;
+}
+
+@media (max-width: 1199px) {
+  .tool-width-toggle {
+    display: none;
+  }
+}

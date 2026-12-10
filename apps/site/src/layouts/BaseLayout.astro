@@ -21,9 +21,11 @@ interface Props {
   noindex?: boolean;
   /** schema.org structured data (lib/seo.ts), rendered as a JSON data block, not a script. */
   jsonLd?: Record<string, unknown>;
+  /** Tool pages that offer the full-width layout (issue #8, styles/full-width.css). */
+  wide?: boolean;
 }
 
-const { title, description, canonicalPath = '/', noindex = false, jsonLd } = Astro.props;
+const { title, description, canonicalPath = '/', noindex = false, jsonLd, wide = false } = Astro.props;
 const site = Astro.site ?? new URL('https://dataopskit.com');
 const canonicalUrl = new URL(canonicalPath, site).toString();
 // Link previews (LinkedIn, Slack, X). The image is a same-origin static file; crawlers fetch it,
@@ -182,7 +184,7 @@ const quickOpenTools = LIVE_TOOLS.map((tool) => {
       </div>
     </header>
 
-    <main id="main-content">
+    <main id="main-content" class:list={[wide && 'main-wide']}>
       <div class="container">
         <slot />
       </div>

@@ -19,6 +19,12 @@ guide covers layout and markup.
 
 Your UI starts below an `<h1>`, so its top headings are `<h2>`.
 
+A workbench with wide tables or graphs can pass `fullWidth` to `ToolLayout` (issue #8). The page
+then shows a **Full width** button beside the star, on screens 1,200 px wide or more. When it is on,
+only the workbench section (`.tool-workbench`) widens past the 1,120 px column; the title, Limits
+and guide keep it. The choice is a UI preference saved under `dataopskit:full-width`, applied before
+the first paint by `header-boot.js`, and cleared with the other local preferences. It is never input.
+
 ## 2. Inputs
 
 - Wrap each input in `.field-group`, with a `<label className="field-label" htmlFor=…>`. Generate
