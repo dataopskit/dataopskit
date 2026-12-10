@@ -1,12 +1,15 @@
-import { useEffect, useId, useState, type FormEvent } from 'react';
+import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import {
   decodeToolHash,
   watchSharedLinks,
   encodeToolHash,
   executeTool,
+  type Diagnostic,
   type ToolResult,
 } from '@dataopskit/core';
+import { useLiveRun } from '@dataopskit/core/live';
 import { BarChart, formatNumber, LineChart, useFrameWidth } from '@dataopskit/charts';
+import { FieldError, LiveStatus } from '@dataopskit/ui';
 import { burnCurves, ninesComparison, type SloInput, type SloOptions, type SloOutput } from './logic.ts';
 
 /**
@@ -67,19 +70,42 @@ function BudgetCharts({ out }: { out: SloOutput }) {
   );
 }
 import { obs03Tool } from './tool.ts';
+type Field = 'target' | 'customDays' | 'totalEvents' | 'burnRate';
+
+/** The field an error is about, so a live run can show it under that field (#6). */
+function fieldOf(d: Diagnostic, window: SloOptions['window']): Field {
+  if (d.code === 'INVALID_WINDOW') return window === 'custom' ? 'customDays' : 'target';
+  if (d.code === 'INVALID_EVENT_COUNT') return 'totalEvents';
+  if (d.code === 'INVALID_BURN_RATE' || d.code === 'IMPOSSIBLE_BURN_RATE') return 'burnRate';
+  return 'target';
+}
+
 export function Obs03ToolUi() {
   const targetId = useId(),
     windowId = useId(),
     daysId = useId(),
     eventsId = useId(),
     burnId = useId(),
-    shareId = useId();
+    shareId = useId(),
+    errorIds = { target: useId(), customDays: useId(), totalEvents: useId(), burnRate: useId() };
   const [input, setInput] = useState<SloInput>(obs03Tool.sample.input),
     [options, setOptions] = useState<SloOptions>(obs03Tool.sample.options);
   const [result, setResult] = useState<ToolResult<SloOutput> | null>(null),
     [includeInput, setIncludeInput] = useState(false),
     [message, setMessage] = useState('');
   const [linkError, setLinkError] = useState('');
+  /** Errors from a live run, shown under their fields while the last valid result stays (#6). */
+  const [fieldErrors, setFieldErrors] = useState<Diagnostic[]>([]);
+  const runId = useRef(0);
+  // Live results (#6): calculate once typing pauses. A blank target just clears the errors.
+  const live = useLiveRun(() => {
+    if (!input.target.trim()) setFieldErrors([]);
+    else void calculate(input, options, 'live');
+  }, [input.target, input.customDays, input.totalEvents, input.burnRate, options.window]);
+  const errorsFor = (field: Field) => fieldErrors.filter((d) => fieldOf(d, options.window) === field);
+  /** The props that tie a field to its live-run errors. */
+  const describe = (field: Field) =>
+    errorsFor(field).length > 0 ? { 'aria-invalid': true, 'aria-describedby': errorIds[field] } : {};
   /**
    * Fills the form from a #state= link. Never runs the tool (D-012). A link that can't be read
    * changes nothing and says so in an alert; `onValid` runs only once the link has been read, so
@@ -93,6 +119,12 @@ export function Obs03ToolUi() {
     }
     setLinkError('');
     onValid?.();
+    if (d.input || d.options) {
+      // Fill the form without a live run: the link waits for one explicit run (D-012, #6).
+      live.pause();
+      runId.current++;
+      setFieldErrors([]);
+    }
     if (d.input) setInput(d.input);
     if (d.options) setOptions(d.options);
   }
@@ -106,15 +138,29 @@ export function Obs03ToolUi() {
       });
     });
   }, []);
+  // An edit keeps the result until the live run replaces it (#6).
   function change(key: keyof SloInput, value: string) {
     setInput({ ...input, [key]: value });
-    setResult(null);
     setMessage('');
   }
-  async function calculate(next = input, opt = options) {
+  /**
+   * A manual run (the button, a target preset, Try a sample) replaces the result, errors included.
+   * A live run that fails keeps the last valid result and shows the errors under their fields.
+   */
+  async function calculate(next = input, opt = options, mode: 'manual' | 'live' = 'manual') {
+    if (mode === 'manual') live.handled([next.target, next.customDays, next.totalEvents, next.burnRate, opt.window]);
+    const id = ++runId.current;
     setMessage('');
     setLinkError('');
-    setResult(await executeTool(obs03Tool, next, opt));
+    const res = await executeTool(obs03Tool, next, opt);
+    if (id !== runId.current) return;
+    if (mode === 'live' && !res.ok) {
+      setFieldErrors(res.diagnostics);
+      setResult((current) => (current?.ok ? current : null));
+      return;
+    }
+    setFieldErrors([]);
+    setResult(res);
   }
   function run(e: FormEvent) {
     e.preventDefault();
@@ -157,11 +203,13 @@ export function Obs03ToolUi() {
             autoComplete="off"
             value={input.target}
             onChange={(e) => change('target', e.target.value)}
+            {...describe('target')}
           />
           <p className="field-hint">
             Greater than 0, less than 100. Up to 9 decimal places, without the %
             sign.
           </p>
+          <FieldError id={errorIds.target} problems={errorsFor('target')} />
         </div>
         <div
           className="button-row"
@@ -191,10 +239,7 @@ export function Obs03ToolUi() {
             id={windowId}
             className="text-input"
             value={options.window}
-            onChange={(e) => {
-              setOptions({ window: e.target.value as SloOptions['window'] });
-              setResult(null);
-            }}
+            onChange={(e) => setOptions({ window: e.target.value as SloOptions['window'] })}
           >
             {['7d', '28d', '30d', '90d', '365d', 'custom'].map((w) => (
               <option key={w} value={w}>
@@ -215,7 +260,9 @@ export function Obs03ToolUi() {
               inputMode="numeric"
               value={input.customDays}
               onChange={(e) => change('customDays', e.target.value)}
+              {...describe('customDays')}
             />
+            <FieldError id={errorIds.customDays} problems={errorsFor('customDays')} />
           </div>
         )}
         <div className="field-group">
@@ -230,10 +277,12 @@ export function Obs03ToolUi() {
             autoComplete="off"
             value={input.totalEvents}
             onChange={(e) => change('totalEvents', e.target.value)}
+            {...describe('totalEvents')}
           />
           <p className="field-hint">
             Whole events over the window. Allowed bad events are rounded down.
           </p>
+          <FieldError id={errorIds.totalEvents} problems={errorsFor('totalEvents')} />
         </div>
         <div className="field-group">
           <label className="field-label" htmlFor={burnId}>
@@ -247,11 +296,13 @@ export function Obs03ToolUi() {
             autoComplete="off"
             value={input.burnRate}
             onChange={(e) => change('burnRate', e.target.value)}
+            {...describe('burnRate')}
           />
           <p className="field-hint">
             A multiplier: 2 means consuming budget twice as fast as the SLO
             rate.
           </p>
+          <FieldError id={errorIds.burnRate} problems={errorsFor('burnRate')} />
         </div>
         <div className="button-row">
           <button className="btn btn-primary" type="submit">
@@ -272,6 +323,9 @@ export function Obs03ToolUi() {
             className="btn"
             type="button"
             onClick={() => {
+              live.handled(['', '', '', '', options.window]);
+              runId.current++;
+              setFieldErrors([]);
               setInput({
                 target: '',
                 customDays: '',
@@ -315,9 +369,11 @@ export function Obs03ToolUi() {
       <section
         className="tool-panel result-panel"
         aria-label="SLO budget result"
+        data-live={live.pending ? 'updating' : fieldErrors.length > 0 && out ? 'stale' : undefined}
       >
         <div className="result-header obs03-header">
           <h2 className="panel-title">Local result</h2>
+          <LiveStatus updating={live.pending} stale={fieldErrors.length > 0 && !!out} />
           <div className="button-row">
             <button
               className="btn btn-subtle"

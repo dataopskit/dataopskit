@@ -1,7 +1,8 @@
-import { useCallback, useEffect, useId, useState, type FormEvent, type KeyboardEvent } from 'react';
+import { useCallback, useEffect, useId, useRef, useState, type FormEvent, type KeyboardEvent } from 'react';
 import { ChartFrame, colorClass } from '@dataopskit/charts';
 import { layoutIntervals } from '@dataopskit/charts/geometry';
 import { decodeToolHash, watchSharedLinks, encodeToolHash, executeTool, sessionStore, takeHandoff, type Diagnostic, type ToolResult } from '@dataopskit/core';
+import { useLiveRun } from '@dataopskit/core/live';
 import { belowScale, overlapMaps, splitMap, type AddressMap, type MapRegion } from './logic.ts';
 import type {
   AggregateOutput,
@@ -16,7 +17,7 @@ import type {
   SplitOutput,
 } from './logic.ts';
 import { net03Tool } from './tool.ts';
-import { CodeBlock } from '@dataopskit/ui';
+import { CodeBlock, FieldError, LiveStatus } from '@dataopskit/ui';
 
 const SAMPLE = net03Tool.sample;
 
@@ -484,6 +485,7 @@ export function Net03ToolUi() {
   const cloudId = useId();
   const strictId = useId();
   const shareId = useId();
+  const errorId = useId();
 
   const [input, setInput] = useState<Net03Input>(SAMPLE.input);
   const [form, setForm] = useState<FormOptions>(toFormOptions(SAMPLE.options));
@@ -491,6 +493,24 @@ export function Net03ToolUi() {
   const [includeInput, setIncludeInput] = useState(false);
   const [message, setMessage] = useState('');
   const [linkError, setLinkError] = useState('');
+  /** Errors from a live run, shown under the inputs while the last valid result stays (#6). */
+  const [fieldErrors, setFieldErrors] = useState<Diagnostic[]>([]);
+  const runId = useRef(0);
+
+  // Live results (#6): run once typing pauses. With no CIDRs (or no block to split) it just
+  // clears the errors.
+  const live = useLiveRun(() => {
+    const blank = form.mode === 'split' ? !input.block.trim() : !input.list.trim();
+    if (blank) setFieldErrors([]);
+    else void run(input, form, 'live');
+  }, [input.list, input.block, input.hosts, form.mode, form.splitBy, form.count, form.prefix, form.cloud, form.strictHostBits]);
+
+  /** Fills the form without a live run: a link or a handoff waits for one explicit run (D-012, #6). */
+  function holdForExplicitRun() {
+    live.pause();
+    runId.current++;
+    setFieldErrors([]);
+  }
 
   /** Fills the form from a #state= link and returns true, or returns false when there is none. Never runs. */
   function restoreLink(hash: string, onValid?: () => void): boolean {
@@ -504,6 +524,7 @@ export function Net03ToolUi() {
     setLinkError('');
     onValid?.();
     if (!decoded.input && !decoded.options) return false;
+    holdForExplicitRun();
     const nextMode = decoded.options?.mode ?? SAMPLE.options.mode;
     if (decoded.options) setForm(toFormOptions(decoded.options));
     if (decoded.input) setInput(decoded.input);
@@ -523,6 +544,7 @@ export function Net03ToolUi() {
       setMessage(`${handoff.code}: ${handoff.message}`);
     } else if (handoff.handoff) {
       const { input: sent, options, what } = handoff.handoff;
+      holdForExplicitRun();
       setInput(sent);
       setForm(toFormOptions(options));
       setMessage(`Filled in with ${what ?? 'a value from another tool'}. Select ${RUN_LABEL[options.mode]} to run.`);
@@ -530,22 +552,37 @@ export function Net03ToolUi() {
     return unwatch;
   }, []);
 
+  // An edit keeps the result until the live run replaces it (#6).
   function editInput(next: Partial<Net03Input>) {
     setInput((prev) => ({ ...prev, ...next }));
-    setResult(null);
     setMessage('');
   }
 
   function editForm(next: Partial<FormOptions>) {
     setForm((prev) => ({ ...prev, ...next }));
-    setResult(null);
     setMessage('');
   }
 
-  async function run(nextInput = input, nextForm = form) {
+  /**
+   * A manual run (the button, Ctrl+Enter, Try a sample) replaces the result, errors included. A
+   * live run that fails keeps the last valid result and shows the errors under the inputs.
+   */
+  async function run(nextInput = input, nextForm = form, mode: 'manual' | 'live' = 'manual') {
+    if (mode === 'manual') {
+      live.handled([nextInput.list, nextInput.block, nextInput.hosts, nextForm.mode, nextForm.splitBy, nextForm.count, nextForm.prefix, nextForm.cloud, nextForm.strictHostBits]);
+    }
+    const id = ++runId.current;
     setMessage('');
     setLinkError('');
-    setResult(await executeTool(net03Tool, nextInput, toOptions(nextForm)));
+    const res = await executeTool(net03Tool, nextInput, toOptions(nextForm));
+    if (id !== runId.current) return;
+    if (mode === 'live' && !res.ok) {
+      setFieldErrors(res.diagnostics);
+      setResult((current) => (current?.ok ? current : null));
+      return;
+    }
+    setFieldErrors([]);
+    setResult(res);
   }
 
   function submit(e: FormEvent) {
@@ -568,6 +605,9 @@ export function Net03ToolUi() {
   }
 
   function clear() {
+    live.handled(['', '', '', form.mode, form.splitBy, form.count, form.prefix, form.cloud, form.strictHostBits]);
+    runId.current++;
+    setFieldErrors([]);
     setInput({ list: '', block: '', hosts: '' });
     setResult(null);
     setMessage('');
@@ -601,6 +641,7 @@ export function Net03ToolUi() {
 
   const output = result?.ok ? result.output : null;
   const { mode, splitBy } = form;
+  const invalid = fieldErrors.length > 0;
 
   return (
     <div className="tool-workbench" data-tool-id="NET-03">
@@ -633,7 +674,8 @@ export function Net03ToolUi() {
               value={input.list}
               onChange={(e) => editInput({ list: e.target.value })}
               onKeyDown={submitOnCtrlEnter}
-              aria-describedby={listHintId}
+              aria-describedby={invalid ? `${listHintId} ${errorId}` : listHintId}
+              aria-invalid={invalid || undefined}
               spellCheck={false}
               autoComplete="off"
               placeholder="10.0.0.0/16 vpc-prod"
@@ -642,6 +684,7 @@ export function Net03ToolUi() {
               One per line: a CIDR, a range (10.0.0.5-10.0.0.20) or an address, with an optional label before or
               after. IPv4 and IPv6 can mix. # starts a comment. Ctrl+Enter runs.
             </p>
+            <FieldError id={errorId} problems={fieldErrors} />
           </div>
         )}
 
@@ -657,10 +700,14 @@ export function Net03ToolUi() {
                 type="text"
                 value={input.block}
                 onChange={(e) => editInput({ block: e.target.value })}
+                aria-describedby={invalid ? errorId : undefined}
+                aria-invalid={invalid || undefined}
                 spellCheck={false}
                 autoComplete="off"
                 placeholder="10.20.0.0/16"
               />
+              {/* Every split error shows here, under the block, whichever setting it is about. */}
+              <FieldError id={errorId} problems={fieldErrors} />
             </div>
             <div className="field-group">
               <label className="field-label" htmlFor={splitById}>
@@ -803,9 +850,14 @@ export function Net03ToolUi() {
         </div>
       </form>
 
-      <section className="tool-panel result-panel" aria-label="CIDR planner result">
+      <section
+        className="tool-panel result-panel"
+        aria-label="CIDR planner result"
+        data-live={live.pending ? 'updating' : invalid && output ? 'stale' : undefined}
+      >
         <div className="result-header">
           <h2 className="panel-title">Local result</h2>
+          <LiveStatus updating={live.pending} stale={invalid && !!output} />
           <div className="button-row">
             <button
               type="button"
@@ -828,7 +880,8 @@ export function Net03ToolUi() {
 
         {!result && (
           <p className="muted-copy">
-            Choose a task, enter CIDRs and select {RUN_LABEL[mode]}. Nothing leaves this page.
+            Choose a task and enter CIDRs: the result shows as you type, or select {RUN_LABEL[mode]}. Nothing leaves
+            this page.
           </p>
         )}
 

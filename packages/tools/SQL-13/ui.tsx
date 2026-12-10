@@ -1,5 +1,7 @@
-import { useEffect, useId, useMemo, useState, type FormEvent } from 'react';
-import { decodeToolHash, watchSharedLinks, encodeToolHash, executeTool, type ToolResult } from '@dataopskit/core';
+import { useEffect, useId, useMemo, useRef, useState, type FormEvent } from 'react';
+import { decodeToolHash, watchSharedLinks, encodeToolHash, executeTool, type Diagnostic, type ToolResult } from '@dataopskit/core';
+import { useLiveRun } from '@dataopskit/core/live';
+import { FieldError, LiveStatus } from '@dataopskit/ui';
 import {
   CONCEPTS,
   matrixRow,
@@ -132,13 +134,22 @@ export function Sql13ToolUi() {
   const typesId = useId(),
     sourceId = useId(),
     targetId = useId(),
-    shareId = useId();
+    shareId = useId(),
+    errorId = useId();
   const [types, setTypes] = useState(sql13Tool.sample.input.types);
   const [options, setOptions] = useState<MapperOptions>(sql13Tool.sample.options);
   const [result, setResult] = useState<ToolResult<MapperOutput> | null>(null);
   const [includeInput, setIncludeInput] = useState(false);
   const [message, setMessage] = useState('');
   const [linkError, setLinkError] = useState('');
+  /** Errors from a live run, shown under the field while the last valid result stays (#6). */
+  const [fieldErrors, setFieldErrors] = useState<Diagnostic[]>([]);
+  const runId = useRef(0);
+  // Live results (#6): map once typing pauses. A blank box just clears its errors.
+  const live = useLiveRun(() => {
+    if (!types.trim()) setFieldErrors([]);
+    else void mapNow(types, options, 'live');
+  }, [types, options.source, options.target]);
 
   /**
    * Fills the form from a #state= link. Never runs the tool (D-012). A link that can't be read
@@ -153,6 +164,12 @@ export function Sql13ToolUi() {
     }
     setLinkError('');
     onValid?.();
+    if (decoded.input || decoded.options) {
+      // Fill the form without a live run: the link waits for one explicit run (D-012, #6).
+      live.pause();
+      runId.current++;
+      setFieldErrors([]);
+    }
     if (decoded.input) setTypes(decoded.input.types);
     if (decoded.options) setOptions(decoded.options);
   }
@@ -167,9 +184,29 @@ export function Sql13ToolUi() {
     });
   }, []);
 
-  async function mapNow(next = types, opt = options) {
+  /**
+   * A manual run (the button, Try a sample) replaces the result, errors included, and announces a
+   * summary. A live run stays quiet; one that fails keeps the last valid result and shows the
+   * errors under the field (#6).
+   */
+  async function mapNow(next = types, opt = options, mode: 'manual' | 'live' = 'manual') {
+    if (mode === 'manual') live.handled([next, opt.source, opt.target]);
+    const id = ++runId.current;
     setLinkError('');
     const r = await executeTool(sql13Tool, { types: next }, opt);
+    if (id !== runId.current) return;
+    if (mode === 'live') {
+      setMessage('');
+      if (r.ok) {
+        setFieldErrors([]);
+        setResult(r);
+      } else {
+        setFieldErrors(r.diagnostics);
+        setResult((current) => (current?.ok ? current : null));
+      }
+      return;
+    }
+    setFieldErrors([]);
     setResult(r);
     if (r.ok) {
       const { lines, failed } = r.output;
@@ -185,9 +222,9 @@ export function Sql13ToolUi() {
     void mapNow();
   }
 
+  /** A platform change keeps the result until the live run replaces it (#6). */
   function setPlatforms(next: MapperOptions) {
     setOptions(next);
-    setResult(null);
     setMessage('');
   }
 
@@ -235,15 +272,15 @@ export function Sql13ToolUi() {
             value={types}
             spellCheck={false}
             autoComplete="off"
-            onChange={(e) => {
-              setTypes(e.target.value);
-              setResult(null);
-            }}
+            onChange={(e) => setTypes(e.target.value)}
+            aria-invalid={fieldErrors.length > 0 || undefined}
+            aria-describedby={fieldErrors.length > 0 ? errorId : undefined}
           />
           <p className="field-hint">
             One type per line, such as NUMBER(12,2), or column_name TYPE. A pasted CREATE TABLE works too: constraints,
             defaults and comments are left out.
           </p>
+          <FieldError id={errorId} problems={fieldErrors} />
         </div>
         <div className="button-row">
           <button type="submit" className="btn btn-primary">
@@ -264,6 +301,9 @@ export function Sql13ToolUi() {
             type="button"
             className="btn"
             onClick={() => {
+              live.handled(['', options.source, options.target]);
+              runId.current++;
+              setFieldErrors([]);
               setTypes('');
               setResult(null);
               setMessage('');
@@ -291,8 +331,15 @@ export function Sql13ToolUi() {
         </div>
       </form>
 
-      <section className="tool-panel result-panel" aria-label="Mapped types">
-        <h2 className="panel-title">Local result</h2>
+      <section
+        className="tool-panel result-panel"
+        aria-label="Mapped types"
+        data-live={live.pending ? 'updating' : fieldErrors.length > 0 && output ? 'stale' : undefined}
+      >
+        <div className="result-header">
+          <h2 className="panel-title">Local result</h2>
+          <LiveStatus updating={live.pending} stale={fieldErrors.length > 0 && !!output} />
+        </div>
         {!result && (
           <p className="muted-copy">
             Pick the two platforms and map the types. Each one is rated exact, check precision, behaves differently or no

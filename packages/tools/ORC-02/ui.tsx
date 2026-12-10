@@ -3,7 +3,9 @@
  * No inline style attributes (style-src 'self'): every color and size comes from classes.
  */
 import { useEffect, useId, useRef, useState, type FormEvent, type KeyboardEvent } from 'react';
-import { decodeToolHash, watchSharedLinks, encodeToolHash, sessionStore, takeHandoff, type ToolResult } from '@dataopskit/core';
+import { decodeToolHash, watchSharedLinks, encodeToolHash, sessionStore, takeHandoff, type Diagnostic, type ToolResult } from '@dataopskit/core';
+import { useLiveRun } from '@dataopskit/core/live';
+import { FieldError, LiveStatus } from '@dataopskit/ui';
 import { trustedWorker } from '@dataopskit/core/trusted-types';
 // Vite builds the worker and gives its hashed /_astro/ URL; new Worker goes through the Trusted
 // Types policy (#115), as in ORC-01.
@@ -205,6 +207,23 @@ function Stamp({ s }: { s: DagRun['logicalDate'] }) {
 
 const sample = SCENARIOS[0]!;
 
+type Field = 'schedule' | 'start' | 'tz' | 'now' | 'runs';
+
+/** The field an error is about, so a live run can show it under that field (#6). */
+function fieldOf(d: Diagnostic): Field {
+  if (d.code === 'INVALID_TIMEZONE') return 'tz';
+  if (d.code === 'INVALID_RUNS' || d.path === 'runs') return 'runs';
+  if (d.code === 'INVALID_INSTANT') return d.message.startsWith('Now') ? 'now' : 'start';
+  if (d.code === 'OUT_OF_RANGE') return 'start';
+  return 'schedule';
+}
+
+/** The runs box as a number for a run: a fraction or blank becomes NaN, which the schema refuses. */
+function withRuns(options: ScheduleOptions, runsText: string): ScheduleOptions {
+  const runs = Number(runsText);
+  return { ...options, runs: Number.isInteger(runs) ? runs : NaN };
+}
+
 export function Orc02ToolUi() {
   const [input, setInput] = useState<ScheduleInput>(sample.input);
   const [options, setOptions] = useState<ScheduleOptions>(sample.options);
@@ -219,6 +238,27 @@ export function Orc02ToolUi() {
   const worker = useRef<Worker | null>(null);
   const latest = useRef(0);
   const ids = useId();
+  /** Errors from a live run, shown under their fields while the last valid result stays (#6). */
+  const [fieldErrors, setFieldErrors] = useState<Diagnostic[]>([]);
+  /** A live run is in the worker: the runs shown are about to be replaced. */
+  const [updating, setUpdating] = useState(false);
+  const liveValues = (i: ScheduleInput, o: ScheduleOptions, runs: string) => [i.schedule, i.startDate, o.timetable, o.timezone, o.now, runs, o.catchup];
+  // Live results (#6): explain in the worker once typing pauses. A blank schedule just clears the
+  // errors.
+  const live = useLiveRun(() => {
+    if (!input.schedule.trim()) setFieldErrors([]);
+    else explain(input, withRuns(options, runsText), 'live');
+  }, liveValues(input, options, runsText));
+  const errorsFor = (field: Field) => fieldErrors.filter((d) => fieldOf(d) === field);
+  /** The props that tie a field to its live-run errors. */
+  const describe = (field: Field) =>
+    errorsFor(field).length > 0 ? { 'aria-invalid': true, 'aria-describedby': `${ids}-${field}-error` } : {};
+  /** Fills the form without a live run: a link or a handoff waits for one explicit run (D-012, #6). */
+  function holdForExplicitRun() {
+    live.pause();
+    stop();
+    setFieldErrors([]);
+  }
 
   // A dense schedule takes over a second, so explainSchedule runs in a worker (#146). A newer
   // request, an edit or leaving the page stops the one in flight.
@@ -227,6 +267,7 @@ export function Orc02ToolUi() {
     worker.current?.terminate();
     worker.current = null;
     setBusy(false);
+    setUpdating(false);
   }
 
   useEffect(() => () => worker.current?.terminate(), []);
@@ -243,6 +284,7 @@ export function Orc02ToolUi() {
     setLinkError('');
     onValid?.();
     if (!restored.input && !restored.options) return false;
+    holdForExplicitRun();
     if (restored.input) setInput(restored.input);
     if (restored.options) {
       setOptions(restored.options);
@@ -265,6 +307,7 @@ export function Orc02ToolUi() {
     if (!handoff.ok) {
       setMessage(`${handoff.code}: ${handoff.message}`);
     } else if (handoff.handoff) {
+      holdForExplicitRun();
       setInput(handoff.handoff.input);
       setOptions(handoff.handoff.options);
       setRunsText(String(handoff.handoff.options.runs));
@@ -274,20 +317,27 @@ export function Orc02ToolUi() {
     return unwatch;
   }, []);
 
+  /** An edit stops a run in flight and keeps the result until the live run replaces it (#6). */
   function edit(change: () => void) {
     change();
     if (worker.current) stop();
-    setResult(null);
     setMessage('');
   }
 
-  function explain(nextInput: ScheduleInput, nextOptions: ScheduleOptions) {
+  /**
+   * A manual run (the button, a scenario, Try a sample) clears the runs and offers Cancel. A live
+   * run keeps them on screen, marked as updating, and a live run that fails keeps the last valid
+   * runs and shows the errors under their fields (#6).
+   */
+  function explain(nextInput: ScheduleInput, nextOptions: ScheduleOptions, mode: 'manual' | 'live' = 'manual') {
+    if (mode === 'manual') live.handled(liveValues(nextInput, nextOptions, String(nextOptions.runs)));
     stop();
     setLinkError('');
     const id = latest.current;
-    setResult(null);
+    if (mode === 'manual') setResult(null);
     setMessage('');
-    setBusy(true);
+    if (mode === 'manual') setBusy(true);
+    else setUpdating(true);
     let active: Worker;
     try {
       active = trustedWorker(workerUrl, { type: 'module' });
@@ -300,6 +350,12 @@ export function Orc02ToolUi() {
     active.onmessage = (event: MessageEvent<ExplainReply>) => {
       if (event.data.id !== id || latest.current !== id) return;
       stop();
+      if (mode === 'live' && !event.data.result.ok) {
+        setFieldErrors(event.data.result.diagnostics);
+        setResult((current) => (current?.ok ? current : null));
+        return;
+      }
+      setFieldErrors([]);
       setResult(event.data.result);
       setShown({ input: nextInput, options: nextOptions });
       setSelected(0);
@@ -322,8 +378,7 @@ export function Orc02ToolUi() {
 
   function submit(event: FormEvent) {
     event.preventDefault();
-    const runs = Number(runsText);
-    const next = { ...options, runs: Number.isInteger(runs) ? runs : NaN };
+    const next = withRuns(options, runsText);
     setOptions(next);
     explain(input, next);
   }
@@ -376,7 +431,9 @@ export function Orc02ToolUi() {
             maxLength={256}
             spellCheck={false}
             onChange={(e) => edit(() => setInput({ ...input, schedule: e.target.value }))}
+            {...describe('schedule')}
           />
+          <FieldError id={`${ids}-schedule-error`} problems={errorsFor('schedule')} />
         </div>
         <div className="field-group">
           <label className="field-label" htmlFor={`${ids}-timetable`}>
@@ -406,7 +463,9 @@ export function Orc02ToolUi() {
             maxLength={80}
             spellCheck={false}
             onChange={(e) => edit(() => setInput({ ...input, startDate: e.target.value }))}
+            {...describe('start')}
           />
+          <FieldError id={`${ids}-start-error`} problems={errorsFor('start')} />
         </div>
         <div className="field-group">
           <label className="field-label" htmlFor={`${ids}-tz`}>
@@ -419,7 +478,9 @@ export function Orc02ToolUi() {
             maxLength={128}
             spellCheck={false}
             onChange={(e) => edit(() => setOptions({ ...options, timezone: e.target.value }))}
+            {...describe('tz')}
           />
+          <FieldError id={`${ids}-tz-error`} problems={errorsFor('tz')} />
         </div>
         <div className="field-group">
           <label className="field-label" htmlFor={`${ids}-now`}>
@@ -432,7 +493,9 @@ export function Orc02ToolUi() {
             maxLength={80}
             spellCheck={false}
             onChange={(e) => edit(() => setOptions({ ...options, now: e.target.value }))}
+            {...describe('now')}
           />
+          <FieldError id={`${ids}-now-error`} problems={errorsFor('now')} />
           <button
             type="button"
             className="btn btn-subtle orc02-inline-btn"
@@ -454,7 +517,9 @@ export function Orc02ToolUi() {
             max={MAX_RUNS}
             value={runsText}
             onChange={(e) => edit(() => setRunsText(e.target.value))}
+            {...describe('runs')}
           />
+          <FieldError id={`${ids}-runs-error`} problems={errorsFor('runs')} />
         </div>
         <label className="checkbox-row">
           <input type="checkbox" checked={options.catchup} onChange={(e) => edit(() => setOptions({ ...options, catchup: e.target.checked }))} /> catchup
@@ -489,6 +554,7 @@ export function Orc02ToolUi() {
       <p role="status" aria-live="polite" id={`${ids}-busy`} aria-busy={busy}>
         {busy ? 'Working out the runs…' : message}
       </p>
+      <LiveStatus updating={live.pending || updating} stale={fieldErrors.length > 0 && !!result?.ok} />
 
       {result && !result.ok
         ? result.diagnostics.map((d) => (
@@ -499,7 +565,11 @@ export function Orc02ToolUi() {
         : null}
 
       {report && run ? (
-        <section aria-label="DAG runs" className="orc02-result">
+        <section
+          aria-label="DAG runs"
+          className="orc02-result"
+          data-live={live.pending || updating ? 'updating' : fieldErrors.length > 0 ? 'stale' : undefined}
+        >
           <h2>
             {report.runs.length} runs of <code>{report.expression}</code> in {report.timezone}
           </h2>

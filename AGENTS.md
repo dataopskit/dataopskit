@@ -7,7 +7,7 @@ DataOpsKit is a set of browser tools for data and platform engineers. Every tool
 | Path | What it is |
 |---|---|
 | `apps/site/` | The Astro site: pages, the shared page template, the Cloudflare Worker and its security headers (`worker/`), and the offline service worker (`public/sw.js`) |
-| `packages/core/` | The shared tool contract, URL state, the network check and the Trusted Types helper |
+| `packages/core/` | The shared tool contract, URL state, the network check, the Trusted Types helper and the live-run hook (`@dataopskit/core/live`) |
 | `packages/engines/` | The DuckDB-WASM engine that Data Studio and Data diff share |
 | `packages/charts/` | Shared SVG chart components |
 | `packages/ui/` | Small shared React pieces: the copy button and the read-only code block |

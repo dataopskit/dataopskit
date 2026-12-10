@@ -10,9 +10,13 @@
     "./detect": "./src/detect.ts",
     "./detect-text": "./src/detect-text.ts",
     "./handoff": "./src/handoff.ts",
-    "./trusted-types": "./src/trusted-types.ts"
+    "./trusted-types": "./src/trusted-types.ts",
+    "./live": "./src/live.ts"
   },
   "dependencies": {
     "zod": "4.6.7"
+  },
+  "peerDependencies": {
+    "react": "^19.0.0"
   }
 }

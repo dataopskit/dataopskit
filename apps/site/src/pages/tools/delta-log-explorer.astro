@@ -10,7 +10,7 @@ import '../../styles/dbx-07.css';
 // Build-time SSR of the empty tool (no user input); hydrated by an external script.
 const initialHtml = renderToString(createElement(Dbx07ToolUi));
 ---
-<ToolLayout tool={dbx07Tool}>
+<ToolLayout tool={dbx07Tool} fullWidth>
   <div id="dbx-07-root" slot="tool" set:html={initialHtml} />
   <GuideContent slot="guide" />
 </ToolLayout>

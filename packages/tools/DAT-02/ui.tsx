@@ -12,10 +12,14 @@ import {
   encodeToolHash,
   sessionStore,
   takeHandoff,
+  type Diagnostic,
   type ToolResult,
 } from '@dataopskit/core';
+import { useLiveRun } from '@dataopskit/core/live';
+import { FieldError, LiveStatus } from '@dataopskit/ui';
 import {
   findSecretHints,
+  liveSized,
   MAX_INPUT_BYTES,
   TIMEOUT_MS,
   type JsonOptions,
@@ -28,7 +32,9 @@ import { dat02Tool } from './tool.ts';
 import workerUrl from './worker.ts?worker&url';
 
 type Reply =
-  { type: 'ready' } | { type: 'result'; result: ToolResult<JsonOutput> };
+  | { type: 'ready' }
+  | { type: 'result'; id: number; result: ToolResult<JsonOutput> };
+
 export function Dat02ToolUi() {
   const inputId = useId(),
     modeId = useId(),
@@ -36,7 +42,8 @@ export function Dat02ToolUi() {
     sortId = useId(),
     shareId = useId(),
     secretId = useId(),
-    outputId = useId();
+    outputId = useId(),
+    errorId = useId();
   const [text, setText] = useState(dat02Tool.sample.input.text);
   const [options, setOptions] = useState<JsonOptions>(dat02Tool.sample.options);
   const [result, setResult] = useState<ToolResult<JsonOutput> | null>(null);
@@ -49,6 +56,24 @@ export function Dat02ToolUi() {
   const worker = useRef<Worker | null>(null);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const secrets = useMemo(() => findSecretHints(text), [text]);
+  /** Errors from a live run, shown under the field while the last valid result stays (#6). */
+  const [fieldErrors, setFieldErrors] = useState<Diagnostic[]>([]);
+  /** A live run is in the worker: the result shown is about to be replaced. */
+  const [updating, setUpdating] = useState(false);
+  /** The latest request: a reply to any other is dropped. */
+  const request = useRef<{ id: number; mode: 'manual' | 'live' }>({ id: 0, mode: 'manual' });
+  const small = useMemo(() => liveSized(text), [text]);
+  const liveValues = (t: string, o: JsonOptions) => [t, o.mode, o.indent, o.sortKeys];
+  // Live results (#6): format in the worker once typing pauses, but only below 64 KiB. A blank
+  // box just clears its errors.
+  const live = useLiveRun(
+    () => {
+      if (!text.trim()) setFieldErrors([]);
+      else format(text, options, 'live');
+    },
+    liveValues(text, options),
+    { enabled: small },
+  );
   /**
    * Fills the form from a #state= link. Never runs the tool (D-012). A link that can't be read
    * changes nothing and says so in an alert; `onValid` runs only once the link has been read, so
@@ -62,6 +87,13 @@ export function Dat02ToolUi() {
     }
     setLinkError('');
     onValid?.();
+    if (decoded.input || decoded.options) {
+      // Fill the form without a live run: the link waits for one explicit run (D-012, #6).
+      live.pause();
+      request.current = { id: request.current.id + 1, mode: 'manual' };
+      setUpdating(false);
+      setFieldErrors([]);
+    }
     if (decoded.input) setText(decoded.input.text);
     if (decoded.options) setOptions(decoded.options);
     if (decoded.input)
@@ -75,6 +107,8 @@ export function Dat02ToolUi() {
     if (link.ok && !link.input && !link.options) {
       if (!handoff.ok) setMessage(`${handoff.code}: ${handoff.message} Nothing ran.`);
       else if (handoff.handoff) {
+        // Fill the form without a live run: a hand-off waits for one explicit run, as a link does (#6).
+        live.pause();
         setText(handoff.handoff.input.text);
         setOptions(handoff.handoff.options);
         setMessage(`Filled in with ${handoff.handoff.what ?? 'a value from another tool'}. Select Format JSON to run it.`);
@@ -94,10 +128,19 @@ export function Dat02ToolUi() {
       if (worker.current !== active) return;
       if (event.data.type === 'ready') setReady(true);
       else {
+        if (event.data.id !== request.current.id) return;
         if (timer.current) clearTimeout(timer.current);
         timer.current = null;
         setBusy(false);
-        setResult(event.data.result);
+        setUpdating(false);
+        const reply = event.data.result;
+        if (request.current.mode === 'live' && !reply.ok) {
+          setFieldErrors(reply.diagnostics);
+          setResult((current) => (current?.ok ? current : null));
+        } else {
+          setFieldErrors([]);
+          setResult(reply);
+        }
       }
     };
     active.onerror = () => {
@@ -105,6 +148,7 @@ export function Dat02ToolUi() {
       if (timer.current) clearTimeout(timer.current);
       timer.current = null;
       setBusy(false);
+      setUpdating(false);
       setReady(false);
       setMessage(
         'The local formatter worker could not start. Reload this page to retry.',
@@ -123,11 +167,18 @@ export function Dat02ToolUi() {
     worker.current = null;
     setReady(false);
     setBusy(false);
+    setUpdating(false);
     setResult(null);
     setMessage(note);
     setGeneration((n) => n + 1);
   }
-  function format(text: string, options: JsonOptions) {
+  /**
+   * A manual run (the button, Try a sample) clears the result, locks the form and offers Cancel. A
+   * live run leaves the form editable and the result on screen, marked as updating; one that fails
+   * keeps the last valid result and shows the errors under the field (#6). Both stop at 5 seconds.
+   */
+  function format(text: string, options: JsonOptions, mode: 'manual' | 'live' = 'manual') {
+    if (mode === 'manual') live.handled(liveValues(text, options));
     if (!ready || busy || !worker.current) return;
     if (
       text.length > MAX_INPUT_BYTES ||
@@ -145,10 +196,13 @@ export function Dat02ToolUi() {
       });
       return;
     }
-    setResult(null);
+    if (mode === 'manual') {
+      setResult(null);
+      setBusy(true);
+    } else setUpdating(true);
     setMessage('');
     setLinkError('');
-    setBusy(true);
+    if (timer.current) clearTimeout(timer.current);
     timer.current = setTimeout(
       () =>
         stop(
@@ -156,7 +210,8 @@ export function Dat02ToolUi() {
         ),
       TIMEOUT_MS,
     );
-    worker.current.postMessage({ input: { text }, options });
+    request.current = { id: request.current.id + 1, mode };
+    worker.current.postMessage({ id: request.current.id, input: { text }, options });
   }
   async function copy(value: string, note: string) {
     try {
@@ -183,10 +238,15 @@ export function Dat02ToolUi() {
         : 'Link copied without your JSON.',
     );
   }
+  // Below 64 KiB an edit keeps the result until the live run replaces it (#6). Above, nothing
+  // runs until Format JSON, so the old result goes, as before.
+  const edited = (nextText: string) => {
+    if (!liveSized(nextText)) setResult(null);
+    setMessage('');
+  };
   const change = (next: string) => {
     setText(next);
-    setResult(null);
-    setMessage('');
+    edited(next);
   };
   return (
     <div className="tool-workbench" data-tool-id="DAT-02">
@@ -207,10 +267,13 @@ export function Dat02ToolUi() {
             value={text}
             disabled={busy}
             onChange={(e) => change(e.target.value)}
+            aria-invalid={fieldErrors.length > 0 || undefined}
+            aria-describedby={fieldErrors.length > 0 ? errorId : undefined}
           />
           <p className="field-hint">
             Strict JSON. Up to 4 MiB of UTF-8 text. Inputs stay in this tab.
           </p>
+          <FieldError id={errorId} problems={fieldErrors} />
         </div>
         <div className="field-group">
           <label className="field-label" htmlFor={modeId}>
@@ -226,7 +289,7 @@ export function Dat02ToolUi() {
                 ...options,
                 mode: e.target.value as JsonOptions['mode'],
               });
-              setResult(null);
+              edited(text);
             }}
           >
             <option value="pretty">Pretty print</option>
@@ -245,7 +308,7 @@ export function Dat02ToolUi() {
                 ...options,
                 indent: e.target.value as JsonOptions['indent'],
               });
-              setResult(null);
+              edited(text);
             }}
           >
             <option value="2">2 spaces</option>
@@ -260,7 +323,7 @@ export function Dat02ToolUi() {
               disabled={busy}
               onChange={(e) => {
                 setOptions({ ...options, sortKeys: e.target.checked });
-                setResult(null);
+                edited(text);
               }}
             />
             Sort object keys recursively
@@ -300,6 +363,11 @@ export function Dat02ToolUi() {
             className="btn"
             onClick={() => {
               if (busy) stop('');
+              live.handled(liveValues('', options));
+              request.current = { id: request.current.id + 1, mode: 'manual' };
+              setUpdating(false);
+              setFieldErrors([]);
+              setResult(null);
               change('');
               setIncludeInput(false);
             }}
@@ -308,9 +376,11 @@ export function Dat02ToolUi() {
           </button>
         </div>
         <p className="field-hint">
-          {ready
-            ? 'Local formatter ready. Run explicitly to validate and format.'
-            : 'Starting the local formatter…'}
+          {!ready
+            ? 'Starting the local formatter…'
+            : small
+              ? 'Local formatter ready. It formats as you type; Format JSON runs at once.'
+              : 'Over 64 KiB: formatting as you type is off. Select Format JSON to run.'}
         </p>
         <div className="share-box">
           <div className="share-row">
@@ -358,9 +428,11 @@ export function Dat02ToolUi() {
       <section
         className="tool-panel result-panel"
         aria-label="JSON formatting result"
+        data-live={live.pending || updating ? 'updating' : fieldErrors.length > 0 && result?.ok ? 'stale' : undefined}
       >
         <div className="result-header">
           <h2 className="panel-title">Local result</h2>
+          <LiveStatus updating={live.pending || updating} stale={fieldErrors.length > 0 && !!result?.ok} />
           <button
             type="button"
             className="btn btn-subtle"
@@ -375,7 +447,7 @@ export function Dat02ToolUi() {
         </div>
         {!result && (
           <p className="muted-copy">
-            Paste JSON, choose options and select Format JSON.
+            Paste JSON: it formats as you type, or select Format JSON.
           </p>
         )}
         {result && !result.ok && (

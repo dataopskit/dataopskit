@@ -11,7 +11,7 @@ import '../../styles/data-studio.css';
 
 const initialHtml = renderToString(createElement(DataStudio, { panels: STUDIO_PANELS, initialPanel: sql07Tool.id }));
 ---
-<ToolLayout tool={sql07Tool}>
+<ToolLayout tool={sql07Tool} fullWidth>
   <div id="data-studio-root" data-panel={sql07Tool.id} slot="tool" set:html={initialHtml} />
   <GuideContent slot="guide" />
 </ToolLayout>

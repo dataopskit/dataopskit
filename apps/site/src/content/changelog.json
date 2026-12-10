@@ -16,11 +16,27 @@
     "pullRequests": [79]
   },
   {
+    "id": "full-width-workbenches",
+    "published": "2026-12-10T09:30:00Z",
+    "title": "Full width for wide workbenches",
+    "detail": "Data Studio (SQL Studio, the file viewer, Column Profiler, Data Quality Rule Generator and Schema to DDL), Data Diff, the Delta Lake Transaction Log Explorer and the dbt Artifact Analyzer have a Full width button beside the star on screens 1,200 px wide or more. It lets wide tables and lineage graphs use the whole window, while the title, limits and guide keep their usual width. The choice is remembered in this browser like the theme, applies to all eight pages, and Clear preferences resets it. It stores only on or off, never your data.",
+    "tools": ["SQL-04", "DAT-03", "DAT-01", "DAT-12", "SQL-07", "DAT-07", "DBX-07", "ORC-11"],
+    "pullRequests": [74, 75]
+  },
+  {
     "id": "paste-anywhere",
     "published": "2026-12-10T09:21:00Z",
     "title": "Paste a snippet to find the tool that reads it",
     "detail": "Paste a JWT, a cron expression, a Unix time, an ISO 8601 time, an IPv4 or IPv6 address or CIDR, JSON or SQL anywhere on the home page (outside a text field), or into the header search (Search, / or Cmd/Ctrl + K), and you get the tools that read it, with why each one is offered. Pick one and it opens with your paste filled in; nothing runs until you run it. The paste goes to the tool in this tab's session storage, which the tool deletes as soon as it reads it, and never in the address. A JWT never goes into storage at all: on the home page the JWT Inspector opens in place, and from the header search it opens empty for you to paste into.",
     "pullRequests": [73, 78]
+  },
+  {
+    "id": "live-results-small-tools",
+    "published": "2026-12-10T09:16:45Z",
+    "title": "Results as you type in 13 small tools",
+    "detail": "The IPv4 CIDR Calculator, IPv4 Address Classifier, CIDR Overlap and Subnet Planner, SLO & Error Budget Calculator, Scheduler-aware Cron Lab, Airflow logical_date Explainer, UTC & Timezone Converter, Unix Epoch Converter, JWT Inspector, Date Format String Translator, Warehouse Data Type Mapper, Base64 & URL Encoder / Decoder and JSON Formatter & Validator now show their result once you stop typing for a moment, with no button to press. The last good result stays on screen, marked Updating…, while your change runs, and a mistake shows under the field it belongs to while the last valid result stays visible. Each tool's main button still runs at once. The JSON Formatter formats as you type up to 64 KiB; for anything larger, select Format JSON. A shared link still only fills the form: nothing runs until you select the button. The file, SQL and other heavy tools keep their Run button only.",
+    "tools": ["NET-01", "NET-02", "NET-03", "OBS-03", "ORC-01", "ORC-02", "ORC-03", "ORC-04", "IDN-01", "SQL-12", "SQL-13", "SWE-01", "DAT-02"],
+    "pullRequests": [77]
   },
   {
     "id": "form-field-edges",
