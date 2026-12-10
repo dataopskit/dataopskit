@@ -90,6 +90,8 @@ export class DuckDBEngine implements QueryEngine {
   private queue: Promise<unknown> = Promise.resolve();
   private instance: EngineInstance | null = null;
   private booting: Promise<EngineInstance> | null = null;
+  /** Stops the boot in flight, if any: on its timeout or on close() (#5). */
+  private stopBoot: AbortController | null = null;
   private bootCount = 0;
   private closed = false;
   private failure: EngineError | null = null;
@@ -268,6 +270,8 @@ export class DuckDBEngine implements QueryEngine {
     if (this.closed) return;
     this.closed = true;
     this.interruptActive?.(new EngineError('ENGINE_CLOSED', 'Engine closed.'));
+    // A boot still in flight terminates its worker rather than finishing for nobody.
+    this.stopBoot?.abort();
     const instance = this.instance;
     this.instance = null;
     this.booting = null;
@@ -332,14 +336,31 @@ export class DuckDBEngine implements QueryEngine {
   private async bootFresh(): Promise<EngineInstance> {
     this.bootCount += 1;
     let instance: EngineInstance;
+    const stop = new AbortController();
+    this.stopBoot = stop;
+    const config = {
+      ...this.bootConfig,
+      ...(!this.started && this.onProgress ? { onProgress: this.onProgress } : {}),
+      signal: stop.signal,
+    };
+    const booting = this.boot(config);
     try {
-      const config = !this.started && this.onProgress ? { ...this.bootConfig, onProgress: this.onProgress } : this.bootConfig;
-      instance = await withTimeout(this.boot(config), BOOT_TIMEOUT_MS, 'Engine did not start in time.');
+      instance = await withTimeout(booting, BOOT_TIMEOUT_MS, 'Engine did not start in time.');
       this.started = true;
     } catch (error) {
+      // A boot that timed out (or was stopped by close()) must not leave a worker and its WASM
+      // instance behind (#5): tell it to stop, and dispose of it if it finishes anyway.
+      stop.abort();
+      booting.then(
+        (late) => late.dispose(),
+        () => undefined,
+      );
+      if (this.closed) throw new EngineError('ENGINE_CLOSED', 'Engine closed.');
       throw error instanceof EngineError
         ? error
         : new EngineError('ENGINE_FAILED', `Engine failed to start: ${firstLine(error)}`, { cause: error });
+    } finally {
+      if (this.stopBoot === stop) this.stopBoot = null;
     }
     try {
       // The lockdown is complete inside boot(); only now do user files come back.

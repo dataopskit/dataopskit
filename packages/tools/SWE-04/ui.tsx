@@ -1,0 +1,579 @@
+import { useEffect, useId, useRef, useState, type FormEvent, type KeyboardEvent } from 'react';
+import { decodeToolHash, encodeToolHash, executeTool, watchSharedLinks, type ToolResult } from '@dataopskit/core';
+import { CodeBlock } from '@dataopskit/ui';
+import {
+  hashBytes,
+  MAX_COUNT,
+  MAX_FILE_BYTES,
+  MAX_TEXT_BYTES,
+  type Comparison,
+  type GenerateOutput,
+  type HashOutput,
+  type IdKind,
+  type InspectOutput,
+  type LetterCase,
+  type Mode,
+  type WorkbenchOptions,
+  type WorkbenchOutput,
+} from './logic.ts';
+import { browserDeps, DEFAULT_OPTIONS, MODE_SAMPLES, swe04Tool } from './tool.ts';
+
+const MiB = 1024 * 1024;
+
+const MODES: ReadonlyArray<[Mode, string]> = [
+  ['hash', 'Hash'],
+  ['generate', 'Generate IDs'],
+  ['inspect', 'Inspect an ID'],
+];
+
+const RUN_LABEL: Readonly<Record<Mode, string>> = {
+  hash: 'Hash locally',
+  generate: 'Generate IDs',
+  inspect: 'Inspect ID',
+};
+
+const KIND_NAMES: Readonly<Record<IdKind, string>> = {
+  'uuid-v7': 'UUID v7 (time-ordered)',
+  'uuid-v4': 'UUID v4 (random)',
+  ulid: 'ULID',
+};
+
+function size(bytes: number): string {
+  if (bytes < 1024) return `${bytes} bytes`;
+  if (bytes < MiB) return `${(bytes / 1024).toFixed(1)} KiB`;
+  return `${(bytes / MiB).toFixed(1)} MiB`;
+}
+
+function comparisonValue(c: Comparison): string {
+  switch (c.status) {
+    case 'none':
+      return 'Not checked';
+    case 'match':
+      return `Matches ${c.algorithm}`;
+    case 'mismatch':
+      return 'No match';
+    default:
+      return 'Can’t compare';
+  }
+}
+
+function comparisonDetail(c: Comparison): string | null {
+  switch (c.status) {
+    case 'match':
+      return [`The expected hash equals the ${c.algorithm} digest (${c.format === 'hex' ? 'hex' : 'Base64'}).`, c.note].filter(Boolean).join(' ');
+    case 'mismatch':
+      return [
+        `Compared with the ${c.algorithm} digest (${c.format === 'hex' ? 'hex' : 'Base64'}), chosen by length: the first difference is at character ${c.firstDifference}.`,
+        c.note,
+      ]
+        .filter(Boolean)
+        .join(' ');
+    case 'unknown-length':
+    case 'unreadable':
+      return c.message;
+    default:
+      return null;
+  }
+}
+
+function HashResult({ out, fileName }: { out: HashOutput; fileName: string }) {
+  const c = out.comparison;
+  const detail = comparisonDetail(c);
+  return (
+    <>
+      <dl className="kpi-grid">
+        <div className="kpi-card">
+          <dt className="kpi-label">Bytes hashed</dt>
+          <dd className="kpi-value" data-field="bytes">
+            {out.bytes.toLocaleString('en-US')}
+          </dd>
+          <dd className="kpi-sub">{out.source === 'text' ? 'Text as UTF-8' : fileName}</dd>
+        </div>
+        <div className="kpi-card">
+          <dt className="kpi-label">Expected hash</dt>
+          <dd className="kpi-value swe04-verdict" data-state={c.status} data-field="comparison">
+            {comparisonValue(c)}
+          </dd>
+        </div>
+      </dl>
+      {detail && (
+        <p className="result-note" data-field="comparisonDetail">
+          {detail}
+        </p>
+      )}
+      {out.source === 'text' && out.endsWithNewline && (
+        <p className="result-note">
+          The text ends with a line break, and it’s hashed too. <code>echo</code> adds one; <code>printf '%s'</code> doesn’t.
+        </p>
+      )}
+      {out.digests.map((d) => {
+        const key = d.algorithm.toLowerCase().replace('-', '');
+        const matched = (c.status === 'match' || c.status === 'mismatch') && c.algorithm === d.algorithm;
+        return (
+          <div className="swe04-digest" key={d.algorithm}>
+            <h3 className="swe04-digest-title">
+              {d.algorithm}
+              {matched && (
+                <span className="swe04-tag" data-state={c.status}>
+                  {c.status === 'match' ? 'matches expected' : 'doesn’t match expected'}
+                </span>
+              )}
+            </h3>
+            <CodeBlock className="swe04-wrap" label={`${d.algorithm} hex`} text={d.hex} data-field={`${key}-hex`} />
+            <CodeBlock className="swe04-wrap" label={`${d.algorithm} Base64`} text={d.base64} data-field={`${key}-base64`} />
+            {d.algorithm === 'SHA-1' && (
+              <p className="result-note">
+                Checksums only. SHA-1 is broken for security: two different PDFs with the same SHA-1 were published in 2017.
+              </p>
+            )}
+          </div>
+        );
+      })}
+    </>
+  );
+}
+
+function GenerateResult({ out }: { out: GenerateOutput }) {
+  return (
+    <>
+      <dl className="kpi-grid">
+        <div className="kpi-card">
+          <dt className="kpi-label">IDs generated</dt>
+          <dd className="kpi-value" data-field="count">
+            {out.ids.length.toLocaleString('en-US')}
+          </dd>
+        </div>
+        <div className="kpi-card">
+          <dt className="kpi-label">Type</dt>
+          <dd className="kpi-value" data-field="kind">
+            {KIND_NAMES[out.kind]}
+          </dd>
+        </div>
+      </dl>
+      <CodeBlock className="swe04-ids" label="Generated IDs" copyLabel="Copy all IDs" text={out.text} data-field="ids" />
+      <p className="result-note">
+        {out.kind === 'uuid-v4'
+          ? 'Each is 122 random bits from the browser’s secure random source.'
+          : 'In time order. An ID made in the same millisecond as the one before it is that one plus one, so the list sorts as it was made.'}
+      </p>
+    </>
+  );
+}
+
+function InspectResult({ out }: { out: InspectOutput }) {
+  return (
+    <>
+      <dl className="kpi-grid">
+        <div className="kpi-card">
+          <dt className="kpi-label">Format</dt>
+          <dd className="kpi-value" data-field="title">
+            {out.title}
+          </dd>
+        </div>
+        <div className="kpi-card">
+          <dt className="kpi-label">Embedded time (UTC)</dt>
+          <dd className="kpi-value mono swe04-time" data-field="timestamp">
+            {out.timestamp ?? 'None'}
+          </dd>
+        </div>
+      </dl>
+      <dl className="kv-list">
+        {/* The time is the headline above; the list holds the rest. */}
+        {out.fields
+          .filter((f) => f.key !== 'timestamp')
+          .map((f) => (
+            <div key={f.key}>
+              <dt>{f.label}</dt>
+              <dd className="mono" data-field={f.key}>
+                {f.value}
+              </dd>
+            </div>
+          ))}
+      </dl>
+      {out.notes.map((n) => (
+        <p className="result-note" key={n}>
+          {n}
+        </p>
+      ))}
+    </>
+  );
+}
+
+export function Swe04ToolUi() {
+  const ids = useId();
+  const id = (s: string) => `${ids}-${s}`;
+  const [options, setOptions] = useState<WorkbenchOptions>(DEFAULT_OPTIONS);
+  const [countText, setCountText] = useState(String(DEFAULT_OPTIONS.count));
+  const [source, setSource] = useState<'text' | 'file'>('text');
+  const [text, setText] = useState('');
+  const [expected, setExpected] = useState('');
+  const [file, setFile] = useState<File | null>(null);
+  const [idText, setIdText] = useState('');
+  const [result, setResult] = useState<ToolResult<WorkbenchOutput> | null>(null);
+  const [resultFile, setResultFile] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState('');
+  const fileInput = useRef<HTMLInputElement>(null);
+  // Each run takes a number; a result from an older run (or one cleared since) is dropped.
+  const runSeq = useRef(0);
+
+  /** Fills the form from a #state= link. Never runs the tool (D-012). */
+  function restoreLink(hash: string) {
+    const d = decodeToolHash(swe04Tool, hash);
+    if (d.ok) {
+      // shareInput "never": only settings come back, even from a link that carries input.
+      if (d.options) {
+        setOptions(d.options);
+        setCountText(String(d.options.count));
+      }
+    } else setMessage(d.message);
+  }
+
+  useEffect(() => {
+    restoreLink(location.hash);
+    // A link pasted into this tab changes only the fragment, so the page doesn't reload (#172).
+    return watchSharedLinks((hash) => {
+      reset();
+      setMessage('Loaded the settings from the new link. Nothing ran: run it when you are ready.');
+      restoreLink(hash);
+    });
+  }, []);
+
+  function reset() {
+    runSeq.current += 1;
+    setResult(null);
+    setBusy(false);
+    setMessage('');
+  }
+
+  function change(next: Partial<WorkbenchOptions>) {
+    setOptions((o) => ({ ...o, ...next }));
+    reset();
+  }
+
+  function currentOptions(): WorkbenchOptions {
+    return { ...options, count: /^\d+$/.test(countText.trim()) ? Number(countText.trim()) : 0 };
+  }
+
+  async function runNow(opts = currentOptions(), input = { text, expected, id: idText }, src = source, f = file) {
+    const seq = ++runSeq.current;
+    setMessage('');
+    if (opts.mode === 'hash' && src === 'file') {
+      if (!f) {
+        setResult({ ok: false, diagnostics: [{ level: 'error', code: 'NO_FILE', message: 'Choose a file to hash.' }] });
+        return;
+      }
+      if (f.size > MAX_FILE_BYTES) {
+        setResult({
+          ok: false,
+          diagnostics: [{ level: 'error', code: 'FILE_TOO_LARGE', message: `${f.name} is ${size(f.size)}; this tool hashes files up to ${MAX_FILE_BYTES / MiB} MiB.` }],
+        });
+        return;
+      }
+      setBusy(true);
+      setResult(null);
+      try {
+        const bytes = new Uint8Array(await f.arrayBuffer());
+        const r = await hashBytes(bytes, input.expected, browserDeps().digest, 'file');
+        if (seq !== runSeq.current) return;
+        setResultFile(`${f.name}, ${size(f.size)}`);
+        setResult(r.ok ? { ok: true, output: { mode: 'hash', hash: r.output }, diagnostics: r.diagnostics } : r);
+      } catch {
+        if (seq !== runSeq.current) return;
+        setResult({ ok: false, diagnostics: [{ level: 'error', code: 'FILE_UNREADABLE', message: `The browser couldn’t read ${f.name}. Choose it again.` }] });
+      } finally {
+        if (seq === runSeq.current) setBusy(false);
+      }
+      return;
+    }
+    const r = await executeTool(swe04Tool, input, opts);
+    if (seq === runSeq.current) setResult(r);
+  }
+
+  function submit(e: FormEvent) {
+    e.preventDefault();
+    void runNow();
+  }
+
+  function trySample() {
+    const s = MODE_SAMPLES[options.mode];
+    setOptions(s.options);
+    setCountText(String(s.options.count));
+    if (options.mode === 'hash') {
+      setSource('text');
+      setText(s.input.text);
+      setExpected(s.input.expected);
+    }
+    if (options.mode === 'inspect') setIdText(s.input.id);
+    void runNow(s.options, { text: s.input.text, expected: s.input.expected, id: s.input.id }, 'text', null);
+  }
+
+  function clear() {
+    setText('');
+    setExpected('');
+    setIdText('');
+    setFile(null);
+    if (fileInput.current) fileInput.current.value = '';
+    reset();
+  }
+
+  async function share() {
+    const s = encodeToolHash(swe04Tool, { options: currentOptions() });
+    if (!s.ok) {
+      setMessage(s.message);
+      return;
+    }
+    try {
+      await navigator.clipboard.writeText(location.origin + location.pathname + s.hash);
+      setMessage('Link copied with the settings only, never your text, file or IDs.');
+    } catch {
+      setMessage('Clipboard unavailable. Select and copy the address bar manually.');
+    }
+  }
+
+  const ctrlEnter = (e: KeyboardEvent) => {
+    if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
+      e.preventDefault();
+      void runNow();
+    }
+  };
+
+  const out = result?.ok ? result.output : null;
+  const mode = options.mode;
+
+  return (
+    <div className="tool-workbench swe04" data-tool-id="SWE-04">
+      <form className="tool-panel" onSubmit={submit} noValidate>
+        <fieldset className="swe04-choices">
+          <legend className="field-label">Task</legend>
+          {MODES.map(([m, label]) => (
+            <label key={m} className="swe04-choice">
+              <input type="radio" name={id('mode')} value={m} checked={mode === m} onChange={() => change({ mode: m })} /> {label}
+            </label>
+          ))}
+        </fieldset>
+
+        {mode === 'hash' && (
+          <>
+            <fieldset className="swe04-choices">
+              <legend className="field-label">Hash</legend>
+              <label className="swe04-choice">
+                <input
+                  type="radio"
+                  name={id('source')}
+                  checked={source === 'text'}
+                  onChange={() => {
+                    setSource('text');
+                    reset();
+                  }}
+                />{' '}
+                Text
+              </label>
+              <label className="swe04-choice">
+                <input
+                  type="radio"
+                  name={id('source')}
+                  checked={source === 'file'}
+                  onChange={() => {
+                    setSource('file');
+                    reset();
+                  }}
+                />{' '}
+                A local file
+              </label>
+            </fieldset>
+            {source === 'text' ? (
+              <div className="field-group">
+                <label className="field-label" htmlFor={id('text')}>
+                  Text to hash
+                </label>
+                <textarea
+                  id={id('text')}
+                  className="text-input mono"
+                  rows={6}
+                  value={text}
+                  spellCheck={false}
+                  autoComplete="off"
+                  onKeyDown={ctrlEnter}
+                  onChange={(e) => {
+                    setText(e.target.value);
+                    reset();
+                  }}
+                />
+                <p className="field-hint">
+                  Hashed as UTF-8 bytes, exactly as typed, including spaces and any final line break. Up to {MAX_TEXT_BYTES / MiB} MiB.
+                  Ctrl/⌘+Enter runs.
+                </p>
+              </div>
+            ) : (
+              <div className="field-group">
+                <label className="field-label" htmlFor={id('file')}>
+                  File to hash
+                </label>
+                <input
+                  id={id('file')}
+                  ref={fileInput}
+                  className="swe04-file"
+                  type="file"
+                  aria-describedby={id('file-hint')}
+                  onChange={(e) => {
+                    setFile(e.target.files?.[0] ?? null);
+                    reset();
+                  }}
+                />
+                <p className="field-hint" id={id('file-hint')} data-field="file">
+                  {file
+                    ? `${file.name}, ${size(file.size)}. Read in this tab, never uploaded.`
+                    : `Up to ${MAX_FILE_BYTES / MiB} MiB. Read in this tab, never uploaded.`}
+                </p>
+              </div>
+            )}
+            <div className="field-group">
+              <label className="field-label" htmlFor={id('expected')}>
+                Expected hash (optional)
+              </label>
+              <input
+                id={id('expected')}
+                className="text-input mono"
+                value={expected}
+                spellCheck={false}
+                autoComplete="off"
+                onChange={(e) => {
+                  setExpected(e.target.value);
+                  reset();
+                }}
+              />
+              <p className="field-hint">Hex in any case, with or without spaces; Base64; sha256:…; or a sha256sum line.</p>
+            </div>
+          </>
+        )}
+
+        {mode === 'generate' && (
+          <div className="swe04-grid">
+            <div className="field-group">
+              <label className="field-label" htmlFor={id('kind')}>
+                ID type
+              </label>
+              <select id={id('kind')} className="text-input" value={options.kind} onChange={(e) => change({ kind: e.target.value as IdKind })}>
+                {(Object.keys(KIND_NAMES) as IdKind[]).map((k) => (
+                  <option key={k} value={k}>
+                    {KIND_NAMES[k]}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div className="field-group">
+              <label className="field-label" htmlFor={id('count')}>
+                How many
+              </label>
+              <input
+                id={id('count')}
+                className="text-input mono"
+                type="number"
+                inputMode="numeric"
+                min={1}
+                max={MAX_COUNT}
+                step={1}
+                value={countText}
+                onChange={(e) => {
+                  setCountText(e.target.value);
+                  reset();
+                }}
+              />
+              <p className="field-hint">1 to {MAX_COUNT.toLocaleString('en-US')}.</p>
+            </div>
+            <div className="field-group">
+              <label className="field-label" htmlFor={id('case')}>
+                Letter case
+              </label>
+              <select id={id('case')} className="text-input" value={options.letterCase} onChange={(e) => change({ letterCase: e.target.value as LetterCase })}>
+                <option value="standard">Standard (UUID lower, ULID upper)</option>
+                <option value="lower">lowercase</option>
+                <option value="upper">UPPERCASE</option>
+              </select>
+            </div>
+            <label className="checkbox-row swe04-hyphens" htmlFor={id('hyphens')}>
+              <input
+                id={id('hyphens')}
+                type="checkbox"
+                checked={options.hyphens}
+                disabled={options.kind === 'ulid'}
+                onChange={(e) => change({ hyphens: e.target.checked })}
+              />
+              Hyphens in UUIDs
+            </label>
+          </div>
+        )}
+
+        {mode === 'inspect' && (
+          <div className="field-group">
+            <label className="field-label" htmlFor={id('id')}>
+              UUID or ULID
+            </label>
+            <input
+              id={id('id')}
+              className="text-input mono"
+              value={idText}
+              spellCheck={false}
+              autoComplete="off"
+              onChange={(e) => {
+                setIdText(e.target.value);
+                reset();
+              }}
+            />
+            <p className="field-hint">A UUID, with or without hyphens, braces or urn:uuid:, or a 26-character ULID.</p>
+          </div>
+        )}
+
+        <div className="button-row">
+          <button type="submit" className="btn btn-primary" disabled={busy}>
+            {RUN_LABEL[mode]}
+          </button>
+          <button type="button" className="btn" onClick={trySample}>
+            Try a sample
+          </button>
+          <button type="button" className="btn" onClick={clear}>
+            Clear
+          </button>
+        </div>
+        <div className="share-box">
+          <div className="share-row">
+            <button className="btn btn-subtle" type="button" onClick={() => void share()}>
+              Copy share link
+            </button>
+          </div>
+          <p className="field-hint">Links carry the task and generator settings only, never your text, file or IDs. Opening a link never runs it.</p>
+        </div>
+      </form>
+
+      <section className="tool-panel result-panel" aria-label="Hash and ID result" aria-busy={busy}>
+        <h2 className="panel-title">Local result</h2>
+        {!result && !busy && (
+          <p className="muted-copy">
+            {mode === 'hash'
+              ? 'Paste text or choose a file, then hash it. Add an expected hash to check a download.'
+              : mode === 'generate'
+                ? 'Choose a type and how many, then generate.'
+                : 'Paste a UUID or ULID to see its version, variant and embedded time.'}
+          </p>
+        )}
+        {busy && <p className="muted-copy">Reading and hashing the file in this tab…</p>}
+        {result && !result.ok && (
+          <div className="diagnostic-list" role="alert">
+            {result.diagnostics.map((d) => (
+              <p className="diagnostic diagnostic-error" key={d.code}>
+                <strong>{d.code}</strong>: {d.message}
+              </p>
+            ))}
+          </div>
+        )}
+        {out?.mode === 'hash' && <HashResult out={out.hash} fileName={resultFile} />}
+        {out?.mode === 'generate' && <GenerateResult out={out.generate} />}
+        {out?.mode === 'inspect' && <InspectResult out={out.inspect} />}
+        <p className="toast-status" role="status" aria-live="polite">
+          {message}
+        </p>
+      </section>
+    </div>
+  );
+}

@@ -4,116 +4,216 @@
     "published": "2026-12-10T09:16:45Z",
     "title": "Results as you type in three small tools",
     "detail": "The IPv4 CIDR Calculator, the UTC & Timezone Converter and the JWT Inspector now show their result once you stop typing for a moment, with no button to press. The last good result stays on screen, marked Updating…, while your change runs, and a mistake shows under the field it belongs to while the last valid result stays visible. The Calculate, Convert and Decode buttons still run at once. A shared link still only fills the form: nothing runs until you select the button.",
-    "tools": ["NET-01", "ORC-03", "IDN-01"],
-    "pullRequests": [77]
+    "tools": [
+      "NET-01",
+      "ORC-03",
+      "IDN-01"
+    ],
+    "pullRequests": [
+      77
+    ]
+  },
+  {
+    "id": "form-field-edges",
+    "published": "2026-12-10T08:45:00Z",
+    "title": "Form fields have clearer edges",
+    "detail": "Text boxes, the SQL editor and the search box now have a border at least 3:1 against the page in both light and dark themes (WCAG 1.4.11), so you can see where to type without relying on the placeholder. Behind the scenes, a Data Studio, Data Diff or Join Checker engine that is closed or takes too long to start now stops its worker instead of leaving it running.",
+    "pullRequests": [
+      72
+    ]
   },
   {
     "id": "launch-audit-polish",
     "published": "2026-12-10T08:30:00Z",
     "title": "Clearer warnings and faster typing in six tools",
     "detail": "Data Diff now explains when key columns have different types, such as BIGINT 1 against DECIMAL 1.00: those keys are matched as text, so rows can show as removed and added. Schema to DDL keeps your hand edits when you change the target, table name or quoting, and offers to replace them instead of overwriting them. SQL Studio refuses a paste that would take the query past 100,000 characters and says so, rather than dropping it, and a dropped .sql file that isn't UTF-8 is refused with a reason instead of opening garbled. The JSON Formatter no longer slows down on long runs of escaped quotes, and Snowflake Warehouse Idle Credits stays quick while you type a price per credit. A shared link that can't be read now shows the same INVALID_HASH alert in every tool, and nothing says \"Loaded\" until the link has been checked.",
-    "tools": ["DAT-07", "SQL-07", "SQL-04", "DAT-02", "SNF-01", "SWE-01"],
-    "pullRequests": [71]
+    "tools": [
+      "DAT-07",
+      "SQL-07",
+      "SQL-04",
+      "DAT-02",
+      "SNF-01",
+      "SWE-01"
+    ],
+    "pullRequests": [
+      71
+    ]
+  },
+  {
+    "id": "hash-uuid-workbench",
+    "published": "2026-12-10T07:28:00Z",
+    "title": "New: Hash & UUID Workbench",
+    "detail": "Hash text or a local file with SHA-1, SHA-256, SHA-384 or SHA-512 and check it against an expected hash, generate up to 1,000 UUID v4, UUID v7 or ULID values at once, and paste a UUID or ULID to read its version and the time inside it. It all runs in your browser with Web Crypto; nothing you hash is uploaded or put in a share link.",
+    "tools": [
+      "SWE-04"
+    ],
+    "pullRequests": [
+      68
+    ]
   },
   {
     "id": "join-checker",
     "published": "2026-12-10T06:54:20Z",
     "title": "New: Join Checker",
     "detail": "Check a join between two local files before you run it. Join Checker reports the cardinality (1:1, 1:N, N:1 or N:M), the exact number of rows an INNER, LEFT, RIGHT and FULL OUTER join would return, the keys with no match and the NULL keys, the keys that fan out the most, and keys that would match after trimming whitespace, ignoring case or dropping leading zeros. The counts come from grouped keys, so the join itself never runs, even when it would return billions of rows. Data Diff's repeated-key error now points to it.",
-    "tools": ["DAT-18"],
-    "pullRequests": [66]
+    "tools": [
+      "DAT-18"
+    ],
+    "pullRequests": [
+      66
+    ]
   },
   {
     "id": "dbt-delta-parse-in-background",
     "published": "2026-12-09T22:55:00Z",
     "title": "Large dbt artifacts and Delta logs parse in the background, with Cancel",
     "detail": "The dbt Artifact Analyzer and the Delta Lake Transaction Log Explorer now read large files in a background worker, so the page stays responsive while a 64 MiB manifest or log is parsed. While it runs you see \"Parsing locally…\" and a Cancel button; Cancel goes back to the files you had open before. The lineage box now suggests up to 100 matching resources as you type instead of listing every one, a run with many skipped models finds their causes much faster, and a Delta schema nested too deeply to read is reported as unreadable instead of stopping the page. Files still never leave your browser.",
-    "tools": ["ORC-11", "DBX-07"],
-    "pullRequests": [64]
+    "tools": [
+      "ORC-11",
+      "DBX-07"
+    ],
+    "pullRequests": [
+      64
+    ]
   },
   {
     "id": "launch-audit-edge-cases",
     "published": "2026-12-09T22:00:00Z",
     "title": "Fixes for odd inputs in five tools",
     "detail": "Warehouse Data Type Mapper skips table-level CHECK, OPTIONS, COMMENT and TABLESPACE lines instead of calling them unreadable, and quotes reserved and mixed-case names in the column list. JWT Inspector warns when exp, nbf or iat look like milliseconds, and when the header says alg \"none\". Data Quality Rule Generator escapes control characters in YAML and writes a SodaCL check for analytics.orders against the table orders, with a note to set the schema. UTC & Timezone Converter hides a result once you change its inputs, and Scheduler-aware Cron Lab no longer stays busy when its preview worker cannot start.",
-    "tools": ["SQL-13", "IDN-01", "DAT-12", "ORC-03", "ORC-01"],
-    "pullRequests": [65]
+    "tools": [
+      "SQL-13",
+      "IDN-01",
+      "DAT-12",
+      "ORC-03",
+      "ORC-01"
+    ],
+    "pullRequests": [
+      65
+    ]
   },
   {
     "id": "home-read-the-guide",
     "published": "2026-12-09T10:35:00Z",
     "title": "Read the guide goes straight to the guide",
     "detail": "When a file is open on the home page, Read the guide (new tab) opens the tool page at its guide, so you don't scroll past an empty tool to find it. Your file stays open on the home page.",
-    "pullRequests": [61]
+    "pullRequests": [
+      61
+    ]
   },
   {
     "id": "header-search-sql-crack",
     "published": "2026-12-09T10:30:00Z",
     "title": "Search from any page suggests SQL Crack",
     "detail": "The header search (Search, / or Cmd/Ctrl + K) now works like the home page search: a search about drawing SQL as a diagram, such as \"visualize sql\", offers SQL Crack instead of saying no tools match. It's a fixed link to an external site; your search is not sent.",
-    "pullRequests": [60]
+    "pullRequests": [
+      60
+    ]
   },
   {
     "id": "copy-and-select-all",
     "published": "2026-12-09T08:45:00Z",
     "title": "Copy buttons, and Cmd/Ctrl + A stays in the box",
     "detail": "Click anywhere in SQL Studio's query box, or in a block of output such as raw JSON, and Cmd/Ctrl + A selects only that text, not the whole page. Each of these boxes also has a copy icon in its corner.",
-    "tools": ["SQL-04", "IDN-01", "NET-01", "NET-02", "NET-03", "ORC-03", "SNF-01", "SQL-13"],
-    "pullRequests": [56]
+    "tools": [
+      "SQL-04",
+      "IDN-01",
+      "NET-01",
+      "NET-02",
+      "NET-03",
+      "ORC-03",
+      "SNF-01",
+      "SQL-13"
+    ],
+    "pullRequests": [
+      56
+    ]
   },
   {
     "id": "home-csv-doctor",
     "published": "2026-12-09T07:16:40Z",
     "title": "A CSV that won't open goes to the CSV File Load Doctor",
     "detail": "Drop a CSV that isn't UTF-8 on the home page, such as one saved in Windows-1252, and it's described as \"CSV, not UTF-8\" rather than a binary file. The home page offers to diagnose it in the CSV File Load Doctor, which opens right there with the file already chosen. The file never leaves your browser.",
-    "tools": ["DAT-19"],
-    "pullRequests": [46, 47]
+    "tools": [
+      "DAT-19"
+    ],
+    "pullRequests": [
+      46,
+      47
+    ]
   },
   {
     "id": "home-page-quicker",
     "published": "2026-12-09T07:16:36Z",
     "title": "A quicker home page",
     "detail": "The home page is more compact: open a file or search right away, and see a sample CSV become a SQL query and a chart. When no DataOpsKit tool matches a search about visualizing SQL, it suggests SQL Crack and says why. On a phone the preview is shorter. When a file opens on the home page, the tool reports whether it loaded, and the tool page and guide open in a new tab so your file stays open.",
-    "pullRequests": [29, 39, 45]
+    "pullRequests": [
+      29,
+      39,
+      45
+    ]
   },
   {
     "id": "sql-studio-start",
     "published": "2026-12-09T07:12:52Z",
     "title": "SQL Studio: a clearer start",
     "detail": "With no file open, SQL Studio offers two things: open a file, or load the sample orders file and its query. Nothing runs until you press Run. The note that the sample loaded appears only once it has, and goes when the file is closed or replaced. A link to SQL Crack visualizes a query's structure; it never carries your query.",
-    "tools": ["SQL-04"],
-    "pullRequests": [28, 37, 41]
+    "tools": [
+      "SQL-04"
+    ],
+    "pullRequests": [
+      28,
+      37,
+      41
+    ]
   },
   {
     "id": "cidr-answer-first",
     "published": "2026-12-09T05:06:05Z",
     "title": "CIDR calculator: the answer first",
     "detail": "The result leads with the network, the number of usable hosts and the address range. Usable range and Full block range say which addresses you can assign and which the block covers; for /31 and /32 they're the same.",
-    "tools": ["NET-01"],
-    "pullRequests": [27, 36]
-  },
-  {
-    "id": "timezone-local-times",
-    "published": "2026-12-08T10:14:31Z",
-    "title": "Convert a local time with its time zone",
-    "detail": "The UTC & Timezone Converter reads a time without an offset, such as 2026-11-01 01:30, in the time zone you name. A time the clocks skip when they go forward is refused, with the jump explained. A time that happens twice when they go back shows both instants and lets you choose.",
-    "tools": ["ORC-03"],
-    "pullRequests": [22]
-  },
-  {
-    "id": "data-dictionary",
-    "published": "2026-12-08T10:14:27Z",
-    "title": "Export a data dictionary",
-    "detail": "The Column Profiler downloads a data dictionary as CSV or Markdown: one row per column with its type, percentage of nulls, distinct count and sample values, plus an empty description to fill in. The dbt Artifact Analyzer builds one from a manifest: each model's columns with their declared type, description, tests and tags.",
-    "tools": ["DAT-01", "ORC-11"],
-    "pullRequests": [19, 20]
+    "tools": [
+      "NET-01"
+    ],
+    "pullRequests": [
+      27,
+      36
+    ]
   },
   {
     "id": "csv-file-load-doctor",
     "published": "2026-12-08T12:00:00Z",
     "title": "New: CSV File Load Doctor",
     "detail": "Find out why a CSV file won't load. The doctor reads UTF-8, UTF-16 and Windows-1252 (Latin-1), works out the delimiter, quote and escape, and lists ragged records and mojibake. Nothing is repaired until you choose how, and the cleaned file downloads as UTF-8.",
-    "tools": ["DAT-19"]
+    "tools": [
+      "DAT-19"
+    ]
+  },
+  {
+    "id": "timezone-local-times",
+    "published": "2026-12-08T10:14:31Z",
+    "title": "Convert a local time with its time zone",
+    "detail": "The UTC & Timezone Converter reads a time without an offset, such as 2026-11-01 01:30, in the time zone you name. A time the clocks skip when they go forward is refused, with the jump explained. A time that happens twice when they go back shows both instants and lets you choose.",
+    "tools": [
+      "ORC-03"
+    ],
+    "pullRequests": [
+      22
+    ]
+  },
+  {
+    "id": "data-dictionary",
+    "published": "2026-12-08T10:14:27Z",
+    "title": "Export a data dictionary",
+    "detail": "The Column Profiler downloads a data dictionary as CSV or Markdown: one row per column with its type, percentage of nulls, distinct count and sample values, plus an empty description to fill in. The dbt Artifact Analyzer builds one from a manifest: each model's columns with their declared type, description, tests and tags.",
+    "tools": [
+      "DAT-01",
+      "ORC-11"
+    ],
+    "pullRequests": [
+      19,
+      20
+    ]
   },
   {
     "id": "charts-fill-width",
@@ -121,7 +221,10 @@
     "published": "2026-12-06T22:00:00Z",
     "title": "Charts use the full width",
     "detail": "SQL Studio's chart and the Snowflake Idle Credits warehouse chart are drawn to the width of their frame, so wide screens show more detail. On narrow screens, bar charts show fewer value labels so none overlap.",
-    "tools": ["SQL-04", "SNF-01"]
+    "tools": [
+      "SQL-04",
+      "SNF-01"
+    ]
   },
   {
     "id": "phase-b-polish",
@@ -129,7 +232,11 @@
     "published": "2026-12-06T21:00:00Z",
     "title": "Charts that fit, and a softer accent",
     "detail": "Snowflake Idle Credits draws both charts to the width of the page, with dates that no longer crowd the axis label. The Cron Lab cadence grid sits in a frame its own size. SQL Studio's chart settings sit in one row again. In the light theme, primary buttons and the lead figure use a softer green.",
-    "tools": ["SNF-01", "ORC-01", "SQL-04"]
+    "tools": [
+      "SNF-01",
+      "ORC-01",
+      "SQL-04"
+    ]
   },
   {
     "id": "dbt-lineage-graph",
@@ -137,7 +244,9 @@
     "published": "2026-12-06T20:00:00Z",
     "title": "See dbt lineage as a graph",
     "detail": "The dbt Artifact Analyzer draws lineage as a graph, with each resource's run status and the critical path. Select a node to center the lineage on it. A chart splits the slowest models into compile and execute time, and strips show test and documentation coverage.",
-    "tools": ["ORC-11"]
+    "tools": [
+      "ORC-11"
+    ]
   },
   {
     "id": "data-visuals",
@@ -145,7 +254,10 @@
     "published": "2026-12-06T19:00:00Z",
     "title": "See each column's shape, and where a diff comes from",
     "detail": "The Column Profiler draws a card per column: how complete it is, and a histogram of its numbers or dates or a bar chart of its top values. Data Diff shows the share of unchanged, changed, removed and added rows, and ranks the columns that differ most.",
-    "tools": ["DAT-01", "DAT-07"]
+    "tools": [
+      "DAT-01",
+      "DAT-07"
+    ]
   },
   {
     "id": "sql-auto-chart",
@@ -153,7 +265,9 @@
     "published": "2026-12-06T18:00:00Z",
     "title": "Chart a query result",
     "detail": "SQL Studio draws a query result as a bar, line or scatter chart, chosen from its columns. Pick the type and the columns, read exact values with the mouse or the arrow keys, and download the chart as an SVG. It is drawn in your browser.",
-    "tools": ["SQL-04"]
+    "tools": [
+      "SQL-04"
+    ]
   },
   {
     "id": "tool-visuals",
@@ -161,7 +275,13 @@
     "published": "2026-12-06T17:30:00Z",
     "title": "Charts for five more tools",
     "detail": "Cron Lab shows a week of runs per hour with DST hours marked. Airflow timeline rows select a run. The SLO calculator draws budget burn-down and downtime by target. The JWT Inspector shows the token's parts and lifetime. Snowflake Idle Credits ranks warehouses by active and idle credits.",
-    "tools": ["ORC-01", "ORC-02", "OBS-03", "IDN-01", "SNF-01"]
+    "tools": [
+      "ORC-01",
+      "ORC-02",
+      "OBS-03",
+      "IDN-01",
+      "SNF-01"
+    ]
   },
   {
     "id": "network-visuals",
@@ -169,7 +289,10 @@
     "published": "2026-12-06T16:30:00Z",
     "title": "See the bits and the address space",
     "detail": "The IPv4 CIDR Calculator shows the 32 address bits: select one to move the prefix. The Subnet Planner draws planned subnets, unused space and overlapping blocks to scale, and copies an unused range when you select it.",
-    "tools": ["NET-01", "NET-03"]
+    "tools": [
+      "NET-01",
+      "NET-03"
+    ]
   },
   {
     "id": "data-type-mapper",
@@ -177,7 +300,9 @@
     "published": "2026-12-06T16:00:00Z",
     "title": "Map data types between warehouses",
     "detail": "Paste a column list to see each type in Snowflake, Databricks Delta, BigQuery, PostgreSQL, Teradata or DuckDB, rated exact or flagged for precision, time zone and behavior pitfalls.",
-    "tools": ["SQL-13"]
+    "tools": [
+      "SQL-13"
+    ]
   },
   {
     "id": "delta-log-explorer",
@@ -185,7 +310,9 @@
     "published": "2026-12-06T12:08:30Z",
     "title": "Explore a Delta Lake transaction log",
     "detail": "Open the commit files of a table's _delta_log to see its commit history, schema changes, protocol upgrades and the size of its active files, with the share under a small-file line.",
-    "tools": ["DBX-07"]
+    "tools": [
+      "DBX-07"
+    ]
   },
   {
     "id": "data-diff",
@@ -193,7 +320,9 @@
     "published": "2026-12-06T06:22:40Z",
     "title": "Compare two data files by key",
     "detail": "Diff two CSV, Parquet or JSON files in the browser: schema changes, then added, removed and changed rows by key, with a NULL rule, numeric tolerance and downloads of every differing row.",
-    "tools": ["DAT-07"]
+    "tools": [
+      "DAT-07"
+    ]
   },
   {
     "id": "dbt-artifact-analyzer",
@@ -201,7 +330,9 @@
     "published": "2026-12-06T06:21:30Z",
     "title": "Analyze dbt manifest and run results",
     "detail": "Open manifest.json and run_results.json to see failed models and tests, the slowest models and the critical path, test and documentation coverage, and lineage for any model, source or exposure.",
-    "tools": ["ORC-11"]
+    "tools": [
+      "ORC-11"
+    ]
   },
   {
     "id": "date-format-translator",
@@ -209,7 +340,9 @@
     "published": "2026-12-06T00:14:12Z",
     "title": "Translate date format strings between engines",
     "detail": "Convert a date format between Snowflake, Spark, Java, Python, BigQuery, and PostgreSQL. Each token is explained, and lossy or missing tokens are flagged.",
-    "tools": ["SQL-12"]
+    "tools": [
+      "SQL-12"
+    ]
   },
   {
     "id": "cidr-planner",
@@ -217,7 +350,9 @@
     "published": "2026-12-06T00:06:43Z",
     "title": "Plan VPC subnets and find overlapping CIDRs",
     "detail": "Check IPv4 and IPv6 lists for overlaps and duplicates, split a block by count, prefix or host needs with AWS, Azure or Google Cloud reservations, and aggregate routes into the fewest CIDRs.",
-    "tools": ["NET-03"]
+    "tools": [
+      "NET-03"
+    ]
   },
   {
     "id": "mobile-reflow",
@@ -253,7 +388,16 @@
     "published": "2026-12-05T04:20:07Z",
     "title": "Eight tools for schedules, payloads, and reliability",
     "detail": "Preview scheduler-aware cron jobs, explain Airflow data intervals, inspect JSON and IPv4 addresses, convert epochs and encodings, calculate SLO budgets, and draft data-quality rules.",
-    "tools": ["ORC-01", "ORC-02", "DAT-02", "NET-02", "ORC-04", "SWE-01", "OBS-03", "DAT-12"]
+    "tools": [
+      "ORC-01",
+      "ORC-02",
+      "DAT-02",
+      "NET-02",
+      "ORC-04",
+      "SWE-01",
+      "OBS-03",
+      "DAT-12"
+    ]
   },
   {
     "id": "data-studio",
@@ -261,7 +405,12 @@
     "published": "2026-12-05T00:38:40Z",
     "title": "Data Studio for local files",
     "detail": "Open CSV, Parquet, or JSON and work from the same file in the preview, column profiler, SQL editor, and schema-to-DDL tool.",
-    "tools": ["DAT-03", "DAT-01", "SQL-04", "SQL-07"]
+    "tools": [
+      "DAT-03",
+      "DAT-01",
+      "SQL-04",
+      "SQL-07"
+    ]
   },
   {
     "id": "first-tools",
@@ -269,6 +418,11 @@
     "published": "2026-12-03T18:40:22Z",
     "title": "The first four tools",
     "detail": "Inspect JWTs, calculate IPv4 ranges, convert times between zones, and analyze idle warehouse credits from a Snowflake export.",
-    "tools": ["IDN-01", "NET-01", "ORC-03", "SNF-01"]
+    "tools": [
+      "IDN-01",
+      "NET-01",
+      "ORC-03",
+      "SNF-01"
+    ]
   }
 ]
