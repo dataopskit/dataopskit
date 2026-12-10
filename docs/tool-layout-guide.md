@@ -60,8 +60,9 @@ Run only (DAT-01, DAT-03, DAT-07, DAT-12, DAT-19, SQL-04, SQL-07, DBX-07, ORC-11
 - Keep the last valid result visible while a change waits or runs, and put `LiveStatus` from
   `@dataopskit/ui` in the result header with `data-live` on the result panel.
 - A live run that fails keeps that result and shows the errors under the field with `FieldError`,
-  linked by `aria-describedby` and `aria-invalid`. A manual run shows them in the result panel as
-  usual.
+  linked by `aria-describedby` and `aria-invalid`. It is a polite `role="status"` region, not an
+  alert, because it can change at every pause while someone is still typing. A manual run shows
+  its errors in the result panel's `role="alert"` as usual.
 - Run in the tool's worker where it has one, and ignore a reply to an older run. Turn live runs off
   (`enabled: false`) for input too large to run on every pause (DAT-02 above 64 KiB).
 
@@ -151,6 +152,7 @@ Accessibility (WCAG 2.1 AA):
 - [ ] `aria-label` goes only on landmarks and elements with a role (`section`, `nav`, `svg`,
   `role="group"`, `role="region"`), never on a bare `<div>`, `<span>` or `<g>`.
 - [ ] Every input has a visible label. Errors use `role="alert"`, and status messages use `role="status"`.
+  The exception is live-run errors under a field (`FieldError`), which are polite (see Live results).
 - [ ] Everything works at 320 px wide without the page scrolling sideways, in light and dark.
 - [ ] Focus stays visible in forced-colors mode (Windows High Contrast drops `box-shadow`): use an
   outline, or add one under `@media (forced-colors: active)`.

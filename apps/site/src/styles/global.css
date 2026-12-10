@@ -1531,6 +1531,12 @@ main {
   margin: 0;
 }
 
+/* Empty, it stays in the accessibility tree (never display: none), so the first error is
+   announced; it just takes back the gap it would add to its field group. */
+.field-group > .field-error:empty {
+  margin-top: -6px;
+}
+
 :is(input, textarea)[aria-invalid='true'] {
   border-color: var(--error-ink);
 }

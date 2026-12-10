@@ -77,14 +77,18 @@ describe('CopyButton and CodeBlock markup (#53)', () => {
 });
 
 describe('live results pieces (#6)', () => {
-  it('FieldError lists each problem with its code, as an alert, and is absent without problems', () => {
+  it('FieldError lists each problem with its code in a polite region, which stays empty without problems', () => {
     const html = renderToStaticMarkup(
       createElement(FieldError, { id: 'cidr-error', problems: [{ code: 'INVALID_CIDR', message: 'Use a.b.c.d/n.' }] }),
     );
     expect(html).toContain('id="cidr-error"');
-    expect(html).toContain('role="alert"');
+    // Not an alert: it can change at every pause while someone types.
+    expect(html).toContain('role="status"');
+    expect(html).not.toContain('role="alert"');
     expect(html).toContain('<strong class="mono">INVALID_CIDR</strong>: Use a.b.c.d/n.');
-    expect(renderToStaticMarkup(createElement(FieldError, { id: 'x', problems: [] }))).toBe('');
+    expect(renderToStaticMarkup(createElement(FieldError, { id: 'x', problems: [] }))).toBe(
+      '<div id="x" class="field-error" role="status" data-field="field-error"></div>',
+    );
   });
 
   it('FieldError escapes user text in messages', () => {
