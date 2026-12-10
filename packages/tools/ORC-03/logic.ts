@@ -71,7 +71,6 @@ function offsetAt(formatter: Intl.DateTimeFormat, t: number): number {
   return local - Math.floor(t / 1000) * 1000;
 }
 
-/** -18000000 → "-05:00"; 37800000 → "+10:30"; a second-resolution offset keeps its seconds. */
 /** The options for a run or a link. The source fields are left out when unused, so old links stay short. */
 export function conversionOptions(timezone: string, sourceTimezone: string, occurrence: Occurrence): TimezoneOptions {
   return {
@@ -89,6 +88,7 @@ export function conversionKey(instant: string, options: TimezoneOptions): string
   return JSON.stringify([instant, options.timezone, options.sourceTimezone ?? '', options.occurrence ?? 'earlier']);
 }
 
+/** -18000000 → "-05:00"; 37800000 → "+10:30"; a second-resolution offset keeps its seconds. */
 export function formatOffset(ms: number): string {
   const sign = ms < 0 ? '-' : '+';
   const abs = Math.abs(ms);
