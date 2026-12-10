@@ -9,6 +9,7 @@
     "./netcheck": "./src/netcheck.ts",
     "./detect": "./src/detect.ts",
     "./detect-text": "./src/detect-text.ts",
+    "./handoff": "./src/handoff.ts",
     "./trusted-types": "./src/trusted-types.ts"
   },
   "dependencies": {
