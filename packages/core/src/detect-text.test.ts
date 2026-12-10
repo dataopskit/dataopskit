@@ -165,7 +165,7 @@ describe('detectPaste', () => {
       const d = match('10.42.5.17/24');
       expect(ids(d)).toEqual(['NET-01', 'NET-03']);
       expect(d.candidates[0]!.handoff.input).toEqual({ cidr: '10.42.5.17/24' });
-      expect(d.candidates[1]!.handoff).toEqual({ input: { block: '10.42.5.17/24' }, options: { mode: 'split' }, what: 'the pasted CIDR' });
+      expect(d.candidates[1]!.handoff).toEqual({ input: { block: '10.42.5.17/24' }, options: { mode: 'split', splitBy: 'count', count: 2 }, what: 'the pasted CIDR' });
     });
 
     it('offers the subnet planner for IPv6 addresses and CIDRs', () => {

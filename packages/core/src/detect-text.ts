@@ -255,7 +255,8 @@ function ip(text: string): Found | null {
     if (net.family === 4) {
       offers.push({ id: 'NET-01', reason: 'An IPv4 CIDR block, to see its range and hosts', likely: true, handoff: { input: { cidr: text }, what: 'the pasted CIDR' } });
     }
-    offers.push({ id: 'NET-03', reason: `An ${v} CIDR block, to split into subnets`, likely: true, handoff: { input: { block: text }, options: { mode: 'split' }, what: 'the pasted CIDR' } });
+// Split in two: the planner's sample host plan may not fit the pasted block.
+    offers.push({ id: 'NET-03', reason: `An ${v} CIDR block, to split into subnets`, likely: true, handoff: { input: { block: text }, options: { mode: 'split', splitBy: 'count', count: 2 }, what: 'the pasted CIDR' } });
     return { snippet: net.family === 4 ? 'ipv4' : 'ipv6', label: `${v} CIDR`, offers };
   }
   // A list: one network per line, as NET-03 reads it ("CIDR label", "label CIDR", "label = CIDR",
