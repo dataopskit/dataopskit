@@ -4,9 +4,11 @@ import { decodeToolHash, watchSharedLinks, encodeToolHash } from '@dataopskit/co
 import type { DataDiagnostic, ImportedTable } from '@dataopskit/tool-dat-03/logic';
 import { DiagnosticList, ResultTable, type DownloadSource, type StudioPanel, type StudioPanelProps } from '@dataopskit/tool-dat-03/studio';
 import { downloadName, ENGINE_FORMATS, EXPORT_ROW_CAP } from '@dataopskit/tool-dat-03/export';
+import { displayType } from '@dataopskit/tool-dat-03/types';
 import { claimsSqlFile, DEFAULT_QUERY, exportQuery, isSampleHash, MAX_ROWS, MAX_SQL_CHARS, mayTakeFocus, runQuery, sqlTooLongNote, TIME_LIMIT_MS, type QueryOutput } from './logic.ts';
 import { sql04Tool } from './tool.ts';
 import { SqlEditor, type SqlEditorHandle } from './editor-control.tsx';
+import { columnInsertText, historyLabel, MAX_HISTORY, pushHistory, runScope, type RunScope } from './editor-depth.ts';
 import { ChartView } from './chart-view.tsx';
 import { CopyButton } from '@dataopskit/ui';
 
@@ -22,7 +24,7 @@ const SAMPLE_LOADING = 'Loading the sample orders file…';
 type RunState =
   | { phase: 'idle' }
   | { phase: 'running' }
-  | { phase: 'done'; id: number; sql: string; table: ImportedTable; output: QueryOutput | null; diagnostics: DataDiagnostic[]; ms: number };
+  | { phase: 'done'; id: number; sql: string; scope: RunScope['scope']; doc: string; table: ImportedTable; output: QueryOutput | null; diagnostics: DataDiagnostic[]; ms: number };
 
 export function SqlPanel({ engine, table, importId, active, incoming, runSample, openFile, loadSample, startPanel }: StudioPanelProps) {
   const [sql, setSql] = useState(DEFAULT_QUERY);
@@ -32,6 +34,11 @@ export function SqlPanel({ engine, table, importId, active, incoming, runSample,
   const [tooLong, setTooLong] = useState('');
   const [shareQuery, setShareQuery] = useState(false);
   const [linkMessage, setLinkMessage] = useState('');
+  // The last MAX_HISTORY queries run in this tab (issue #8). React state only: never localStorage,
+  // sessionStorage or a link, so it goes when the tab does.
+  const [history, setHistory] = useState<string[]>([]);
+  // A non-blank selection in the editor: Run then runs only that, and says so.
+  const [selected, setSelected] = useState(false);
   // Table is the default; a choice of Chart lasts across Runs.
   const [view, setView] = useState<'table' | 'chart'>('table');
   const controller = useRef<AbortController | null>(null);
@@ -39,6 +46,10 @@ export function SqlPanel({ engine, table, importId, active, incoming, runSample,
   const editorId = useId();
   const shareId = useId();
   const shareWarningId = useId();
+  const historyId = useId();
+  const historyHintId = useId();
+  const columnsId = useId();
+  const columnsHintId = useId();
   const editor = useRef<SqlEditorHandle>(null);
   const activeRef = useRef(active);
   activeRef.current = active;
@@ -167,8 +178,13 @@ export function SqlPanel({ engine, table, importId, active, incoming, runSample,
         }
       : undefined;
 
-  const execute = useCallback(async (query: string) => {
+  /**
+   * Runs one query, still only on a click or Ctrl/⌘ + Enter and through runQuery's one-statement
+   * check. `scope` says whether it is the editor's selection; `doc` is the whole editor text then.
+   */
+  const execute = useCallback(async (query: string, scope: RunScope['scope'] = 'all', doc = query) => {
     if (!engine || !table || controller.current) return;
+    setHistory((list) => pushHistory(list, query));
     const id = ++runId.current;
     const abort = new AbortController();
     controller.current = abort;
@@ -183,6 +199,8 @@ export function SqlPanel({ engine, table, importId, active, incoming, runSample,
       phase: 'done',
       id,
       sql: query,
+      scope,
+      doc,
       table,
       output: outcome.ok ? outcome.output : null,
       diagnostics: outcome.diagnostics,
@@ -196,6 +214,20 @@ export function SqlPanel({ engine, table, importId, active, incoming, runSample,
     setSql(query);
     void execute(query);
   }, [execute, runSample, table]);
+
+  function runEditor() {
+    const scope = editor.current?.scope() ?? runScope(sql, null);
+    void execute(scope.sql, scope.scope, sql);
+  }
+
+  function pickFromHistory(index: number) {
+    const query = history[index];
+    if (query === undefined) return;
+    setSql(query);
+    setTooLong('');
+    sayNote('Put a query from History in the editor. Review it, then press Run.');
+    editor.current?.focus();
+  }
 
   async function copyLink() {
     const encoded = encodeToolHash(sql04Tool, { options: { delimiter: 'auto' }, input: { sql } }, { includeInput: shareQuery });
@@ -220,7 +252,7 @@ export function SqlPanel({ engine, table, importId, active, incoming, runSample,
         </label>
         {table ? (
           <span className="muted-copy">
-            Your file is <code>"input"</code>. One read-only query per Run · Ctrl/⌘ + Enter
+            Your file is <code>"input"</code>. One read-only query per Run · Ctrl/⌘ + Enter · Select text to run only that
           </span>
         ) : null}
       </div>
@@ -240,51 +272,101 @@ export function SqlPanel({ engine, table, importId, active, incoming, runSample,
           </div>
         </div>
       )}
-      {/* Copy sits in the editor's top-right corner and copies the query as it is now (#53). */}
-      <div className="sql-editor-box">
-        <SqlEditor
-          id={editorId}
-          handle={editor}
-          value={sql}
-          columns={table?.columns}
-          change={(text) => {
-            setSql(text);
-            setTooLong('');
-          }}
-          run={(query) => void execute(query)}
-          tooLong={(length) => setTooLong(sqlTooLongNote(length))}
-        />
-        <CopyButton text={sql} label="Copy SQL query" />
+      <div className={`sql04-workspace${table || history.length > 0 ? ' sql04-workspace-split' : ''}`}>
+        <div className="sql04-main">
+          {/* Copy sits in the editor's top-right corner and copies the query as it is now (#53). */}
+          <div className="sql-editor-box">
+            <SqlEditor
+              id={editorId}
+              handle={editor}
+              value={sql}
+              columns={table?.columns}
+              change={(text) => {
+                setSql(text);
+                setTooLong('');
+              }}
+              run={(scope) => void execute(scope.sql, scope.scope, sql)}
+              selecting={setSelected}
+              tooLong={(length) => setTooLong(sqlTooLongNote(length))}
+            />
+            <CopyButton text={sql} label="Copy SQL query" />
+          </div>
+          {tooLong && (
+            <p className="diagnostic diagnostic-warning" role="alert" data-field="sql-too-long">
+              {tooLong}
+            </p>
+          )}
+          <div className="button-row">
+            <button type="button" className="btn btn-primary" onClick={runEditor} disabled={!canRun}>
+              {run.phase === 'running' ? 'Running…' : selected ? 'Run selection' : 'Run'}
+            </button>
+            <button type="button" className="btn" onClick={() => controller.current?.abort()} disabled={run.phase !== 'running'}>
+              Cancel
+            </button>
+            <button type="button" className="btn btn-subtle" onClick={() => void copyLink()}>
+              Copy link
+            </button>
+            <label className="checkbox-row checkbox-small" htmlFor={shareId}>
+              <input
+                id={shareId}
+                type="checkbox"
+                checked={shareQuery}
+                aria-describedby={shareWarningId}
+                onChange={(e) => setShareQuery(e.target.checked)}
+              />
+              Include the query in the link
+            </label>
+          </div>
+          <p id={shareWarningId} className="field-hint">
+            Anyone with a link that includes the query can read it. The link may appear in browser history or chat logs.
+          </p>
+        </div>
+        {table || history.length > 0 ? (
+          <div className="sql04-side">
+            {history.length > 0 ? (
+              <div className="field-group sql04-history">
+                <label htmlFor={historyId} className="field-label">History</label>
+                <select
+                  id={historyId}
+                  className="text-input"
+                  value=""
+                  aria-describedby={historyHintId}
+                  onChange={(event) => {
+                    if (event.target.value !== '') pickFromHistory(Number(event.target.value));
+                  }}
+                >
+                  <option value="">{`${history.length} recent ${history.length === 1 ? 'query' : 'queries'}`}</option>
+                  {history.map((query, index) => (
+                    <option key={query} value={index} title={query.length > 500 ? `${query.slice(0, 500)}…` : query}>
+                      {historyLabel(query)}
+                    </option>
+                  ))}
+                </select>
+                <p id={historyHintId} className="field-hint">
+                  The last {MAX_HISTORY} queries run in this tab, newest first. Kept in memory only, never saved.
+                </p>
+                <button type="button" className="btn btn-subtle" onClick={() => setHistory([])}>Clear history</button>
+              </div>
+            ) : null}
+            {table ? (
+              <div className="sql04-columns-box">
+                <p className="field-label" id={columnsId}>Columns of <code>"input"</code></p>
+                <p id={columnsHintId} className="field-hint">Select one to insert its quoted name at the cursor.</p>
+                <ul className="sql04-columns" aria-labelledby={columnsId} aria-describedby={columnsHintId} data-field="sql-columns">
+                  {table.columns.map((column) => (
+                    <li key={column.name}>
+                      <button type="button" className="sql04-column" onClick={() => editor.current?.insert(columnInsertText(column.name))}>
+                        <span className="mono sql04-column-name">{column.name}</span>
+                        <span className="sql04-column-type">{displayType(column.type)}</span>
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            ) : null}
+          </div>
+        ) : null}
       </div>
-      {tooLong && (
-        <p className="diagnostic diagnostic-warning" role="alert" data-field="sql-too-long">
-          {tooLong}
-        </p>
-      )}
-      <div className="button-row">
-        <button type="button" className="btn btn-primary" onClick={() => void execute(sql)} disabled={!canRun}>
-          {run.phase === 'running' ? 'Running…' : 'Run'}
-        </button>
-        <button type="button" className="btn" onClick={() => controller.current?.abort()} disabled={run.phase !== 'running'}>
-          Cancel
-        </button>
-        <button type="button" className="btn btn-subtle" onClick={() => void copyLink()}>
-          Copy link
-        </button>
-        <label className="checkbox-row checkbox-small" htmlFor={shareId}>
-          <input
-            id={shareId}
-            type="checkbox"
-            checked={shareQuery}
-            aria-describedby={shareWarningId}
-            onChange={(e) => setShareQuery(e.target.checked)}
-          />
-          Include the query in the link
-        </label>
-      </div>
-      <p id={shareWarningId} className="field-hint">
-        Anyone with a link that includes the query can read it. The link may appear in browser history or chat logs.
-      </p>
       <p className="field-hint sql04-crack">
         <a href={SQL_CRACK_URL} target="_blank" rel="noopener noreferrer">
           Visualize query flow in SQL Crack ↗<span className="visually-hidden"> (opens in a new tab)</span>
@@ -309,7 +391,12 @@ export function SqlPanel({ engine, table, importId, active, incoming, runSample,
           <DiagnosticList diagnostics={result.diagnostics} />
           {result.output ? (
             <>
-              {result.sql !== sql && <p role="status"><span className="badge">Previous run</span></p>}
+              {result.doc !== sql && <p role="status"><span className="badge">Previous run</span></p>}
+              {result.scope === 'selection' && (
+                <p className="result-note" data-field="sql-ran-selection">
+                  Ran the selected text only: <code>{historyLabel(result.sql)}</code>
+                </p>
+              )}
               <div className="button-row sql04-view" role="group" aria-label="Result view">
                 {(['table', 'chart'] as const).map((v) => (
                   <button key={v} type="button" className="chip" aria-pressed={view === v} onClick={() => setView(v)}>
