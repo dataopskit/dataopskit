@@ -27,13 +27,13 @@ test('the full-width toggle widens only the workbench, persists across pages and
   const toggle = page.getByRole('button', { name: 'Full width' });
   await expect(toggle).toBeVisible();
   await expect(toggle).toHaveAttribute('aria-pressed', 'false');
-  expect(await width(page, '.tool-workbench')).toBe(1072);
+  expect(await width(page, '.tool-workbench-section')).toBe(1072);
 
   await toggle.click();
   await expect(toggle).toHaveAttribute('aria-pressed', 'true');
   await expect(page.locator('html')).toHaveAttribute('data-full-width', 'on');
   // 1,600 px less the container's 24 px padding on each side; the page never scrolls sideways.
-  expect(await width(page, '.tool-workbench')).toBe(1552);
+  expect(await width(page, '.tool-workbench-section')).toBe(1552);
   expect(await width(page, '.limits-box')).toBe(1072);
   expect(await width(page, '.tool-header')).toBe(1072);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
@@ -48,13 +48,13 @@ test('the full-width toggle widens only the workbench, persists across pages and
   for (const path of WIDE_TOOLS) {
     await page.goto(path, { waitUntil: 'networkidle' });
     await expect(page.getByRole('button', { name: 'Full width' }), path).toHaveAttribute('aria-pressed', 'true');
-    expect(await width(page, '.tool-workbench'), path).toBe(1552);
+    expect(await width(page, '.tool-workbench-section'), path).toBe(1552);
   }
 
   // Tools that don't opt in keep the normal column and show no toggle.
   await page.goto('/tools/json-formatter/', { waitUntil: 'networkidle' });
   await expect(page.getByRole('button', { name: 'Full width' })).toHaveCount(0);
-  expect(await width(page, '.tool-workbench')).toBe(1072);
+  expect(await width(page, '.tool-workbench-section')).toBe(1072);
 
   // Turning it off removes the key.
   await page.goto('/tools/dbt-artifact-analyzer/', { waitUntil: 'networkidle' });
@@ -62,7 +62,7 @@ test('the full-width toggle widens only the workbench, persists across pages and
   await expect(page.getByRole('button', { name: 'Full width' })).toHaveAttribute('aria-pressed', 'false');
   await expect(page.locator('html')).not.toHaveAttribute('data-full-width', /.*/);
   expect(await page.evaluate(() => localStorage.getItem('dataopskit:full-width'))).toBeNull();
-  expect(await width(page, '.tool-workbench')).toBe(1072);
+  expect(await width(page, '.tool-workbench-section')).toBe(1072);
 
   // "Clear preferences and offline copy" resets it with the other preferences.
   await page.getByRole('button', { name: 'Full width' }).click();
