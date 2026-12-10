@@ -25,7 +25,7 @@
         "expiryObservation": "Expiry timestamp is in the past",
         "notBeforeObservation": "Not-before timestamp is in the future"
       },
-      "diagnosticCodes": ["SIGNATURE_NOT_VERIFIED"]
+      "diagnosticCodes": ["SIGNATURE_NOT_VERIFIED", "ALG_NONE"]
     },
     {
       "name": "token at exact expiry boundary counts as past (now >= exp)",

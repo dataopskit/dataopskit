@@ -103,6 +103,19 @@ function isPlainObject(v: unknown): v is Record<string, unknown> {
   return Boolean(v) && typeof v === 'object' && !Array.isArray(v);
 }
 
+/**
+ * A NumericDate is seconds (RFC 7519 §2). Above this it reads as a year past 5000, so a value this
+ * large is almost always milliseconds: Date.now() pasted where Date.now() / 1000 was meant.
+ */
+export const IDN01_LIKELY_MS_THRESHOLD = 1e11;
+
+/** The date a NumericDate gives when read as milliseconds, or null when it does not look like milliseconds. */
+export function millisecondReading(raw: unknown): string | null {
+  if (typeof raw !== 'number' || !Number.isFinite(raw) || raw <= IDN01_LIKELY_MS_THRESHOLD) return null;
+  const date = new Date(raw);
+  return Number.isFinite(date.getTime()) ? date.toISOString() : null;
+}
+
 function formatNumericDate(
   claims: Record<string, unknown>,
   key: string,
@@ -289,6 +302,31 @@ export function inspectJwt(input: JwtInput, options: JwtOptions = {}): ToolResul
       code: 'INVALID_NUMERIC_DATE',
       path: 'claims.nbf',
       message: `nbf claim is invalid: ${nbf.text}.`,
+    });
+  }
+
+  for (const [key, label] of [
+    ['exp', 'expiry'],
+    ['nbf', 'not-before'],
+    ['iat', 'issued-at'],
+  ] as const) {
+    const asMs = millisecondReading(claims[key]);
+    if (asMs === null) continue;
+    diagnostics.push({
+      level: 'warning',
+      code: 'LIKELY_MILLISECONDS',
+      path: `claims.${key}`,
+      message: `${key} looks like milliseconds, not seconds: read as seconds it is past the year 5000. JWT dates are whole seconds since 1970. As milliseconds this ${label} date is ${asMs}; the issuer should divide by 1000.`,
+    });
+  }
+
+  const alg = header.alg;
+  if (typeof alg === 'string' && alg.trim().toLowerCase() === 'none') {
+    diagnostics.push({
+      level: 'warning',
+      code: 'ALG_NONE',
+      path: 'header.alg',
+      message: `The header says alg "${alg}": this token is unsigned${parts[2].length > 0 ? ', whatever the signature segment holds' : ''}. Anyone can write one. A verifier must reject it wherever a signed token is expected.`,
     });
   }
 
