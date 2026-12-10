@@ -14,7 +14,7 @@
  */
 import type { QueryEngine } from '@dataopskit/core';
 import { NonFiniteJsonError, type ExportedFile, type ExportFormat } from '@dataopskit/engines';
-import { ensureInput, rowsSql, type DataDiagnostic, type ImportedTable } from './logic.ts';
+import { cellText as valueText, ensureInput, rowsSql, type DataDiagnostic, type ImportedTable } from './logic.ts';
 import { quoteIdent } from './types.ts';
 
 export type { ExportedFile, ExportFormat } from '@dataopskit/engines';
@@ -193,7 +193,8 @@ export async function exportInput(
 type Cell = unknown;
 
 function cellText(value: Cell): string {
-  return typeof value === 'object' ? JSON.stringify(value) : String(value);
+  // Raw bytes as a BLOB rather than {"0":97,…} (#5); null stays JSON's null, as before.
+  return value === null ? 'null' : valueText(value);
 }
 
 /**
