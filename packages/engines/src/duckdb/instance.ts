@@ -40,6 +40,11 @@ export interface BootConfig {
    * policy (#115). A replacement must do the same, or the enforced CSP blocks it.
    */
   createWorker?: (url: string) => Worker;
+  /**
+   * Aborted when the engine gives up on this boot: it timed out, or the engine was closed (#5).
+   * The boot then stops at its next step and terminates its worker, WASM instance and all.
+   */
+  signal?: AbortSignal;
 }
 
 export interface BootTimings {
@@ -77,6 +82,13 @@ export const bootDuckDB: InstanceFactory = async (config) => {
     rejectCrash = reject;
   });
   crashed.catch(() => {});
+  // A boot the engine gave up on stops at its next step, and the catch below terminates the worker.
+  const stopped = new Promise<never>((_, reject) => {
+    const stop = () => reject(new EngineError('ENGINE_FAILED', 'Engine start was stopped.'));
+    if (config.signal?.aborted) stop();
+    else config.signal?.addEventListener('abort', stop, { once: true });
+  });
+  stopped.catch(() => {});
   const onError = (event: ErrorEvent | MessageEvent) => {
     const message = 'message' in event && typeof event.message === 'string' ? event.message : 'worker error';
     rejectCrash(new EngineError('ENGINE_FAILED', `DuckDB worker stopped: ${message}`));
@@ -91,7 +103,7 @@ export const bootDuckDB: InstanceFactory = async (config) => {
     worker.terminate();
     db.detach();
   };
-  const step = <T>(promise: Promise<T>) => Promise.race([promise, crashed]);
+  const step = <T>(promise: Promise<T>) => Promise.race([promise, crashed, stopped]);
   const report = (progress: EngineProgress) => {
     try {
       config.onProgress?.(progress);

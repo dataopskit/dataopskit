@@ -16,6 +16,7 @@ import {
   DELIMITER_NAMES,
   describeFormat,
   engineDiagnostic,
+  engineOwner,
   FILE_LOAD_DOCTOR_PATH,
   formatSize,
   importFile,
@@ -102,6 +103,27 @@ const defaultEngine: EngineFactory = async (onProgress) => {
  * The engine's first-start progress as UI state (#188): the status line names the download and
  * its size, and `percent` drives <EngineDownload>. `clear()` hides the bar once the start ends.
  */
+/**
+ * Closes the page's engine when the page unmounts (#5). Pass every engine the page creates to the
+ * returned `adopt` before awaiting ready(); it returns false, having closed the engine, if the page
+ * is already gone. `onUnmount` forgets the page's own reference, so nothing reuses a closed engine.
+ */
+export function useEngineOwner(onUnmount: () => void): (engine: unknown) => boolean {
+  const owner = useRef<ReturnType<typeof engineOwner> | null>(null);
+  owner.current ??= engineOwner();
+  const forget = useRef(onUnmount);
+  forget.current = onUnmount;
+  useEffect(() => {
+    const current = owner.current!;
+    current.open();
+    return () => {
+      current.close();
+      forget.current();
+    };
+  }, []);
+  return useCallback((engine: unknown) => owner.current!.adopt(engine), []);
+}
+
 export function useEngineProgress(setStatus: (status: string) => void) {
   const [percent, setPercent] = useState<number | null>(null);
   const onProgress = useCallback(
@@ -204,11 +226,16 @@ export function DataStudio({
     setSeen((prev) => (prev.has(id) ? prev : new Set([...prev, id])));
   }, []);
 
+  // The engine closes with the page, even mid-boot (#5).
+  const adoptEngine = useEngineOwner(() => {
+    engineRef.current = null;
+  });
   const startEngine = useCallback(async () => {
     if (!engineRef.current) {
       engineRef.current = (async () => {
         try {
           const created = await createEngine(onEngineProgress);
+          if (!adoptEngine(created)) throw new Error('The page was closed.');
           await created.ready();
           return created;
         } finally {
@@ -220,7 +247,7 @@ export function DataStudio({
       });
     }
     return engineRef.current;
-  }, [createEngine, onEngineProgress, clearEngineProgress]);
+  }, [createEngine, onEngineProgress, clearEngineProgress, adoptEngine]);
 
   // Imports and releases mutate the same DuckDB relations. Let file reads overlap,
   // but finish each engine mutation and its cleanup before starting the next one.
