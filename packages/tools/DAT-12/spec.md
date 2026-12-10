@@ -18,10 +18,10 @@ No rules for an all-NULL column or an empty file. Nested columns get not_null on
 ## Output
 
 - **dbt:** `version: 2`, `models:`, one column entry per column with rules. `data_tests:` (dbt 1.8+) or `tests:` (before 1.8). With dbt 1.10.5+, test inputs go under `arguments:`. Columns whose names aren't lowercase snake_case get `quote: true`. Range uses `dbt_utils.accepted_range` with `min_value` and `max_value`.
-- **SodaCL:** `checks for <name>:`, then `missing_count(col) = 0`, `duplicate_count(col) = 0`, `invalid_count(col) = 0:` with `valid values: [...]`, and `min(col) >= x` / `max(col) <= y`. Identifiers that aren't lowercase snake_case are double-quoted with `""` doubled.
+- **SodaCL:** `checks for <name>:`, then `missing_count(col) = 0`, `duplicate_count(col) = 0`, `invalid_count(col) = 0:` with `valid values: [...]`, and `min(col) >= x` / `max(col) <= y`. Identifiers that aren't lowercase snake_case are double-quoted with `""` doubled. A schema-qualified name (`analytics.orders`, `wh.analytics.orders`, split at dots outside double quotes) becomes `checks for orders:` with a comment naming the schema: Soda Core v3 reads one identifier after `checks for` and prefixes it with the data source's own `schema` setting, so a dotted name would be qualified twice (see [guide.md](guide.md#sources)).
 - **Great Expectations (GX Core 1.x):** `{ "name": "<name>_suite", "expectations": [{ "type", "kwargs", "meta" }], "suite_parameters": {}, "meta": {} }`.
 
-Strings are YAML plain scalars only when no YAML version reads them as anything else (identifiers that aren't `yes`, `no`, `on`, `off`, `true`, `false`, `null`, `y`, `n`, `~` in any case); otherwise JSON-escaped double-quoted, with U+0085, U+2028 and U+2029 escaped too. Numbers are exact decimal text with no exponent. Output is deterministic.
+Strings are YAML plain scalars only when no YAML version reads them as anything else (identifiers that aren't `yes`, `no`, `on`, `off`, `true`, `false`, `null`, `y`, `n`, `~` in any case); otherwise JSON-escaped double-quoted, with DEL and the C1 controls (U+007F–U+009F, which YAML does not allow unescaped), U+2028 and U+2029 escaped too. Names with control characters or line separators are refused. Numbers are exact decimal text with no exponent. Output is deterministic.
 
 Sources are in [guide.md](guide.md#sources).
 

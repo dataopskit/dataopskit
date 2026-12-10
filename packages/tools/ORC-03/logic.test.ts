@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { executeTool } from '@dataopskit/core';
 import fixtures from './fixtures/cases.json' with { type: 'json' };
-import { convertTimezone, formatOffset, ORC03_MAX_INPUT_BYTES, type TimezoneOptions } from './logic.ts';
+import { conversionKey, conversionOptions, convertTimezone, formatOffset, ORC03_MAX_INPUT_BYTES, type TimezoneOptions } from './logic.ts';
 import { orc03Tool } from './tool.ts';
 
 describe('ORC-03 UTC and timezone converter', () => {
@@ -149,5 +149,31 @@ describe('ORC-03 wall time in a source timezone (#4)', () => {
     expect(wall.ok && wall.output.utc).toBe('2026-11-01T06:30:00.000Z');
     const bad = await executeTool(orc03Tool, { instant: '2026-11-01 01:30' }, { timezone: 'UTC', occurrence: 'middle' });
     expect(bad.ok).toBe(false);
+  });
+});
+
+describe('stale results (#5)', () => {
+  const key = (instant: string, zone: string, source = '', occurrence: 'earlier' | 'later' = 'earlier') =>
+    conversionKey(instant, conversionOptions(zone, source, occurrence));
+  const base = key('2026-11-01 01:30', 'UTC', 'America/New_York', 'earlier');
+
+  it('changes when any input changes, so the page hides the old result', () => {
+    expect(key('2026-11-01 01:31', 'UTC', 'America/New_York')).not.toBe(base);
+    expect(key('2026-11-01 01:30', 'Europe/London', 'America/New_York')).not.toBe(base);
+    expect(key('2026-11-01 01:30', 'UTC', 'America/Chicago')).not.toBe(base);
+    expect(key('2026-11-01 01:30', 'UTC', 'America/New_York', 'later')).not.toBe(base);
+    expect(key('2026-11-01 01:30', 'UTC')).not.toBe(base);
+  });
+
+  it('stays the same for the same inputs, and for a blank source and the default occurrence', () => {
+    expect(key('2026-11-01 01:30', 'UTC', 'America/New_York', 'earlier')).toBe(base);
+    expect(key('x', 'UTC', '   ')).toBe(key('x', 'UTC'));
+    expect(conversionKey('x', { timezone: 'UTC', occurrence: 'earlier' })).toBe(conversionKey('x', { timezone: 'UTC' }));
+    expect(conversionOptions('UTC', '  ', 'earlier')).toEqual({ timezone: 'UTC' });
+    expect(conversionOptions('UTC', 'Asia/Tokyo', 'later')).toEqual({ timezone: 'UTC', sourceTimezone: 'Asia/Tokyo', occurrence: 'later' });
+  });
+
+  it('cannot be confused by separators inside a value', () => {
+    expect(conversionKey('a","b', { timezone: 'c' })).not.toBe(conversionKey('a', { timezone: 'b","c' }));
   });
 });

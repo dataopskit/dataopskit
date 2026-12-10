@@ -264,7 +264,7 @@ export function yamlString(value: string): string {
 export function yamlText(value: string): string {
   const plainSafe =
     /^[^\s\-?:,[\]{}#&*!|>'"%@`]/.test(value) &&
-    !/[\u0000-\u001f\u007f\u0085\u2028\u2029]/.test(value) &&
+    !/[\u0000-\u001f\u007f-\u009f\u2028\u2029]/.test(value) &&
     !/: |:$| #/.test(value) &&
     !/\s$/.test(value) &&
     !YAML_RESERVED.has(value) &&
@@ -272,14 +272,44 @@ export function yamlText(value: string): string {
   return plainSafe ? value : jsonString(value);
 }
 
-/** A JSON string literal with line-separator characters escaped as well. */
+/**
+ * A JSON string literal that is also a safe YAML double-quoted scalar. JSON.stringify escapes
+ * C0 controls only; DEL and the C1 controls (U+007F–U+009F) are not printable in YAML, so they are
+ * escaped too, as are U+2028 and U+2029, which YAML 1.1 treats as line breaks.
+ */
 export function jsonString(value: string): string {
-  return JSON.stringify(value).replace(/[\u0085\u2028\u2029]/g, (ch) => `\\u${ch.charCodeAt(0).toString(16).padStart(4, '0')}`);
+  return JSON.stringify(value).replace(/[\u007f-\u009f\u2028\u2029]/g, (ch) => `\\u${ch.charCodeAt(0).toString(16).padStart(4, '0')}`);
 }
 
 /** A SQL identifier for SodaCL: bare when lowercase-simple, otherwise double-quoted with "" doubled. */
 export function sodaIdent(name: string): string {
   return /^[a-z_][a-z0-9_]*$/.test(name) ? name : `"${name.replace(/"/g, '""')}"`;
+}
+
+/**
+ * Splits a schema-qualified dataset name such as `analytics.orders` or `warehouse.analytics.orders`
+ * at dots outside double quotes. Quoted parts lose their quotes. A name with an empty part (`a..b`,
+ * `orders.`) is not split.
+ */
+export function splitQualifiedName(name: string): { prefix: string[]; table: string } {
+  const parts: string[] = [];
+  let current = '';
+  let quoted = false;
+  for (let i = 0; i < name.length; i++) {
+    const ch = name[i]!;
+    if (ch === '"') {
+      if (quoted && name[i + 1] === '"') {
+        current += '"';
+        i++;
+      } else quoted = !quoted;
+    } else if (ch === '.' && !quoted) {
+      parts.push(current);
+      current = '';
+    } else current += ch;
+  }
+  parts.push(current);
+  if (quoted || parts.length < 2 || parts.some((p) => p.trim() === '')) return { prefix: [], table: name };
+  return { prefix: parts.slice(0, -1), table: parts[parts.length - 1]! };
 }
 
 /** True when a dbt column name needs `quote: true` to keep its exact spelling. */
@@ -290,7 +320,7 @@ export function needsDbtQuote(name: string): boolean {
 /** Names that cannot be used for the model, dataset or suite. */
 export function nameProblem(name: string): string | null {
   if (name.trim() === '') return 'Enter a model or table name.';
-  if (/[\u0000-\u001f\u007f]/.test(name)) return 'The name cannot contain control characters.';
+  if (/[\u0000-\u001f\u007f-\u009f\u2028\u2029]/.test(name)) return 'The name cannot contain control characters or line separators.';
   return null;
 }
 
@@ -341,7 +371,16 @@ function emitDbt(rules: readonly Rule[], options: EmitOptions): string {
 }
 
 function emitSoda(rules: readonly Rule[], options: EmitOptions): string {
-  const lines = [`# ${HEADER}`, `${yamlText(`checks for ${sodaIdent(options.name)}`)}:`];
+  // Soda Core prefixes the dataset after `checks for` with the data source's own schema, so a
+  // schema-qualified name becomes the bare table plus a note to set that schema (spec.md).
+  const { prefix, table } = splitQualifiedName(options.name);
+  const lines = [`# ${HEADER}`];
+  if (prefix.length) {
+    const schema = prefix[prefix.length - 1]!;
+    const db = prefix.length > 1 ? `, database ${prefix.slice(0, -1).join('.')}` : '';
+    lines.push(`# SodaCL names the table only: point the data source at schema ${schema}${db} (schema: in its configuration).`.replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029]/g, ' '));
+  }
+  lines.push(`${yamlText(`checks for ${sodaIdent(table)}`)}:`);
   for (const r of rules) {
     const col = sodaIdent(r.column);
     switch (r.kind) {

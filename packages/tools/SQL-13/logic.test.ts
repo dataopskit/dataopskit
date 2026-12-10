@@ -5,6 +5,7 @@ import {
   MAX_LINES,
   mapSpec,
   mapTypes,
+  quoteColumn,
   matrixRow,
   parseType,
   PLATFORMS,
@@ -378,6 +379,47 @@ PARTITION BY RANGE (created);`;
     expect(r.output.failed).toBe(1);
     expect(r.output.columnList).toBe('column_1 BIGINT,\ncolumn_2 TEXT');
     expect(r.diagnostics.map((d) => d.code)).toEqual(['UNREADABLE_TYPES']);
+  });
+
+  it('skips CHECK, OPTIONS, COMMENT and TABLESPACE lines, but keeps columns with those names', () => {
+    const ddl = `CREATE TABLE orders (
+  id bigint,
+  comment text,
+  options jsonb,
+  CHECK (id > 0)
+)
+OPTIONS (description = 'orders')
+COMMENT = 'all orders'
+COMMENT 'hive style'
+TABLESPACE pg_default;
+COMMENT ON COLUMN orders.id IS 'key';`;
+    const r = mapTypes({ types: ddl }, { source: 'postgres', target: 'snowflake' });
+    if (!r.ok) throw new Error('failed');
+    expect(r.output.lines.map((l) => [l.column, l.ok])).toEqual([
+      ['id', true],
+      ['comment', true],
+      ['options', true],
+    ]);
+    expect(r.output.failed).toBe(0);
+    expect(r.diagnostics).toEqual([]);
+  });
+
+  it('quotes reserved, mixed-case and unusual names in the column list', () => {
+    const ddl = '"Order Id" bigint,\n"CustomerName" text,\norder int,\n"date" date,\nuser_id int,\nMixedCase int';
+    const names = (target: 'snowflake' | 'postgres' | 'bigquery' | 'delta') => {
+      const r = mapTypes({ types: ddl }, { source: 'postgres', target });
+      if (!r.ok) throw new Error('failed');
+      return r.output.columnList.split('\n').map((l) => l.split(' ').slice(0, -1).join(' '));
+    };
+    // Quoted names keep their case; unquoted reserved words take the target's case; plain and
+    // unquoted mixed-case names stay as written, since both platforms fold them the same way.
+    expect(names('snowflake')).toEqual(['"Order Id"', '"CustomerName"', '"ORDER"', '"date"', 'user_id', 'MixedCase']);
+    expect(names('postgres')).toEqual(['"Order Id"', '"CustomerName"', '"order"', '"date"', 'user_id', 'MixedCase']);
+    expect(names('bigquery')).toEqual(['`Order Id`', '`CustomerName`', '`order`', '`date`', 'user_id', 'MixedCase']);
+    expect(names('delta')).toEqual(['`Order Id`', '`CustomerName`', '`order`', '`date`', 'user_id', 'MixedCase']);
+    expect(quoteColumn('a`b', true, 'bigquery')).toBe('`a\\`b`');
+    expect(quoteColumn('a`b', true, 'delta')).toBe('`a``b`');
+    expect(quoteColumn('say "hi"', true, 'teradata')).toBe('"say ""hi"""');
   });
 
   it('limits: empty, too large, too many lines', () => {
