@@ -1,5 +1,5 @@
-import { describe, expect, it } from 'vitest';
-import { DuckDBEngine } from './engine.ts';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { BOOT_TIMEOUT_MS, DuckDBEngine } from './engine.ts';
 import { EngineError } from './errors.ts';
 import type { BootConfig, EngineInstance, FileRecord, InstanceFactory } from './instance.ts';
 import { DUCKDB_WASM_BYTES } from './pins.ts';
@@ -262,5 +262,72 @@ describe('DuckDBEngine cancel and time limit (enforced from outside the worker)'
     expect(engine.state).toBe('closed');
     await expect(engine.query('SELECT 1')).rejects.toMatchObject({ code: 'ENGINE_CLOSED' });
     await expect(engine.registerFile('a.csv', new Uint8Array([1]))).rejects.toMatchObject({ code: 'ENGINE_CLOSED' });
+  });
+});
+
+describe('DuckDBEngine boot cleanup (#5)', () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  /** A boot that waits until the test lets it finish, and records whether it was told to stop. */
+  function heldBoot() {
+    const held = fakeBoot();
+    const signals: AbortSignal[] = [];
+    let release: () => void = () => {};
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const boot: InstanceFactory = async (config) => {
+      signals.push(config.signal!);
+      await gate;
+      return held.boot(config);
+    };
+    return { ...held, boot, signals, release };
+  }
+
+  it('a boot that times out is told to stop, and disposed if it finishes later', async () => {
+    vi.useFakeTimers();
+    const { boot, signals, release, instances } = heldBoot();
+    const engine = new DuckDBEngine({ origin: ORIGIN, boot });
+    const ready = engine.ready();
+    ready.catch(() => undefined);
+    expect(signals).toHaveLength(1);
+    expect(signals[0]!.aborted).toBe(false);
+
+    await vi.advanceTimersByTimeAsync(BOOT_TIMEOUT_MS);
+    await expect(ready).rejects.toMatchObject({ code: 'ENGINE_FAILED', message: 'Engine did not start in time.' });
+    expect(signals[0]!.aborted).toBe(true);
+    expect(engine.state).toBe('failed');
+
+    // The worker finishes starting after all: it is thrown away, not left running.
+    release();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(instances).toHaveLength(1);
+    expect(instances[0]!.disposed).toBe(true);
+  });
+
+  it('close() during a boot stops it and disposes what it made', async () => {
+    const { boot, signals, release, instances } = heldBoot();
+    const engine = new DuckDBEngine({ origin: ORIGIN, boot });
+    const ready = engine.ready();
+    ready.catch(() => undefined);
+    await engine.close();
+    expect(signals[0]!.aborted).toBe(true);
+    release();
+    await expect(ready).rejects.toMatchObject({ code: 'ENGINE_CLOSED' });
+    await vi.waitFor(() => expect(instances[0]?.disposed).toBe(true));
+    expect(engine.state).toBe('closed');
+  });
+
+  it('a boot that starts in time keeps its worker and gets a fresh, unaborted signal', async () => {
+    const { boot, instances } = fakeBoot();
+    const seen: AbortSignal[] = [];
+    const engine = new DuckDBEngine({ origin: ORIGIN, boot: (config) => (seen.push(config.signal!), boot(config)) });
+    await engine.ready();
+    expect(seen[0]!.aborted).toBe(false);
+    expect(instances[0]!.disposed).toBe(false);
+    await engine.close();
+    expect(instances[0]!.disposed).toBe(true);
   });
 });

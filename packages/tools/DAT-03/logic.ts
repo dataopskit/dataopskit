@@ -300,6 +300,46 @@ const error = (code: DataDiagnosticCode, message: string, extra: Partial<DataDia
 });
 
 /**
+ * Owns a page's engine for its lifetime (#5). The page hands over each engine it creates with
+ * `adopt`; `close` (on unmount) closes it, even one still booting, so its worker, WASM memory and
+ * the file bytes registered in it go with the page. An engine created after the page has gone is
+ * closed at once and `adopt` returns false. Engines without close() (test fakes) are skipped.
+ */
+export function engineOwner() {
+  let owned: unknown = null;
+  let gone = false;
+  const closeOne = (engine: unknown) => {
+    const close = (engine as { close?: () => unknown } | null)?.close;
+    if (typeof close !== 'function') return;
+    try {
+      void Promise.resolve(close.call(engine)).catch(() => undefined);
+    } catch {
+      // Closing is best effort: the page is going away.
+    }
+  };
+  return {
+    adopt(engine: unknown): boolean {
+      if (gone) {
+        closeOne(engine);
+        return false;
+      }
+      if (owned !== engine) closeOne(owned);
+      owned = engine;
+      return true;
+    },
+    /** Called when the page mounts (again, under React's StrictMode). */
+    open(): void {
+      gone = false;
+    },
+    close(): void {
+      gone = true;
+      closeOne(owned);
+      owned = null;
+    },
+  };
+}
+
+/**
  * The text of a file a panel claims (SQL-04's .sql), decoded as strict UTF-8 (#5). `File.text()`
  * would replace every invalid byte with U+FFFD, so a UTF-16 or Windows-1252 file would open as
  * garbled SQL; here it is refused with a reason instead. A UTF-8 byte order mark is dropped.

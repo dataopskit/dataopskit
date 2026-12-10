@@ -22,7 +22,7 @@ import {
   type InputFile,
 } from '@dataopskit/tool-dat-03/logic';
 import { workerScanner } from '@dataopskit/tool-dat-03/scan-client';
-import { DiagnosticList, EngineDownload, ResultTable, useEngineProgress, type EngineFactory as StudioEngineFactory } from '@dataopskit/tool-dat-03/studio';
+import { DiagnosticList, EngineDownload, ResultTable, useEngineOwner, useEngineProgress, type EngineFactory as StudioEngineFactory } from '@dataopskit/tool-dat-03/studio';
 import {
   CARDINALITY_TEXT,
   checkJoin,
@@ -92,11 +92,16 @@ export function Dat18ToolUi({ createEngine = defaultEngine }: { createEngine?: E
   const [diagnostics, setDiagnostics] = useState<DataDiagnostic[]>([]);
   const [report, setReport] = useState<JoinReport | null>(null);
 
+  // The engine closes with the page, even mid-boot (#5).
+  const adoptEngine = useEngineOwner(() => {
+    engineRef.current = null;
+  });
   const startEngine = useCallback(async () => {
     if (!engineRef.current) {
       engineRef.current = (async () => {
         try {
           const created = await createEngine(onEngineProgress);
+          if (!adoptEngine(created)) throw new Error('The page was closed.');
           await created.ready();
           return created;
         } finally {
@@ -108,7 +113,7 @@ export function Dat18ToolUi({ createEngine = defaultEngine }: { createEngine?: E
       });
     }
     return engineRef.current;
-  }, [createEngine, onEngineProgress, clearEngineProgress]);
+  }, [createEngine, onEngineProgress, clearEngineProgress, adoptEngine]);
 
   /** Imports, releases and checks all change the engine's relations: one at a time. */
   const serial = useCallback(<T,>(work: () => Promise<T>): Promise<T> => {

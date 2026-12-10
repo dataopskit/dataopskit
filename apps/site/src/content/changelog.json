@@ -1,5 +1,12 @@
 [
   {
+    "id": "form-field-edges",
+    "published": "2026-12-10T08:45:00Z",
+    "title": "Form fields have clearer edges",
+    "detail": "Text boxes, the SQL editor and the search box now have a border at least 3:1 against the page in both light and dark themes (WCAG 1.4.11), so you can see where to type without relying on the placeholder. Behind the scenes, a Data Studio, Data Diff or Join Checker engine that is closed or takes too long to start now stops its worker instead of leaving it running.",
+    "pullRequests": [72]
+  },
+  {
     "id": "launch-audit-polish",
     "published": "2026-12-10T08:30:00Z",
     "title": "Clearer warnings and faster typing in six tools",
