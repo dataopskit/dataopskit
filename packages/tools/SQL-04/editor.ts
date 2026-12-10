@@ -8,6 +8,7 @@ import { highlightTree, tagHighlighter, tags } from '@lezer/highlight';
 import type { Column } from '@dataopskit/tool-dat-03/logic';
 import { quoteIdent } from '@dataopskit/tool-dat-03/types';
 import { duckdbKeywords } from './keywords.ts';
+import { runScope, type RunScope } from './editor-depth.ts';
 import { MAX_SQL_CHARS } from './logic.ts';
 
 const dialect = SQLDialect.define({
@@ -124,15 +125,18 @@ export function mountSqlEditor(
   value: string,
   columns: readonly Column[] | undefined,
   change: (value: string) => void,
-  run: (sql: string) => void,
+  run: (scope: RunScope) => void,
   tooLong: (length: number) => void = () => {},
+  selecting: (selected: boolean) => void = () => {},
 ) {
   // style-mod adopts CodeMirror's stylesheets in a shadow root. Mounting in the
   // document would insert an inline style element and violate style-src 'self'.
   const root = host.shadowRoot ?? host.attachShadow({ mode: 'open' });
   const schema = new Compartment();
+  // With text selected, Ctrl/⌘ + Enter runs only the selection (issue #8).
+  const scope = (state: EditorState) => runScope(state.doc.toString(), state.selection.main);
   const runQuery = (view: EditorView) => {
-    run(view.state.doc.toString());
+    run(scope(view.state));
     return true;
   };
   const view = new EditorView({
@@ -168,6 +172,7 @@ export function mountSqlEditor(
         if (update.docChanged && !update.transactions.some((tr) => tr.annotation(parentUpdate))) {
           change(update.state.doc.toString());
         }
+        if (update.docChanged || update.selectionSet) selecting(scope(update.state).scope === 'selection');
       }),
     ],
   });
@@ -188,6 +193,13 @@ export function mountSqlEditor(
           });
         }
       }
+    },
+    /** What Run runs now: the selection if there is one, else the whole query. */
+    scope() { return scope(view.state); },
+    /** Puts text in place of the selection (or at the cursor), as typing would, then focuses. */
+    insert(text: string) {
+      view.dispatch(view.state.replaceSelection(text), { scrollIntoView: true, userEvent: 'input' });
+      view.focus();
     },
     focus() { view.focus(); },
     destroy() { view.destroy(); },

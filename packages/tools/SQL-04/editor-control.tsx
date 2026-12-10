@@ -2,15 +2,19 @@ import { useEffect, useImperativeHandle, useLayoutEffect, useRef, useState, type
 import type { Column } from '@dataopskit/tool-dat-03/logic';
 import type { mountSqlEditor } from './editor.ts';
 import { editedLength, MAX_SQL_CHARS } from './logic.ts';
+import { runScope, type RunScope } from './editor-depth.ts';
 
 interface Props {
   id: string;
   value: string;
   columns: readonly Column[] | undefined;
   change: (value: string) => void;
-  run: (sql: string) => void;
+  /** Ctrl/⌘ + Enter: the selection if there is one, else the whole query (issue #8). */
+  run: (scope: RunScope) => void;
   /** Called with the length an edit would have made, when the editor refuses it as too long. */
   tooLong?: (length: number) => void;
+  /** Called when the editor gains or loses a non-blank selection, so Run can say what it runs. */
+  selecting?: (selected: boolean) => void;
   /** Lets the panel move focus into the editor, e.g. once a file has loaded. */
   handle?: Ref<SqlEditorHandle>;
 }
@@ -19,7 +23,14 @@ export interface SqlEditorHandle {
   focus(): void;
   /** True when focus is in the editor (CodeMirror or its textarea fallback). */
   hasFocus(): boolean;
+  /** What Run runs now: the selection if there is one, else the whole query. */
+  scope(): RunScope;
+  /** Inserts text at the cursor (in place of any selection) and focuses the editor. */
+  insert(text: string): void;
 }
+
+const textareaScope = (box: HTMLTextAreaElement) =>
+  runScope(box.value, { from: box.selectionStart, to: box.selectionEnd });
 
 export function SqlEditor(props: Props) {
   const host = useRef<HTMLDivElement>(null);
@@ -37,6 +48,30 @@ export function SqlEditor(props: Props) {
     hasFocus() {
       const active = document.activeElement;
       return Boolean(active && (active === fallback.current || host.current?.contains(active)));
+    },
+    scope() {
+      if (editor.current) return editor.current.scope();
+      return fallback.current ? textareaScope(fallback.current) : runScope(current.current.value, null);
+    },
+    insert(text: string) {
+      if (editor.current) {
+        editor.current.insert(text);
+        return;
+      }
+      const box = fallback.current;
+      if (!box) return;
+      const { selectionStart: from, selectionEnd: to, value } = box;
+      const next = value.slice(0, from) + text + value.slice(to);
+      if (next.length > MAX_SQL_CHARS) {
+        current.current.tooLong?.(next.length);
+        return;
+      }
+      current.current.change(next);
+      // React re-renders the controlled value; put the caret after the inserted text once it has.
+      requestAnimationFrame(() => {
+        box.focus();
+        box.setSelectionRange(from + text.length, from + text.length);
+      });
     },
   }), []);
 
@@ -56,7 +91,7 @@ export function SqlEditor(props: Props) {
       if (!active || !host.current) return;
       const { value, columns } = current.current;
       transferFocus.current = document.activeElement === fallback.current;
-      editor.current = mountSqlEditor(host.current, value, columns, (text) => current.current.change(text), (text) => current.current.run(text), (length) => current.current.tooLong?.(length));
+      editor.current = mountSqlEditor(host.current, value, columns, (text) => current.current.change(text), (scope) => current.current.run(scope), (length) => current.current.tooLong?.(length), (selected) => current.current.selecting?.(selected));
       setReady(true);
     }).catch(() => {
       // The accessible textarea also works if this browser cannot load the editor.
@@ -81,6 +116,7 @@ export function SqlEditor(props: Props) {
           value={props.value}
           maxLength={MAX_SQL_CHARS}
           onChange={(event) => props.change(event.target.value)}
+          onSelect={(event) => props.selecting?.(textareaScope(event.currentTarget).scope === 'selection')}
           onPaste={(event) => {
             // maxLength would cut a long paste short without a word; refuse it whole and say so.
             const box = event.currentTarget;
@@ -93,7 +129,7 @@ export function SqlEditor(props: Props) {
           onKeyDown={(event) => {
             if (event.key === 'Enter' && (event.metaKey || event.ctrlKey)) {
               event.preventDefault();
-              props.run(event.currentTarget.value);
+              props.run(textareaScope(event.currentTarget));
             }
           }}
         />
