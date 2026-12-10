@@ -520,6 +520,18 @@ export interface WarehouseCredits {
  * Warehouses with no such hour are left out; the rest past `top` are left out too.
  */
 export function warehouseCredits(report: Report, top = 10): { rows: WarehouseCredits[]; omitted: number } {
+  // The sum reads every hourly row. A report never changes once made, so each one keeps its
+  // answer: typing a price per credit re-renders the page but no longer re-sums (#5).
+  let byTop = creditsCache.get(report);
+  if (!byTop) creditsCache.set(report, (byTop = new Map()));
+  let cached = byTop.get(top);
+  if (!cached) byTop.set(top, (cached = sumWarehouseCredits(report, top)));
+  return cached;
+}
+
+const creditsCache = new WeakMap<Report, Map<number, { rows: WarehouseCredits[]; omitted: number }>>();
+
+function sumWarehouseCredits(report: Report, top: number): { rows: WarehouseCredits[]; omitted: number } {
   const names = new Map(report.warehouses.map((w) => [w.id, w.name]));
   const sums = new Map<string, { compute: number; idle: number }>();
   for (const r of report.rows) {
@@ -540,3 +552,80 @@ export function warehouseCredits(report: Report, top = 10): { rows: WarehouseCre
 }
 
 const round6 = (v: number) => Math.round(v * 1e6) / 1e6;
+
+// ---------------------------------------------------------------------------------------------
+// Page derivations (#5): computed once per report, so typing a price per credit doesn't redo
+// O(rows) work on every keystroke. A report never changes once made.
+// ---------------------------------------------------------------------------------------------
+
+export interface DailyPoint {
+  day: string;
+  value: number;
+  idleText: string;
+  complete: boolean;
+  coverageLabel: string;
+}
+
+export interface DailyTrend {
+  points: DailyPoint[];
+  /** Days with no eligible hour: left out rather than plotted as zero. */
+  unavailableDays: number;
+  /** Days whose total is too large for a chart number: the table still shows them exactly. */
+  overflowDays: number;
+}
+
+const trendCache = new WeakMap<Report['days'], DailyTrend>();
+
+/** The daily idle-credits chart's bars. */
+export function dailyTrend(days: Report['days']): DailyTrend {
+  const cached = trendCache.get(days);
+  if (cached) return cached;
+  const trend: DailyTrend = { points: [], unavailableDays: 0, overflowDays: 0 };
+  for (const d of days) {
+    if (d.summary.idle === null) {
+      trend.unavailableDays++;
+      continue;
+    }
+    const value = Number(d.summary.idle);
+    if (!Number.isFinite(value)) {
+      trend.overflowDays++;
+      continue;
+    }
+    trend.points.push({
+      day: d.day,
+      value,
+      idleText: d.summary.idle,
+      complete: d.summary.eligible === d.summary.observed,
+      coverageLabel: `${d.summary.eligible} of ${d.summary.observed} hours`,
+    });
+  }
+  trendCache.set(days, trend);
+  return trend;
+}
+
+export const coverageText = (s: Summary): string => s.eligible + ' of ' + s.observed;
+
+export interface ReportTables {
+  /** Date, idle credits, coverage. */
+  daily: string[][];
+  /** UTC start, warehouse ID, compute, query-attributed, idle. */
+  hourly: string[][];
+  /** Warehouse ID to its idle credits, for the chart's "most idle" cost. */
+  idleById: Map<string, string | null>;
+}
+
+const tablesCache = new WeakMap<Report, ReportTables>();
+
+/** The table rows that don't depend on the price per credit. */
+export function reportTables(report: Report): ReportTables {
+  const cached = tablesCache.get(report);
+  if (cached) return cached;
+  const na = (v: string | null) => v ?? 'Unavailable';
+  const tables: ReportTables = {
+    daily: report.days.map((d) => [d.day, na(d.summary.idle), coverageText(d.summary)]),
+    hourly: report.rows.map((r) => [r.start, r.warehouse, na(r.compute), na(r.attributed), na(r.idle)]),
+    idleById: new Map(report.warehouses.map((w) => [w.id, w.summary.idle])),
+  };
+  tablesCache.set(report, tables);
+  return tables;
+}

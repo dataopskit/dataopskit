@@ -43,6 +43,7 @@ import {
   joinCondition,
   keyExpr,
   keyText,
+  keyTypeDiagnostics,
   nullKeyRows,
   rightName,
   type ColumnPair,
@@ -491,16 +492,20 @@ export interface DiffResult {
 
 export type DiffOutcome = { ok: true; result: DiffResult; plan: DiffPlan } | { ok: false; diagnostics: DataDiagnostic[] };
 
-/** Notes on how columns were compared, for the result. */
+/**
+ * Notes on how value columns were compared, for the result. Keys are left out: a key is matched
+ * either exactly (two integer types) or as text, and keyTypeDiagnostics' KEY_TYPE_MISMATCH,
+ * shared with DAT-18, says which (#5).
+ */
 export function comparisonNotes(schema: SchemaDiff, keys: readonly string[]): DataDiagnostic[] {
   const out: DataDiagnostic[] = [];
   const keySet = new Set(keys);
   for (const c of schema.typeChanged) {
-    const what = keySet.has(c.name) ? 'key' : 'column';
+    if (keySet.has(c.name)) continue;
     if (c.comparison === 'text') {
-      out.push(warning('COMPARED_AS_TEXT', `The ${what} "${c.name}" is ${c.left} on the left and ${c.right} on the right, so its values are compared as text.`));
+      out.push(warning('COMPARED_AS_TEXT', `The column "${c.name}" is ${c.left} on the left and ${c.right} on the right, so its values are compared as text.`));
     } else if (c.comparison === 'double') {
-      out.push(info('COMPARED_AS_DOUBLE', `The ${what} "${c.name}" is ${c.left} on the left and ${c.right} on the right, so its values are compared as DOUBLE (about 15 significant digits).`));
+      out.push(info('COMPARED_AS_DOUBLE', `The column "${c.name}" is ${c.left} on the left and ${c.right} on the right, so its values are compared as DOUBLE (about 15 significant digits).`));
     }
   }
   return out;
@@ -518,7 +523,9 @@ export async function runDiff(engine: QueryEngine, left: ImportedTable, right: I
   const duplicates = [await findDuplicateKeys(engine, plan, 'left', signal), await findDuplicateKeys(engine, plan, 'right', signal)];
   if (duplicates.some((d) => d.groups > 0)) return { ok: false, diagnostics: [duplicateDiagnostic(duplicates, options.keys)] };
 
-  const notes = comparisonNotes(schema, options.keys);
+  // Keys of different types (BIGINT 1 against DECIMAL 1.00) are matched as text, so every row may
+  // show as removed and added: say why first (#5).
+  const notes = [...keyTypeDiagnostics(plan.keys), ...comparisonNotes(schema, options.keys)];
   if (options.nulls === 'distinct') {
     const [l, r] = [await nullKeyRows(engine, plan, 'left', signal), await nullKeyRows(engine, plan, 'right', signal)];
     if (l + r > 0) {
