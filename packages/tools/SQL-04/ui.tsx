@@ -1,10 +1,10 @@
 /** SQL-04 · the SQL panel of Data Studio: one read-only query per Run, on "input". */
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
-import { decodeToolHash, watchSharedLinks, encodeToolHash } from '@dataopskit/core';
+import { decodeToolHash, watchSharedLinks, encodeToolHash, sessionStore, takeHandoff } from '@dataopskit/core';
 import type { DataDiagnostic, ImportedTable } from '@dataopskit/tool-dat-03/logic';
 import { DiagnosticList, ResultTable, type DownloadSource, type StudioPanel, type StudioPanelProps } from '@dataopskit/tool-dat-03/studio';
 import { downloadName, ENGINE_FORMATS, EXPORT_ROW_CAP } from '@dataopskit/tool-dat-03/export';
-import { claimsSqlFile, DEFAULT_QUERY, exportQuery, isSampleHash, MAX_ROWS, MAX_SQL_CHARS, mayTakeFocus, runQuery, TIME_LIMIT_MS, type QueryOutput } from './logic.ts';
+import { claimsSqlFile, DEFAULT_QUERY, exportQuery, isSampleHash, MAX_ROWS, MAX_SQL_CHARS, mayTakeFocus, runQuery, sqlTooLongNote, TIME_LIMIT_MS, type QueryOutput } from './logic.ts';
 import { sql04Tool } from './tool.ts';
 import { SqlEditor, type SqlEditorHandle } from './editor-control.tsx';
 import { ChartView } from './chart-view.tsx';
@@ -28,6 +28,8 @@ export function SqlPanel({ engine, table, importId, active, incoming, runSample,
   const [sql, setSql] = useState(DEFAULT_QUERY);
   const [run, setRun] = useState<RunState>({ phase: 'idle' });
   const [note, setNote] = useState('');
+  const [linkError, setLinkError] = useState('');
+  const [tooLong, setTooLong] = useState('');
   const [shareQuery, setShareQuery] = useState(false);
   const [linkMessage, setLinkMessage] = useState('');
   // Table is the default; a choice of Chart lasts across Runs.
@@ -75,14 +77,21 @@ export function SqlPanel({ engine, table, importId, active, incoming, runSample,
   }
 
   // A shared link fills the editor only; it never runs anything.
-  /** Fills the form from a #state= link. Never runs the tool (D-012). */
-  function restoreLink(hash: string) {
+  /**
+   * Fills the form from a #state= link. Never runs the tool (D-012). A link that can't be read
+   * changes nothing and says so in an alert; `onValid` runs only once the link has been read.
+   */
+  function restoreLink(hash: string, onValid?: () => void) {
     const decoded = decodeToolHash(sql04Tool, hash);
-    if (decoded.ok && decoded.input?.sql !== undefined) {
+    if (!decoded.ok) {
+      setLinkError(`The link's query could not be read: ${decoded.message} Nothing was loaded from it, and nothing ran.`);
+      return;
+    }
+    setLinkError('');
+    onValid?.();
+    if (decoded.input?.sql !== undefined) {
       setSql(decoded.input.sql);
       sayNote('Opened the query from the link. Review it, then press Run.');
-    } else if (!decoded.ok) {
-      sayNote(`The link's query could not be read: ${decoded.message}`);
     }
   }
   useEffect(() => {
@@ -92,15 +101,27 @@ export function SqlPanel({ engine, table, importId, active, incoming, runSample,
       setSql(sql04Tool.sample.input.sql);
       openSample(loadSampleRef.current, SAMPLE_NOTE);
     }
+    // A query pasted on the home page (#7) is read once and deleted, on SQL Studio's own page only;
+    // a #state= link wins over it. It fills the editor; the user opens a file and presses Run.
+    const handoff = startPanel ? takeHandoff(sessionStore(), sql04Tool) : null;
+    const link = decodeToolHash(sql04Tool, location.hash);
     restoreLink(location.hash);
+    if (handoff && link.ok && !link.input && !link.options && !isSampleHash(location.hash)) {
+      if (!handoff.ok) sayNote(`${handoff.code}: ${handoff.message} Nothing was loaded from it, and nothing ran.`);
+      else if (handoff.handoff) {
+        setSql(handoff.handoff.input.sql);
+        sayNote(`Filled in with ${handoff.handoff.what ?? 'a query from another tool'}. Open a file or the sample, review the query, then press Run.`);
+      }
+    }
     // Another link pasted into this tab changes only the fragment, so the page doesn't reload (#172).
     return watchSharedLinks((hash) => {
-      // The old result (and any Run still in flight) belonged to the old query.
-      runId.current += 1;
-      controller.current?.abort();
-      controller.current = null;
-      setRun({ phase: 'idle' });
-      restoreLink(hash);
+      restoreLink(hash, () => {
+        // The old result (and any Run still in flight) belonged to the old query.
+        runId.current += 1;
+        controller.current?.abort();
+        controller.current = null;
+        setRun({ phase: 'idle' });
+      });
     });
   }, []);
 
@@ -163,6 +184,7 @@ export function SqlPanel({ engine, table, importId, active, incoming, runSample,
     const abort = new AbortController();
     controller.current = abort;
     sayNote('');
+    setLinkError('');
     setRun({ phase: 'running' }); // clears the previous result and errors
     const started = performance.now();
     const outcome = await runQuery(engine, table, query, abort.signal);
@@ -231,9 +253,25 @@ export function SqlPanel({ engine, table, importId, active, incoming, runSample,
       )}
       {/* Copy sits in the editor's top-right corner and copies the query as it is now (#53). */}
       <div className="sql-editor-box">
-        <SqlEditor id={editorId} handle={editor} value={sql} columns={table?.columns} change={setSql} run={(query) => void execute(query)} />
+        <SqlEditor
+          id={editorId}
+          handle={editor}
+          value={sql}
+          columns={table?.columns}
+          change={(text) => {
+            setSql(text);
+            setTooLong('');
+          }}
+          run={(query) => void execute(query)}
+          tooLong={(length) => setTooLong(sqlTooLongNote(length))}
+        />
         <CopyButton text={sql} label="Copy SQL query" />
       </div>
+      {tooLong && (
+        <p className="diagnostic diagnostic-warning" role="alert" data-field="sql-too-long">
+          {tooLong}
+        </p>
+      )}
       <div className="button-row">
         <button type="button" className="btn btn-primary" onClick={() => void execute(sql)} disabled={!canRun}>
           {run.phase === 'running' ? 'Running…' : 'Run'}
@@ -264,6 +302,13 @@ export function SqlPanel({ engine, table, importId, active, incoming, runSample,
         </a>{' '}
         SQL Crack is a separate site that draws a query's structure and lineage; this page runs the query on your file. The link carries none of your SQL.
       </p>
+      {linkError && (
+        <div className="diagnostic-list" role="alert">
+          <p className="diagnostic diagnostic-error">
+            <strong>INVALID_HASH</strong>: {linkError}
+          </p>
+        </div>
+      )}
       <p className="muted-copy" role="status" aria-live="polite">
         {[note, linkMessage].filter(Boolean).join(' ')}
       </p>

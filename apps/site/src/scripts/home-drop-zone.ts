@@ -1,15 +1,23 @@
 /**
- * The universal drop zone's results (issue #62), loaded on the first file. Detection reads
+ * The universal drop zone's results (issue #62), loaded on the first file or paste. Detection reads
  * only the file's first bytes, in this tab, and offers the tools whose `detects` match. Opening one
  * mounts it here, in its own lazy chunk, with the same File object: nothing is uploaded, put in the
  * URL or stored. File names are shown with textContent only.
+ *
+ * A paste (issue #7) is offered the tools that read that kind of snippet (scripts/paste-offers.ts).
+ * Most open on their own page through the sessionStorage hand-off; the JWT Inspector, whose input is
+ * never stored, opens here in place, filled in and not yet run.
  */
 import { rememberTool } from '../lib/tool-preferences.ts';
 import { detectFile, SNIFF_BYTES, type Detection, type ToolMatch } from '@dataopskit/core/detect';
+import type { PasteCandidate } from '@dataopskit/core/detect-text';
 import { formatSize, offersDiagnosis, type DropTool, type Opener } from '../lib/home-drop.ts';
+import type { PasteTool } from '../lib/paste-offers.ts';
+import { offersFor, readPasteCatalog } from './paste-offers.ts';
 
 type Close = () => Promise<void>;
-type Mount = (root: HTMLElement, file: File, toolId: string) => Promise<Close>;
+/** `pasted`: the file holds a paste, which the tool fills in without running it (#7). */
+type Mount = (root: HTMLElement, file: File, toolId: string, opts?: { pasted?: boolean }) => Promise<Close>;
 
 /** Each opener is its own lazy chunk: opening a JWT never loads Data Studio. */
 const OPENERS: Record<Opener, () => Promise<{ mount: Mount }>> = {
@@ -39,8 +47,11 @@ const root = element('home-tool-root');
 const catalog = JSON.parse(section.dataset.catalog ?? '[]') as DropTool[];
 const byId = new Map(catalog.map((t) => [t.id, t]));
 const doctor = JSON.parse(section.dataset.doctor ?? 'null') as DropTool | null;
+const pasteTools = readPasteCatalog(section.dataset.paste);
 let selection = 0;
 let close: Close | null = null;
+/** What the open tool holds, for the message when it closes. */
+let opened: 'file' | 'paste' = 'file';
 
 function clearOffers() {
   offers.replaceChildren();
@@ -79,6 +90,7 @@ function offerItem(file: File, match: ToolMatch, tool: DropTool, label = `Open i
 
 function show(file: File, d: Detection) {
   clearOffers();
+  offers.setAttribute('aria-label', 'Tools that can open this file');
   const size = formatSize(file.size);
   if (d.kind === 'empty') {
     status.textContent = `${file.name} is empty. Choose a file with data in it.`;
@@ -131,10 +143,38 @@ export async function take(file: File): Promise<void> {
   show(file, detectFile({ name: file.name, size: file.size, type: file.type, head }, catalog));
 }
 
-async function openTool(file: File, tool: DropTool) {
+/** Offers the tools that can open a paste. Pasted text is never shown back, only what it looks like. */
+export function takePaste(text: string): void {
+  const id = ++selection;
+  const view = offersFor(text, pasteTools, {
+    openInPlace: (tool, candidate) => void openPaste(tool, candidate),
+    report: (message) => {
+      if (id === selection) status.textContent = message;
+    },
+  });
+  if (!view) return;
+  clearOffers();
+  offers.setAttribute('aria-label', 'Tools that can open this paste');
+  offers.append(...view.items);
+  offers.hidden = view.items.length === 0;
+  status.textContent = view.status;
+}
+
+/** Opens an in-place tool with the paste, as a file that never leaves this page. */
+async function openPaste(tool: PasteTool, candidate: PasteCandidate) {
+  const drop = byId.get(tool.id);
+  const text = candidate.handoff.input?.token;
+  if (!drop || typeof text !== 'string') return;
+  await openTool(new File([text], candidate.handoff.what ?? 'the paste', { type: 'text/plain' }), drop, true);
+}
+
+async function openTool(file: File, tool: DropTool, pasted = false) {
   const id = ++selection;
   await closeTool();
-  status.textContent = `Opening ${file.name} in ${tool.name}…`;
+  // A paste's "file name" is a phrase such as "the pasted JWT"; the paste itself is never shown.
+  const what = file.name;
+  const What = what.charAt(0).toUpperCase() + what.slice(1);
+  status.textContent = `Opening ${what} in ${tool.name}…`;
   let mount: Mount;
   try {
     ({ mount } = await OPENERS[tool.opener]());
@@ -151,13 +191,13 @@ async function openTool(file: File, tool: DropTool) {
   root.replaceChildren(host);
   let cleanup: Close;
   try {
-    cleanup = await mount(host, file, tool.id);
+    cleanup = await mount(host, file, tool.id, { pasted });
   } catch {
     host.remove();
     // Only the current open may touch the workbench: a newer one may already be showing.
     if (id !== selection) return;
     await closeTool();
-    status.textContent = `${file.name} could not be opened in ${tool.name}.`;
+    status.textContent = `${What} could not be opened in ${tool.name}.`;
     return;
   }
   if (id !== selection) {
@@ -167,6 +207,7 @@ async function openTool(file: File, tool: DropTool) {
     return;
   }
   close = cleanup;
+  opened = pasted ? 'paste' : 'file';
   rememberTool(tool.id);
   clearOffers();
   // The tool's own status line says which file is active and whether it loaded (#42): the file may
@@ -179,7 +220,7 @@ element('home-workbench-close').addEventListener('click', () => {
   ++selection;
   void closeTool().then(() => {
     clearOffers();
-    status.textContent = 'File closed. Nothing was kept.';
+    status.textContent = `${opened === 'paste' ? 'Paste' : 'File'} closed. Nothing was kept.`;
     choose.focus();
   });
 });

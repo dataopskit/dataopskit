@@ -1,5 +1,35 @@
 [
   {
+    "id": "paste-anywhere",
+    "published": "2026-12-10T09:21:00Z",
+    "title": "Paste a snippet to find the tool that reads it",
+    "detail": "Paste a JWT, a cron expression, a Unix time, an ISO 8601 time, an IPv4 or IPv6 address or CIDR, JSON or SQL anywhere on the home page (outside a text field), or into the header search (Search, / or Cmd/Ctrl + K), and you get the tools that read it, with why each one is offered. Pick one and it opens with your paste filled in; nothing runs until you run it. The paste goes to the tool in this tab's session storage, which the tool deletes as soon as it reads it, and never in the address. A JWT never goes into storage at all: on the home page the JWT Inspector opens in place, and from the header search it opens empty for you to paste into.",
+    "pullRequests": [73, 78]
+  },
+  {
+    "id": "form-field-edges",
+    "published": "2026-12-10T08:45:00Z",
+    "title": "Form fields have clearer edges",
+    "detail": "Text boxes, the SQL editor and the search box now have a border at least 3:1 against the page in both light and dark themes (WCAG 1.4.11), so you can see where to type without relying on the placeholder. Behind the scenes, a Data Studio, Data Diff or Join Checker engine that is closed or takes too long to start now stops its worker instead of leaving it running.",
+    "pullRequests": [72]
+  },
+  {
+    "id": "launch-audit-polish",
+    "published": "2026-12-10T08:30:00Z",
+    "title": "Clearer warnings and faster typing in six tools",
+    "detail": "Data Diff now explains when key columns have different types, such as BIGINT 1 against DECIMAL 1.00: those keys are matched as text, so rows can show as removed and added. Schema to DDL keeps your hand edits when you change the target, table name or quoting, and offers to replace them instead of overwriting them. SQL Studio refuses a paste that would take the query past 100,000 characters and says so, rather than dropping it, and a dropped .sql file that isn't UTF-8 is refused with a reason instead of opening garbled. The JSON Formatter no longer slows down on long runs of escaped quotes, and Snowflake Warehouse Idle Credits stays quick while you type a price per credit. A shared link that can't be read now shows the same INVALID_HASH alert in every tool, and nothing says \"Loaded\" until the link has been checked.",
+    "tools": ["DAT-07", "SQL-07", "SQL-04", "DAT-02", "SNF-01", "SWE-01"],
+    "pullRequests": [71]
+  },
+  {
+    "id": "hash-uuid-workbench",
+    "published": "2026-12-10T07:28:00Z",
+    "title": "New: Hash & UUID Workbench",
+    "detail": "Hash text or a local file with SHA-1, SHA-256, SHA-384 or SHA-512 and check it against an expected hash, generate up to 1,000 UUID v4, UUID v7 or ULID values at once, and paste a UUID or ULID to read its version and the time inside it. It all runs in your browser with Web Crypto; nothing you hash is uploaded or put in a share link.",
+    "tools": ["SWE-04"],
+    "pullRequests": [68]
+  },
+  {
     "id": "join-checker",
     "published": "2026-12-10T06:54:20Z",
     "title": "New: Join Checker",

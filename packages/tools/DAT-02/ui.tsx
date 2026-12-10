@@ -10,6 +10,8 @@ import {
   decodeToolHash,
   watchSharedLinks,
   encodeToolHash,
+  sessionStore,
+  takeHandoff,
   type ToolResult,
 } from '@dataopskit/core';
 import {
@@ -40,29 +42,48 @@ export function Dat02ToolUi() {
   const [result, setResult] = useState<ToolResult<JsonOutput> | null>(null);
   const [includeInput, setIncludeInput] = useState(false);
   const [message, setMessage] = useState('');
+  const [linkError, setLinkError] = useState('');
   const [ready, setReady] = useState(false);
   const [busy, setBusy] = useState(false);
   const [generation, setGeneration] = useState(0);
   const worker = useRef<Worker | null>(null);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const secrets = useMemo(() => findSecretHints(text), [text]);
-  /** Fills the form from a #state= link. Never runs the tool (D-012). */
-  function restoreLink(hash: string) {
+  /**
+   * Fills the form from a #state= link. Never runs the tool (D-012). A link that can't be read
+   * changes nothing and says so in an alert; `onValid` runs only once the link has been read, so
+   * nothing announces "Loaded" before then.
+   */
+  function restoreLink(hash: string, onValid?: () => void) {
     const decoded = decodeToolHash(dat02Tool, hash);
-    if (decoded.ok) {
-      if (decoded.input) setText(decoded.input.text);
-      if (decoded.options) setOptions(decoded.options);
-      if (decoded.input)
-        setMessage('Loaded JSON from the link. Select Format JSON to run.');
-    } else setMessage(decoded.message);
+    if (!decoded.ok) {
+      setLinkError(`${decoded.message} Nothing was loaded from it, and nothing ran.`);
+      return;
+    }
+    setLinkError('');
+    onValid?.();
+    if (decoded.input) setText(decoded.input.text);
+    if (decoded.options) setOptions(decoded.options);
+    if (decoded.input)
+      setMessage('Loaded JSON from the link. Select Format JSON to run.');
   }
   useEffect(() => {
+    // A value pasted on the home page (#7) is read once and deleted; a #state= link wins over it.
+    const handoff = takeHandoff(sessionStore(), dat02Tool);
+    const link = decodeToolHash(dat02Tool, location.hash);
     restoreLink(location.hash);
+    if (link.ok && !link.input && !link.options) {
+      if (!handoff.ok) setMessage(`${handoff.code}: ${handoff.message} Nothing ran.`);
+      else if (handoff.handoff) {
+        setText(handoff.handoff.input.text);
+        setOptions(handoff.handoff.options);
+        setMessage(`Filled in with ${handoff.handoff.what ?? 'a value from another tool'}. Select Format JSON to run it.`);
+      }
+    }
     // Another link pasted into this tab changes only the fragment, so the page doesn't reload (#172).
     return watchSharedLinks((hash) => {
       // Stops a format in flight and clears the old result; the worker restarts.
-      stop('Loaded the settings from the new link. Nothing ran.');
-      restoreLink(hash);
+      restoreLink(hash, () => stop('Loaded the settings from the new link. Nothing ran.'));
     });
   }, []);
   useEffect(() => {
@@ -126,6 +147,7 @@ export function Dat02ToolUi() {
     }
     setResult(null);
     setMessage('');
+    setLinkError('');
     setBusy(true);
     timer.current = setTimeout(
       () =>
@@ -401,6 +423,13 @@ export function Dat02ToolUi() {
               </p>
             ))}
           </>
+        )}
+        {linkError && (
+          <div className="diagnostic-list" role="alert">
+            <p className="diagnostic diagnostic-error">
+              <strong>INVALID_HASH</strong>: {linkError}
+            </p>
+          </div>
         )}
         <p className="toast-status" role="status" aria-live="polite">
           {message}

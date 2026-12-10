@@ -26,6 +26,9 @@
   --ink: #151816;
   --muted: #525954;
   --line: rgba(21, 24, 22, 0.12);
+  /* Form field edges (#5, WCAG 1.4.11): at least 3:1 against --bg, --surface and --surface-alt.
+     --line (about 1.3:1) stays for dividers and cards. Measured: 3.73, 4.03 and 3.49. */
+  --field-border: #7a807c;
   --deep: #141715;
   --deep-ink: #ececea;
   --lime: #c4f56b;
@@ -85,6 +88,8 @@
     --ink: #ececea;
     --muted: #8f98a3;
     --line: rgba(236, 236, 234, 0.12);
+    /* 3.97 against --bg, 3.71 against --surface, 3.44 against --surface-alt. */
+    --field-border: #6b737c;
     --deep: #090b0d;
     --deep-ink: #ececea;
     --lime: #c4f56b;
@@ -138,6 +143,7 @@
   --ink: #ececea;
   --muted: #8f98a3;
   --line: rgba(236, 236, 234, 0.12);
+  --field-border: #6b737c;
   --deep: #090b0d;
   --deep-ink: #ececea;
   --lime: #c4f56b;
@@ -613,7 +619,7 @@ button:disabled {
 .quick-open-input {
   width: 100%;
   padding: 10px 12px;
-  border: 1px solid var(--line);
+  border: 1px solid var(--field-border);
   border-radius: 8px;
   background: var(--bg);
   color: var(--ink);
@@ -676,6 +682,20 @@ button:disabled {
 .quick-open-empty {
   padding: 8px 10px;
   font-size: 14px;
+}
+
+/* A pasted snippet's tools (#7), in place of the list until the field is edited. */
+.quick-open-paste-offers {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0;
+  padding: 8px 10px;
+  list-style: none;
+}
+
+.quick-open-paste-offers[hidden] {
+  display: none;
 }
 
 /* SQL Crack under the matches, as on the home page (#58). */
@@ -1188,7 +1208,7 @@ main {
 .text-input {
   width: 100%;
   padding: 10px 12px;
-  border: 1px solid var(--line);
+  border: 1px solid var(--field-border);
   border-radius: 8px;
   background: var(--bg);
   color: var(--ink);
@@ -1941,6 +1961,20 @@ main {
 }
 
 .home-drop-offer-note {
+  color: var(--muted);
+  font-size: 13px;
+}
+
+/* Paste anywhere (#7), on the home page and in Quick-Open: one row per tool, with why it is offered. */
+.paste-offer {
+  display: flex;
+  flex: 1 1 100%;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+}
+
+.paste-offer-reason {
   color: var(--muted);
   font-size: 13px;
 }
