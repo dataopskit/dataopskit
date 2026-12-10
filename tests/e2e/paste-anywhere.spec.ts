@@ -211,3 +211,45 @@ test('a #state= link wins over a pending paste, which is deleted unread', async 
   await expect(page.getByLabel('IPv4 address / prefix')).not.toHaveValue(CIDR);
   expect(await pending(page)).toBeNull();
 });
+
+test('a cron expression pasted on Home is offered to Cron Lab and the Airflow explainer, and opens filled in', async ({ page }) => {
+  await page.goto('/');
+  await paste(page, '*/7 4 * * MON-FRI');
+  await expect(status(page)).toHaveText(
+    'Pasted text: Cron expression (5 fields). Open it in a tool below; nothing runs until you run it there.',
+  );
+  await expect(homeOffers(page).getByRole('button')).toHaveText(['Open in Scheduler-aware Cron Lab', 'Open in Airflow logical_date Explainer']);
+  await homeOffers(page).getByRole('button', { name: 'Open in Scheduler-aware Cron Lab' }).click();
+  await page.waitForURL('**/tools/scheduler-cron-lab/');
+  expect(new URL(page.url()).search + new URL(page.url()).hash).toBe('');
+  expect(await pending(page)).toBeNull();
+  await expect(page.getByLabel('Cron expression', { exact: true })).toHaveValue('*/7 4 * * MON-FRI');
+  await expect(page.getByLabel('Scheduler profile')).toHaveValue('unix');
+  await expect(page.getByText('Filled in with the pasted cron expression. Select Explain and preview to run it.')).toBeVisible();
+  await expect(page.locator('[data-field="cadence"]')).toHaveCount(0);
+});
+
+test('an IPv4 address pasted on Home opens the classifier filled in, not run', async ({ page }) => {
+  await page.goto('/');
+  await paste(page, '192.0.2.77');
+  await homeOffers(page).getByRole('button', { name: 'Open in IPv4 Address Classifier' }).click();
+  await page.waitForURL('**/tools/ipv4-address-classifier/');
+  expect(new URL(page.url()).hash).toBe('');
+  await expect(page.getByLabel('IPv4 address', { exact: true })).toHaveValue('192.0.2.77');
+  await expect(page.getByText('Filled in with the pasted address. Select Classify IPv4 to run it.')).toBeVisible();
+  await expect(page.locator('[data-field="scope"]')).toHaveCount(0);
+});
+
+test('JSON pasted into Quick-Open opens the formatter filled in, not run', async ({ page }) => {
+  const json = '{"PRIVATE_PASTE_JSON":[1,2,3]}';
+  await page.goto('/about/');
+  await page.locator('#quick-open-toggle').click();
+  expect(await paste(page, json, '#quick-open-input')).toBe(true);
+  await page.keyboard.press('Enter');
+  await page.waitForURL('**/tools/json-formatter/');
+  expect(new URL(page.url()).hash).toBe('');
+  expect(await pending(page)).toBeNull();
+  await expect(page.getByLabel('JSON document', { exact: true })).toHaveValue(json);
+  await expect(page.getByText('Filled in with the pasted JSON. Select Format JSON to run it.')).toBeVisible();
+  await expect(page.getByLabel('Formatted JSON', { exact: true })).toHaveCount(0);
+});

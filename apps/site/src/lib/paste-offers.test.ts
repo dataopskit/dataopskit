@@ -66,7 +66,7 @@ describe('pasteCatalog', () => {
     for (const id of PASTE_RECEIVERS) {
       const ui = readFileSync(new URL(`../../../../packages/tools/${id}/ui.tsx`, import.meta.url), 'utf8');
       expect(ui, id).toMatch(/takeHandoff\(sessionStore\(\), \w+Tool\)/);
-      expect(ui, id).toMatch(/restoreLink\((?:window\.)?location\.hash\)/);
+      expect(ui, id).toMatch(/restoreLink\((?:window\.)?location\.hash[,)]/);
     }
   });
 });
