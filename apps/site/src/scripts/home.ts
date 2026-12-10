@@ -16,6 +16,7 @@ import { homeResultLabel, wantsSqlVisualization } from '../lib/home-search.ts';
 import { searchTools, type FilterState, type SearchItem } from '../lib/tool-filter.ts';
 import { copyText, COPY_MESSAGES } from '@dataopskit/ui/copy';
 import { keepSelectAllInside } from '@dataopskit/ui/select-all';
+import { isTypingTarget } from './quick-open.ts';
 
 /** How many matches the hero lists under the search field. */
 const TOP_MATCHES = 3;
@@ -270,6 +271,9 @@ function initShortcuts(cards: readonly HTMLElement[]) {
  * The universal drop zone (issue #62): only the listeners load with the page. The first
  * file loads detection and the results UI (home-drop-zone.ts), which then loads a tool only when
  * one is opened. Nothing here reads, sends or stores the file.
+ *
+ * Pasting anywhere on the page outside a text field (issue #7) does the same for the pasted text:
+ * it offers the tools that read it, and nothing opens or runs until one is chosen.
  */
 function initDropZone() {
   const zone = document.getElementById('home-drop-zone');
@@ -327,6 +331,19 @@ function initDropZone() {
     e.stopPropagation();
     const file = e.dataTransfer?.files[0];
     if (file) void take(file);
+  });
+
+  // A paste into a field (the search, an open tool's editor) belongs to that field.
+  document.addEventListener('paste', (e) => {
+    if (e.defaultPrevented || isTypingTarget(e.composedPath()) || onTool(e.target)) return;
+    const text = e.clipboardData?.getData('text/plain') ?? '';
+    if (text.trim() === '') return;
+    e.preventDefault();
+    void import('./home-drop-zone.ts')
+      .then(({ takePaste }) => takePaste(text))
+      .catch(() => {
+        status.textContent = 'The paste check could not load. Check your connection, then try again.';
+      });
   });
 }
 

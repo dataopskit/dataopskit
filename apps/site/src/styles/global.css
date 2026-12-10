@@ -678,6 +678,20 @@ button:disabled {
   font-size: 14px;
 }
 
+/* A pasted snippet's tools (#7), in place of the list until the field is edited. */
+.quick-open-paste-offers {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0;
+  padding: 8px 10px;
+  list-style: none;
+}
+
+.quick-open-paste-offers[hidden] {
+  display: none;
+}
+
 /* SQL Crack under the matches, as on the home page (#58). */
 .quick-open-sql-crack {
   display: flex;
@@ -1900,6 +1914,20 @@ main {
 }
 
 .home-drop-offer-note {
+  color: var(--muted);
+  font-size: 13px;
+}
+
+/* Paste anywhere (#7), on the home page and in Quick-Open: one row per tool, with why it is offered. */
+.paste-offer {
+  display: flex;
+  flex: 1 1 100%;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+}
+
+.paste-offer-reason {
   color: var(--muted);
   font-size: 13px;
 }
