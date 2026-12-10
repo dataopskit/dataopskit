@@ -121,7 +121,7 @@ for (const tool of LIVE_TOOLS) {
       // The primary button still runs at once, and its errors replace the result as before.
       await page.getByRole('button', { name: tool.run, exact: true }).click();
       await expect(region(page, tool).getByRole('alert')).toContainText(tool.invalid.code);
-      await expect(fieldError(page)).toHaveCount(0);
+      await expect(fieldError(page)).toBeEmpty();
 
       // Fixing the input clears the error by itself.
       await input.fill(tool.valid.value);
@@ -142,7 +142,7 @@ for (const tool of LIVE_TOOLS) {
       await page.getByRole('button', { name: 'Clear', exact: true }).click();
       await page.clock.runFor(1000);
       await expect(input).toHaveValue('');
-      await expect(fieldError(page)).toHaveCount(0);
+      await expect(fieldError(page)).toBeEmpty();
       await expect(shown(page, tool)).toHaveCount(0);
     });
 
@@ -161,7 +161,7 @@ for (const tool of LIVE_TOOLS) {
         await input.fill(shared.value);
         await page.clock.runFor(1000);
         await expect(region(page, tool).locator('.result-content')).toHaveCount(0);
-        await expect(fieldError(page)).toHaveCount(0);
+        await expect(fieldError(page)).toBeEmpty();
 
         await page.getByRole('button', { name: tool.run, exact: true }).click();
         await expect(shown(page, tool)).toContainText(shared.expected);

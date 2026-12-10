@@ -1,17 +1,20 @@
-import { useEffect, useId, useState, type FormEvent } from 'react';
+import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import {
   decodeToolHash,
   watchSharedLinks,
   encodeToolHash,
   executeTool,
+  type Diagnostic,
   type ToolResult,
 } from '@dataopskit/core';
+import { useLiveRun } from '@dataopskit/core/live';
 import { type ClassifierOutput } from './logic.ts';
 import { net02Tool } from './tool.ts';
-import { CodeBlock } from '@dataopskit/ui';
+import { CodeBlock, FieldError, LiveStatus } from '@dataopskit/ui';
 export function Net02ToolUi() {
   const inputId = useId(),
-    shareId = useId();
+    shareId = useId(),
+    errorId = useId();
   const [address, setAddress] = useState(net02Tool.sample.input.address);
   const [result, setResult] = useState<ToolResult<ClassifierOutput> | null>(
     null,
@@ -19,6 +22,14 @@ export function Net02ToolUi() {
   const [includeInput, setIncludeInput] = useState(false);
   const [message, setMessage] = useState('');
   const [linkError, setLinkError] = useState('');
+  /** Errors from a live run, shown under the field while the last valid result stays (#6). */
+  const [fieldErrors, setFieldErrors] = useState<Diagnostic[]>([]);
+  const runId = useRef(0);
+  // Live results (#6): classify once typing pauses. A blank field just clears its errors.
+  const live = useLiveRun(() => {
+    if (!address.trim()) setFieldErrors([]);
+    else void classify(address, 'live');
+  }, [address]);
   /**
    * Fills the form from a #state= link. Never runs the tool (D-012). A link that can't be read
    * changes nothing and says so in an alert; `onValid` runs only once the link has been read, so
@@ -33,6 +44,10 @@ export function Net02ToolUi() {
     setLinkError('');
     onValid?.();
     if (decoded.input) {
+      // Fill the form without a live run: the link waits for one explicit run (D-012, #6).
+      live.pause();
+      runId.current++;
+      setFieldErrors([]);
       setAddress(decoded.input.address);
       setMessage(
         'Loaded the address from the link. Select Classify IPv4 to run.',
@@ -49,10 +64,24 @@ export function Net02ToolUi() {
       });
     });
   }, []);
-  async function classify(next: string) {
+  /**
+   * A manual run (the button, Try a sample) replaces the result, errors included. A live run that
+   * fails keeps the last valid result and shows the errors under the field.
+   */
+  async function classify(next: string, mode: 'manual' | 'live' = 'manual') {
+    if (mode === 'manual') live.handled([next]);
+    const id = ++runId.current;
     setMessage('');
     setLinkError('');
-    setResult(await executeTool(net02Tool, { address: next }, {}));
+    const res = await executeTool(net02Tool, { address: next }, {});
+    if (id !== runId.current) return;
+    if (mode === 'live' && !res.ok) {
+      setFieldErrors(res.diagnostics);
+      setResult((current) => (current?.ok ? current : null));
+      return;
+    }
+    setFieldErrors([]);
+    setResult(res);
   }
   function run(e: FormEvent) {
     e.preventDefault();
@@ -105,16 +134,19 @@ export function Net02ToolUi() {
             spellCheck={false}
             value={address}
             onChange={(e) => {
+              // The result stays until the live run replaces it (#6).
               setAddress(e.target.value);
-              setResult(null);
               setMessage('');
             }}
+            aria-invalid={fieldErrors.length > 0 || undefined}
+            aria-describedby={fieldErrors.length > 0 ? errorId : undefined}
             placeholder="100.64.1.20"
           />
           <p className="field-hint">
             Four decimal octets, without spaces, leading zeros, ports or a
             /prefix.
           </p>
+          <FieldError id={errorId} problems={fieldErrors} />
         </div>
         <div className="button-row">
           <button type="submit" className="btn btn-primary">
@@ -134,6 +166,9 @@ export function Net02ToolUi() {
             type="button"
             className="btn"
             onClick={() => {
+              live.handled(['']);
+              runId.current++;
+              setFieldErrors([]);
               setAddress('');
               setResult(null);
               setMessage('');
@@ -176,9 +211,11 @@ export function Net02ToolUi() {
       <section
         className="tool-panel result-panel"
         aria-label="IPv4 classification result"
+        data-live={live.pending ? 'updating' : fieldErrors.length > 0 && output ? 'stale' : undefined}
       >
         <div className="result-header">
           <h2 className="panel-title">Local result</h2>
+          <LiveStatus updating={live.pending} stale={fieldErrors.length > 0 && !!output} />
           <button
             type="button"
             className="btn btn-subtle"
@@ -193,8 +230,8 @@ export function Net02ToolUi() {
         </div>
         {!result && (
           <p className="muted-copy">
-            Enter an address and select Classify IPv4. No lookup or live probe
-            runs.
+            Enter an address to classify it as you type, or select Classify
+            IPv4. No lookup or live probe runs.
           </p>
         )}
         {result && !result.ok && (
