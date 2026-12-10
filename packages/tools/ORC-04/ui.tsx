@@ -1,4 +1,4 @@
-import { useEffect, useId, useState, type FormEvent } from 'react';
+import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import {
   decodeToolHash,
   watchSharedLinks,
@@ -6,15 +6,19 @@ import {
   executeTool,
   sessionStore,
   takeHandoff,
+  type Diagnostic,
   type ToolResult,
 } from '@dataopskit/core';
+import { useLiveRun } from '@dataopskit/core/live';
+import { FieldError, LiveStatus } from '@dataopskit/ui';
 import { type EpochOptions, type EpochOutput } from './logic.ts';
 import { orc04Tool } from './tool.ts';
 export function Orc04ToolUi() {
   const inputId = useId(),
     directionId = useId(),
     unitId = useId(),
-    shareId = useId();
+    shareId = useId(),
+    errorId = useId();
   const [value, setValue] = useState(orc04Tool.sample.input.value);
   const [options, setOptions] = useState<EpochOptions>(
     orc04Tool.sample.options,
@@ -23,6 +27,20 @@ export function Orc04ToolUi() {
   const [includeInput, setIncludeInput] = useState(false),
     [message, setMessage] = useState('');
   const [linkError, setLinkError] = useState('');
+  /** Errors from a live run, shown under the field while the last valid result stays (#6). */
+  const [fieldErrors, setFieldErrors] = useState<Diagnostic[]>([]);
+  const runId = useRef(0);
+  // Live results (#6): convert once typing pauses. A blank field just clears its errors.
+  const live = useLiveRun(() => {
+    if (!value.trim()) setFieldErrors([]);
+    else void convert(value, options, 'live');
+  }, [value, options.direction, options.unit]);
+  /** Fills the form without a live run: a link or a handoff waits for one explicit run (D-012, #6). */
+  function holdForExplicitRun() {
+    live.pause();
+    runId.current++;
+    setFieldErrors([]);
+  }
   /** Fills the form from a #state= link and returns true, or returns false when there is none. Never runs. */
   function restoreLink(hash: string, onValid?: () => void): boolean {
     const decoded = decodeToolHash(orc04Tool, hash);
@@ -35,6 +53,7 @@ export function Orc04ToolUi() {
     setLinkError('');
     onValid?.();
     if (decoded.input || decoded.options) {
+      holdForExplicitRun();
       if (decoded.input) setValue(decoded.input.value);
       if (decoded.options) setOptions(decoded.options);
     } else return false;
@@ -53,16 +72,31 @@ export function Orc04ToolUi() {
     if (restoreLink(location.hash)) return unwatch;
     if (!handoff.ok) setMessage(`${handoff.code}: ${handoff.message}`);
     else if (handoff.handoff) {
+      holdForExplicitRun();
       setValue(handoff.handoff.input.value);
       setOptions(handoff.handoff.options);
       setMessage(`Filled in with ${handoff.handoff.what ?? 'a value from another tool'}. Select Convert epoch to run it.`);
     }
     return unwatch;
   }, []);
-  async function convert(next = value, opt = options) {
+  /**
+   * A manual run (the button, Try a sample) replaces the result, errors included. A live run that
+   * fails keeps the last valid result and shows the errors under the field.
+   */
+  async function convert(next = value, opt = options, mode: 'manual' | 'live' = 'manual') {
+    if (mode === 'manual') live.handled([next, opt.direction, opt.unit]);
+    const id = ++runId.current;
     setMessage('');
     setLinkError('');
-    setResult(await executeTool(orc04Tool, { value: next }, opt));
+    const res = await executeTool(orc04Tool, { value: next }, opt);
+    if (id !== runId.current) return;
+    if (mode === 'live' && !res.ok) {
+      setFieldErrors(res.diagnostics);
+      setResult((current) => (current?.ok ? current : null));
+      return;
+    }
+    setFieldErrors([]);
+    setResult(res);
   }
   function run(e: FormEvent) {
     e.preventDefault();
@@ -110,7 +144,6 @@ export function Orc04ToolUi() {
                 ...options,
                 direction: e.target.value as EpochOptions['direction'],
               });
-              setResult(null);
             }}
           >
             <option value="epoch-to-iso">Epoch → ISO UTC</option>
@@ -129,14 +162,17 @@ export function Orc04ToolUi() {
             autoComplete="off"
             spellCheck={false}
             onChange={(e) => {
+              // The result stays until the live run replaces it (#6).
               setValue(e.target.value);
-              setResult(null);
               setMessage('');
             }}
+            aria-invalid={fieldErrors.length > 0 || undefined}
+            aria-describedby={fieldErrors.length > 0 ? errorId : undefined}
           />
           <p className="field-hint">
             Examples: -1 millisecond, or 2024-02-29T12:34:56.123456789Z.
           </p>
+          <FieldError id={errorId} problems={fieldErrors} />
         </div>
         <div className="field-group">
           <label className="field-label" htmlFor={unitId}>
@@ -152,7 +188,6 @@ export function Orc04ToolUi() {
                 ...options,
                 unit: e.target.value as EpochOptions['unit'],
               });
-              setResult(null);
             }}
           >
             {[
@@ -190,6 +225,9 @@ export function Orc04ToolUi() {
             type="button"
             className="btn"
             onClick={() => {
+              live.handled(['', options.direction, options.unit]);
+              runId.current++;
+              setFieldErrors([]);
               setValue('');
               setResult(null);
               setMessage('');
@@ -228,12 +266,16 @@ export function Orc04ToolUi() {
       <section
         className="tool-panel result-panel"
         aria-label="Epoch conversion result"
+        data-live={live.pending ? 'updating' : fieldErrors.length > 0 && output ? 'stale' : undefined}
       >
-        <h2 className="panel-title">Local result</h2>
+        <div className="result-header">
+          <h2 className="panel-title">Local result</h2>
+          <LiveStatus updating={live.pending} stale={fieldErrors.length > 0 && !!output} />
+        </div>
         {!result && (
           <p className="muted-copy">
-            Select a unit and convert explicitly. All epoch columns are exact
-            decimal strings.
+            Enter a value to convert it as you type, or select Convert epoch.
+            All epoch columns are exact decimal strings.
           </p>
         )}
         {result && !result.ok && (
