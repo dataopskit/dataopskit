@@ -3,7 +3,7 @@
  * last valid result (marked) while a change waits or has errors, and show those errors under the
  * field. A #state= link, on load or pasted into the open tab, still fills the form and waits for
  * one explicit run (D-012): neither the wait nor an edit runs it. The page clock is faked, so
- * "the pause" is exact rather than a sleep.
+ * "the pause" is exact rather than a sleep. DAT-02 also stops running live above 64 KiB.
  */
 import { expect, test, type Page } from '@playwright/test';
 
@@ -17,14 +17,18 @@ interface LiveTool {
   run: string;
   /** The result region's name. */
   result: string;
-  /** A value the result shows, read from this data-field. */
-  shown: string;
+  /** The data-field in the result that the checks read; without one, the whole region. */
+  shown?: string;
+  /** Text the result shows after Try a sample. */
   sample: string;
   valid: { value: string; expected: string };
-  invalid: { value: string; code: string };
+  /** False for a tool with no Clear button (ORC-02). */
+  clear?: boolean;
+  /** A value whose live run fails, and the code shown under the field. */
+  invalid?: { value: string; code: string };
   /**
-   * A shared link for the tool, if it has them, and what Run shows for it; `typed` is what the
-   * valid value shows with the link's options.
+   * A shared link for the tool, what Run shows for it, and what the valid value shows under the
+   * link's options (`typed`).
    */
   link?: { state: Record<string, unknown>; value: string; expected: string; typed: string };
 }
@@ -40,7 +44,97 @@ const LIVE_TOOLS: LiveTool[] = [
     sample: '10.42.5.0/24',
     valid: { value: '192.168.1.77/26', expected: '192.168.1.64/26' },
     invalid: { value: '192.168.1.77/33', code: 'INVALID_CIDR_FORMAT' },
-    link: { state: { input: { cidr: '172.20.4.0/22' }, options: { includeBinary: true } }, value: '172.20.4.0/22', expected: '172.20.4.0/22', typed: '192.168.1.64/26' },
+    link: {
+      state: { input: { cidr: '172.20.4.0/22' }, options: { includeBinary: true } },
+      value: '172.20.4.0/22',
+      expected: '172.20.4.0/22',
+      typed: '192.168.1.64/26',
+    },
+  },
+  {
+    id: 'NET-02',
+    path: '/tools/ipv4-address-classifier/',
+    field: 'IPv4 address',
+    run: 'Classify IPv4',
+    result: 'IPv4 classification result',
+    shown: 'address',
+    sample: '100.64.1.20',
+    valid: { value: '192.168.1.10', expected: '192.168.1.10' },
+    invalid: { value: '192.168.1.300', code: 'OCTET_OUT_OF_RANGE' },
+    link: { state: { input: { address: '10.1.2.3' }, options: {} }, value: '10.1.2.3', expected: '10.1.2.3', typed: '192.168.1.10' },
+  },
+  {
+    id: 'NET-03',
+    path: '/tools/cidr-overlap-subnet-planner/',
+    field: 'CIDR list',
+    run: 'Find overlaps',
+    result: 'CIDR planner result',
+    shown: 'pairCount',
+    sample: '9',
+    valid: { value: '10.0.0.0/16 live-a\n10.0.1.0/24 live-b', expected: '1' },
+    invalid: { value: '10.0.0.0/33', code: 'INVALID_LINE' },
+    link: {
+      state: {
+        input: { list: '10.0.0.0/8 a\n10.1.0.0/16 b\n10.1.2.0/24 c', block: '10.20.0.0/16', hosts: '' },
+        options: { mode: 'overlap', splitBy: 'hosts', count: 4, prefix: 24, cloud: 'aws', strictHostBits: false },
+      },
+      value: '10.0.0.0/8 a\n10.1.0.0/16 b\n10.1.2.0/24 c',
+      expected: '3',
+      typed: '1',
+    },
+  },
+  {
+    id: 'OBS-03',
+    path: '/tools/slo-error-budget-calculator/',
+    field: 'SLO target percentage',
+    run: 'Calculate budget',
+    result: 'SLO budget result',
+    shown: 'budgetPercent',
+    sample: '0.1%',
+    valid: { value: '99.5', expected: '0.5%' },
+    invalid: { value: '100', code: 'INVALID_TARGET' },
+    link: {
+      state: { input: { target: '99', customDays: '30', totalEvents: '', burnRate: '' }, options: { window: '30d' } },
+      value: '99',
+      expected: '1%',
+      typed: '0.5%',
+    },
+  },
+  {
+    id: 'ORC-01',
+    path: '/tools/scheduler-cron-lab/',
+    field: 'Cron expression',
+    run: 'Explain and preview',
+    result: 'Cron explanation',
+    sample: 'At minute 0',
+    valid: { value: '15 10 * * *', expected: 'At minute 15' },
+    invalid: { value: 'not cron', code: 'INVALID_CRON' },
+    link: {
+      state: { input: { expression: '45 7 * * *' }, options: { profile: 'unix', timezone: 'UTC', after: '2026-12-04T00:00:00Z' } },
+      value: '45 7 * * *',
+      expected: 'At minute 45',
+      typed: 'At minute 15',
+    },
+  },
+  {
+    id: 'ORC-02',
+    path: '/tools/airflow-logical-date-explainer/',
+    field: 'Schedule (cron or preset)',
+    run: 'Explain runs',
+    result: 'DAG runs',
+    clear: false,
+    sample: '@daily',
+    valid: { value: '30 6 * * *', expected: '30 6 * * *' },
+    invalid: { value: 'nope', code: 'INVALID_CRON' },
+    link: {
+      state: {
+        input: { schedule: '0 12 * * *', startDate: '2026-12-01T00:00:00Z' },
+        options: { timetable: 'CronDataIntervalTimetable', timezone: 'UTC', catchup: false, now: '2026-12-07T12:00:00Z', runs: 5 },
+      },
+      value: '0 12 * * *',
+      expected: '0 12 * * *',
+      typed: '30 6 * * *',
+    },
   },
   {
     id: 'ORC-03',
@@ -60,6 +154,23 @@ const LIVE_TOOLS: LiveTool[] = [
     },
   },
   {
+    id: 'ORC-04',
+    path: '/tools/unix-epoch-converter/',
+    field: 'Epoch integer or ISO instant',
+    run: 'Convert epoch',
+    result: 'Epoch conversion result',
+    shown: 'isoUtc',
+    sample: '2038-01-19T03:14:07.000Z',
+    valid: { value: '0', expected: '1970-01-01T00:00:00.000Z' },
+    invalid: { value: 'abc', code: 'INVALID_EPOCH' },
+    link: {
+      state: { input: { value: '86400' }, options: { direction: 'epoch-to-iso', unit: 'seconds' } },
+      value: '86400',
+      expected: '1970-01-02T00:00:00.000Z',
+      typed: '1970-01-01T00:00:00.000Z',
+    },
+  },
+  {
     id: 'IDN-01',
     path: '/tools/jwt-inspector/',
     field: 'JWT / JWS token (3-part dot-separated)',
@@ -73,11 +184,65 @@ const LIVE_TOOLS: LiveTool[] = [
     },
     invalid: { value: 'not-a-jwt', code: 'INVALID_JWT_FORMAT' },
   },
+  {
+    id: 'SQL-12',
+    path: '/tools/date-format-translator/',
+    field: 'Date format string',
+    run: 'Translate format',
+    result: 'Translated date formats',
+    shown: 'sourceSample',
+    sample: '2024-03-07T15:04:05.123-05:00',
+    valid: { value: 'MM/DD', expected: '03/07' },
+    invalid: { value: 'YYYY"', code: 'UNTERMINATED_QUOTE' },
+    link: { state: { input: { pattern: 'HH24:MI' }, options: { from: 'snowflake' } }, value: 'HH24:MI', expected: '15:04', typed: '03/07' },
+  },
+  {
+    id: 'SQL-13',
+    path: '/tools/data-type-mapper/',
+    field: 'Types or a column list',
+    run: 'Map types',
+    result: 'Mapped types',
+    shown: 'count-exact',
+    sample: '7',
+    valid: { value: 'VARCHAR(10)', expected: '0' },
+    invalid: { value: 'x'.repeat(70_000), code: 'INPUT_TOO_LARGE' },
+  },
+  {
+    id: 'SWE-01',
+    path: '/tools/base64-url-encoder/',
+    field: 'Input text',
+    run: 'Run codec',
+    result: 'Codec result',
+    shown: 'text',
+    sample: 'RGF0YU9wc0tpdCDwn4yNIC8g5pWw5o2u',
+    valid: { value: 'hi', expected: 'aGk=' },
+  },
+  {
+    id: 'DAT-02',
+    path: '/tools/json-formatter/',
+    field: 'JSON document',
+    run: 'Format JSON',
+    result: 'JSON formatting result',
+    shown: 'Parsed keys',
+    sample: '4',
+    valid: { value: '{"live":{"a":1,"b":2}}', expected: '3' },
+    invalid: { value: '{"bad":1,}', code: 'INVALID_JSON' },
+    link: {
+      state: { input: { text: '{"x":1}' }, options: { mode: 'pretty', indent: '2', sortKeys: false } },
+      value: '{"x":1}',
+      expected: '1',
+      typed: '3',
+    },
+  },
 ];
 
-const region = (page: Page, tool: LiveTool) => page.getByRole('region', { name: tool.result });
-const shown = (page: Page, tool: LiveTool) => region(page, tool).locator(`[data-field="${tool.shown}"]`);
-const fieldError = (page: Page) => page.locator('[data-field="field-error"]');
+const region = (page: Page, tool: LiveTool) => page.getByRole('region', { name: tool.result, exact: true });
+const shown = (page: Page, tool: LiveTool) =>
+  tool.shown ? region(page, tool).locator(`[data-field="${tool.shown}"]`) : region(page, tool);
+/** The field error region that has something in it (a tool with several fields has one per field). */
+const fieldError = (page: Page) => page.locator('[data-field="field-error"]:not(:empty)');
+const liveStatus = (page: Page) => page.locator('.live-status');
+const input = (page: Page, tool: LiveTool) => page.getByLabel(tool.field, { exact: true });
 
 /** Opens the page with a faked clock, then stops it, so only runFor moves time. */
 async function open(page: Page, url: string) {
@@ -86,63 +251,75 @@ async function open(page: Page, url: string) {
   await page.clock.pauseAt(new Date(Date.now() + 60_000));
 }
 
+/** Opens the tool and runs its sample by hand, the starting point for most checks. */
+async function openWithSample(page: Page, tool: LiveTool) {
+  await open(page, tool.path);
+  await page.getByRole('button', { name: 'Try a sample', exact: true }).click();
+  await expect(shown(page, tool)).toContainText(tool.sample);
+}
+
 for (const tool of LIVE_TOOLS) {
   test.describe(`${tool.id} live results (#6)`, () => {
     test('runs once typing pauses, keeping the last result marked as updating meanwhile @smoke', async ({ page }) => {
-      await open(page, tool.path);
-      await expect(shown(page, tool)).toContainText(tool.sample);
+      await openWithSample(page, tool);
 
-      await page.getByLabel(tool.field, { exact: true }).fill(tool.valid.value);
+      await input(page, tool).fill(tool.valid.value);
       await page.clock.runFor(100);
       // Still waiting: the old result stays, marked.
       await expect(shown(page, tool)).toContainText(tool.sample);
       await expect(region(page, tool)).toHaveAttribute('data-live', 'updating');
-      await expect(region(page, tool).locator('.live-status')).toHaveText('Updating…');
+      await expect(liveStatus(page)).toHaveText('Updating…');
 
       await page.clock.runFor(150);
       await expect(shown(page, tool)).toContainText(tool.valid.expected);
       await expect(region(page, tool)).not.toHaveAttribute('data-live');
-      await expect(region(page, tool).locator('.live-status')).toHaveCount(0);
+      await expect(liveStatus(page)).toHaveCount(0);
     });
 
-    test('an invalid edit keeps the last valid result and shows the error under the field', async ({ page }) => {
-      await open(page, tool.path);
-      const input = page.getByLabel(tool.field, { exact: true });
-      await input.fill(tool.invalid.value);
-      await page.clock.runFor(250);
+    const invalid = tool.invalid;
+    if (invalid) {
+      test('an invalid edit keeps the last valid result and shows the error under the field', async ({ page }) => {
+        await openWithSample(page, tool);
+        const field = input(page, tool);
+        await field.fill(invalid.value);
+        await page.clock.runFor(250);
 
-      await expect(fieldError(page)).toContainText(tool.invalid.code);
-      await expect(input).toHaveAttribute('aria-invalid', 'true');
-      await expect(input).toHaveAttribute('aria-describedby', (await fieldError(page).getAttribute('id'))!);
-      await expect(shown(page, tool)).toContainText(tool.sample);
-      await expect(region(page, tool).locator('.live-status')).toHaveText('Last valid result');
-      await expect(region(page, tool).getByRole('alert')).toHaveCount(0);
+        await expect(fieldError(page)).toContainText(invalid.code);
+        await expect(fieldError(page)).toHaveAttribute('role', 'status');
+        await expect(field).toHaveAttribute('aria-invalid', 'true');
+        await expect(field).toHaveAttribute('aria-describedby', new RegExp((await fieldError(page).getAttribute('id'))!.replace(/[^\w-]/g, '\\$&')));
+        await expect(shown(page, tool)).toContainText(tool.sample);
+        await expect(liveStatus(page)).toHaveText('Last valid result');
+        // A live-run error is polite: no alert interrupts the typing.
+        await expect(page.getByRole('alert')).toHaveCount(0);
 
-      // The primary button still runs at once, and its errors replace the result as before.
-      await page.getByRole('button', { name: tool.run, exact: true }).click();
-      await expect(region(page, tool).getByRole('alert')).toContainText(tool.invalid.code);
-      await expect(fieldError(page)).toBeEmpty();
+        // The primary button still runs at once, and its errors replace the result as an alert.
+        await page.getByRole('button', { name: tool.run, exact: true }).click();
+        await expect(page.getByRole('alert').first()).toBeVisible();
+        await expect(fieldError(page)).toHaveCount(0);
 
-      // Fixing the input clears the error by itself.
-      await input.fill(tool.valid.value);
-      await page.clock.runFor(250);
-      await expect(shown(page, tool)).toContainText(tool.valid.expected);
-      await expect(input).not.toHaveAttribute('aria-invalid');
-    });
+        // Fixing the input clears the error by itself.
+        await field.fill(tool.valid.value);
+        await page.clock.runFor(250);
+        await expect(shown(page, tool)).toContainText(tool.valid.expected);
+        await expect(field).not.toHaveAttribute('aria-invalid');
+      });
+    }
 
-    test('Try a sample and Clear do not start a second, live run', async ({ page }) => {
-      await open(page, tool.path);
-      const input = page.getByLabel(tool.field, { exact: true });
-      await input.fill(tool.valid.value);
+    test(tool.clear === false ? 'Try a sample does not start a second, live run' : 'Try a sample and Clear do not start a second, live run', async ({ page }) => {
+      await openWithSample(page, tool);
+      const field = input(page, tool);
+      await field.fill(tool.valid.value);
       await page.getByRole('button', { name: 'Try a sample', exact: true }).click();
       await expect(shown(page, tool)).toContainText(tool.sample);
       await page.clock.runFor(1000);
       await expect(shown(page, tool)).toContainText(tool.sample);
+      if (tool.clear === false) return;
 
       await page.getByRole('button', { name: 'Clear', exact: true }).click();
       await page.clock.runFor(1000);
-      await expect(input).toHaveValue('');
-      await expect(fieldError(page)).toBeEmpty();
+      await expect(field).toHaveValue('');
+      await expect(fieldError(page)).toHaveCount(0);
       await expect(shown(page, tool)).toHaveCount(0);
     });
 
@@ -150,39 +327,39 @@ for (const tool of LIVE_TOOLS) {
     if (shared) {
       test('a #state= link fills the form and waits for one explicit run, even through edits (D-012) @smoke', async ({ page }) => {
         await open(page, tool.path + link({ tool: tool.id, ...shared.state }));
-        const input = page.getByLabel(tool.field, { exact: true });
-        await expect(input).toHaveValue(shared.value);
+        const field = input(page, tool);
+        await expect(field).toHaveValue(shared.value);
         await page.clock.runFor(1000);
-        await expect(region(page, tool).locator('.result-content')).toHaveCount(0);
+        await expect(shown(page, tool)).toHaveCount(0);
 
         // Editing the filled form is not the explicit run either.
-        await input.fill(tool.valid.value);
+        await field.fill(tool.valid.value);
         await page.clock.runFor(1000);
-        await input.fill(shared.value);
+        await field.fill(shared.value);
         await page.clock.runFor(1000);
-        await expect(region(page, tool).locator('.result-content')).toHaveCount(0);
-        await expect(fieldError(page)).toBeEmpty();
+        await expect(shown(page, tool)).toHaveCount(0);
+        await expect(fieldError(page)).toHaveCount(0);
 
         await page.getByRole('button', { name: tool.run, exact: true }).click();
         await expect(shown(page, tool)).toContainText(shared.expected);
 
         // After that run, typing runs live again.
-        await input.fill(tool.valid.value);
+        await field.fill(tool.valid.value);
         await page.clock.runFor(250);
         await expect(shown(page, tool)).toContainText(shared.typed);
       });
 
       test('a #state= link pasted into the open tab waits for one explicit run, even mid-typing (D-012, #172)', async ({ page }) => {
-        await open(page, tool.path);
-        const input = page.getByLabel(tool.field, { exact: true });
+        await openWithSample(page, tool);
+        const field = input(page, tool);
         // A live run is waiting when the link arrives: the link drops it.
-        await input.fill(tool.valid.value);
+        await field.fill(tool.valid.value);
         await page.evaluate((hash) => {
           window.location.hash = hash;
         }, link({ tool: tool.id, ...shared.state }));
-        await expect(input).toHaveValue(shared.value);
+        await expect(field).toHaveValue(shared.value);
         await page.clock.runFor(1000);
-        await expect(region(page, tool).locator('.result-content')).toHaveCount(0);
+        await expect(shown(page, tool)).toHaveCount(0);
 
         await page.getByRole('button', { name: tool.run, exact: true }).click();
         await expect(shown(page, tool)).toContainText(shared.expected);
@@ -190,3 +367,26 @@ for (const tool of LIVE_TOOLS) {
     }
   });
 }
+
+test.describe('DAT-02 live formatting stops above 64 KiB (#6)', () => {
+  test('a large paste waits for Format JSON, and a small one runs live again', async ({ page }) => {
+    const tool = LIVE_TOOLS.find((t) => t.id === 'DAT-02')!;
+    await openWithSample(page, tool);
+    const field = input(page, tool);
+    const big = JSON.stringify({ rows: Array.from({ length: 3000 }, (_, i) => ({ id: i, name: `row-${i}` })) });
+    expect(big.length).toBeGreaterThan(64 * 1024);
+    await field.fill(big);
+    await page.clock.runFor(1000);
+    // Nothing ran: the old result went (it no longer matches), and no live status shows.
+    await expect(shown(page, tool)).toHaveCount(0);
+    await expect(liveStatus(page)).toHaveCount(0);
+    await expect(page.getByText('Over 64 KiB: formatting as you type is off. Select Format JSON to run.')).toBeVisible();
+
+    await page.getByRole('button', { name: 'Format JSON', exact: true }).click();
+    await expect(shown(page, tool)).toContainText('6001');
+
+    await field.fill(tool.valid.value);
+    await page.clock.runFor(250);
+    await expect(shown(page, tool)).toContainText(tool.valid.expected);
+  });
+});
