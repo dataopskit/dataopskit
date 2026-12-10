@@ -12,7 +12,7 @@ import '../../styles/dat-07.css';
 // Build-time SSR of the empty page (no input); hydrated by an external script.
 const initialHtml = renderToString(createElement(Dat07ToolUi));
 ---
-<ToolLayout tool={dat07Tool}>
+<ToolLayout tool={dat07Tool} fullWidth>
   <div id="dat-07-root" slot="tool" set:html={initialHtml} />
   <GuideContent slot="guide" />
 </ToolLayout>
