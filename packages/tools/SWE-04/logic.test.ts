@@ -134,6 +134,8 @@ describe('hash: FIPS 180-4 known answers', () => {
     expect(out.bytes).toBe(4);
     expect(out.endsWithNewline).toBe(true);
     expect(out.digests[1]!.hex).toBe('edeaaff3f1774ad2888673770c6d64097e391bc362d7d6fb34982ddf0efd18cb');
+    const abc = ok(await hashBytes(new Uint8Array(fixture('abc.txt')), '', digest, 'file'));
+    expect(abc.digests).toEqual(ok(await hashText('abc', '', digest)).digests);
     const bin = ok(await hashBytes(new Uint8Array([0xff, 0xfe, 0x00]), '', digest, 'file'));
     expect(bin.bytes).toBe(3);
   });
