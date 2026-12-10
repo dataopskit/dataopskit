@@ -1,0 +1,333 @@
+import { describe, expect, it } from 'vitest';
+import { z } from 'zod';
+import { detectPaste, isIpv6, MAX_PASTE_CHARS, PASTE_SOURCE, type PasteDetection } from './detect-text.ts';
+import { sendHandoff, takeHandoff } from './handoff.ts';
+
+const JWT =
+  'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiJzeW50aGV0aWMifQ.synthetic_placeholder_signature';
+
+/** The candidate tool IDs, best first, or the detection's kind when nothing matched. */
+function ids(d: PasteDetection): string[] | string {
+  return d.kind === 'match' ? d.candidates.map((c) => c.id) : d.kind;
+}
+
+function match(text: string) {
+  const d = detectPaste(text);
+  if (d.kind !== 'match') throw new Error(`expected a match for ${JSON.stringify(text)}, got ${d.kind}`);
+  return d;
+}
+
+describe('detectPaste', () => {
+  it('ignores empty and whitespace-only pastes', () => {
+    expect(detectPaste('')).toEqual({ kind: 'empty' });
+    expect(detectPaste(' \n\t\r\n ')).toEqual({ kind: 'empty' });
+  });
+
+  it('says nothing about text it does not recognise', () => {
+    for (const text of ['hello world', 'Just some notes about the deploy.', '12345', 'foo.bar', '<html></html>']) {
+      expect(ids(detectPaste(text)), text).toBe('unknown');
+    }
+  });
+
+  describe('JWT', () => {
+    it('offers the JWT Inspector for a token, trimmed', () => {
+      const d = match(`  ${JWT}\n`);
+      expect(d.snippet).toBe('jwt');
+      expect(d.candidates).toEqual([
+        expect.objectContaining({ id: 'IDN-01', likely: true, tooLarge: false, handoff: { input: { token: JWT }, what: 'the pasted JWT' } }),
+      ]);
+    });
+
+    it('strips "Bearer" and "Authorization: Bearer", in any case', () => {
+      for (const prefix of ['Bearer ', 'bearer  ', 'Authorization: Bearer ', 'authorization:bearer\t']) {
+        const d = match(prefix + JWT);
+        expect(d.candidates[0]!.handoff.input, prefix).toEqual({ token: JWT });
+        expect(d.candidates[0]!.reason).toMatch(/bearer/i);
+      }
+    });
+
+    it('needs three parts and a JSON-object header', () => {
+      expect(ids(detectPaste('eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiJ4In0'))).toBe('unknown');
+      expect(ids(detectPaste('abc.def.ghi'))).toBe('unknown');
+      expect(ids(detectPaste(`${JWT}.extra`))).toBe('unknown');
+      expect(ids(detectPaste(`Bearer not-a-jwt`))).toBe('unknown');
+    });
+  });
+
+  describe('cron', () => {
+    it('offers Cron Lab, then the Airflow explainer, for 5 fields', () => {
+      const d = match('*/5 * * * *');
+      expect(d.snippet).toBe('cron');
+      expect(ids(d)).toEqual(['ORC-01', 'ORC-02']);
+      expect(d.candidates[0]!.handoff).toEqual({ input: { expression: '*/5 * * * *' }, options: { profile: 'unix' }, what: 'the pasted cron expression' });
+      expect(d.candidates[1]!.handoff).toEqual({ input: { schedule: '*/5 * * * *' }, what: 'the pasted schedule' });
+    });
+
+    it('never reads "*/5 * * * *" as SQL', () => {
+      expect(match('*/5 * * * *').candidates.some((c) => c.id === 'SQL-04')).toBe(false);
+    });
+
+    it('reads 6 and 7 fields as Quartz, in Cron Lab only', () => {
+      const six = match('0 0/15 9-17 ? * MON-FRI');
+      expect(ids(six)).toEqual(['ORC-01']);
+      expect(six.candidates[0]!.handoff.options).toEqual({ profile: 'quartz' });
+      expect(six.label).toBe('Cron expression (6 fields)');
+      const seven = match('0 0 12 L * ? 2027');
+      expect(ids(seven)).toEqual(['ORC-01']);
+      expect(seven.candidates[0]!.reason).toMatch(/year/);
+    });
+
+    it('accepts month and weekday names, lists, ranges, steps and Quartz suffixes', () => {
+      for (const text of ['0 9 * * MON-FRI', '30 2 1,15 JAN,JUL *', '0 0 * * 5L', '0 12 ? * 2#1 *', '15 10 LW * ?', '0 0 1-31/2 * *']) {
+        expect(match(text).snippet, text).toBe('cron');
+      }
+    });
+
+    it('offers presets to both tools, lower-cased', () => {
+      const d = match('@DAILY');
+      expect(ids(d)).toEqual(['ORC-01', 'ORC-02']);
+      expect(d.candidates[0]!.handoff.input).toEqual({ expression: '@daily' });
+      expect(d.candidates[0]!.handoff.options).toEqual({ profile: 'airflow' });
+      expect(ids(detectPaste('@reboot'))).toBe('unknown');
+    });
+
+    it('marks a plain list of numbers as only maybe cron', () => {
+      expect(match('1 2 3 4 5').candidates.every((c) => !c.likely)).toBe(true);
+      expect(match('0 9 * * 1').candidates.every((c) => c.likely)).toBe(true);
+    });
+
+    it('turns down prose and other word lists', () => {
+      for (const text of ['the cat sat and ran', 'one two three four five', 'a b c d e', '* * * *', '* * * * * * * *', '0 9 * * MON\n0 10 * * TUE']) {
+        expect(ids(detectPaste(text)), text).toBe('unknown');
+      }
+    });
+  });
+
+  describe('epoch and ISO instants', () => {
+    it('offers the epoch converter for a 10-digit number, as a guess', () => {
+      const d = match('1700000000');
+      expect(d.snippet).toBe('epoch');
+      expect(d.candidates).toEqual([
+        expect.objectContaining({
+          id: 'ORC-04',
+          likely: false,
+          handoff: { input: { value: '1700000000' }, options: { direction: 'epoch-to-iso', unit: 'auto' }, what: 'the pasted number' },
+        }),
+      ]);
+      // A 10-digit number may be anything: the reason hedges rather than asserting a date.
+      expect(d.candidates[0]!.reason).toMatch(/seconds, if it is a timestamp/);
+    });
+
+    it('names the likely unit from the number of digits, as ORC-04 auto does', () => {
+      expect(match('1700000000123').candidates[0]!.reason).toMatch(/milliseconds/);
+      expect(match('1700000000123456').candidates[0]!.reason).toMatch(/microseconds/);
+      expect(match('1700000000123456789').candidates[0]!.reason).toMatch(/nanoseconds/);
+      expect(match('-123456789').candidates[0]!.reason).toMatch(/seconds/);
+    });
+
+    it('leaves short and overlong numbers alone', () => {
+      expect(ids(detectPaste('86400'))).toBe('unknown');
+      expect(ids(detectPaste('12345678'))).toBe('unknown');
+      expect(ids(detectPaste('1'.repeat(20)))).toBe('unknown');
+      expect(ids(detectPaste('1.7e9'))).toBe('unknown');
+      expect(ids(detectPaste('1,700,000,000'))).toBe('unknown');
+    });
+
+    it('offers the timezone converter, then the epoch converter, for an instant with an offset', () => {
+      const d = match('2026-12-02T18:30:00Z');
+      expect(d.snippet).toBe('instant');
+      expect(ids(d)).toEqual(['ORC-03', 'ORC-04']);
+      expect(d.candidates[0]!.handoff).toEqual({ input: { instant: '2026-12-02T18:30:00Z' }, what: 'the pasted time' });
+      expect(d.candidates[1]!.handoff.options).toEqual({ direction: 'iso-to-epoch', unit: 'seconds' });
+      expect(ids(detectPaste('2026-12-02T18:30:00.123456+05:30'))).toEqual(['ORC-03', 'ORC-04']);
+    });
+
+    it('offers only the timezone converter for a wall time without an offset', () => {
+      const d = match('2026-12-02 18:30');
+      expect(ids(d)).toEqual(['ORC-03']);
+      expect(d.label).toBe('Date and time');
+    });
+
+    it('does not read a date alone as an instant', () => {
+      expect(ids(detectPaste('2026-12-02'))).toBe('unknown');
+    });
+  });
+
+  describe('IP addresses and CIDRs', () => {
+    it('offers the classifier for an IPv4 address', () => {
+      const d = match('100.64.1.20');
+      expect(d.label).toBe('IPv4 address');
+      expect(ids(d)).toEqual(['NET-02']);
+      expect(d.candidates[0]!.handoff.input).toEqual({ address: '100.64.1.20' });
+    });
+
+    it('offers the CIDR calculator, then the subnet planner, for an IPv4 CIDR', () => {
+      const d = match('10.42.5.17/24');
+      expect(ids(d)).toEqual(['NET-01', 'NET-03']);
+      expect(d.candidates[0]!.handoff.input).toEqual({ cidr: '10.42.5.17/24' });
+      expect(d.candidates[1]!.handoff).toEqual({ input: { block: '10.42.5.17/24' }, options: { mode: 'split' }, what: 'the pasted CIDR' });
+    });
+
+    it('offers the subnet planner for IPv6 addresses and CIDRs', () => {
+      expect(ids(detectPaste('2001:db8::/48'))).toEqual(['NET-03']);
+      expect(match('2001:db8::/48').label).toBe('IPv6 CIDR');
+      const address = match('2001:db8::1');
+      expect(address.label).toBe('IPv6 address');
+      expect(address.candidates[0]!.handoff).toEqual({ input: { list: '2001:db8::1' }, options: { mode: 'overlap' }, what: 'the pasted address' });
+      expect(ids(detectPaste('::ffff:192.0.2.1'))).toEqual(['NET-03']);
+    });
+
+    it('refuses invalid addresses and prefixes', () => {
+      for (const text of ['256.1.1.1', '010.0.0.1', '10.0.0', '10.0.0.0/33', '10.0.0.0/', '2001:db8::/129', '2001:db8:::1', 'fe80::1%eth0', '1:2:3:4:5:6:7:8:9']) {
+        expect(ids(detectPaste(text)), text).toBe('unknown');
+      }
+      // Brackets start like a JSON array, never like an address.
+      expect(ids(detectPaste('[2001:db8::1]'))).toEqual(['DAT-02']);
+    });
+
+    it('offers the overlap check for a list of networks, labels and comments allowed', () => {
+      const list = '# VPCs\nprod 10.0.0.0/16\nstaging = 10.1.0.0/16\n\n2001:db8::/32 lab';
+      const d = match(list);
+      expect(d.snippet).toBe('cidr-list');
+      expect(d.label).toBe('List of 3 networks');
+      expect(d.candidates[0]!.handoff).toEqual({ input: { list }, options: { mode: 'overlap' }, what: 'the pasted list' });
+      expect(ids(detectPaste('10.0.0.0/16\r\n10.1.0.0/16'))).toEqual(['NET-03']);
+    });
+
+    it('turns down a list with a line that holds no network', () => {
+      expect(ids(detectPaste('10.0.0.0/16\nsee the wiki'))).toBe('unknown');
+      expect(ids(detectPaste('# only one\n10.0.0.0/16\n'))).toEqual(['NET-01', 'NET-03']);
+    });
+  });
+
+  describe('isIpv6', () => {
+    it('accepts the RFC 4291 text forms', () => {
+      for (const text of ['::', '::1', '1::', '2001:db8:0:0:0:0:0:1', 'FE80::ABCD', '::ffff:10.0.0.1', '1:2:3:4:5:6:1.2.3.4']) {
+        expect(isIpv6(text), text).toBe(true);
+      }
+    });
+    it('refuses the rest', () => {
+      for (const text of ['', ':', '1:2:3:4:5:6:7', '1::2::3', '12345::', 'g::1', '::1.2.3.4:5', '1:2:3:4:5:6:7:1.2.3.4']) {
+        expect(isIpv6(text), text).toBe(false);
+      }
+    });
+  });
+
+  describe('JSON', () => {
+    it('offers the JSON formatter for an object or array that parses', () => {
+      const d = match('{"pipeline":"daily_orders","retries":3}');
+      expect(d.label).toBe('JSON');
+      expect(d.candidates).toEqual([expect.objectContaining({ id: 'DAT-02', likely: true, handoff: { input: { text: '{"pipeline":"daily_orders","retries":3}' }, what: 'the pasted JSON' } })]);
+      expect(ids(detectPaste('[1, 2, 3]'))).toEqual(['DAT-02']);
+    });
+
+    it('still offers it, as a guess, for text that starts like JSON but breaks', () => {
+      const d = match('{"a": 1,}');
+      expect(d.label).toBe('Text that starts like JSON');
+      expect(d.candidates[0]!.likely).toBe(false);
+    });
+
+    it('does not read bare JSON values as JSON', () => {
+      expect(ids(detectPaste('"text"'))).toBe('unknown');
+      expect(ids(detectPaste('true'))).toBe('unknown');
+      expect(match('1700000000').snippet).toBe('epoch');
+    });
+  });
+
+  describe('SQL', () => {
+    it('offers SQL Studio for a query', () => {
+      const d = match('SELECT region, count(*) FROM orders GROUP BY region');
+      expect(d.snippet).toBe('sql');
+      expect(d.label).toBe('SQL (SELECT …)');
+      expect(d.candidates).toEqual([expect.objectContaining({ id: 'SQL-04', likely: true, handoff: { input: { sql: 'SELECT region, count(*) FROM orders GROUP BY region' }, what: 'the pasted SQL' } })]);
+    });
+
+    it('skips leading comments and reads lower case and CTEs', () => {
+      expect(ids(detectPaste('-- daily\n/* note */ with t as (select 1) select * from t'))).toEqual(['SQL-04']);
+      expect(ids(detectPaste('insert into t values (1)'))).toEqual(['SQL-04']);
+    });
+
+    it('marks prose that starts with a keyword as only maybe SQL', () => {
+      expect(match('Select one').candidates[0]!.likely).toBe(false);
+      expect(match('SELECT 1;').candidates[0]!.likely).toBe(true);
+    });
+
+    it('needs the keyword to start the text', () => {
+      expect(ids(detectPaste('selection of tools'))).toBe('unknown');
+      expect(ids(detectPaste('Please SELECT * FROM t'))).toBe('unknown');
+    });
+
+    it('does not hang on an unclosed block comment', () => {
+      const started = Date.now();
+      expect(ids(detectPaste(`/*${' -- '.repeat(4000)}`))).toBe('unknown');
+      expect(Date.now() - started).toBeLessThan(500);
+    });
+  });
+
+  describe('large pastes', () => {
+    it('only labels the start of a paste over the limit, and passes none of it on', () => {
+      const big = `SELECT ${'x, '.repeat(MAX_PASTE_CHARS)}1 FROM t`;
+      const d = match(big);
+      expect(d.snippet).toBe('sql');
+      expect(d.candidates[0]).toMatchObject({ id: 'SQL-04', tooLarge: true, handoff: { what: 'the pasted SQL' } });
+      expect(d.candidates[0]!.handoff.input).toBeUndefined();
+    });
+
+    it('marks a paste under the limit as too large when escaping makes its hand-off too big', () => {
+      // Every quote doubles in JSON, so the record outgrows the hand-off's byte limit.
+      const text = `{"a":"${'\\"'.repeat(Math.floor(MAX_PASTE_CHARS / 2) - 10)}"}`;
+      expect(text.length).toBeLessThanOrEqual(MAX_PASTE_CHARS);
+      const d = match(text);
+      expect(d.candidates[0]!.tooLarge).toBe(true);
+      expect(d.candidates[0]!.handoff.input).toBeUndefined();
+    });
+
+    it('never offers cron, IP, JWT or a number for a paste over the limit', () => {
+      expect(ids(detectPaste(`${JWT}${'a'.repeat(MAX_PASTE_CHARS)}`))).toBe('unknown');
+      expect(ids(detectPaste('1'.repeat(MAX_PASTE_CHARS + 1)))).toBe('unknown');
+    });
+
+    it('stays fast on a long list of networks', () => {
+      const list = Array.from({ length: 1000 }, (_, i) => `10.${i % 256}.${i >> 8}.0/24`).join('\n');
+      expect(list.length).toBeLessThanOrEqual(MAX_PASTE_CHARS);
+      const started = Date.now();
+      expect(match(list).label).toBe('List of 1000 networks');
+      expect(Date.now() - started).toBeLessThan(500);
+    });
+  });
+
+  describe('hand-off', () => {
+    class MemoryStorage {
+      readonly data = new Map<string, string>();
+      getItem = (key: string) => this.data.get(key) ?? null;
+      setItem = (key: string, value: string) => void this.data.set(key, value);
+      removeItem = (key: string) => void this.data.delete(key);
+    }
+    const tool = (shareInput: 'opt-in' | 'never') => ({
+      id: 'ORC-01',
+      slug: 'scheduler-cron-lab',
+      shareInput,
+      inputSchema: z.object({ expression: z.string() }).strict(),
+      optionsSchema: z.object({ profile: z.enum(['unix', 'quartz', 'airflow']), timezone: z.string() }).strict(),
+      sample: { input: { expression: '0 9 * * *' }, options: { profile: 'quartz' as const, timezone: 'UTC' } },
+    });
+
+    it('passes a candidate through sessionStorage, merged onto the tool sample, and never into the address', () => {
+      const storage = new MemoryStorage();
+      const candidate = match('*/5 * * * *').candidates[0]!;
+      const sent = sendHandoff(storage, PASTE_SOURCE, tool('opt-in'), candidate.handoff);
+      expect(sent).toEqual({ ok: true, href: '/tools/scheduler-cron-lab/' });
+      expect(takeHandoff(storage, tool('opt-in'))).toEqual({
+        ok: true,
+        handoff: { from: 'paste', what: 'the pasted cron expression', input: { expression: '*/5 * * * *' }, options: { profile: 'unix', timezone: 'UTC' } },
+      });
+      expect(storage.data.size).toBe(0);
+    });
+
+    it('still drops the input for a tool whose shareInput is "never"', () => {
+      const storage = new MemoryStorage();
+      sendHandoff(storage, PASTE_SOURCE, tool('never'), match('*/5 * * * *').candidates[0]!.handoff);
+      expect(takeHandoff(storage, tool('never'))).toMatchObject({ ok: true, handoff: { input: { expression: '0 9 * * *' } } });
+    });
+  });
+});
