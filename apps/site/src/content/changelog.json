@@ -1,5 +1,13 @@
 [
   {
+    "id": "sql-editor-depth",
+    "published": "2026-12-10T12:00:00Z",
+    "title": "SQL Studio runs a selection, remembers recent queries and lists columns",
+    "detail": "Select part of the query and Run (or Ctrl/⌘ + Enter) runs only that part, and the button says Run selection while it will. A History picker beside the editor keeps the last 20 queries you ran in this tab, newest first. Picking one puts it back in the editor without running it. History is held in memory only, so it is never saved in the browser or put in a link, and it is gone when you close the tab. The column list beside the editor shows each column of \"input\" with its type. Select one to insert its quoted name at the cursor. Every query still runs only when you ask, through the same read-only check.",
+    "tools": ["SQL-04"],
+    "pullRequests": [79]
+  },
+  {
     "id": "full-width-workbenches",
     "published": "2026-12-10T09:30:00Z",
     "title": "Full width for wide workbenches",
