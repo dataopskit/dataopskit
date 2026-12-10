@@ -177,7 +177,7 @@ test('an edited input keeps the old result only while it updates, and never copi
   await page.getByLabel(/Source IANA timezone/i).fill('Not/A_Zone');
   await instantInput.fill('2026-11-01T01:30:00');
   await page.clock.runFor(250);
-  await expect(page.locator('[data-field="field-error"]')).toContainText('INVALID_SOURCE_TIMEZONE');
+  await expect(page.locator('[data-field="field-error"]:not(:empty)')).toContainText('INVALID_SOURCE_TIMEZONE');
   await expect(localIso).toHaveText('2026-12-03T00:00:00+05:30');
   await expect(page.locator('.live-status')).toHaveText('Last valid result');
   await expect(copyJson).toBeDisabled();

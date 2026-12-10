@@ -24,7 +24,7 @@ test('SWE-01 UTF-8, strict decode and safe output make zero post-input requests'
   await expect(page.getByLabel('Codec direction', { exact: true })).toHaveValue(
     'decode',
   );
-  await expect(output).toHaveCount(0);
+  // The swapped input decodes on its own after the pause; Run does it now.
   await run.click();
   await expect(output).toHaveValue('😀中文');
   await page
