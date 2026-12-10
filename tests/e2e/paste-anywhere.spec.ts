@@ -253,3 +253,22 @@ test('JSON pasted into Quick-Open opens the formatter filled in, not run', async
   await expect(page.getByText('Filled in with the pasted JSON. Select Format JSON to run it.')).toBeVisible();
   await expect(page.getByLabel('Formatted JSON', { exact: true })).toHaveCount(0);
 });
+
+test('SQL pasted on Home opens SQL Studio with the query in the editor, and the engine never starts', async ({ page, context }) => {
+  const sql = 'SELECT region, count(*) AS PRIVATE_PASTE_SQL FROM "input" GROUP BY region';
+  const w = await watch(page, context);
+  await page.goto('/', { waitUntil: 'networkidle' });
+  await paste(page, `-- weekly report\n${sql}`);
+  await expect(status(page)).toHaveText('Pasted text: SQL (SELECT …). Open it in the tool below; nothing runs until you run it there.');
+  await homeOffers(page).getByRole('button', { name: 'Open in SQL Studio' }).click();
+  await page.waitForURL('**/tools/sql-studio/');
+  expect(new URL(page.url()).search + new URL(page.url()).hash).toBe('');
+  expect(await pending(page)).toBeNull();
+  const editor = page.locator('.cm-content').and(page.getByRole('textbox', { name: 'SQL query' }));
+  await expect(editor).toHaveText(`-- weekly report${sql}`);
+  await expect(page.getByRole('status').filter({ hasText: 'Filled in with the pasted SQL.' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Run', exact: true })).toBeDisabled();
+  await page.waitForTimeout(500);
+  expect(w.requests.some((r) => r.url.includes('/duckdb/'))).toBe(false);
+  expectNoPasteInRequests(w.requests, ['PRIVATE_PASTE_SQL']);
+});
