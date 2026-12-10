@@ -72,6 +72,23 @@ function offsetAt(formatter: Intl.DateTimeFormat, t: number): number {
 }
 
 /** -18000000 → "-05:00"; 37800000 → "+10:30"; a second-resolution offset keeps its seconds. */
+/** The options for a run or a link. The source fields are left out when unused, so old links stay short. */
+export function conversionOptions(timezone: string, sourceTimezone: string, occurrence: Occurrence): TimezoneOptions {
+  return {
+    timezone,
+    ...(sourceTimezone.trim() ? { sourceTimezone } : {}),
+    ...(occurrence === 'later' ? { occurrence } : {}),
+  };
+}
+
+/**
+ * Names the inputs a result was computed from. The page shows a result only while the form still
+ * holds the same inputs, so an edit never leaves an old answer next to new values (#5).
+ */
+export function conversionKey(instant: string, options: TimezoneOptions): string {
+  return JSON.stringify([instant, options.timezone, options.sourceTimezone ?? '', options.occurrence ?? 'earlier']);
+}
+
 export function formatOffset(ms: number): string {
   const sign = ms < 0 ? '-' : '+';
   const abs = Math.abs(ms);
