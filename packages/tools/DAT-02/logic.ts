@@ -5,6 +5,18 @@ export const MAX_OUTPUT_BYTES = 8 * 1024 * 1024;
 export const MAX_DEPTH = 128;
 export const MAX_NODES = 100_000;
 export const TIMEOUT_MS = 5_000;
+
+/**
+ * Formatting as you type stops above this size (#6): a large paste would make the worker parse
+ * the whole document at every pause in typing. Format JSON still handles up to MAX_INPUT_BYTES.
+ */
+export const LIVE_MAX_BYTES = 64 * 1024;
+
+/** True when the text is small enough to format as you type (at most LIVE_MAX_BYTES of UTF-8). */
+export function liveSized(text: string): boolean {
+  // Each UTF-16 code unit is at least one UTF-8 byte, so a long string is over without encoding it.
+  return text.length <= LIVE_MAX_BYTES && new TextEncoder().encode(text).byteLength <= LIVE_MAX_BYTES;
+}
 export interface JsonInput {
   text: string;
 }

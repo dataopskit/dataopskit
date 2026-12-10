@@ -1,11 +1,14 @@
-import { useEffect, useId, useState, type FormEvent } from 'react';
+import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import {
   decodeToolHash,
   watchSharedLinks,
   encodeToolHash,
   executeTool,
+  type Diagnostic,
   type ToolResult,
 } from '@dataopskit/core';
+import { useLiveRun } from '@dataopskit/core/live';
+import { FieldError, LiveStatus } from '@dataopskit/ui';
 import {
   DIALECTS,
   DIALECT_LABELS,
@@ -28,13 +31,22 @@ const visible = (s: string) => s.replace(/ /g, '·').replace(/\n/g, '↵').repla
 export function Sql12ToolUi() {
   const patternId = useId(),
     fromId = useId(),
-    shareId = useId();
+    shareId = useId(),
+    errorId = useId();
   const [pattern, setPattern] = useState(sql12Tool.sample.input.pattern);
   const [options, setOptions] = useState<TranslateOptions>(sql12Tool.sample.options);
   const [result, setResult] = useState<ToolResult<TranslateOutput> | null>(null);
   const [includeInput, setIncludeInput] = useState(false),
     [message, setMessage] = useState('');
   const [linkError, setLinkError] = useState('');
+  /** Errors from a live run, shown under the field while the last valid result stays (#6). */
+  const [fieldErrors, setFieldErrors] = useState<Diagnostic[]>([]);
+  const runId = useRef(0);
+  // Live results (#6): translate once typing pauses. A blank field just clears its errors.
+  const live = useLiveRun(() => {
+    if (!pattern.trim()) setFieldErrors([]);
+    else void translate(pattern, options, 'live');
+  }, [pattern, options.from]);
   /**
    * Fills the form from a #state= link. Never runs the tool (D-012). A link that can't be read
    * changes nothing and says so in an alert; `onValid` runs only once the link has been read, so
@@ -48,6 +60,12 @@ export function Sql12ToolUi() {
     }
     setLinkError('');
     onValid?.();
+    if (decoded.input || decoded.options) {
+      // Fill the form without a live run: the link waits for one explicit run (D-012, #6).
+      live.pause();
+      runId.current++;
+      setFieldErrors([]);
+    }
     if (decoded.input) setPattern(decoded.input.pattern);
     if (decoded.options) setOptions(decoded.options);
   }
@@ -61,9 +79,29 @@ export function Sql12ToolUi() {
       });
     });
   }, []);
-  async function translate(next = pattern, opt = options) {
+  /**
+   * A manual run (the button, Try a sample) replaces the result, errors included, and announces a
+   * summary. A live run stays quiet; one that fails keeps the last valid result and shows the
+   * errors under the field (#6).
+   */
+  async function translate(next = pattern, opt = options, mode: 'manual' | 'live' = 'manual') {
+    if (mode === 'manual') live.handled([next, opt.from]);
+    const id = ++runId.current;
     setLinkError('');
     const r = await executeTool(sql12Tool, { pattern: next }, opt);
+    if (id !== runId.current) return;
+    if (mode === 'live') {
+      setMessage('');
+      if (r.ok) {
+        setFieldErrors([]);
+        setResult(r);
+      } else {
+        setFieldErrors(r.diagnostics);
+        setResult((current) => (current?.ok ? current : null));
+      }
+      return;
+    }
+    setFieldErrors([]);
     setResult(r);
     if (r.ok) {
       const n = (s: TargetStatus) => r.output.targets.filter((t) => t.status === s).length;
@@ -108,10 +146,7 @@ export function Sql12ToolUi() {
             id={fromId}
             className="text-input"
             value={options.from}
-            onChange={(e) => {
-              setOptions({ from: e.target.value as Dialect });
-              setResult(null);
-            }}
+            onChange={(e) => setOptions({ from: e.target.value as Dialect })}
           >
             {DIALECTS.map((d) => (
               <option key={d} value={d}>
@@ -132,15 +167,18 @@ export function Sql12ToolUi() {
             autoComplete="off"
             spellCheck={false}
             onChange={(e) => {
+              // The result stays until the live run replaces it (#6).
               setPattern(e.target.value);
-              setResult(null);
               setMessage('');
             }}
+            aria-invalid={fieldErrors.length > 0 || undefined}
+            aria-describedby={fieldErrors.length > 0 ? errorId : undefined}
           />
           <p className="field-hint">
             Examples: YYYY-MM-DD HH24:MI:SS (Snowflake), yyyy-MM-dd&apos;T&apos;HH:mm:ss (Spark), %Y-%m-%d
             %H:%M:%S (Python).
           </p>
+          <FieldError id={errorId} problems={fieldErrors} />
         </div>
         <div className="button-row">
           <button type="submit" className="btn btn-primary">
@@ -161,6 +199,9 @@ export function Sql12ToolUi() {
             type="button"
             className="btn"
             onClick={() => {
+              live.handled(['', options.from]);
+              runId.current++;
+              setFieldErrors([]);
               setPattern('');
               setResult(null);
               setMessage('');
@@ -192,8 +233,15 @@ export function Sql12ToolUi() {
           </p>
         </div>
       </form>
-      <section className="tool-panel result-panel" aria-label="Translated date formats">
-        <h2 className="panel-title">Local result</h2>
+      <section
+        className="tool-panel result-panel"
+        aria-label="Translated date formats"
+        data-live={live.pending ? 'updating' : fieldErrors.length > 0 && output ? 'stale' : undefined}
+      >
+        <div className="result-header">
+          <h2 className="panel-title">Local result</h2>
+          <LiveStatus updating={live.pending} stale={fieldErrors.length > 0 && !!output} />
+        </div>
         {!result && (
           <p className="muted-copy">
             Pick the source dialect and translate. Every result is checked on one fixed timestamp, and

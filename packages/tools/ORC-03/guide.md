@@ -2,7 +2,7 @@
 
 1. Enter an explicit ISO 8601 timestamp with seconds and either `Z` or a `±HH:mm` offset (for example `2026-12-02T18:30:00Z` or `2026-12-02T10:30:00-08:00`), or click **Try a sample**. For a local wall time without an offset (for example `2026-11-01 01:30`), also enter the **Source IANA timezone** it was recorded in.
 2. Choose or type a destination IANA timezone (such as `America/New_York`, `Europe/London`, `Asia/Kolkata`, `Asia/Kathmandu`, or `Australia/Lord_Howe`).
-3. Click **Convert locally** (or press `Enter`) to view the normalized UTC instant, destination local time with its exact date-specific offset, and Unix epoch seconds.
+3. The result updates once you stop typing; **Convert locally** (or `Enter`) runs at once. It shows the normalized UTC instant, destination local time with its exact date-specific offset, and Unix epoch seconds.
 4. Copy the JSON summary or share a link (inputs are excluded from shared links by default). Opening a shared link fills the form; select **Convert locally** to run it.
 
 ## Worked examples
