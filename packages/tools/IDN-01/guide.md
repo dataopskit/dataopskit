@@ -1,7 +1,7 @@
 ## How to use
 
 1. Paste a 3-part JWS/JWT token (`header.payload.signature`) into the input box, or click **Try a sample** to load a synthetic token. A leading `Bearer ` or `Authorization: Bearer ` copied from a request header is removed for you, and the result notes it.
-2. Click **Decode locally** (or press `Cmd/Ctrl + Enter`) to inspect the decoded JSON header, claims, and timestamp fields (`exp`, `nbf`, `iat`).
+2. The token decodes once you stop typing; **Decode locally** (or `Cmd/Ctrl + Enter`) runs at once. Inspect the decoded JSON header, claims, and timestamp fields (`exp`, `nbf`, `iat`).
 3. Review the timestamp observations (`Expiry timestamp is in the past` or `in the future`) against your local browser clock.
 4. Click **Clear** when finished to remove the token and decoded claims from the page.
 

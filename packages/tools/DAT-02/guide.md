@@ -2,7 +2,7 @@
 
 1. Paste a JSON document. Select **Try a sample** to load and format a built-in example in one click.
 2. Choose pretty print with 2 spaces, 4 spaces or a tab, or choose compact output.
-3. Optionally sort object keys recursively. Select **Format JSON** to validate and format locally.
+3. Optionally sort object keys recursively. Up to 64 KiB, the result updates as you type; select **Format JSON** to run at once, and for larger documents, which don't format as you type.
 4. Inspect the parsed statistics, then **Copy formatted output**. Clear removes this tool's input and result from the page.
 
 ## Worked examples
