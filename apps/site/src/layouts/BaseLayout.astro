@@ -7,6 +7,7 @@ import { resultLabel, searchText } from '../lib/tool-filter.ts';
 import { suggestToolUrl } from '../lib/feedback.ts';
 import { CHANGELOG_PATH, RSS_PATH } from '../lib/release-notes.ts';
 import { SQL_CRACK_URL } from '../lib/home-search.ts';
+import { pasteCatalog } from '../lib/paste-offers.ts';
 // The hashed /_astro/ URL of the UI font, the same file global.css's @font-face loads.
 import interFontUrl from '../fonts/inter-latin-wght.woff2?url';
 // The hashed /_astro/ URL of the boot script, copied as is (not bundled). Under /_astro/ it is
@@ -39,6 +40,8 @@ const ogImage = {
 // Quick-open (scripts/quick-open.ts) filters this server-rendered list by each option's data-search:
 // ID, name, category, summary and keywords (#187). Built from the registry at build time, so opening
 // it needs no fetch and no storage.
+// The tools a snippet pasted into Quick-Open can open (#7): names and addresses only.
+const pasteTools = pasteCatalog(LIVE_TOOLS);
 const quickOpenTools = LIVE_TOOLS.map((tool) => {
   const categoryLabel = CATEGORY_LABELS[tool.category];
   return { ...tool, categoryLabel, search: searchText({ ...tool, categoryLabel }) };
@@ -212,7 +215,7 @@ const quickOpenTools = LIVE_TOOLS.map((tool) => {
 
     <!-- Quick-open tool search (scripts/quick-open.ts): a modal dialog with a combobox and a listbox of
          links. The script ranks and hides options; it never builds markup from input. -->
-    <dialog id="quick-open" class="quick-open" aria-labelledby="quick-open-title">
+    <dialog id="quick-open" class="quick-open" aria-labelledby="quick-open-title" data-paste={JSON.stringify(pasteTools)}>
       <div class="quick-open-box">
         <div class="quick-open-head">
           <label id="quick-open-title" class="quick-open-title" for="quick-open-input">Search tools</label>
@@ -235,6 +238,8 @@ const quickOpenTools = LIVE_TOOLS.map((tool) => {
         />
         <p id="quick-open-status" class="quick-open-status mono" role="status">{resultLabel(LIVE_TOOLS.length, LIVE_TOOLS.length)}</p>
         <p id="quick-open-suggest" class="quick-open-suggest" hidden>Did you mean…</p>
+        <!-- The tools a pasted snippet can open (#7), built by scripts/paste-offers.ts with text only. -->
+        <ul id="quick-open-paste-offers" class="quick-open-paste-offers" aria-label="Tools that can open this paste" hidden></ul>
         <ul id="quick-open-list" class="quick-open-list" role="listbox" aria-label="Tools">
           {quickOpenTools.map((tool) => (
             <li role="none">
@@ -264,7 +269,7 @@ const quickOpenTools = LIVE_TOOLS.map((tool) => {
           <span id="quick-open-empty-text">No tools match.</span>
           <a id="quick-open-suggest-tool" href={suggestToolUrl} target="_blank" rel="noreferrer">Suggest a tool</a>
         </p>
-        <p id="quick-open-hint" class="quick-open-hint">↑ ↓ to move · Enter to open · Esc to close</p>
+        <p id="quick-open-hint" class="quick-open-hint">↑ ↓ to move · Enter to open · Esc to close · Paste a JWT, cron, time, IP, JSON or SQL to find its tool</p>
       </div>
     </dialog>
 
