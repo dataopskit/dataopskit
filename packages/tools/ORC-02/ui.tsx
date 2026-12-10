@@ -214,6 +214,7 @@ export function Orc02ToolUi() {
   const [selected, setSelected] = useState(0);
   const [shareInput, setShareInput] = useState(false);
   const [message, setMessage] = useState('');
+  const [linkError, setLinkError] = useState('');
   const [busy, setBusy] = useState(false);
   const worker = useRef<Worker | null>(null);
   const latest = useRef(0);
@@ -231,12 +232,16 @@ export function Orc02ToolUi() {
   useEffect(() => () => worker.current?.terminate(), []);
 
   /** Fills the form from a #state= link and returns true, or returns false when there is none. Never runs. */
-  function restoreLink(hash: string): boolean {
+  function restoreLink(hash: string, onValid?: () => void): boolean {
     const restored = decodeToolHash(orc02Tool, hash);
+    // A link that can't be read changes nothing and says so in an alert; `onValid` runs only once
+    // the link has been read.
     if (!restored.ok) {
-      setMessage(restored.message);
+      setLinkError(`${restored.message} Nothing was loaded from it, and nothing ran.`);
       return true;
     }
+    setLinkError('');
+    onValid?.();
     if (!restored.input && !restored.options) return false;
     if (restored.input) setInput(restored.input);
     if (restored.options) {
@@ -251,8 +256,7 @@ export function Orc02ToolUi() {
   useEffect(() => {
     // Another link pasted into this tab changes only the fragment, so the page doesn't reload (#172).
     const unwatch = watchSharedLinks((hash) => {
-      stop();
-      restoreLink(hash);
+      restoreLink(hash, stop);
     });
     // A shared link fills the form but never runs on its own. So does a value sent from another
     // tool (#128), which is read once and deleted; the link wins over it.
@@ -279,6 +283,7 @@ export function Orc02ToolUi() {
 
   function explain(nextInput: ScheduleInput, nextOptions: ScheduleOptions) {
     stop();
+    setLinkError('');
     const id = latest.current;
     setResult(null);
     setMessage('');
@@ -474,6 +479,13 @@ export function Orc02ToolUi() {
       <button type="button" className="btn" onClick={() => void copyLink()}>
         Copy setup link
       </button>
+      {linkError && (
+        <div className="diagnostic-list" role="alert">
+          <p className="diagnostic diagnostic-error">
+            <strong>INVALID_HASH</strong>: {linkError}
+          </p>
+        </div>
+      )}
       <p role="status" aria-live="polite" id={`${ids}-busy`} aria-busy={busy}>
         {busy ? 'Working out the runs…' : message}
       </p>

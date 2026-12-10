@@ -40,7 +40,7 @@ The page keeps nothing in the URL. A shared link opens the empty page and never 
 - One to 8 key columns, each in both files. A key that only one file has is refused with `KEY_MISSING`, which says which file has it.
 - **Duplicate keys are refused** (`DUPLICATE_KEYS`) before the join. The message gives, for each side, the number of repeated key values and the records holding them, plus up to 5 examples in file order (`"2" ×2; "4" ×3`). A join on a repeated key would multiply rows, and that never happens silently. The message and the page point to DAT-18, Join Checker, which analyses repeated keys (#11).
 - The join is one `FULL OUTER JOIN` with one equality per key: `IS NOT DISTINCT FROM` when NULL matches NULL, `=` when it doesn't. Each side of each equality reads only its own table, so DuckDB plans a hash join. A test checks `EXPLAIN` for `HASH_JOIN` and no nested-loop or cross product.
-- Keys of different types match as HUGEINT when both are integers, otherwise as text, with a `COMPARED_AS_TEXT` warning.
+- Keys of different types match as HUGEINT when both are integers, otherwise as text, with a `KEY_TYPE_MISMATCH` warning (shared with DAT-18): BIGINT `1` against DECIMAL `1.00` doesn't match, so the warning says why every row may show as removed and added (#5).
 
 ### NULLs
 
@@ -112,7 +112,8 @@ In memory, the tables take about 1.33× the CSV bytes. 256 MiB is two-thirds of 
 | `BAD_TOLERANCE` | error | A tolerance that isn't a non-negative decimal |
 | `DUPLICATE_KEYS` | error | A key value repeated on either side |
 | `NULL_KEYS` | warning | NULL never matches, and some keys hold a NULL |
-| `COMPARED_AS_TEXT` | warning | A column or key with different types compared as text |
+| `KEY_TYPE_MISMATCH` | warning | A key with different types on the two sides, matched as text |
+| `COMPARED_AS_TEXT` | warning | A column with different types compared as text |
 | `COMPARED_AS_DOUBLE` | info | A FLOAT/DOUBLE column compared with a different numeric type |
 | `JSON_NONFINITE`, `EXPORT_LIMIT` | error | Downloads, as in Data Studio |
 

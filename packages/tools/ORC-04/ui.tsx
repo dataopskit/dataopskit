@@ -22,11 +22,19 @@ export function Orc04ToolUi() {
   const [result, setResult] = useState<ToolResult<EpochOutput> | null>(null);
   const [includeInput, setIncludeInput] = useState(false),
     [message, setMessage] = useState('');
+  const [linkError, setLinkError] = useState('');
   /** Fills the form from a #state= link and returns true, or returns false when there is none. Never runs. */
-  function restoreLink(hash: string): boolean {
+  function restoreLink(hash: string, onValid?: () => void): boolean {
     const decoded = decodeToolHash(orc04Tool, hash);
-    if (!decoded.ok) setMessage(decoded.message);
-    else if (decoded.input || decoded.options) {
+    // A link that can't be read changes nothing and says so in an alert; `onValid` runs only once
+    // the link has been read, so nothing announces "Loaded" before then.
+    if (!decoded.ok) {
+      setLinkError(`${decoded.message} Nothing was loaded from it, and nothing ran.`);
+      return true;
+    }
+    setLinkError('');
+    onValid?.();
+    if (decoded.input || decoded.options) {
       if (decoded.input) setValue(decoded.input.value);
       if (decoded.options) setOptions(decoded.options);
     } else return false;
@@ -35,9 +43,10 @@ export function Orc04ToolUi() {
   useEffect(() => {
     // Another link pasted into this tab changes only the fragment, so the page doesn't reload (#172).
     const unwatch = watchSharedLinks((hash) => {
-      setResult(null);
-      setMessage('Loaded the new link. Nothing ran: select Convert epoch to run it.');
-      restoreLink(hash);
+      restoreLink(hash, () => {
+        setResult(null);
+        setMessage('Loaded the new link. Nothing ran: select Convert epoch to run it.');
+      });
     });
     // A value sent from another tool (#128) is read once and deleted; a #state= link wins over it.
     const handoff = takeHandoff(sessionStore(), orc04Tool);
@@ -52,6 +61,7 @@ export function Orc04ToolUi() {
   }, []);
   async function convert(next = value, opt = options) {
     setMessage('');
+    setLinkError('');
     setResult(await executeTool(orc04Tool, { value: next }, opt));
   }
   function run(e: FormEvent) {
@@ -292,6 +302,13 @@ export function Orc04ToolUi() {
               </p>
             ))}
           </>
+        )}
+        {linkError && (
+          <div className="diagnostic-list" role="alert">
+            <p className="diagnostic diagnostic-error">
+              <strong>INVALID_HASH</strong>: {linkError}
+            </p>
+          </div>
         )}
         <p className="toast-status" role="status" aria-live="polite">
           {message}

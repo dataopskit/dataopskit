@@ -12,6 +12,8 @@ import { useCallback, useEffect, useId, useReducer, useRef, useState, type DragE
 import type { QueryEngine } from '@dataopskit/core';
 import { downloadPercent, progressMessage, type EngineProgress } from '@dataopskit/engines';
 import {
+  cellText,
+  claimedFileText,
   DELIMITERS,
   DELIMITER_NAMES,
   describeFormat,
@@ -20,6 +22,7 @@ import {
   formatSize,
   importFile,
   inputSize,
+  isBlobValue,
   LARGE_FILE_BYTES,
   MAX_CLAIMED_BYTES,
   prepareImport,
@@ -389,8 +392,15 @@ export function DataStudio({
         return;
       }
       try {
-        const text = await file.text();
+        const bytes = new Uint8Array(await file.arrayBuffer());
         if (id !== selection.current) return;
+        // Strict UTF-8: a UTF-16 or legacy-encoded file is refused with a reason, not garbled (#5).
+        const decoded = claimedFileText(file.name, bytes);
+        if (!decoded.ok) {
+          setDiagnostics([decoded.diagnostic]);
+          return;
+        }
+        const text = decoded.text;
         setDiagnostics([]);
         setIncoming((prev) => ({ ...prev, [claimant.id]: { name: file.name, text, seq: id } }));
         activate(claimant.id);
@@ -607,7 +617,14 @@ export function ValueText({ value }: { value: unknown }) {
       </span>
     );
   }
-  if (typeof value === 'object') return <span className="dv-nested mono">{JSON.stringify(value)}</span>;
+  if (isBlobValue(value)) {
+    return (
+      <span className="dv-nested mono" title={`BLOB, ${value.length.toLocaleString('en-US')} bytes`}>
+        {cellText(value)}
+      </span>
+    );
+  }
+  if (typeof value === 'object') return <span className="dv-nested mono">{cellText(value)}</span>;
   return <span className="dv-text">{String(value)}</span>;
 }
 
