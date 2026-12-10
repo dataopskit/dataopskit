@@ -1,5 +1,13 @@
 [
   {
+    "id": "dbt-delta-parse-in-background",
+    "published": "2026-12-09T22:55:00Z",
+    "title": "Large dbt artifacts and Delta logs parse in the background, with Cancel",
+    "detail": "The dbt Artifact Analyzer and the Delta Lake Transaction Log Explorer now read large files in a background worker, so the page stays responsive while a 64 MiB manifest or log is parsed. While it runs you see \"Parsing locally…\" and a Cancel button; Cancel goes back to the files you had open before. The lineage box now suggests up to 100 matching resources as you type instead of listing every one, a run with many skipped models finds their causes much faster, and a Delta schema nested too deeply to read is reported as unreadable instead of stopping the page. Files still never leave your browser.",
+    "tools": ["ORC-11", "DBX-07"],
+    "pullRequests": [64]
+  },
+  {
     "id": "home-read-the-guide",
     "published": "2026-12-09T10:35:00Z",
     "title": "Read the guide goes straight to the guide",

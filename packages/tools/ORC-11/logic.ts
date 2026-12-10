@@ -520,6 +520,25 @@ export function lineageTree(nodes: GraphNode[], focus: number, direction: 'up' |
   return { direction, depth: maxDepth, entries, shown, reachable: dist.size - 1, truncated };
 }
 
+/** At most this many names go in the lineage box's suggestion list. */
+export const MAX_SUGGESTIONS = 100;
+
+/**
+ * Names for the lineage box's suggestion list (#5): resources whose unique_id or name contains
+ * the typed text, ignoring case, in graph order, capped at `limit`. A manifest can hold 50,000
+ * resources, and a datalist with every one of them is slow to build and to search.
+ */
+export function lineageSuggestions(nodes: readonly GraphNode[], text: string, limit = MAX_SUGGESTIONS): { matches: GraphNode[]; more: boolean } {
+  const q = text.trim().toLowerCase();
+  const matches: GraphNode[] = [];
+  for (const node of nodes) {
+    if (q && !node.id.toLowerCase().includes(q) && !node.name.toLowerCase().includes(q)) continue;
+    if (matches.length === limit) return { matches, more: true };
+    matches.push(node);
+  }
+  return { matches, more: false };
+}
+
 export function lineageView(nodes: GraphNode[], focusId: string, direction: LineageDirection, depth: number): LineageView | null {
   const focus = nodes.findIndex((n) => n.id === focusId);
   if (focus === -1) return null;
@@ -572,6 +591,66 @@ function quantile(sorted: number[], q: number): number {
   const lo = Math.floor(pos);
   const hi = Math.ceil(pos);
   return sorted[lo]! + (sorted[hi]! - sorted[lo]!) * (pos - lo);
+}
+
+/**
+ * For each resource, the nearest upstream resource in `failed` (#5): one breadth-first pass down
+ * from every failure gives each resource its distance to the nearest one, then a resource's cause
+ * is that of its first parent (in depends_on order) one step closer. Linear in resources and
+ * edges, where a search per skipped resource was O(skipped × ancestors). The search starts at
+ * the resource's parents, so it does not name the resource itself.
+ */
+export function nearestFailedAncestor(resources: ReadonlyMap<string, { readonly parents: readonly string[] }>, failed: ReadonlySet<string>): (id: string) => string | null {
+  const children = new Map<string, string[]>();
+  for (const [id, r] of resources) {
+    for (const p of r.parents) {
+      const list = children.get(p);
+      if (list) list.push(id);
+      else children.set(p, [id]);
+    }
+  }
+  const distance = new Map<string, number>();
+  const queue: string[] = [];
+  for (const id of failed) {
+    distance.set(id, 0);
+    queue.push(id);
+  }
+  for (let q = 0; q < queue.length; q += 1) {
+    const id = queue[q]!;
+    const d = distance.get(id)! + 1;
+    for (const c of children.get(id) ?? []) {
+      if (distance.has(c)) continue;
+      distance.set(c, d);
+      queue.push(c);
+    }
+  }
+  const memo = new Map<string, string>();
+  /** The first parent with the smallest distance, or null when no parent leads to a failure. */
+  const step = (id: string): string | null => {
+    let best: string | null = null;
+    let bestDistance = Infinity;
+    for (const p of resources.get(id)?.parents ?? []) {
+      const d = distance.get(p);
+      if (d !== undefined && d < bestDistance) {
+        best = p;
+        bestDistance = d;
+      }
+    }
+    return best;
+  };
+  return (id) => {
+    // Walk down the distances (each step is one closer, so it ends) without recursion: chains can be long.
+    const path: string[] = [];
+    let at = step(id);
+    while (at !== null && !failed.has(at) && !memo.has(at)) {
+      path.push(at);
+      at = step(at);
+    }
+    if (at === null) return null;
+    const cause = failed.has(at) ? at : memo.get(at)!;
+    for (const p of path) memo.set(p, cause);
+    return cause;
+  };
 }
 
 function readRun(
@@ -630,22 +709,9 @@ function readRun(
 
   // A skipped resource's cause: the nearest upstream resource that errored or failed in this run.
   const failed = new Set(entries.filter((e) => e.category === 'error' || e.category === 'fail').map((e) => e.id));
-  if (resources && failed.size) {
-    for (const e of entries) {
-      if (e.category !== 'skipped') continue;
-      const seen = new Set<string>([e.id]);
-      const queue = [...(resources.get(e.id)?.parents ?? [])];
-      for (let q = 0; q < queue.length; q += 1) {
-        const p = queue[q]!;
-        if (seen.has(p)) continue;
-        seen.add(p);
-        if (failed.has(p)) {
-          e.cause = p;
-          break;
-        }
-        queue.push(...(resources.get(p)?.parents ?? []));
-      }
-    }
+  if (resources && failed.size && entries.some((e) => e.category === 'skipped')) {
+    const causeOf = nearestFailedAncestor(resources, failed);
+    for (const e of entries) if (e.category === 'skipped') e.cause = causeOf(e.id);
   }
 
   const statusCounts: Record<string, number> = {};
