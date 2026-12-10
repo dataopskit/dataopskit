@@ -33,6 +33,7 @@ the first paint by `header-boot.js`, and cleared with the other local preference
 - Use `.text-input` (`.text-input mono` for code, timestamps and addresses). Turn off
   `autoComplete` and `spellCheck` for code-like input.
 - Editing an input clears the old result and message, so a result never describes stale input.
+  Tools that run as you type (below) instead keep the last valid result, marked as updating.
 
 ## 3. Actions
 
@@ -40,7 +41,7 @@ One `.button-row` under the inputs, in this order:
 
 | Button | Class | Notes |
 |---|---|---|
-| The run action, named for what it does ("Convert epoch", "Calculate locally") | `btn btn-primary`, `type="submit"` | Runs only when selected, never on typing. A page opened with no link may show the sample already run (NET-01 and ORC-03 do). |
+| The run action, named for what it does ("Convert epoch", "Calculate locally") | `btn btn-primary`, `type="submit"` | Runs at once when selected. Heavy tools run only then; small tools also run as you type (see Live results). A page opened with no link may show the sample already run (NET-01 and ORC-03 do). |
 | **Try a sample** | `btn` | Fills the inputs from `tool.sample` and runs it. The e2e harness clicks this exact label. SQL Studio (SQL-04) has none: its empty state's **Load sample data** loads the sample without running it, so only **Run** runs SQL there, and `tests/e2e/harness/tool-samples.ts` lists its buttons in `actions`. |
 | **Clear** | `btn` | Empties input and result, and unticks "Include input in link". |
 
@@ -50,6 +51,26 @@ One `.button-row` under the inputs, in this order:
 - Work that can take more than a moment runs in a worker (`trustedWorker` from
   `@dataopskit/core/trusted-types`). While it runs, set `aria-busy`, show what is happening and offer
   **Cancel**; an edit cancels it too (ORC-02).
+
+### Live results
+
+Small tools whose run takes a moment run on their own once typing pauses for about 200 ms (#6),
+with `useLiveRun` from `@dataopskit/core/live`. File, SQL and other heavy tools keep an explicit
+Run only (DAT-01, DAT-03, DAT-07, DAT-12, DAT-19, SQL-04, SQL-07, DBX-07, ORC-11, SNF-01).
+
+- Keep the primary button: it runs at once and is the accessible way to run. Call
+  `live.handled(values)` before a manual run, Try a sample or Clear, so the same values do not run
+  again 200 ms later.
+- A `#state=` link calls `live.pause()` before it fills the form, on mount and on `hashchange`, so
+  it still waits for one explicit action (D-012). The pause ends at the next manual run.
+- Keep the last valid result visible while a change waits or runs, and put `LiveStatus` from
+  `@dataopskit/ui` in the result header with `data-live` on the result panel.
+- A live run that fails keeps that result and shows the errors under the field with `FieldError`,
+  linked by `aria-describedby` and `aria-invalid`. It is a polite `role="status"` region, not an
+  alert, because it can change at every pause while someone is still typing. A manual run shows
+  its errors in the result panel's `role="alert"` as usual.
+- Run in the tool's worker where it has one, and ignore a reply to an older run. Turn live runs off
+  (`enabled: false`) for input too large to run on every pause (DAT-02 above 64 KiB).
 
 ### Share link
 
@@ -137,6 +158,7 @@ Accessibility (WCAG 2.1 AA):
 - [ ] `aria-label` goes only on landmarks and elements with a role (`section`, `nav`, `svg`,
   `role="group"`, `role="region"`), never on a bare `<div>`, `<span>` or `<g>`.
 - [ ] Every input has a visible label. Errors use `role="alert"`, and status messages use `role="status"`.
+  The exception is live-run errors under a field (`FieldError`), which are polite (see Live results).
 - [ ] Everything works at 320 px wide without the page scrolling sideways, in light and dark.
 - [ ] Focus stays visible in forced-colors mode (Windows High Contrast drops `box-shadow`): use an
   outline, or add one under `@media (forced-colors: active)`.
