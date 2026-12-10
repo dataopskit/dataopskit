@@ -339,6 +339,72 @@ export function engineOwner() {
   };
 }
 
+/**
+ * The text of a file a panel claims (SQL-04's .sql), decoded as strict UTF-8 (#5). `File.text()`
+ * would replace every invalid byte with U+FFFD, so a UTF-16 or Windows-1252 file would open as
+ * garbled SQL; here it is refused with a reason instead. A UTF-8 byte order mark is dropped.
+ */
+export function claimedFileText(
+  name: string,
+  bytes: Uint8Array,
+): { ok: true; text: string } | { ok: false; diagnostic: DataDiagnostic } {
+  const utf16 =
+    bytes.length >= 2 && ((bytes[0] === 0xff && bytes[1] === 0xfe) || (bytes[0] === 0xfe && bytes[1] === 0xff));
+  if (utf16) {
+    return {
+      ok: false,
+      diagnostic: error('INVALID_FORMAT', `${name} is UTF-16 text, which this page doesn't read. Save it as UTF-8 and open it again.`),
+    };
+  }
+  try {
+    return { ok: true, text: new TextDecoder('utf-8', { fatal: true }).decode(bytes) };
+  } catch {
+    return {
+      ok: false,
+      diagnostic: error(
+        'INVALID_FORMAT',
+        `${name} is not UTF-8 text, so it was not opened. Save it as UTF-8 and open it again.`,
+      ),
+    };
+  }
+}
+
+/** True for raw bytes, from this window or another (a worker's Uint8Array fails instanceof). */
+const isBytes = (value: unknown): value is Uint8Array =>
+  Object.prototype.toString.call(value) === '[object Uint8Array]';
+
+/**
+ * DuckDB's text form of a BLOB: printable ASCII as is, everything else as \xHH. The engine
+ * already returns BLOBs this way; this covers raw bytes that reach a cell any other way.
+ */
+export function blobText(bytes: Uint8Array): string {
+  let out = '';
+  for (const b of bytes) {
+    const printable = b >= 32 && b <= 126 && b !== 0x5c && b !== 0x27 && b !== 0x22;
+    out += printable ? String.fromCharCode(b) : `\\x${b.toString(16).toUpperCase().padStart(2, '0')}`;
+  }
+  return out;
+}
+
+/**
+ * One result value as text (#5). Raw bytes read as a BLOB (`abc\xAA`), never as
+ * `{"0":97,…}`, at the top level or nested in a list or struct; a nested BIGINT that is still a
+ * bigint becomes its digits rather than throwing.
+ */
+export function cellText(value: unknown): string {
+  if (value === null || value === undefined) return 'NULL';
+  if (isBytes(value)) return blobText(value);
+  if (typeof value === 'object') {
+    return JSON.stringify(value, (_key, inner: unknown) =>
+      isBytes(inner) ? blobText(inner) : typeof inner === 'bigint' ? inner.toString() : inner,
+    );
+  }
+  return String(value);
+}
+
+/** True when a cell holds raw bytes, which the studio shows as a BLOB. */
+export const isBlobValue = isBytes;
+
 export type FileKind = 'CSV' | 'JSON' | 'Parquet';
 
 function extensionOf(name: string): string {

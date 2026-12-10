@@ -125,6 +125,7 @@ export function mountSqlEditor(
   columns: readonly Column[] | undefined,
   change: (value: string) => void,
   run: (sql: string) => void,
+  tooLong: (length: number) => void = () => {},
 ) {
   // style-mod adopts CodeMirror's stylesheets in a shadow root. Mounting in the
   // document would insert an inline style element and violate style-src 'self'.
@@ -156,7 +157,13 @@ export function mountSqlEditor(
         ...defaultKeymap,
         ...historyKeymap,
       ]),
-      EditorState.changeFilter.of((transaction) => transaction.newDoc.length <= MAX_SQL_CHARS),
+      // An edit past the limit is refused whole, and the page says so rather than dropping it
+      // silently (#5).
+      EditorState.changeFilter.of((transaction) => {
+        if (transaction.newDoc.length <= MAX_SQL_CHARS) return true;
+        tooLong(transaction.newDoc.length);
+        return false;
+      }),
       EditorView.updateListener.of((update) => {
         if (update.docChanged && !update.transactions.some((tr) => tr.annotation(parentUpdate))) {
           change(update.state.doc.toString());
