@@ -1,11 +1,12 @@
 import { useEffect, useId, useRef, useState, type FormEvent, type KeyboardEvent } from 'react';
-import { executeTool, sendHandoff, sessionStore, type ToolResult } from '@dataopskit/core';
+import { executeTool, sendHandoff, sessionStore, type Diagnostic, type ToolResult } from '@dataopskit/core';
+import { useLiveRun } from '@dataopskit/core/live';
 import { ChartFrame, colorClass } from '@dataopskit/charts';
 import { layoutSegments } from '@dataopskit/charts/geometry';
 import { segmentLengths, tokenLifetime, type Lifetime, type SegmentLengths } from './logic.ts';
 import type { JwtOutput } from './logic.ts';
 import { idn01Tool } from './tool.ts';
-import { CodeBlock } from '@dataopskit/ui';
+import { CodeBlock, FieldError, LiveStatus } from '@dataopskit/ui';
 
 /** Where a numeric date claim can go (#128). Only the number is sent, never the token. */
 const EPOCH_CONVERTER = { id: 'ORC-04', slug: 'unix-epoch-converter' };
@@ -139,15 +140,39 @@ function LifetimeStrip({ life }: { life: Lifetime }) {
 /** `initialToken` replaces the sample on mount: the home page's drop zone hands over a JWT file's text (issue #62). */
 export function Idn01ToolUi({ initialToken }: { initialToken?: string }) {
   const inputId = useId();
+  const errorId = useId();
   const [token, setToken] = useState<string>(initialToken ?? idn01Tool.sample.input.token);
   const [result, setResult] = useState<ToolResult<JwtOutput> | null>(null);
   const [copyMessage, setCopyMessage] = useState<string>('');
   /** Segment lengths and the decode time, kept with the result. The token text is not copied. */
   const [shape, setShape] = useState<{ lengths: SegmentLengths | null; now: number }>({ lengths: null, now: 0 });
 
-  async function runDecode(nextToken: string) {
+  /** Errors from a live decode, shown under the field while the last valid result stays (#6). */
+  const [fieldErrors, setFieldErrors] = useState<Diagnostic[]>([]);
+  const runId = useRef(0);
+
+  // Live results (#6): decode once typing pauses. A blank field just clears its errors.
+  const live = useLiveRun(() => {
+    if (!token.trim()) setFieldErrors([]);
+    else void runDecode(token, 'live');
+  }, [token]);
+
+  /**
+   * A manual decode (the button, Ctrl+Enter, Try a sample) replaces the result, errors included.
+   * A live decode that fails keeps the last valid result and shows the errors under the field.
+   */
+  async function runDecode(nextToken: string, mode: 'manual' | 'live' = 'manual') {
+    if (mode === 'manual') live.handled([nextToken]);
+    const id = ++runId.current;
     setCopyMessage('');
     const res = await executeTool(idn01Tool, { token: nextToken }, {});
+    if (id !== runId.current) return;
+    if (mode === 'live' && !res.ok) {
+      setFieldErrors(res.diagnostics);
+      setResult((current) => (current?.ok ? current : null));
+      return;
+    }
+    setFieldErrors([]);
     setShape({ lengths: segmentLengths(nextToken), now: Date.now() / 1000 });
     setResult(res);
   }
@@ -177,6 +202,9 @@ export function Idn01ToolUi({ initialToken }: { initialToken?: string }) {
   }
 
   function handleClear() {
+    live.handled(['']);
+    runId.current++;
+    setFieldErrors([]);
     setToken('');
     setResult(null);
     setCopyMessage('');
@@ -222,6 +250,8 @@ export function Idn01ToolUi({ initialToken }: { initialToken?: string }) {
             value={token}
             onChange={(e) => setToken(e.target.value)}
             onKeyDown={handleKeyDown}
+            aria-invalid={fieldErrors.length > 0 || undefined}
+            aria-describedby={fieldErrors.length > 0 ? errorId : undefined}
             placeholder="header.payload.signature"
             spellCheck={false}
             autoComplete="off"
@@ -230,6 +260,7 @@ export function Idn01ToolUi({ initialToken }: { initialToken?: string }) {
             Use a synthetic or redacted token. Limit: 128 KiB. Encrypted 5-part JWE tokens are not
             supported.
           </p>
+          <FieldError id={errorId} problems={fieldErrors} />
         </div>
 
         <div className="button-row">
@@ -250,9 +281,14 @@ export function Idn01ToolUi({ initialToken }: { initialToken?: string }) {
         </p>
       </form>
 
-      <section className="tool-panel result-panel" aria-label="Decoded JWT result">
+      <section
+        className="tool-panel result-panel"
+        aria-label="Decoded JWT result"
+        data-live={live.pending ? 'updating' : fieldErrors.length > 0 && result?.ok ? 'stale' : undefined}
+      >
         <div className="result-header">
           <h2 className="panel-title">Decoded claims (unverified)</h2>
+          <LiveStatus updating={live.pending} stale={fieldErrors.length > 0 && !!result?.ok} />
           <button
             type="button"
             className="btn btn-subtle"

@@ -1,14 +1,16 @@
-import { useEffect, useId, useState, type FormEvent } from 'react';
+import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import {
   decodeToolHash,
   watchSharedLinks,
   encodeToolHash,
   executeTool,
+  type Diagnostic,
   type ToolResult,
 } from '@dataopskit/core';
+import { useLiveRun } from '@dataopskit/core/live';
 import { conversionKey, conversionOptions, type Occurrence, type TimezoneOutput } from './logic.ts';
 import { orc03Tool } from './tool.ts';
-import { CodeBlock } from '@dataopskit/ui';
+import { CodeBlock, FieldError, LiveStatus } from '@dataopskit/ui';
 
 const COMMON_ZONES = [
   'UTC',
@@ -29,6 +31,9 @@ export function Orc03ToolUi() {
   const sourceZoneId = useId();
   const occurrenceId = useId();
   const shareInputId = useId();
+  const instantErrorId = useId();
+  const sourceErrorId = useId();
+  const zoneErrorId = useId();
 
   const [instant, setInstant] = useState<string>(orc03Tool.sample.input.instant);
   const [timezone, setTimezone] = useState<string>(orc03Tool.sample.options.timezone);
@@ -41,22 +46,62 @@ export function Orc03ToolUi() {
   /** What opening a #state= link did: filled the form (info), or could not be read (error). */
   const [linkNotice, setLinkNotice] = useState<{ kind: 'info' | 'error'; text: string } | null>(null);
 
-  // A result shows only while the form still holds the inputs it came from: editing any field
-  // hides it until the next run, and putting the old values back shows it again.
-  const result = run && run.key === conversionKey(instant, conversionOptions(timezone, sourceTimezone, occurrence)) ? run.result : null;
-  const stale = run !== null && result === null;
+  /** Errors from a live run, shown under their fields while the last valid result stays (#6). */
+  const [fieldErrors, setFieldErrors] = useState<Diagnostic[]>([]);
+  const runId = useRef(0);
 
-  async function runConversion(nextInstant: string, nextZone: string, nextSource = '', nextOccurrence: Occurrence = 'earlier') {
+  // Live results (#6): convert once typing pauses. A blank instant just clears the errors.
+  const live = useLiveRun(() => {
+    if (!instant.trim()) setFieldErrors([]);
+    else void runConversion(instant, timezone, sourceTimezone, occurrence, 'live');
+  }, [instant, timezone, sourceTimezone, occurrence]);
+
+  // A result shows while the form still holds the inputs it came from. After an edit, a good
+  // result stays, marked, while the change waits to run or while the new input has errors (#6);
+  // otherwise it hides until the next run, and putting the old values back shows it again.
+  const current = run !== null && run.key === conversionKey(instant, conversionOptions(timezone, sourceTimezone, occurrence));
+  const kept = !current && run !== null && run.result.ok && (live.pending || fieldErrors.length > 0);
+  const result = current || kept ? run!.result : null;
+  const stale = run !== null && result === null;
+  // Each error goes under its own field; anything without one goes under the instant.
+  const fieldOf = (d: Diagnostic) => (d.path === 'sourceTimezone' || d.path === 'timezone' ? d.path : 'instant');
+  const errorsFor = (field: 'instant' | 'sourceTimezone' | 'timezone') => fieldErrors.filter((d) => fieldOf(d) === field);
+
+  /**
+   * A manual run (the button, Try a sample) shows its result, errors included. A live run that
+   * fails keeps the last valid result and shows the errors under their fields.
+   */
+  async function runConversion(
+    nextInstant: string,
+    nextZone: string,
+    nextSource = '',
+    nextOccurrence: Occurrence = 'earlier',
+    mode: 'manual' | 'live' = 'manual',
+  ) {
+    if (mode === 'manual') live.handled([nextInstant, nextZone, nextSource, nextOccurrence]);
+    const id = ++runId.current;
     setCopyMessage('');
     setLinkNotice(null);
     const options = conversionOptions(nextZone, nextSource, nextOccurrence);
     const res = await executeTool(orc03Tool, { instant: nextInstant }, options);
+    if (id !== runId.current) return;
+    if (mode === 'live' && !res.ok) {
+      setFieldErrors(res.diagnostics);
+      return;
+    }
+    setFieldErrors([]);
     setRun({ key: conversionKey(nextInstant, options), result: res });
   }
 
   /** Fills the form from a #state= link and returns true, or returns false when there is none. Never runs. */
   function restoreLink(hash: string): boolean {
     const decoded = decodeToolHash(orc03Tool, hash);
+    if (!decoded.ok || decoded.input || decoded.options) {
+      // Fill the form without a live run: the link waits for one explicit run (D-012, #6).
+      live.pause();
+      runId.current++;
+      setFieldErrors([]);
+    }
     if (!decoded.ok) {
       setLinkNotice({ kind: 'error', text: `${decoded.message} Nothing was run. Enter an instant or click Try a sample.` });
       return true;
@@ -106,6 +151,9 @@ export function Orc03ToolUi() {
   }
 
   function handleClear() {
+    live.handled(['', timezone, sourceTimezone, occurrence]);
+    runId.current++;
+    setFieldErrors([]);
     setInstant('');
     setRun(null);
     setCopyMessage('');
@@ -162,6 +210,8 @@ export function Orc03ToolUi() {
             className="text-input mono"
             value={instant}
             onChange={(e) => setInstant(e.target.value)}
+            aria-invalid={errorsFor('instant').length > 0 || undefined}
+            aria-describedby={errorsFor('instant').length > 0 ? instantErrorId : undefined}
             placeholder="2026-12-02T18:30:00Z"
             spellCheck={false}
             autoComplete="off"
@@ -170,6 +220,7 @@ export function Orc03ToolUi() {
             An instant has seconds and Z or ±HH:mm (2026-12-02T10:30:00-08:00). A wall time has no
             offset (2026-11-01 01:30) and needs the source timezone below.
           </p>
+          <FieldError id={instantErrorId} problems={errorsFor('instant')} />
         </div>
 
         <div className="field-group">
@@ -184,6 +235,8 @@ export function Orc03ToolUi() {
             className="text-input mono"
             value={sourceTimezone}
             onChange={(e) => setSourceTimezone(e.target.value)}
+            aria-invalid={errorsFor('sourceTimezone').length > 0 || undefined}
+            aria-describedby={errorsFor('sourceTimezone').length > 0 ? sourceErrorId : undefined}
             placeholder="America/New_York"
             spellCheck={false}
             autoComplete="off"
@@ -192,6 +245,7 @@ export function Orc03ToolUi() {
             Where the wall time was recorded. Ignored for an instant with an offset. A time skipped by a
             DST change is refused; a time that happens twice lists both instants.
           </p>
+          <FieldError id={sourceErrorId} problems={errorsFor('sourceTimezone')} />
         </div>
 
         <div className="field-group">
@@ -222,6 +276,8 @@ export function Orc03ToolUi() {
             className="text-input mono"
             value={timezone}
             onChange={(e) => setTimezone(e.target.value)}
+            aria-invalid={errorsFor('timezone').length > 0 || undefined}
+            aria-describedby={errorsFor('timezone').length > 0 ? zoneErrorId : undefined}
             placeholder="America/New_York"
             spellCheck={false}
             autoComplete="off"
@@ -234,6 +290,7 @@ export function Orc03ToolUi() {
           <p className="field-hint">
             Examples: America/New_York, Europe/London, Asia/Kolkata, Asia/Kathmandu, Australia/Lord_Howe.
           </p>
+          <FieldError id={zoneErrorId} problems={errorsFor('timezone')} />
         </div>
 
         <div className="button-row">
@@ -277,9 +334,14 @@ export function Orc03ToolUi() {
         </div>
       </form>
 
-      <section className="tool-panel result-panel" aria-label="Timezone conversion result">
+      <section
+        className="tool-panel result-panel"
+        aria-label="Timezone conversion result"
+        data-live={live.pending ? 'updating' : kept ? 'stale' : undefined}
+      >
         <div className="result-header">
           <h2 className="panel-title">Local result</h2>
+          <LiveStatus updating={live.pending} stale={kept && !live.pending} />
           <button
             type="button"
             className="btn btn-subtle"
