@@ -142,8 +142,10 @@ test.describe('ORC-03 UTC & Timezone Converter — privacy, DST, and offline che
   });
 });
 
-test('an edited input hides the old result until the next run (#5)', async ({ page }) => {
+test('an edited input keeps the old result only while it updates, and never copies it (#5, #6)', async ({ page }) => {
+  await page.clock.install();
   await page.goto('/tools/utc-timezone-converter/', { waitUntil: 'networkidle' });
+  await page.clock.pauseAt(new Date(Date.now() + 60_000));
   const instantInput = page.getByLabel(/ISO 8601 instant/i);
   const zoneInput = page.getByLabel(/Destination IANA timezone/i);
   const localIso = page.locator('[data-field="localIso"]');
@@ -153,25 +155,36 @@ test('an edited input hides the old result until the next run (#5)', async ({ pa
   await expect(localIso).toHaveText('2026-12-03T00:00:00+05:30');
   await expect(copyJson).toBeEnabled();
 
-  for (const edit of [
-    () => instantInput.fill('2026-01-15T00:00:00Z'),
-    () => zoneInput.fill('Europe/London'),
-    () => page.getByLabel(/Source IANA timezone/i).fill('America/New_York'),
-    () => page.getByLabel(/If the time happens twice/i).selectOption('later'),
-  ]) {
+  for (const [edit, expected] of [
+    [() => instantInput.fill('2026-01-15T00:00:00Z'), '2026-01-15T05:30:00+05:30'],
+    [() => zoneInput.fill('Europe/London'), '2026-12-02T18:30:00+00:00'],
+    [() => page.getByLabel(/If the time happens twice/i).selectOption('later'), '2026-12-03T00:00:00+05:30'],
+  ] as const) {
     await page.getByRole('button', { name: 'Try a sample' }).click();
     await expect(localIso).toHaveText('2026-12-03T00:00:00+05:30');
     await edit();
-    await expect(localIso).toHaveCount(0);
-    await expect(page.getByText('The inputs changed. Select Convert locally to see the new result.')).toBeVisible();
+    // While the change waits to run, the old result stays, marked, and cannot be copied.
+    await expect(localIso).toHaveText('2026-12-03T00:00:00+05:30');
+    await expect(page.locator('.live-status')).toHaveText('Updating…');
     await expect(copyJson).toBeDisabled();
+    await page.clock.runFor(250);
+    await expect(localIso).toHaveText(expected);
+    await expect(copyJson).toBeEnabled();
   }
 
-  // Running again shows the result for the new inputs.
-  await page.getByLabel(/Source IANA timezone/i).fill('');
-  await page.getByLabel(/If the time happens twice/i).selectOption('earlier');
-  await instantInput.fill('2026-01-15T00:00:00Z');
-  await zoneInput.fill('Europe/London');
-  await page.getByRole('button', { name: 'Convert locally' }).click();
-  await expect(localIso).toHaveText('2026-01-15T00:00:00+00:00');
+  // An edit that fails keeps the last valid result, marked, and still not copyable.
+  await page.getByRole('button', { name: 'Try a sample' }).click();
+  await page.getByLabel(/Source IANA timezone/i).fill('Not/A_Zone');
+  await instantInput.fill('2026-11-01T01:30:00');
+  await page.clock.runFor(250);
+  await expect(page.locator('[data-field="field-error"]:not(:empty)')).toContainText('INVALID_SOURCE_TIMEZONE');
+  await expect(localIso).toHaveText('2026-12-03T00:00:00+05:30');
+  await expect(page.locator('.live-status')).toHaveText('Last valid result');
+  await expect(copyJson).toBeDisabled();
+
+  // Blanking the instant hides the old result until the next run.
+  await instantInput.fill('');
+  await page.clock.runFor(250);
+  await expect(localIso).toHaveCount(0);
+  await expect(page.getByText('The inputs changed. Select Convert locally to see the new result.')).toBeVisible();
 });

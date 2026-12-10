@@ -1,11 +1,14 @@
-import { useEffect, useId, useState, type FormEvent } from 'react';
+import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import {
   decodeToolHash,
   watchSharedLinks,
   encodeToolHash,
   executeTool,
+  type Diagnostic,
   type ToolResult,
 } from '@dataopskit/core';
+import { useLiveRun } from '@dataopskit/core/live';
+import { FieldError, LiveStatus } from '@dataopskit/ui';
 import { type CodecOptions, type CodecOutput } from './logic.ts';
 import { swe01Tool } from './tool.ts';
 export function Swe01ToolUi() {
@@ -15,12 +18,20 @@ export function Swe01ToolUi() {
     directionId = useId(),
     paddingId = useId(),
     whiteId = useId(),
-    strictId = useId();
+    strictId = useId(),
+    errorId = useId();
   const [text, setText] = useState(swe01Tool.sample.input.text),
     [options, setOptions] = useState<CodecOptions>(swe01Tool.sample.options),
     [result, setResult] = useState<ToolResult<CodecOutput> | null>(null),
     [message, setMessage] = useState('');
   const [linkError, setLinkError] = useState('');
+  /** Errors from a live run, shown under the field while the last valid result stays (#6). */
+  const [fieldErrors, setFieldErrors] = useState<Diagnostic[]>([]);
+  const runId = useRef(0);
+  const liveValues = (t: string, o: CodecOptions) => [t, o.variant, o.direction, o.padding, o.stripWhitespace, o.rfc3986];
+  // Live results (#6): run the codec once typing pauses. Empty text is valid input here, so it
+  // runs too.
+  const live = useLiveRun(() => void transform(text, options, 'live'), liveValues(text, options));
   /**
    * Fills the form from a #state= link. Never runs the tool (D-012). A link that can't be read
    * changes nothing and says so in an alert; `onValid` runs only once the link has been read, so
@@ -35,7 +46,13 @@ export function Swe01ToolUi() {
     setLinkError('');
     onValid?.();
     // shareInput "never": only options come back, even from an older link that carries input.
-    if (d.options) setOptions(d.options);
+    if (d.options) {
+      // Fill the form without a live run: the link waits for one explicit run (D-012, #6).
+      live.pause();
+      runId.current++;
+      setFieldErrors([]);
+      setOptions(d.options);
+    }
   }
   useEffect(() => {
     restoreLink(location.hash);
@@ -47,15 +64,29 @@ export function Swe01ToolUi() {
       });
     });
   }, []);
+  /** An option change keeps the result until the live run replaces it (#6). */
   function change(next: CodecOptions) {
     setOptions(next);
-    setResult(null);
     setMessage('');
   }
-  async function transform(next = text, opt = options) {
+  /**
+   * A manual run (the button, Ctrl/⌘+Enter, Try a sample) replaces the result, errors included. A
+   * live run that fails keeps the last valid result and shows the errors under the field.
+   */
+  async function transform(next = text, opt = options, mode: 'manual' | 'live' = 'manual') {
+    if (mode === 'manual') live.handled(liveValues(next, opt));
+    const id = ++runId.current;
     setMessage('');
     setLinkError('');
-    setResult(await executeTool(swe01Tool, { text: next }, opt));
+    const res = await executeTool(swe01Tool, { text: next }, opt);
+    if (id !== runId.current) return;
+    if (mode === 'live' && !res.ok) {
+      setFieldErrors(res.diagnostics);
+      setResult((current) => (current?.ok ? current : null));
+      return;
+    }
+    setFieldErrors([]);
+    setResult(res);
   }
   function run(e: FormEvent) {
     e.preventDefault();
@@ -142,15 +173,18 @@ export function Swe01ToolUi() {
             spellCheck={false}
             autoComplete="off"
             onChange={(e) => {
+              // The result stays until the live run replaces it (#6).
               setText(e.target.value);
-              setResult(null);
               setMessage('');
             }}
+            aria-invalid={fieldErrors.length > 0 || undefined}
+            aria-describedby={fieldErrors.length > 0 ? errorId : undefined}
           />
           <p className="field-hint">
             UTF-8 text only, up to 2 MiB. Empty text is valid. Ctrl/⌘+Enter
             runs.
           </p>
+          <FieldError id={errorId} problems={fieldErrors} />
         </div>
         <label className="checkbox-row" htmlFor={paddingId}>
           <input
@@ -213,6 +247,9 @@ export function Swe01ToolUi() {
             type="button"
             className="btn"
             onClick={() => {
+              live.handled(liveValues('', options));
+              runId.current++;
+              setFieldErrors([]);
               setText('');
               setResult(null);
               setMessage('');
@@ -237,8 +274,15 @@ export function Swe01ToolUi() {
           </p>
         </div>
       </form>
-      <section className="tool-panel result-panel" aria-label="Codec result">
-        <h2 className="panel-title">Local result</h2>
+      <section
+        className="tool-panel result-panel"
+        aria-label="Codec result"
+        data-live={live.pending ? 'updating' : fieldErrors.length > 0 && out ? 'stale' : undefined}
+      >
+        <div className="result-header">
+          <h2 className="panel-title">Local result</h2>
+          <LiveStatus updating={live.pending} stale={fieldErrors.length > 0 && !!out} />
+        </div>
         {!result && (
           <p className="muted-copy">
             Choose a variant and direction, then run the codec. Decoding never

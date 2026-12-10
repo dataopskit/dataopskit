@@ -1,7 +1,8 @@
 // @dataopskit/ui (#53): small React pieces several tools share. copy.ts and select-all.ts have no
 // React, so a plain page script can import them by subpath. Styles are in
-// apps/site/src/styles/global.css (.code-box, .copy-control, .copy-button).
+// apps/site/src/styles/global.css (.code-box, .copy-control, .copy-button, .field-error, .live-status).
 export { CodeBlock, type CodeBlockProps } from './code-block.tsx';
 export { CopyButton, CopyIcon, COPIED_MS, type CopyButtonProps } from './copy-button.tsx';
 export { copyText, COPY_MESSAGES, type CopyOutcome } from './copy.ts';
 export { isSelectAll, keepSelectAllInside, selectContents, type KeyLike } from './select-all.ts';
+export { FieldError, LiveStatus, type FieldErrorProps, type FieldProblem, type LiveStatusProps } from './live.tsx';

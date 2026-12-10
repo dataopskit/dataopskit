@@ -2,7 +2,7 @@
 
 1. Choose a **Task**: find overlaps in a list, split a block into subnets, or aggregate a list into the fewest CIDRs.
 2. Paste your CIDRs, one per line. A line can be a CIDR (`10.0.0.0/16`), a range (`10.0.0.5-10.0.0.20`) or a single address, with an optional label before or after it (`vpc-prod 10.0.0.0/16`, `staging = "10.1.0.0/16"`). IPv4 and IPv6 can be mixed. `#` starts a comment. To split, enter one block and choose how to divide it.
-3. Select **Find overlaps**, **Plan subnets** or **Aggregate CIDRs**, or press Ctrl+Enter in a text box. Invalid lines are listed with their line numbers, and nothing is computed until they are fixed.
+3. The result updates once you stop typing. **Find overlaps**, **Plan subnets** or **Aggregate CIDRs** (or Ctrl+Enter in a text box) runs at once. Invalid lines are listed with their line numbers, and nothing is computed until they are fixed.
 4. Read the map. Overlap results get one strip per group of overlapping entries, drawn to scale within that group, with shared addresses hatched. A split gets one strip of the block: subnets in color, unused space dashed. Hover, or focus a strip and use the arrow keys, to read each block and highlight its table row; select an unused range, or press `Enter` on it, to copy it. Blocks too small to see are drawn 3 px wide, and the map says so.
 5. Copy the result as text or JSON. Share links keep the task and settings; your CIDRs are only included if you tick **Include my input in link**.
 

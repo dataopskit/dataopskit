@@ -6,8 +6,11 @@ import {
   sendHandoff,
   sessionStore,
   takeHandoff,
+  type Diagnostic,
   type ToolResult,
 } from '@dataopskit/core';
+import { useLiveRun } from '@dataopskit/core/live';
+import { FieldError, LiveStatus } from '@dataopskit/ui';
 import { ChartFrame } from '@dataopskit/charts';
 import {
   heatLevel,
@@ -42,6 +45,15 @@ function liveOptions(profile: Profile): CronOptions {
 const AIRFLOW_EXPLAINER = { id: 'ORC-02', slug: 'airflow-logical-date-explainer' };
 const canExplainInAirflow = (profile: Profile, expression: string) =>
   (profile === 'unix' || profile === 'airflow') && expression.trim().length > 0 && expression.length <= 256;
+
+type Field = 'expression' | 'timezone' | 'after';
+
+/** The field an error is about, so a live run can show it under that field (#6). */
+function fieldOf(d: Diagnostic): Field {
+  if (d.code === 'INVALID_TIMEZONE' || d.code === 'AIRFLOW_TIMEZONE_LIMIT') return 'timezone';
+  if (d.code === 'INVALID_START') return 'after';
+  return 'expression';
+}
 
 const CELL = 14;
 const LABEL_W = 34;
@@ -140,6 +152,20 @@ export function Orc01ToolUi() {
   const [message, setMessage] = useState('');
   const [linkError, setLinkError] = useState('');
   const worker = useRef<Worker | null>(null);
+  /** Errors from a live run, shown under their fields while the last valid result stays (#6). */
+  const [fieldErrors, setFieldErrors] = useState<Diagnostic[]>([]);
+  /** A live run is in the worker: the result shown is about to be replaced. */
+  const [updating, setUpdating] = useState(false);
+  // Live results (#6): preview in the worker once typing pauses. A blank expression just clears
+  // the errors.
+  const live = useLiveRun(() => {
+    if (!expression.trim()) setFieldErrors([]);
+    else run(expression, options, 'live');
+  }, [expression, options.profile, options.timezone, options.after]);
+  const errorsFor = (field: Field) => fieldErrors.filter((d) => fieldOf(d) === field);
+  /** The props that tie a field to its live-run errors. */
+  const describe = (field: Field) =>
+    errorsFor(field).length > 0 ? { 'aria-invalid': true, 'aria-describedby': `cron-${field}-error` } : {};
   /**
    * Fills the form from a #state= link, or the sample's options when there is none. Never runs.
    * A link that can't be read changes nothing and says so in an alert; `onValid` runs only once
@@ -149,13 +175,27 @@ export function Orc01ToolUi() {
     const restored = decodeToolHash(orc01Tool, hash);
     if (!restored.ok) {
       setLinkError(`${restored.message} Nothing was loaded from it, and nothing ran.`);
-      if (mount) setOptions(liveOptions(orc01Tool.sample.options.profile));
+      if (mount) settle(expression, liveOptions(orc01Tool.sample.options.profile));
       return;
     }
     setLinkError('');
     onValid?.();
+    if (!restored.input && !restored.options) {
+      // No link: start from now in the browser's timezone, without a live run.
+      settle(expression, liveOptions(orc01Tool.sample.options.profile));
+      return;
+    }
+    // Fill the form without a live run: the link waits for one explicit run (D-012, #6).
+    live.pause();
+    cancel();
+    setFieldErrors([]);
     if (restored.input) setExpression(restored.input.expression);
     setOptions(restored.options ?? liveOptions(orc01Tool.sample.options.profile));
+  }
+  /** Sets the options without counting it as an edit, so no live run follows. */
+  function settle(nextExpression: string, nextOptions: CronOptions) {
+    live.handled([nextExpression, nextOptions.profile, nextOptions.timezone, nextOptions.after]);
+    setOptions(nextOptions);
   }
   useEffect(() => {
     // A value pasted on the home page (#7) is read once and deleted; a #state= link wins over it.
@@ -165,6 +205,8 @@ export function Orc01ToolUi() {
     if (link.ok && !link.input && !link.options) {
       if (!handoff.ok) setMessage(`${handoff.code}: ${handoff.message} Nothing ran.`);
       else if (handoff.handoff) {
+        // Fill the form without a live run: a hand-off waits for one explicit run, as a link does (#6).
+        live.pause();
         setExpression(handoff.handoff.input.expression);
         // The sent profile, from now in this browser's timezone, as the form starts without a link.
         setOptions(liveOptions(handoff.handoff.options.profile));
@@ -188,13 +230,21 @@ export function Orc01ToolUi() {
     worker.current?.terminate();
     worker.current = null;
     setBusy(false);
+    setUpdating(false);
   }
-  function run(expression: string, options: CronOptions) {
+  /**
+   * A manual run (the button, Try a sample) clears the result, shows "Calculating locally…" and
+   * offers Cancel. A live run keeps the result on screen, marked as updating, and a live run that
+   * fails keeps the last valid result and shows the errors under their fields (#6).
+   */
+  function run(expression: string, options: CronOptions, mode: 'manual' | 'live' = 'manual') {
+    if (mode === 'manual') live.handled([expression, options.profile, options.timezone, options.after]);
     cancel();
-    setResult(null);
+    if (mode === 'manual') setResult(null);
     setMessage('');
     setLinkError('');
-    setBusy(true);
+    if (mode === 'manual') setBusy(true);
+    else setUpdating(true);
     // A worker that cannot be created (or fails to load) clears the busy state and says so,
     // rather than leaving the button disabled with "Calculating locally…" (#5).
     worker.current = startPreview<ToolResult<CronReport>, Worker>(
@@ -203,7 +253,13 @@ export function Orc01ToolUi() {
       {
         onResult(value, active) {
           if (worker.current !== active) return;
-          setResult(value);
+          if (mode === 'live' && !value.ok) {
+            setFieldErrors(value.diagnostics);
+            setResult((current) => (current?.ok ? current : null));
+          } else {
+            setFieldErrors([]);
+            setResult(value);
+          }
           cancel();
         },
         onFail(active) {
@@ -259,7 +315,6 @@ export function Orc01ToolUi() {
             value={options.profile}
             onChange={(e) => {
               cancel();
-              setResult(null);
               setOptions({ ...options, profile: e.target.value as Profile });
             }}
           >
@@ -278,12 +333,13 @@ export function Orc01ToolUi() {
             value={expression}
             onChange={(e) => {
               cancel();
-              setResult(null);
               setExpression(e.target.value);
             }}
             maxLength={1024}
             spellCheck={false}
+            {...describe('expression')}
           />
+          <FieldError id="cron-expression-error" problems={errorsFor('expression')} />
         </div>
         <div className="field-group">
           <label htmlFor="cron-zone">IANA timezone</label>
@@ -293,11 +349,12 @@ export function Orc01ToolUi() {
             value={options.timezone}
             onChange={(e) => {
               cancel();
-              setResult(null);
               setOptions({ ...options, timezone: e.target.value });
             }}
             maxLength={128}
+            {...describe('timezone')}
           />
+          <FieldError id="cron-timezone-error" problems={errorsFor('timezone')} />
         </div>
         <div className="field-group">
           <label htmlFor="cron-start">After (ISO instant with offset)</label>
@@ -307,11 +364,12 @@ export function Orc01ToolUi() {
             value={options.after}
             onChange={(e) => {
               cancel();
-              setResult(null);
               setOptions({ ...options, after: e.target.value });
             }}
             maxLength={80}
+            {...describe('after')}
           />
+          <FieldError id="cron-after-error" problems={errorsFor('after')} />
         </div>
         <div className="button-row">
           <button className="btn btn-primary" disabled={busy}>
@@ -336,7 +394,9 @@ export function Orc01ToolUi() {
             type="button"
             className="btn"
             onClick={() => {
+              live.handled(['', options.profile, options.timezone, options.after]);
               cancel();
+              setFieldErrors([]);
               setResult(null);
               setExpression('');
             }}
@@ -373,13 +433,17 @@ export function Orc01ToolUi() {
         </div>
       )}
       <p role="status">{busy ? 'Calculating locally…' : message}</p>
+      <LiveStatus updating={live.pending || updating} stale={fieldErrors.length > 0 && !!result?.ok} />
       {result?.diagnostics.map((d) => (
         <p key={d.code} role={d.level === 'error' ? 'alert' : 'status'}>
           {d.message}
         </p>
       ))}
       {result?.ok && (
-        <section aria-label="Cron explanation">
+        <section
+          aria-label="Cron explanation"
+          data-live={live.pending || updating ? 'updating' : fieldErrors.length > 0 ? 'stale' : undefined}
+        >
           <h2>Field interpretation</h2>
           <p>{result.output.dayRule}</p>
           <dl>

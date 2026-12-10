@@ -11,7 +11,7 @@ import '../../styles/orc-11.css';
 // Build-time SSR of the empty tool (no user input); hydrated by an external script.
 const initialHtml = renderToString(createElement(Orc11ToolUi));
 ---
-<ToolLayout tool={orc11Tool}>
+<ToolLayout tool={orc11Tool} fullWidth>
   <div id="orc-11-root" slot="tool" set:html={initialHtml} />
   <GuideContent slot="guide" />
 </ToolLayout>

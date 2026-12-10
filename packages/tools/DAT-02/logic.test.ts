@@ -4,6 +4,8 @@ import fixtures from './fixtures.json';
 import {
   findSecretHints,
   formatJson,
+  LIVE_MAX_BYTES,
+  liveSized,
   MAX_DEPTH,
   MAX_INPUT_BYTES,
   MAX_NODES,
@@ -299,5 +301,17 @@ describe('DAT-02 secret warning', () => {
     ]);
     expect(scanStringTokens('"ok" "open \\" still open')).toEqual([{ token: '"ok"', key: false }]);
     expect(scanStringTokens('no strings')).toEqual([]);
+  });
+});
+
+describe('liveSized: formatting as you type stops above 64 KiB (#6)', () => {
+  it('counts UTF-8 bytes, not characters', () => {
+    expect(LIVE_MAX_BYTES).toBe(65536);
+    expect(liveSized('')).toBe(true);
+    expect(liveSized('a'.repeat(65536))).toBe(true);
+    expect(liveSized('a'.repeat(65537))).toBe(false);
+    // "é" is 2 bytes: 32768 of them is exactly 64 KiB, one more is over.
+    expect(liveSized('é'.repeat(32768))).toBe(true);
+    expect(liveSized('é'.repeat(32769))).toBe(false);
   });
 });
