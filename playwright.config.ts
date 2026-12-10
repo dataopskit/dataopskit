@@ -25,8 +25,11 @@ export default defineConfig({
     { name: 'chrome', use: useSystemChrome ? { channel: 'chrome' } : {} },
     ...(allBrowsers
       ? [
-          { name: 'firefox', use: { ...devices['Desktop Firefox'] } },
-          { name: 'webkit', use: { ...devices['Desktop Safari'] } },
+          // 15 s per check, not the default 5 s: on the 2-core CI runner, WebKit's first DuckDB-WASM
+          // download and start (about 6 MB) can take longer than 5 s, though it never hangs (#62).
+          // Chrome keeps 5 s, so pull request CI and the full suite still catch slowdowns there.
+          { name: 'firefox', use: { ...devices['Desktop Firefox'] }, expect: { timeout: 15_000 } },
+          { name: 'webkit', use: { ...devices['Desktop Safari'] }, expect: { timeout: 15_000 } },
         ]
       : []),
   ],

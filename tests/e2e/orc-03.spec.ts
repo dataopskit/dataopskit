@@ -141,3 +141,37 @@ test.describe('ORC-03 UTC & Timezone Converter — privacy, DST, and offline che
     await context.close();
   });
 });
+
+test('an edited input hides the old result until the next run (#5)', async ({ page }) => {
+  await page.goto('/tools/utc-timezone-converter/', { waitUntil: 'networkidle' });
+  const instantInput = page.getByLabel(/ISO 8601 instant/i);
+  const zoneInput = page.getByLabel(/Destination IANA timezone/i);
+  const localIso = page.locator('[data-field="localIso"]');
+  const copyJson = page.getByRole('button', { name: 'Copy JSON' });
+
+  await page.getByRole('button', { name: 'Try a sample' }).click();
+  await expect(localIso).toHaveText('2026-12-03T00:00:00+05:30');
+  await expect(copyJson).toBeEnabled();
+
+  for (const edit of [
+    () => instantInput.fill('2026-01-15T00:00:00Z'),
+    () => zoneInput.fill('Europe/London'),
+    () => page.getByLabel(/Source IANA timezone/i).fill('America/New_York'),
+    () => page.getByLabel(/If the time happens twice/i).selectOption('later'),
+  ]) {
+    await page.getByRole('button', { name: 'Try a sample' }).click();
+    await expect(localIso).toHaveText('2026-12-03T00:00:00+05:30');
+    await edit();
+    await expect(localIso).toHaveCount(0);
+    await expect(page.getByText('The inputs changed. Select Convert locally to see the new result.')).toBeVisible();
+    await expect(copyJson).toBeDisabled();
+  }
+
+  // Running again shows the result for the new inputs.
+  await page.getByLabel(/Source IANA timezone/i).fill('');
+  await page.getByLabel(/If the time happens twice/i).selectOption('earlier');
+  await instantInput.fill('2026-01-15T00:00:00Z');
+  await zoneInput.fill('Europe/London');
+  await page.getByRole('button', { name: 'Convert locally' }).click();
+  await expect(localIso).toHaveText('2026-01-15T00:00:00+00:00');
+});

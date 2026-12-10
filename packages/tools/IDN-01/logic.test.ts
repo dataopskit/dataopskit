@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { decodeToolHash, encodeToolHash, executeTool } from '@dataopskit/core';
 import fixtures from './fixtures/cases.json' with { type: 'json' };
-import { IDN01_MAX_INPUT_BYTES, segmentLengths, stripAuthorizationPrefix, tokenLifetime } from './logic.ts';
+import { IDN01_LIKELY_MS_THRESHOLD, IDN01_MAX_INPUT_BYTES, millisecondReading, segmentLengths, stripAuthorizationPrefix, tokenLifetime } from './logic.ts';
 import { idn01Tool } from './tool.ts';
 
 describe('IDN-01 JWT inspector', () => {
@@ -174,6 +174,50 @@ describe('Authorization and Bearer prefixes (#172)', () => {
       expect(res.output.signatureVerified).toBe(false);
       expect(res.output.signaturePresent).toBe(false);
       expect(res.output.notBeforeObservation).toBe('Not-before timestamp is in the future');
+      expect(res.diagnostics.map((d) => d.code)).toEqual(['SIGNATURE_NOT_VERIFIED', 'AUTH_PREFIX_REMOVED', 'ALG_NONE']);
     }
+  });
+});
+
+describe('millisecond dates and alg "none" (#5)', () => {
+  const b64 = (value: unknown) => Buffer.from(JSON.stringify(value)).toString('base64url');
+  const now = 1_700_000_000;
+  const decode = async (header: unknown, claims: unknown, signature = 'c2ln') => {
+    const res = await executeTool(idn01Tool, { token: `${b64(header)}.${b64(claims)}.${signature}` }, { nowEpochSeconds: now });
+    if (!res.ok) throw new Error('decode failed');
+    return res;
+  };
+
+  it('hints when exp, nbf or iat look like milliseconds', async () => {
+    const res = await decode({ alg: 'HS256' }, { iat: now * 1000, nbf: now * 1000, exp: (now + 600) * 1000 });
+    const ms = res.diagnostics.filter((d) => d.code === 'LIKELY_MILLISECONDS');
+    expect(ms.map((d) => [d.level, d.path])).toEqual([
+      ['warning', 'claims.exp'],
+      ['warning', 'claims.nbf'],
+      ['warning', 'claims.iat'],
+    ]);
+    expect(ms[0]!.message).toContain(new Date((now + 600) * 1000).toISOString());
+    expect(ms[0]!.message).toContain('divide by 1000');
+  });
+
+  it('does not hint for seconds, the threshold itself, or values too large to be milliseconds', async () => {
+    const res = await decode({ alg: 'HS256' }, { iat: now, nbf: IDN01_LIKELY_MS_THRESHOLD, exp: 1e20 });
+    expect(res.diagnostics.map((d) => d.code)).not.toContain('LIKELY_MILLISECONDS');
+    expect(millisecondReading(IDN01_LIKELY_MS_THRESHOLD + 1)).toBe(new Date(IDN01_LIKELY_MS_THRESHOLD + 1).toISOString());
+    expect(millisecondReading('1700000000000')).toBeNull();
+  });
+
+  it.each(['none', 'None', 'NONE'])('warns for alg %s, with or without a signature segment', async (alg) => {
+    for (const sig of ['', 'c2ln']) {
+      const res = await decode({ alg, typ: 'JWT' }, { sub: 'x' }, sig);
+      const d = res.diagnostics.find((x) => x.code === 'ALG_NONE');
+      expect(d).toMatchObject({ level: 'warning', path: 'header.alg' });
+      expect(d!.message).toContain('unsigned');
+    }
+  });
+
+  it('does not warn for a real algorithm', async () => {
+    const res = await decode({ alg: 'RS256' }, { sub: 'x' });
+    expect(res.diagnostics.map((d) => d.code)).toEqual(['SIGNATURE_NOT_VERIFIED']);
   });
 });
