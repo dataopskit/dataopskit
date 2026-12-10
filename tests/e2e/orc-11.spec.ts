@@ -1,5 +1,5 @@
 import { readFileSync } from 'node:fs';
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type BrowserContext, type Page } from '@playwright/test';
 import { cspViolations, downloadFrom, dropFile, expectCleanNetwork, watch } from './data-studio.ts';
 import { startOfflineCopy } from './harness/offline.ts';
 
@@ -18,6 +18,27 @@ const runInput = (page: Page) => page.getByLabel('run_results.json (optional)', 
 const showTree = (page: Page) => page.getByRole('group', { name: 'Lineage view' }).getByRole('button', { name: 'Tree' }).click();
 const graph = (page: Page) => page.locator('.orc11-graph');
 const json = (name: string, value: unknown) => ({ name, mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(value)) });
+
+/**
+ * Holds every request for a worker script until `release`, so a parse stays in flight for as long
+ * as the test needs (#3). The page has to show it is busy and be able to cancel meanwhile.
+ */
+async function holdWorkerScripts(context: BrowserContext) {
+  const pattern = /\/_astro\/worker-[\w-]+\.js$/;
+  let open!: () => void;
+  const gate = new Promise<void>((resolve) => (open = resolve));
+  await context.route(pattern, async (route) => {
+    await gate;
+    // A worker the page has terminated no longer wants its script.
+    await route.continue().catch(() => undefined);
+  });
+  return {
+    async release() {
+      open();
+      await context.unroute(pattern);
+    },
+  };
+}
 
 /** The sample with a private project name and a markup-shaped model name, as a user's own files. */
 function privateArtifacts() {
@@ -46,6 +67,8 @@ test.describe('ORC-11 dbt artifact analyzer', () => {
     // The user's own files, with markup in a model name and an error message.
     const { manifest, run } = privateArtifacts();
     await manifestInput(page).setInputFiles(json('manifest.json', manifest));
+    // The manifest is analyzed first (it picks the lineage focus); a file chosen mid-parse would replace that parse (#3).
+    await expect(field(page, 'status')).toHaveText('Analysis ready.');
     await runInput(page).setInputFiles(json('run_results.json', run));
     await expect(field(page, 'status')).toHaveText('Analysis ready.');
     await expect(field(page, 'manifest-file')).toContainText('manifest.json,');
@@ -219,6 +242,8 @@ test.describe('ORC-11 dbt artifact analyzer', () => {
     w.inputStarted();
     const { manifest, run } = privateArtifacts();
     await manifestInput(page).setInputFiles(json('manifest.json', manifest));
+    // The manifest is analyzed first (it picks the lineage focus); a file chosen mid-parse would replace that parse (#3).
+    await expect(field(page, 'status')).toHaveText('Analysis ready.');
     await runInput(page).setInputFiles(json('run_results.json', run));
     await expect(field(page, 'status')).toHaveText('Analysis ready.');
 
@@ -330,4 +355,88 @@ test.describe('ORC-11 dbt artifact analyzer', () => {
       await page.locator('.orc11-timing-chart').screenshot({ path: info.outputPath(`orc11-timing-${colorScheme}.png`) });
     });
   }
+
+  // #3: a 64 MiB manifest takes seconds to parse, so it is parsed in a worker the user can cancel.
+  test('parses in a worker: busy while it runs, Cancel goes back to the last analysis, and the newest input wins', async ({ page, context }) => {
+    const w = await watch(page, context);
+    await page.goto(PAGE, { waitUntil: 'networkidle' });
+    const workers: string[] = [];
+    page.on('worker', (worker) => workers.push(new URL(worker.url()).pathname));
+    const results = page.getByRole('region', { name: 'dbt analysis' });
+    const cancel = page.getByRole('button', { name: 'Cancel', exact: true });
+    const hold = () => holdWorkerScripts(context);
+
+    // Cancel with nothing analyzed before: back to empty.
+    let held = await hold();
+    await page.getByRole('button', { name: 'Try a sample', exact: true }).click();
+    await expect(field(page, 'status')).toHaveText('Parsing locally…');
+    await expect(field(page, 'status')).toHaveAttribute('aria-busy', 'true');
+    await expect(results).toHaveCount(0);
+    await cancel.click();
+    await expect(field(page, 'status')).toHaveText('Cancelled. Nothing was analyzed.');
+    await expect(cancel).toHaveCount(0);
+    await expect(field(page, 'manifest-file')).not.toContainText('sample');
+    await held.release();
+    await expect(results).toHaveCount(0);
+
+    await page.getByRole('button', { name: 'Try a sample', exact: true }).click();
+    await expect(field(page, 'status')).toHaveText('Analysis ready.');
+    await expect(results).toContainText('Project lakeside_analytics');
+
+    // Cancel a second file: the sample comes back, with its own file names, and the new one never shows.
+    const { manifest } = privateArtifacts();
+    held = await hold();
+    await manifestInput(page).setInputFiles(json('manifest.json', manifest));
+    await expect(field(page, 'status')).toHaveText('Parsing locally…');
+    await expect(results).toHaveCount(0);
+    await cancel.click();
+    await expect(field(page, 'status')).toHaveText('Cancelled. The files analyzed before are shown again.');
+    await expect(results).toContainText('Project lakeside_analytics');
+    await expect(field(page, 'manifest-file')).toContainText('manifest.json (sample)');
+    await held.release();
+    await expect(results).not.toContainText(PRIVATE_PROJECT);
+
+    // A newer input stops the parse in flight: only the newest result reaches the page.
+    held = await hold();
+    await manifestInput(page).setInputFiles(json('manifest.json', manifest));
+    await expect(field(page, 'status')).toHaveText('Parsing locally…');
+    await page.getByRole('button', { name: 'Clear', exact: true }).click();
+    await expect(cancel).toHaveCount(0);
+    await page.getByRole('button', { name: 'Try a sample', exact: true }).click();
+    await manifestInput(page).setInputFiles(json('manifest.json', manifest));
+    await held.release();
+    await expect(field(page, 'status')).toHaveText('Analysis ready.');
+    await expect(results).toContainText(`Project ${PRIVATE_PROJECT}`);
+    await expect(field(page, 'run-results-file')).toContainText('run_results.json (sample)');
+
+    expect(workers.some((p) => /^\/_astro\/worker-[\w-]+\.js$/.test(p))).toBe(true);
+    expect(await cspViolations(page)).toEqual([]);
+    expect(w.consoleErrors).toEqual([]);
+  });
+
+  test('a large manifest is parsed off the main thread', async ({ page }) => {
+    await page.goto(PAGE, { waitUntil: 'networkidle' });
+    const nodes: Record<string, unknown> = {};
+    const note = 'A model with a long description, so the file is large. '.repeat(25);
+    for (let i = 0; i < 20_000; i += 1) {
+      nodes[`model.big.m${i}`] = {
+        name: `m${i}`,
+        resource_type: 'model',
+        package_name: 'big',
+        description: note,
+        depends_on: { nodes: i ? [`model.big.m${i - 1}`] : [] },
+      };
+    }
+    const big = { metadata: { dbt_schema_version: 'https://schemas.getdbt.com/dbt/manifest/v12.json', project_name: 'big' }, nodes };
+    const upload = json('manifest.json', big);
+    expect(upload.buffer.length).toBeGreaterThan(20 * 1024 * 1024);
+    await manifestInput(page).setInputFiles(upload);
+    await expect(field(page, 'status')).toHaveText('Analysis ready.', { timeout: 30_000 });
+    await expect(field(page, 'models')).toHaveText('20,000');
+    // 20,000 resources, but the lineage box suggests a short list.
+    expect(await page.locator('datalist option').count()).toBeLessThanOrEqual(100);
+    await page.getByLabel('Resource', { exact: true }).fill('m1999');
+    await expect(field(page, 'focus')).toContainText('m1999');
+    expect(await page.locator('datalist option').count()).toBe(11);
+  });
 });

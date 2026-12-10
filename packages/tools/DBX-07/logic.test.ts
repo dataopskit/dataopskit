@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { executeTool } from '@dataopskit/core';
-import { diffSchemas, exploreDeltaLog, formatBytes, MAX_FILES, MIB, parseSchema, typeName, type LogFile } from './logic.ts';
+import { diffSchemas, exploreDeltaLog, formatBytes, MAX_FILES, MAX_SCHEMA_DEPTH, MIB, nestsDeeperThan, parseSchema, typeName, type LogFile } from './logic.ts';
 import { buildSampleLog } from './sample.ts';
 import { dbx07Tool, DBX07_DEFAULT_OPTIONS } from './tool.ts';
 
@@ -219,6 +219,36 @@ describe('schema', () => {
     ]);
     expect(parseSchema('[]')).toBeNull();
     expect(parseSchema('not json')).toBeNull();
+  });
+
+  it('reads a deeply nested schemaString as unreadable instead of overflowing the stack (#5)', () => {
+    // 100,000 levels of array<array<…>>, then 30,000 levels of nested structs.
+    let type: unknown = 'int';
+    let text = '"int"';
+    for (let i = 0; i < 100_000; i += 1) text = `{"type":"array","elementType":${text},"containsNull":true}`;
+    const arrays = `{"type":"struct","fields":[{"name":"deep","type":${text},"nullable":true,"metadata":{}}]}`;
+    let struct = '"int"';
+    for (let i = 0; i < 30_000; i += 1) struct = `{"type":"struct","fields":[{"name":"f","type":${struct},"nullable":true,"metadata":{}}]}`;
+    expect(parseSchema(arrays)).toBeNull();
+    expect(parseSchema(struct)).toBeNull();
+    const r = run([commit(0, meta(schema(['id', 'long']))), commit(1, { metaData: { id: 't1', schemaString: struct, partitionColumns: [], configuration: {}, format: {} } })]);
+    expect(codes(r)).toContain('SCHEMA_UNREADABLE');
+    expect(r.output.table?.columns.map((c) => c.path)).toEqual(['id']);
+
+    // Nested well past what real tables use is still read.
+    for (let i = 0; i < 40; i += 1) type = { type: 'struct', fields: [{ name: `f${i}`, type, nullable: true, metadata: {} }] };
+    const cols = parseSchema(JSON.stringify({ type: 'struct', fields: [{ name: 'top', type, nullable: true, metadata: {} }] }));
+    expect(cols).toHaveLength(41);
+    expect(cols!.at(-1)!.path.split('.')).toHaveLength(41);
+  });
+
+  it('counts nesting outside strings only', () => {
+    expect(nestsDeeperThan('[[1]]', 2)).toBe(false);
+    expect(nestsDeeperThan('[[[1]]]', 2)).toBe(true);
+    expect(nestsDeeperThan('{"a":"[[[[\\"[[[["}', 1)).toBe(false);
+    expect(nestsDeeperThan('[' + '"\\\\",'.repeat(3) + '[[1]]]', 2)).toBe(true);
+    expect(nestsDeeperThan('{'.repeat(MAX_SCHEMA_DEPTH), MAX_SCHEMA_DEPTH)).toBe(false);
+    expect(nestsDeeperThan('{'.repeat(MAX_SCHEMA_DEPTH + 1), MAX_SCHEMA_DEPTH)).toBe(true);
   });
 
   it('finds added, removed, retyped and nullability changes, and partition changes', () => {
