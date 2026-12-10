@@ -4,7 +4,7 @@ import { decodeToolHash, watchSharedLinks, encodeToolHash } from '@dataopskit/co
 import type { DataDiagnostic, ImportedTable } from '@dataopskit/tool-dat-03/logic';
 import { DiagnosticList, ResultTable, type DownloadSource, type StudioPanel, type StudioPanelProps } from '@dataopskit/tool-dat-03/studio';
 import { downloadName, ENGINE_FORMATS, EXPORT_ROW_CAP } from '@dataopskit/tool-dat-03/export';
-import { claimsSqlFile, DEFAULT_QUERY, exportQuery, isSampleHash, MAX_ROWS, MAX_SQL_CHARS, mayTakeFocus, runQuery, TIME_LIMIT_MS, type QueryOutput } from './logic.ts';
+import { claimsSqlFile, DEFAULT_QUERY, exportQuery, isSampleHash, MAX_ROWS, MAX_SQL_CHARS, mayTakeFocus, runQuery, sqlTooLongNote, TIME_LIMIT_MS, type QueryOutput } from './logic.ts';
 import { sql04Tool } from './tool.ts';
 import { SqlEditor, type SqlEditorHandle } from './editor-control.tsx';
 import { ChartView } from './chart-view.tsx';
@@ -29,6 +29,7 @@ export function SqlPanel({ engine, table, importId, active, incoming, runSample,
   const [run, setRun] = useState<RunState>({ phase: 'idle' });
   const [note, setNote] = useState('');
   const [linkError, setLinkError] = useState('');
+  const [tooLong, setTooLong] = useState('');
   const [shareQuery, setShareQuery] = useState(false);
   const [linkMessage, setLinkMessage] = useState('');
   // Table is the default; a choice of Chart lasts across Runs.
@@ -241,9 +242,25 @@ export function SqlPanel({ engine, table, importId, active, incoming, runSample,
       )}
       {/* Copy sits in the editor's top-right corner and copies the query as it is now (#53). */}
       <div className="sql-editor-box">
-        <SqlEditor id={editorId} handle={editor} value={sql} columns={table?.columns} change={setSql} run={(query) => void execute(query)} />
+        <SqlEditor
+          id={editorId}
+          handle={editor}
+          value={sql}
+          columns={table?.columns}
+          change={(text) => {
+            setSql(text);
+            setTooLong('');
+          }}
+          run={(query) => void execute(query)}
+          tooLong={(length) => setTooLong(sqlTooLongNote(length))}
+        />
         <CopyButton text={sql} label="Copy SQL query" />
       </div>
+      {tooLong && (
+        <p className="diagnostic diagnostic-warning" role="alert" data-field="sql-too-long">
+          {tooLong}
+        </p>
+      )}
       <div className="button-row">
         <button type="button" className="btn btn-primary" onClick={() => void execute(sql)} disabled={!canRun}>
           {run.phase === 'running' ? 'Running…' : 'Run'}
