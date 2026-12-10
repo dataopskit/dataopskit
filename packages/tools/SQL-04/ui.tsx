@@ -28,6 +28,7 @@ export function SqlPanel({ engine, table, importId, active, incoming, runSample,
   const [sql, setSql] = useState(DEFAULT_QUERY);
   const [run, setRun] = useState<RunState>({ phase: 'idle' });
   const [note, setNote] = useState('');
+  const [linkError, setLinkError] = useState('');
   const [shareQuery, setShareQuery] = useState(false);
   const [linkMessage, setLinkMessage] = useState('');
   // Table is the default; a choice of Chart lasts across Runs.
@@ -75,14 +76,21 @@ export function SqlPanel({ engine, table, importId, active, incoming, runSample,
   }
 
   // A shared link fills the editor only; it never runs anything.
-  /** Fills the form from a #state= link. Never runs the tool (D-012). */
-  function restoreLink(hash: string) {
+  /**
+   * Fills the form from a #state= link. Never runs the tool (D-012). A link that can't be read
+   * changes nothing and says so in an alert; `onValid` runs only once the link has been read.
+   */
+  function restoreLink(hash: string, onValid?: () => void) {
     const decoded = decodeToolHash(sql04Tool, hash);
-    if (decoded.ok && decoded.input?.sql !== undefined) {
+    if (!decoded.ok) {
+      setLinkError(`The link's query could not be read: ${decoded.message} Nothing was loaded from it, and nothing ran.`);
+      return;
+    }
+    setLinkError('');
+    onValid?.();
+    if (decoded.input?.sql !== undefined) {
       setSql(decoded.input.sql);
       sayNote('Opened the query from the link. Review it, then press Run.');
-    } else if (!decoded.ok) {
-      sayNote(`The link's query could not be read: ${decoded.message}`);
     }
   }
   useEffect(() => {
@@ -95,12 +103,13 @@ export function SqlPanel({ engine, table, importId, active, incoming, runSample,
     restoreLink(location.hash);
     // Another link pasted into this tab changes only the fragment, so the page doesn't reload (#172).
     return watchSharedLinks((hash) => {
-      // The old result (and any Run still in flight) belonged to the old query.
-      runId.current += 1;
-      controller.current?.abort();
-      controller.current = null;
-      setRun({ phase: 'idle' });
-      restoreLink(hash);
+      restoreLink(hash, () => {
+        // The old result (and any Run still in flight) belonged to the old query.
+        runId.current += 1;
+        controller.current?.abort();
+        controller.current = null;
+        setRun({ phase: 'idle' });
+      });
     });
   }, []);
 
@@ -163,6 +172,7 @@ export function SqlPanel({ engine, table, importId, active, incoming, runSample,
     const abort = new AbortController();
     controller.current = abort;
     sayNote('');
+    setLinkError('');
     setRun({ phase: 'running' }); // clears the previous result and errors
     const started = performance.now();
     const outcome = await runQuery(engine, table, query, abort.signal);
@@ -264,6 +274,13 @@ export function SqlPanel({ engine, table, importId, active, incoming, runSample,
         </a>{' '}
         SQL Crack is a separate site that draws a query's structure and lineage; this page runs the query on your file. The link carries none of your SQL.
       </p>
+      {linkError && (
+        <div className="diagnostic-list" role="alert">
+          <p className="diagnostic diagnostic-error">
+            <strong>INVALID_HASH</strong>: {linkError}
+          </p>
+        </div>
+      )}
       <p className="muted-copy" role="status" aria-live="polite">
         {[note, linkMessage].filter(Boolean).join(' ')}
       </p>

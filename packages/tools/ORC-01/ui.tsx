@@ -136,23 +136,34 @@ export function Orc01ToolUi() {
   const [busy, setBusy] = useState(false);
   const [shareInput, setShareInput] = useState(false);
   const [message, setMessage] = useState('');
+  const [linkError, setLinkError] = useState('');
   const worker = useRef<Worker | null>(null);
-  /** Fills the form from a #state= link, or the sample's options when there is none. Never runs. */
-  function restoreLink(hash: string) {
+  /**
+   * Fills the form from a #state= link, or the sample's options when there is none. Never runs.
+   * A link that can't be read changes nothing and says so in an alert; `onValid` runs only once
+   * the link has been read, so nothing announces "Loaded" before then.
+   */
+  function restoreLink(hash: string, onValid?: () => void, mount = false) {
     const restored = decodeToolHash(orc01Tool, hash);
-    if (restored.ok) {
-      if (restored.input) setExpression(restored.input.expression);
-    } else setMessage(restored.message);
-    setOptions(restored.ok && restored.options ? restored.options : liveOptions(orc01Tool.sample.options.profile));
+    if (!restored.ok) {
+      setLinkError(`${restored.message} Nothing was loaded from it, and nothing ran.`);
+      if (mount) setOptions(liveOptions(orc01Tool.sample.options.profile));
+      return;
+    }
+    setLinkError('');
+    onValid?.();
+    if (restored.input) setExpression(restored.input.expression);
+    setOptions(restored.options ?? liveOptions(orc01Tool.sample.options.profile));
   }
   useEffect(() => {
-    restoreLink(location.hash);
+    restoreLink(location.hash, undefined, true);
     // Another link pasted into this tab changes only the fragment, so the page doesn't reload (#172).
     const unwatch = watchSharedLinks((hash) => {
-      cancel();
-      setResult(null);
-      setMessage('Loaded the new link. Nothing ran: run it when you are ready.');
-      restoreLink(hash);
+      restoreLink(hash, () => {
+        cancel();
+        setResult(null);
+        setMessage('Loaded the new link. Nothing ran: run it when you are ready.');
+      });
     });
     return () => {
       unwatch();
@@ -168,6 +179,7 @@ export function Orc01ToolUi() {
     cancel();
     setResult(null);
     setMessage('');
+    setLinkError('');
     setBusy(true);
     const active = trustedWorker(workerUrl, { type: 'module' });
     worker.current = active;
@@ -334,6 +346,13 @@ export function Orc01ToolUi() {
       <button type="button" className="btn" onClick={() => void copyLink()}>
         Copy setup link
       </button>
+      {linkError && (
+        <div className="diagnostic-list" role="alert">
+          <p className="diagnostic diagnostic-error">
+            <strong>INVALID_HASH</strong>: {linkError}
+          </p>
+        </div>
+      )}
       <p role="status">{busy ? 'Calculating locally…' : message}</p>
       {result?.diagnostics.map((d) => (
         <p key={d.code} role={d.level === 'error' ? 'alert' : 'status'}>
