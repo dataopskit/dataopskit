@@ -1,6 +1,6 @@
 /** SQL-04 · the SQL panel of Data Studio: one read-only query per Run, on "input". */
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
-import { decodeToolHash, watchSharedLinks, encodeToolHash } from '@dataopskit/core';
+import { decodeToolHash, watchSharedLinks, encodeToolHash, sessionStore, takeHandoff } from '@dataopskit/core';
 import type { DataDiagnostic, ImportedTable } from '@dataopskit/tool-dat-03/logic';
 import { DiagnosticList, ResultTable, type DownloadSource, type StudioPanel, type StudioPanelProps } from '@dataopskit/tool-dat-03/studio';
 import { downloadName, ENGINE_FORMATS, EXPORT_ROW_CAP } from '@dataopskit/tool-dat-03/export';
@@ -112,7 +112,18 @@ export function SqlPanel({ engine, table, importId, active, incoming, runSample,
       setSql(sql04Tool.sample.input.sql);
       openSample(loadSampleRef.current, SAMPLE_NOTE);
     }
+    // A query pasted on the home page (#7) is read once and deleted, on SQL Studio's own page only;
+    // a #state= link wins over it. It fills the editor; the user opens a file and presses Run.
+    const handoff = startPanel ? takeHandoff(sessionStore(), sql04Tool) : null;
+    const link = decodeToolHash(sql04Tool, location.hash);
     restoreLink(location.hash);
+    if (handoff && link.ok && !link.input && !link.options && !isSampleHash(location.hash)) {
+      if (!handoff.ok) sayNote(`${handoff.code}: ${handoff.message} Nothing was loaded from it, and nothing ran.`);
+      else if (handoff.handoff) {
+        setSql(handoff.handoff.input.sql);
+        sayNote(`Filled in with ${handoff.handoff.what ?? 'a query from another tool'}. Open a file or the sample, review the query, then press Run.`);
+      }
+    }
     // Another link pasted into this tab changes only the fragment, so the page doesn't reload (#172).
     return watchSharedLinks((hash) => {
       restoreLink(hash, () => {

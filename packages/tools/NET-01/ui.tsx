@@ -7,6 +7,7 @@ import {
   executeTool,
   sendHandoff,
   sessionStore,
+  takeHandoff,
   type Diagnostic,
   type ToolResult,
 } from '@dataopskit/core';
@@ -242,8 +243,20 @@ export function Net01ToolUi() {
 
   useEffect(() => {
     // A shared #state= link fills the form but never runs on its own (D-012, #146), and a link
-    // that can't be read says so instead of quietly showing the sample.
-    if (!restoreLink(window.location.hash)) void runCalculation(net01Tool.sample.input.cidr, false);
+    // that can't be read says so instead of quietly showing the sample. So does a value pasted on
+    // the home page (#7), which is read once and deleted; the link wins over it.
+    const handoff = takeHandoff(sessionStore(), net01Tool);
+    if (restoreLink(window.location.hash)) {
+      // The link's state is in the form.
+    } else if (!handoff.ok) {
+      setLinkNotice({ kind: 'info', text: `${handoff.code}: ${handoff.message} Nothing was run. Enter a CIDR block or click Try a sample.` });
+    } else if (handoff.handoff) {
+      setCidr(handoff.handoff.input.cidr);
+      setIncludeBinary(handoff.handoff.options.includeBinary ?? false);
+      setLinkNotice({ kind: 'info', text: `Filled in with ${handoff.handoff.what ?? 'a value from another tool'}. Select Calculate locally to run it.` });
+    } else {
+      void runCalculation(net01Tool.sample.input.cidr, false);
+    }
     // Another link pasted into this tab changes only the fragment, so the page doesn't reload (#172).
     return watchSharedLinks((hash) => {
       setResult(null);

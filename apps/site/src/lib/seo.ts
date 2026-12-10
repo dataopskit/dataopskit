@@ -42,6 +42,7 @@ export const TOOL_TITLES: Readonly<Record<string, string>> = {
   'DBX-07': 'Delta Lake Log Explorer: _delta_log history, schema and small files',
   'DAT-19': 'CSV File Load Doctor: fix encoding, delimiter and ragged rows',
   'DAT-18': 'Join Checker: cardinality, fan-out and row counts before you join',
+  'SWE-04': 'SHA-256 Hash, UUID v7 and ULID Generator and Decoder',
 };
 
 /** The part of a tool definition this module reads. */
