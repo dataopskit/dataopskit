@@ -10,6 +10,8 @@ import {
   decodeToolHash,
   watchSharedLinks,
   encodeToolHash,
+  sessionStore,
+  takeHandoff,
   type Diagnostic,
   type ToolResult,
 } from '@dataopskit/core';
@@ -98,7 +100,20 @@ export function Dat02ToolUi() {
       setMessage('Loaded JSON from the link. Select Format JSON to run.');
   }
   useEffect(() => {
+    // A value pasted on the home page (#7) is read once and deleted; a #state= link wins over it.
+    const handoff = takeHandoff(sessionStore(), dat02Tool);
+    const link = decodeToolHash(dat02Tool, location.hash);
     restoreLink(location.hash);
+    if (link.ok && !link.input && !link.options) {
+      if (!handoff.ok) setMessage(`${handoff.code}: ${handoff.message} Nothing ran.`);
+      else if (handoff.handoff) {
+        // Fill the form without a live run: a hand-off waits for one explicit run, as a link does (#6).
+        live.pause();
+        setText(handoff.handoff.input.text);
+        setOptions(handoff.handoff.options);
+        setMessage(`Filled in with ${handoff.handoff.what ?? 'a value from another tool'}. Select Format JSON to run it.`);
+      }
+    }
     // Another link pasted into this tab changes only the fragment, so the page doesn't reload (#172).
     return watchSharedLinks((hash) => {
       // Stops a format in flight and clears the old result; the worker restarts.

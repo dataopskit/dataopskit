@@ -9,6 +9,7 @@ import { CATEGORY_LABELS, LIVE_TOOLS, ROLE_LABELS } from '../lib/registry.ts';
 import { newToolIds, releaseNotes } from '../lib/release-notes.ts';
 import { resultLabel, searchText, uniqueInOrder } from '../lib/tool-filter.ts';
 import { doctorTool, dropCatalog } from '../lib/home-drop.ts';
+import { pasteCatalog } from '../lib/paste-offers.ts';
 import { HOME_TASKS, NO_MATCHING_TOOLS, SQL_CRACK_URL } from '../lib/home-search.ts';
 import { previewRecords, previewResult } from '../lib/home-preview.ts';
 import { FEATURED, HOME_DESCRIPTION, HOME_TITLE, websiteJsonLd } from '../lib/seo.ts';
@@ -48,6 +49,8 @@ const newlyAdded = newToolIds(releaseNotes, new Date());
 const dropTools = dropCatalog(LIVE_TOOLS);
 // Offered for a CSV no tool can open, such as one that isn't UTF-8 (#43).
 const doctor = doctorTool(LIVE_TOOLS);
+// The tools a pasted snippet can open (#7): names and addresses only.
+const pasteTools = pasteCatalog(LIVE_TOOLS);
 
 const toolPath = (id: string): string => {
   const tool = LIVE_TOOLS.find((t) => t.id === id);
@@ -76,7 +79,7 @@ const studioPath = `${toolPath('SQL-04')}#sample`;
 >
   {/* The first screen. Files dropped anywhere on the page come to the drop zone (scripts/home.ts);
        #home-drop-zone is the area that lights up while a file is dragged over the page. */}
-  <section class="home-hero" id="home-drop" aria-labelledby="home-title" data-catalog={JSON.stringify(dropTools)} data-doctor={JSON.stringify(doctor)}>
+  <section class="home-hero" id="home-drop" aria-labelledby="home-title" data-catalog={JSON.stringify(dropTools)} data-doctor={JSON.stringify(doctor)} data-paste={JSON.stringify(pasteTools)}>
     <div class="home-hero-grid" id="home-drop-zone">
       <div class="home-hero-copy">
         <h1 id="home-title">Browser tools for data and platform engineers</h1>
@@ -112,8 +115,8 @@ const studioPath = `${toolPath('SQL-04')}#sample`;
           </button>
           <input type="file" id="home-drop-input" class="home-drop-input" tabindex="-1" aria-hidden="true" />
         </div>
-        {/* What a chosen or dropped file can open in (scripts/home-drop-zone.ts): next in the Tab order
-             after "Open a file". */}
+        {/* What a chosen or dropped file, or a paste, can open in (scripts/home-drop-zone.ts): next in
+             the Tab order after "Open a file". */}
         <p id="home-drop-status" class="home-drop-status" role="status" aria-live="polite"></p>
         <ul id="home-drop-offers" class="home-drop-offers" aria-label="Tools that can open this file" hidden></ul>
         <div id="home-drop-unknown" class="home-drop-unknown" hidden>
@@ -122,7 +125,8 @@ const studioPath = `${toolPath('SQL-04')}#sample`;
         </div>
         <p id="tool-filter-hint" class="visually-hidden">
           Press slash or Control K to focus. Enter opens the first match. You can also drop a CSV, Parquet, JSON, SQL,
-          JWT, dbt manifest or Snowflake metering file anywhere on this page.
+          JWT, dbt manifest or Snowflake metering file anywhere on this page, or paste a JWT, cron expression, Unix
+          time, IP address, CIDR, JSON or SQL outside a text field to find the tool that reads it.
         </p>
 
         <p class="home-privacy">

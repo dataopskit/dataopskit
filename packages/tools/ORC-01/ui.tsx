@@ -5,6 +5,7 @@ import {
   encodeToolHash,
   sendHandoff,
   sessionStore,
+  takeHandoff,
   type Diagnostic,
   type ToolResult,
 } from '@dataopskit/core';
@@ -197,7 +198,21 @@ export function Orc01ToolUi() {
     setOptions(nextOptions);
   }
   useEffect(() => {
+    // A value pasted on the home page (#7) is read once and deleted; a #state= link wins over it.
+    const handoff = takeHandoff(sessionStore(), orc01Tool);
+    const link = decodeToolHash(orc01Tool, location.hash);
     restoreLink(location.hash, undefined, true);
+    if (link.ok && !link.input && !link.options) {
+      if (!handoff.ok) setMessage(`${handoff.code}: ${handoff.message} Nothing ran.`);
+      else if (handoff.handoff) {
+        // Fill the form without a live run: a hand-off waits for one explicit run, as a link does (#6).
+        live.pause();
+        setExpression(handoff.handoff.input.expression);
+        // The sent profile, from now in this browser's timezone, as the form starts without a link.
+        setOptions(liveOptions(handoff.handoff.options.profile));
+        setMessage(`Filled in with ${handoff.handoff.what ?? 'a value from another tool'}. Select Explain and preview to run it.`);
+      }
+    }
     // Another link pasted into this tab changes only the fragment, so the page doesn't reload (#172).
     const unwatch = watchSharedLinks((hash) => {
       restoreLink(hash, () => {

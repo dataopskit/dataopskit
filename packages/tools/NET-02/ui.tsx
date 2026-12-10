@@ -4,6 +4,8 @@ import {
   watchSharedLinks,
   encodeToolHash,
   executeTool,
+  sessionStore,
+  takeHandoff,
   type Diagnostic,
   type ToolResult,
 } from '@dataopskit/core';
@@ -55,7 +57,19 @@ export function Net02ToolUi() {
     }
   }
   useEffect(() => {
+    // A value pasted on the home page (#7) is read once and deleted; a #state= link wins over it.
+    const handoff = takeHandoff(sessionStore(), net02Tool);
+    const link = decodeToolHash(net02Tool, location.hash);
     restoreLink(location.hash);
+    if (link.ok && !link.input && !link.options) {
+      if (!handoff.ok) setMessage(`${handoff.code}: ${handoff.message} Nothing ran.`);
+      else if (handoff.handoff) {
+        // Fill the form without a live run: a hand-off waits for one explicit run, as a link does (#6).
+        live.pause();
+        setAddress(handoff.handoff.input.address);
+        setMessage(`Filled in with ${handoff.handoff.what ?? 'a value from another tool'}. Select Classify IPv4 to run it.`);
+      }
+    }
     // Another link pasted into this tab changes only the fragment, so the page doesn't reload (#172).
     return watchSharedLinks((hash) => {
       restoreLink(hash, () => {

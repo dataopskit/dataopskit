@@ -4,6 +4,8 @@ import {
   watchSharedLinks,
   encodeToolHash,
   executeTool,
+  sessionStore,
+  takeHandoff,
   type Diagnostic,
   type ToolResult,
 } from '@dataopskit/core';
@@ -121,8 +123,23 @@ export function Orc03ToolUi() {
 
   useEffect(() => {
     // A shared #state= link fills the form but never runs on its own (D-012, #146), and a link
-    // that can't be read says so instead of quietly showing the sample.
-    if (!restoreLink(window.location.hash)) {
+    // that can't be read says so instead of quietly showing the sample. So does a value pasted on
+    // the home page (#7), which is read once and deleted; the link wins over it.
+    const handoff = takeHandoff(sessionStore(), orc03Tool);
+    if (restoreLink(window.location.hash)) {
+      // The link's state is in the form.
+    } else if (!handoff.ok) {
+      setLinkNotice({ kind: 'info', text: `${handoff.code}: ${handoff.message} Nothing was run. Enter an instant or click Try a sample.` });
+    } else if (handoff.handoff) {
+      // Fill the form without a live run: a hand-off waits for one explicit run, as a link does (#6).
+      live.pause();
+      const { input, options, what } = handoff.handoff;
+      setInstant(input.instant);
+      setTimezone(options.timezone);
+      setSourceTimezone(options.sourceTimezone ?? '');
+      setOccurrence(options.occurrence ?? 'earlier');
+      setLinkNotice({ kind: 'info', text: `Filled in with ${what ?? 'a value from another tool'}. Select Convert locally to run it.` });
+    } else {
       void runConversion(orc03Tool.sample.input.instant, orc03Tool.sample.options.timezone);
     }
     // Another link pasted into this tab changes only the fragment, so the page doesn't reload (#172).

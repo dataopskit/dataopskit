@@ -137,13 +137,18 @@ function LifetimeStrip({ life }: { life: Lifetime }) {
   );
 }
 
-/** `initialToken` replaces the sample on mount: the home page's drop zone hands over a JWT file's text (issue #62). */
-export function Idn01ToolUi({ initialToken }: { initialToken?: string }) {
+/**
+ * `initialToken` replaces the sample on mount: the home page's drop zone hands over a JWT file's text
+ * (issue #62). A `pasted` token (issue #7) is filled in but not decoded until the user asks.
+ */
+export function Idn01ToolUi({ initialToken, pasted = false }: { initialToken?: string; pasted?: boolean }) {
   const inputId = useId();
   const errorId = useId();
   const [token, setToken] = useState<string>(initialToken ?? idn01Tool.sample.input.token);
   const [result, setResult] = useState<ToolResult<JwtOutput> | null>(null);
-  const [copyMessage, setCopyMessage] = useState<string>('');
+  const [copyMessage, setCopyMessage] = useState<string>(
+    pasted ? 'Filled in with the pasted JWT. Select Decode locally to inspect it.' : '',
+  );
   /** Segment lengths and the decode time, kept with the result. The token text is not copied. */
   const [shape, setShape] = useState<{ lengths: SegmentLengths | null; now: number }>({ lengths: null, now: 0 });
 
@@ -178,7 +183,7 @@ export function Idn01ToolUi({ initialToken }: { initialToken?: string }) {
   }
 
   useEffect(() => {
-    void runDecode(initialToken ?? idn01Tool.sample.input.token);
+    if (!pasted) void runDecode(initialToken ?? idn01Tool.sample.input.token);
     // Runs once, on mount.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
