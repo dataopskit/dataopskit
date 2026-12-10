@@ -18,27 +18,40 @@ export function Net02ToolUi() {
   );
   const [includeInput, setIncludeInput] = useState(false);
   const [message, setMessage] = useState('');
-  /** Fills the form from a #state= link. Never runs the tool (D-012). */
-  function restoreLink(hash: string) {
+  const [linkError, setLinkError] = useState('');
+  /**
+   * Fills the form from a #state= link. Never runs the tool (D-012). A link that can't be read
+   * changes nothing and says so in an alert; `onValid` runs only once the link has been read, so
+   * nothing announces "Loaded" before then.
+   */
+  function restoreLink(hash: string, onValid?: () => void) {
     const decoded = decodeToolHash(net02Tool, hash);
-    if (decoded.ok && decoded.input) {
+    if (!decoded.ok) {
+      setLinkError(`${decoded.message} Nothing was loaded from it, and nothing ran.`);
+      return;
+    }
+    setLinkError('');
+    onValid?.();
+    if (decoded.input) {
       setAddress(decoded.input.address);
       setMessage(
         'Loaded the address from the link. Select Classify IPv4 to run.',
       );
-    } else if (!decoded.ok) setMessage(decoded.message);
+    }
   }
   useEffect(() => {
     restoreLink(location.hash);
     // Another link pasted into this tab changes only the fragment, so the page doesn't reload (#172).
     return watchSharedLinks((hash) => {
-      setResult(null);
-      setMessage('');
-      restoreLink(hash);
+      restoreLink(hash, () => {
+        setResult(null);
+        setMessage('');
+      });
     });
   }, []);
   async function classify(next: string) {
     setMessage('');
+    setLinkError('');
     setResult(await executeTool(net02Tool, { address: next }, {}));
   }
   function run(e: FormEvent) {
@@ -273,6 +286,13 @@ export function Net02ToolUi() {
               <CodeBlock className="mono" label="Raw JSON output" copyLabel="Copy raw JSON" text={JSON.stringify(output, null, 2)} />
             </details>
           </>
+        )}
+        {linkError && (
+          <div className="diagnostic-list" role="alert">
+            <p className="diagnostic diagnostic-error">
+              <strong>INVALID_HASH</strong>: {linkError}
+            </p>
+          </div>
         )}
         <p className="toast-status" role="status" aria-live="polite">
           {message}

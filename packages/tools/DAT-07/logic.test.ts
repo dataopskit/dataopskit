@@ -268,7 +268,22 @@ describe('DAT-07 exact numbers', () => {
   it('matches keys of different types as text, and says so', async () => {
     const outcome = await diff(csv('l.csv', 'id,v\n1,a\n2,b\n'), csv('r.csv', 'id,v\n1,a\nX9,b\n'), { keys: ['id'] });
     expect(outcome.ok && outcome.result.summary).toMatchObject({ unchanged: 1, removed: 1, added: 1 });
-    expect(outcome.ok && outcome.result.diagnostics.map((d) => [d.code, d.message.slice(0, 13)])).toEqual([['COMPARED_AS_TEXT', 'The key "id" ']]);
+    expect(outcome.ok && outcome.result.diagnostics.map((d) => [d.code, d.message.slice(0, 13)])).toEqual([['KEY_TYPE_MISMATCH', 'The key "id" ']]);
+  });
+
+  it('says why BIGINT keys against DECIMAL keys match nothing (#5)', async () => {
+    const outcome = await diff(csv('l.csv', 'id,v\n1,a\n2,b\n'), csv('r.csv', 'id,v\n1.00,a\n2.00,b\n'), { keys: ['id'] });
+    expect(outcome.ok).toBe(true);
+    if (!outcome.ok) return;
+    expect(outcome.result.summary).toMatchObject({ unchanged: 0, removed: 2, added: 2 });
+    expect(outcome.result.diagnostics.map((d) => d.code)).toEqual(['KEY_TYPE_MISMATCH']);
+    expect(outcome.result.diagnostics[0]).toMatchObject({ level: 'warning', message: expect.stringContaining('such as 1 and 1.00') });
+  });
+
+  it('INTEGER keys against BIGINT keys match exactly, with no key note', async () => {
+    const outcome = await diff(csv('l.csv', 'id,v\n1,a\n'), csv('r.csv', 'id,v\n1,a\n9007199254740993,b\n'), { keys: ['id'] });
+    expect(outcome.ok && outcome.result.summary).toMatchObject({ unchanged: 1, added: 1 });
+    expect(outcome.ok && outcome.result.diagnostics).toEqual([]);
   });
 });
 

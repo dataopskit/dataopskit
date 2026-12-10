@@ -490,14 +490,19 @@ export function Net03ToolUi() {
   const [result, setResult] = useState<ToolResult<Net03Output> | null>(null);
   const [includeInput, setIncludeInput] = useState(false);
   const [message, setMessage] = useState('');
+  const [linkError, setLinkError] = useState('');
 
   /** Fills the form from a #state= link and returns true, or returns false when there is none. Never runs. */
-  function restoreLink(hash: string): boolean {
+  function restoreLink(hash: string, onValid?: () => void): boolean {
     const decoded = decodeToolHash(net03Tool, hash);
+    // A link that can't be read changes nothing and says so in an alert; `onValid` runs only once
+    // the link has been read.
     if (!decoded.ok) {
-      setMessage(decoded.message);
+      setLinkError(`${decoded.message} Nothing was loaded from it, and nothing ran.`);
       return true;
     }
+    setLinkError('');
+    onValid?.();
     if (!decoded.input && !decoded.options) return false;
     const nextMode = decoded.options?.mode ?? SAMPLE.options.mode;
     if (decoded.options) setForm(toFormOptions(decoded.options));
@@ -509,8 +514,7 @@ export function Net03ToolUi() {
   useEffect(() => {
     // Another link pasted into this tab changes only the fragment, so the page doesn't reload (#172).
     const unwatch = watchSharedLinks((hash) => {
-      setResult(null);
-      restoreLink(hash);
+      restoreLink(hash, () => setResult(null));
     });
     // A value sent from another tool (#128) is read once and deleted; a #state= link wins over it.
     const handoff = takeHandoff(sessionStore(), net03Tool);
@@ -540,6 +544,7 @@ export function Net03ToolUi() {
 
   async function run(nextInput = input, nextForm = form) {
     setMessage('');
+    setLinkError('');
     setResult(await executeTool(net03Tool, nextInput, toOptions(nextForm)));
   }
 
@@ -852,6 +857,13 @@ export function Net03ToolUi() {
           </div>
         )}
 
+        {linkError && (
+          <div className="diagnostic-list" role="alert">
+            <p className="diagnostic diagnostic-error">
+              <strong>INVALID_HASH</strong>: {linkError}
+            </p>
+          </div>
+        )}
         <p className="toast-status" role="status" aria-live="polite">
           {message}
         </p>
