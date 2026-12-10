@@ -21,6 +21,7 @@ import { orc01Tool } from './tool.ts';
 // Vite builds the worker and gives its hashed /_astro/ URL; new Worker goes through the
 // Trusted Types policy (#115), so the literal new Worker(new URL(…)) pattern can't be used.
 import workerUrl from './worker.ts?worker&url';
+import { startPreview } from './preview.ts';
 
 const examples: Record<Profile, string> = {
   unix: '0 9 * * MON-FRI',
@@ -181,21 +182,26 @@ export function Orc01ToolUi() {
     setMessage('');
     setLinkError('');
     setBusy(true);
-    const active = trustedWorker(workerUrl, { type: 'module' });
-    worker.current = active;
-    active.onmessage = (event: MessageEvent<ToolResult<CronReport>>) => {
-      if (worker.current !== active) return;
-      setResult(event.data);
-      cancel();
-    };
-    active.onerror = () => {
-      if (worker.current !== active) return;
-      setMessage(
-        'Could not start the local preview worker. Reload and try again.',
-      );
-      cancel();
-    };
-    active.postMessage({ input: { expression }, options });
+    // A worker that cannot be created (or fails to load) clears the busy state and says so,
+    // rather than leaving the button disabled with "Calculating locally…" (#5).
+    worker.current = startPreview<ToolResult<CronReport>, Worker>(
+      () => trustedWorker(workerUrl, { type: 'module' }),
+      { input: { expression }, options },
+      {
+        onResult(value, active) {
+          if (worker.current !== active) return;
+          setResult(value);
+          cancel();
+        },
+        onFail(active) {
+          if (active && worker.current !== active) return;
+          setMessage(
+            'Could not start the local preview worker. Reload and try again.',
+          );
+          cancel();
+        },
+      },
+    );
   }
   async function copyLink() {
     const state = encodeToolHash(

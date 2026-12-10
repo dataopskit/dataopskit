@@ -1,5 +1,6 @@
 import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
-import { executeTool, type Diagnostic, type ToolResult } from '@dataopskit/core';
+import type { Diagnostic, ToolResult } from '@dataopskit/core';
+import { trustedWorker } from '@dataopskit/core/trusted-types';
 import {
   artifactKindOf,
   DEFAULT_LINEAGE_DEPTH,
@@ -7,10 +8,12 @@ import {
   dictionaryMarkdown,
   dictionaryRows,
   formatSeconds,
+  lineageSuggestions,
   lineageView,
   MAX_LINEAGE_DEPTH,
   MAX_MANIFEST_BYTES,
   MAX_RUN_RESULTS_BYTES,
+  MAX_SUGGESTIONS,
   percent,
   type ArtifactKind,
   type Coverage,
@@ -24,6 +27,10 @@ import {
 } from './logic.ts';
 import { ORC11_SAMPLE_INPUT, orc11Tool } from './tool.ts';
 import { CoverageStrip, LineageGraphView, SlowestChart } from './visuals.tsx';
+// Vite builds the worker and gives its hashed /_astro/ URL; new Worker goes through the Trusted
+// Types policy (#115), as in ORC-01 and ORC-02.
+import workerUrl from './worker.ts?worker&url';
+import { startAnalyzeJob, type AnalyzeJob, type AnalyzeRequest } from './worker-protocol.ts';
 
 const MIB = 1024 * 1024;
 const PAGE = 50;
@@ -526,6 +533,8 @@ function Lineage({
     if (window.matchMedia('(min-width: 640px)').matches) setShape('graph');
   }, []);
   const view = useMemo(() => (focus ? lineageView(nodes, focus, direction, depth) : null), [nodes, focus, direction, depth]);
+  // The browser filters a datalist by the typed text too; this keeps it to a short list (#5).
+  const suggestions = useMemo(() => lineageSuggestions(nodes, text), [nodes, text]);
   const choose = (value: string) => {
     setText(value);
     const v = value.trim();
@@ -555,7 +564,7 @@ function Lineage({
             aria-describedby={`${resourceId}-hint`}
           />
           <datalist id={listId}>
-            {nodes.map((node) => (
+            {suggestions.matches.map((node) => (
               <option key={node.id} value={node.id}>
                 {node.name}
               </option>
@@ -563,6 +572,7 @@ function Lineage({
           </datalist>
           <p className="field-hint" id={`${resourceId}-hint`}>
             A unique_id or name of a model, source, seed, snapshot or exposure. Select any name below to follow it.
+            {suggestions.more && ` Suggestions show the first ${MAX_SUGGESTIONS} matches: type more of the name to narrow them.`}
           </p>
         </div>
         <div className="field-group">
@@ -618,6 +628,15 @@ function Lineage({
   );
 }
 
+/** What the page last finished analyzing: Cancel goes back to it, so files and result always match. */
+interface Committed {
+  files: Files;
+  result: ToolResult<Orc11Output> | null;
+}
+
+const spawnWorker = () => trustedWorker(workerUrl, { type: 'module' });
+const WORKER_FAILED = 'Could not start the local worker. Reload and try again.';
+
 /** `initialFile` opens on mount: the home page's drop zone hands over a manifest or run results (issue #62). */
 export function Orc11ToolUi({ initialFile }: { initialFile?: File }) {
   const manifestId = useId();
@@ -625,46 +644,95 @@ export function Orc11ToolUi({ initialFile }: { initialFile?: File }) {
   const [files, setFiles] = useState<Files>(EMPTY);
   const [result, setResult] = useState<ToolResult<Orc11Output> | null>(null);
   const [status, setStatus] = useState('');
+  const [busy, setBusy] = useState(false);
   const [readErrors, setReadErrors] = useState<Diagnostic[]>([]);
   const [dragging, setDragging] = useState(false);
   const [focus, setFocusState] = useState('');
   const [direction, setDirection] = useState<LineageDirection>('both');
   const [depth, setDepth] = useState(DEFAULT_LINEAGE_DEPTH);
   const version = useRef(0);
+  const job = useRef<AnalyzeJob | null>(null);
+  const committed = useRef<Committed>({ files: EMPTY, result: null });
 
-  async function analyze(next: Files, preferredFocus: string) {
-    const token = ++version.current;
+  /** Stops any read or parse in flight: a later reply or read for it is dropped. */
+  function stop() {
+    version.current += 1;
+    job.current?.cancel();
+    job.current = null;
+    setBusy(false);
+  }
+
+  useEffect(() => () => job.current?.cancel(), []);
+
+  function commit(next: Files, r: ToolResult<Orc11Output> | null) {
+    committed.current = { files: next, result: r };
+    setFiles(next);
+    setResult(r);
+  }
+
+  /** Back to what the page last finished analyzing. */
+  function restore() {
+    setFiles(committed.current.files);
+    setResult(committed.current.result);
+    setReadErrors([]);
+  }
+
+  // A 64 MiB manifest takes seconds to parse, so analyzeArtifacts runs in a worker (#3). A newer
+  // file, the sample, Clear, Cancel or leaving the page stops the one in flight.
+  function analyze(next: Files, preferredFocus: string) {
+    stop();
+    const token = version.current;
     if (!next.manifest && !next['run-results']) {
-      setResult(null);
+      commit(next, null);
+      setStatus('');
       return;
     }
-    setStatus('Analyzing…');
-    // Let the status paint before a large JSON.parse holds the main thread.
-    await new Promise((resolve) => setTimeout(resolve, 0));
-    if (token !== version.current) return;
-    const r = await executeTool(
-      orc11Tool,
-      { manifest: next.manifest?.text ?? '', runResults: next['run-results']?.text ?? '' },
-      { focus: '', direction: 'both', depth: DEFAULT_LINEAGE_DEPTH },
+    setFiles(next);
+    setResult(null);
+    setBusy(true);
+    setStatus('Parsing locally…');
+    const request: AnalyzeRequest = {
+      id: token,
+      input: { manifest: next.manifest?.text ?? '', runResults: next['run-results']?.text ?? '' },
+      options: { focus: '', direction: 'both', depth: DEFAULT_LINEAGE_DEPTH },
+    };
+    job.current = startAnalyzeJob(
+      spawnWorker,
+      request,
+      ({ result: r }) => {
+        if (token !== version.current) return;
+        job.current = null;
+        setBusy(false);
+        commit(next, r);
+        setStatus(r.ok ? 'Analysis ready.' : 'The files could not be analyzed.');
+        if (r.ok) {
+          const nodes = r.output.nodes;
+          const pick =
+            nodes.find((node) => node.id === preferredFocus) ??
+            nodes.find((node) => node.id === r.output.run?.timing.slowest[0]?.id) ??
+            nodes.find((node) => node.type === 'model');
+          setFocusState(pick?.id ?? '');
+        }
+      },
+      () => {
+        if (token !== version.current) return;
+        job.current = null;
+        setBusy(false);
+        restore();
+        setStatus(WORKER_FAILED);
+      },
     );
-    if (token !== version.current) return;
-    setResult(r);
-    setStatus(r.ok ? 'Analysis ready.' : 'The files could not be analyzed.');
-    if (r.ok) {
-      const nodes = r.output.nodes;
-      const pick =
-        nodes.find((node) => node.id === preferredFocus) ??
-        nodes.find((node) => node.id === r.output.run?.timing.slowest[0]?.id) ??
-        nodes.find((node) => node.type === 'model');
-      setFocusState(pick?.id ?? '');
-    }
   }
 
   async function open(list: File[], slot?: ArtifactKind) {
     if (!list.length) return;
+    // Built on the files shown, which include any still being parsed: that parse stops and this one covers both.
     const next: Files = { ...files };
     const errors: Diagnostic[] = [];
-    const token = ++version.current;
+    let added = 0;
+    stop();
+    const token = version.current;
+    setBusy(true);
     setStatus('Reading…');
     for (const file of list.slice(0, 2)) {
       const limit = Math.max(LIMIT.manifest, LIMIT['run-results']);
@@ -687,11 +755,18 @@ export function Orc11ToolUi({ initialFile }: { initialFile?: File }) {
         continue;
       }
       next[kind] = { name: file.name, size: file.size, text };
+      added += 1;
     }
+    if (token !== version.current) return;
     if (list.length > 2) errors.push({ level: 'warning', code: 'TOO_MANY_FILES', message: 'Only the first two files were read: a manifest.json and a run_results.json.' });
     setReadErrors(errors);
-    setFiles(next);
-    await analyze(next, focus);
+    // Nothing new to read and nothing was in flight: the analysis shown still stands.
+    if (!added && files === committed.current.files) {
+      setBusy(false);
+      setStatus('');
+      return;
+    }
+    analyze(next, focus);
   }
 
   function trySample() {
@@ -700,22 +775,24 @@ export function Orc11ToolUi({ initialFile }: { initialFile?: File }) {
       'run-results': { name: 'run_results.json (sample)', size: ORC11_SAMPLE_INPUT.runResults.length, text: ORC11_SAMPLE_INPUT.runResults },
     };
     setReadErrors([]);
-    setFiles(next);
-    void analyze(next, SAMPLE_FOCUS);
+    analyze(next, SAMPLE_FOCUS);
   }
 
   function remove(kind: ArtifactKind) {
-    const next = { ...files, [kind]: null };
-    setFiles(next);
     setReadErrors([]);
-    void analyze(next, focus);
-    if (!next.manifest && !next['run-results']) setStatus('');
+    analyze({ ...files, [kind]: null }, focus);
+  }
+
+  function cancel() {
+    stop();
+    restore();
+    const before = committed.current.files;
+    setStatus(before.manifest || before['run-results'] ? 'Cancelled. The files analyzed before are shown again.' : 'Cancelled. Nothing was analyzed.');
   }
 
   function clear() {
-    version.current += 1;
-    setFiles(EMPTY);
-    setResult(null);
+    stop();
+    commit(EMPTY, null);
     setReadErrors([]);
     setStatus('');
     setFocusState('');
@@ -818,14 +895,19 @@ export function Orc11ToolUi({ initialFile }: { initialFile?: File }) {
           <button type="button" className="btn" onClick={clear}>
             Clear
           </button>
+          {busy && (
+            <button type="button" className="btn" onClick={cancel}>
+              Cancel
+            </button>
+          )}
         </div>
-        <p className="toast-status" role="status" aria-live="polite" data-field="status">
+        <p className="toast-status" role="status" aria-live="polite" aria-busy={busy} data-field="status">
           {status}
         </p>
         <Diagnostics items={readErrors} alert />
       </section>
 
-      {!result && <p className="muted-copy orc11-empty">Nothing is analyzed yet. The files stay in this tab: nothing is uploaded or stored.</p>}
+      {!result && !busy && <p className="muted-copy orc11-empty">Nothing is analyzed yet. The files stay in this tab: nothing is uploaded or stored.</p>}
 
       {result && !result.ok && (
         <section className="tool-panel" aria-label="Analysis errors">

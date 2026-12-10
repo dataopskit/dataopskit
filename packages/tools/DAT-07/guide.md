@@ -24,7 +24,7 @@
 
 ## Gotchas
 
-- **Keys must be unique.** If a key value appears twice in either file, nothing is compared: a join would pair every copy with every match and multiply rows. The message shows the repeated keys. Add a key column, or remove the duplicates first.
+- **Keys must be unique.** If a key value appears twice in either file, nothing is compared: a join would pair every copy with every match and multiply rows. The message shows the repeated keys. Add a key column, or remove the duplicates first. To see what a join on those keys would do, use [Join Checker](/tools/join-checker/).
 - **NULL rules apply to keys too.** With **NULL never matches**, a record whose key holds a NULL can't match anything. It shows as removed on the left and added on the right.
 - **Different types are compared carefully.** Integer against DECIMAL is exact. FLOAT or DOUBLE against any number is compared as DOUBLE. Text against a number, or a date against a timestamp, is compared as text, so `2026-11-02` and `2026-11-02 00:00:00` differ. The result lists the columns compared this way.
 - **CSV DECIMAL precision follows the data.** A CSV column holding up to `999.99` is read as DECIMAL(5,2), and one holding `1000.00` as DECIMAL(6,2). The schema section lists that as a type change; the values are still compared exactly.

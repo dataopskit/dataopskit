@@ -1,0 +1,78 @@
+/* DAT-18 · Join Checker: two file pickers, the join keys form and the report. Scoped to .join-tool. */
+.join-tool .join-sides {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr));
+  gap: 1rem;
+  margin-top: 1rem;
+}
+
+.join-tool .join-side {
+  min-width: 0;
+  padding: 0.75rem;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+}
+
+.join-tool .join-side-title {
+  margin: 0 0 0.25rem;
+  font-size: 1rem;
+}
+
+.join-tool .join-side-file {
+  margin: 0.5rem 0 0;
+  overflow-wrap: anywhere;
+}
+
+.join-tool .join-options,
+.join-tool .join-result {
+  margin-top: 1.25rem;
+}
+
+.join-tool .join-options {
+  display: grid;
+  gap: 1rem;
+}
+
+.join-tool .join-options fieldset {
+  display: grid;
+  gap: 0.75rem;
+  min-width: 0;
+  margin: 0;
+  padding: 0.75rem;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+}
+
+.join-tool .join-options fieldset > .btn {
+  justify-self: start;
+}
+
+.join-tool .join-key-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: 0.5rem 0.75rem;
+}
+
+.join-tool .join-key-row .field-group {
+  flex: 1 1 12rem;
+  min-width: 0;
+}
+
+.join-tool .join-key-eq {
+  padding-bottom: 0.6rem;
+  font-weight: 600;
+}
+
+.join-tool .join-nulls label {
+  display: block;
+}
+
+.join-tool .join-result > h3 {
+  margin: 0.5rem 0 0;
+  font-size: 1em;
+}
+
+.join-tool .join-result .studio-table-wrap {
+  position: relative;
+}

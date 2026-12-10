@@ -6,7 +6,7 @@ import {
   executeTool,
   type ToolResult,
 } from '@dataopskit/core';
-import type { Occurrence, TimezoneOptions, TimezoneOutput } from './logic.ts';
+import { conversionKey, conversionOptions, type Occurrence, type TimezoneOutput } from './logic.ts';
 import { orc03Tool } from './tool.ts';
 import { CodeBlock } from '@dataopskit/ui';
 
@@ -35,25 +35,23 @@ export function Orc03ToolUi() {
   const [sourceTimezone, setSourceTimezone] = useState<string>('');
   const [occurrence, setOccurrence] = useState<Occurrence>('earlier');
   const [includeInputInLink, setIncludeInputInLink] = useState<boolean>(false);
-  const [result, setResult] = useState<ToolResult<TimezoneOutput> | null>(null);
+  /** The last run and the inputs it was for. */
+  const [run, setRun] = useState<{ key: string; result: ToolResult<TimezoneOutput> } | null>(null);
   const [copyMessage, setCopyMessage] = useState<string>('');
   /** What opening a #state= link did: filled the form (info), or could not be read (error). */
   const [linkNotice, setLinkNotice] = useState<{ kind: 'info' | 'error'; text: string } | null>(null);
 
-  /** Options for a run or a link; the source fields are left out when unused, so old links stay short. */
-  function optionsFor(nextZone: string, nextSource: string, nextOccurrence: Occurrence): TimezoneOptions {
-    return {
-      timezone: nextZone,
-      ...(nextSource.trim() ? { sourceTimezone: nextSource } : {}),
-      ...(nextOccurrence === 'later' ? { occurrence: nextOccurrence } : {}),
-    };
-  }
+  // A result shows only while the form still holds the inputs it came from: editing any field
+  // hides it until the next run, and putting the old values back shows it again.
+  const result = run && run.key === conversionKey(instant, conversionOptions(timezone, sourceTimezone, occurrence)) ? run.result : null;
+  const stale = run !== null && result === null;
 
   async function runConversion(nextInstant: string, nextZone: string, nextSource = '', nextOccurrence: Occurrence = 'earlier') {
     setCopyMessage('');
     setLinkNotice(null);
-    const res = await executeTool(orc03Tool, { instant: nextInstant }, optionsFor(nextZone, nextSource, nextOccurrence));
-    setResult(res);
+    const options = conversionOptions(nextZone, nextSource, nextOccurrence);
+    const res = await executeTool(orc03Tool, { instant: nextInstant }, options);
+    setRun({ key: conversionKey(nextInstant, options), result: res });
   }
 
   /** Fills the form from a #state= link and returns true, or returns false when there is none. Never runs. */
@@ -84,7 +82,7 @@ export function Orc03ToolUi() {
     }
     // Another link pasted into this tab changes only the fragment, so the page doesn't reload (#172).
     return watchSharedLinks((hash) => {
-      setResult(null);
+      setRun(null);
       setCopyMessage('');
       restoreLink(hash);
     });
@@ -109,7 +107,7 @@ export function Orc03ToolUi() {
 
   function handleClear() {
     setInstant('');
-    setResult(null);
+    setRun(null);
     setCopyMessage('');
     setLinkNotice(null);
   }
@@ -128,7 +126,7 @@ export function Orc03ToolUi() {
     const encoded = encodeToolHash(
       orc03Tool,
       {
-        options: optionsFor(timezone, sourceTimezone, occurrence),
+        options: conversionOptions(timezone, sourceTimezone, occurrence),
         input: includeInputInLink ? { instant } : undefined,
       },
       { includeInput: includeInputInLink },
@@ -302,7 +300,10 @@ export function Orc03ToolUi() {
 
         {!result && linkNotice?.kind !== 'error' && (
           <p className="muted-copy" role="status" aria-live="polite">
-            {linkNotice?.text ?? 'Enter an ISO 8601 instant, or a wall time with its source timezone, or click Try a sample.'}
+            {linkNotice?.text ??
+              (stale
+                ? 'The inputs changed. Select Convert locally to see the new result.'
+                : 'Enter an ISO 8601 instant, or a wall time with its source timezone, or click Try a sample.')}
           </p>
         )}
 

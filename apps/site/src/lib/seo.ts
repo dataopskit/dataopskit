@@ -41,6 +41,7 @@ export const TOOL_TITLES: Readonly<Record<string, string>> = {
   'SQL-13': 'Data Type Mapper: Snowflake, Databricks, BigQuery, Postgres',
   'DBX-07': 'Delta Lake Log Explorer: _delta_log history, schema and small files',
   'DAT-19': 'CSV File Load Doctor: fix encoding, delimiter and ragged rows',
+  'DAT-18': 'Join Checker: cardinality, fan-out and row counts before you join',
 };
 
 /** The part of a tool definition this module reads. */

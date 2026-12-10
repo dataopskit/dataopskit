@@ -43,7 +43,8 @@
     "@dataopskit/tool-orc-11": "*",
     "@dataopskit/tool-dbx-07": "*",
     "@dataopskit/tool-sql-13": "*",
-    "@dataopskit/tool-dat-19": "*"
+    "@dataopskit/tool-dat-19": "*",
+    "@dataopskit/tool-dat-18": "*"
   },
   "devDependencies": {
     "@astrojs/check": "0.9.12",

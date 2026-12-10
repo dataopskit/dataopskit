@@ -7,7 +7,7 @@
  * through quoteIdent.
  */
 import type { QueryEngine } from '@dataopskit/core';
-import { rowsSql, type ImportedTable } from '@dataopskit/tool-dat-03/logic';
+import { rowsSql, type DataDiagnostic, type ImportedTable } from '@dataopskit/tool-dat-03/logic';
 import { decimalParams, displayType, quoteIdent, type TypeNode } from '@dataopskit/tool-dat-03/types';
 
 /** Generous: the largest pair DAT-07 allows groups its keys in well under this. */
@@ -59,7 +59,7 @@ export interface ColumnPair {
   numeric: boolean;
   /** For 'same' and 'exact' numeric columns: the scale both sides are cast to. */
   scale: number;
-  /** The right file's name, when it differs from `name` in case only. */
+  /** The right file's name, when it differs from `name`: in case only from compareSchemas, or any name from pairColumns. */
   rightName?: string;
 }
 
@@ -123,6 +123,15 @@ export function compareSchemas(left: Pick<ImportedTable, 'columns'>, right: Pick
   return { common, removed, added, typeChanged: common.filter((c) => c.comparison !== 'same') };
 }
 
+/**
+ * Pairs a left column with a right column as one key, as compareSchemas pairs a common column.
+ * DAT-18 joins on columns whose names differ (orders.customer_id = customers.id).
+ */
+export function pairColumns(left: { name: string; type: TypeNode }, right: { name: string; type: TypeNode }): ColumnPair {
+  const pair = pairOf(left.name, left.type, right.type);
+  return right.name === left.name ? pair : { ...pair, rightName: right.name };
+}
+
 /** The right file's name for a common column (it may differ in case only). */
 export function rightName(pair: ColumnPair): string {
   return pair.rightName ?? pair.name;
@@ -141,12 +150,59 @@ export function suggestKeys(schema: SchemaDiff): string[] {
 // ---------------------------------------------------------------------------
 // Joining on keys
 
+/**
+ * How a key's values are matched across the two files:
+ * - stored: one type on both sides; matched as they are.
+ * - integer: two integer types (INTEGER and BIGINT); matched as HUGEINT, exactly.
+ * - text: any other pair of types; matched as their text (CAST AS VARCHAR), so 1 and 1.00 differ.
+ */
+export type KeyMatch = 'stored' | 'integer' | 'text';
+
+export function keyMatch(pair: ColumnPair): KeyMatch {
+  if (pair.comparison === 'same') return 'stored';
+  const bothIntegers = pair.numeric && pair.comparison === 'exact' && pair.scale === 0 && !/DECIMAL/.test(pair.left + pair.right);
+  return bothIntegers ? 'integer' : 'text';
+}
+
 /** Key expressions for one side. Different key types are matched as HUGEINT (both integer) or as text. */
 export function keyExpr(pair: ColumnPair, alias: 'l' | 'r'): string {
   const col = `${alias}.${quoteIdent(alias === 'l' ? pair.name : rightName(pair))}`;
-  if (pair.comparison === 'same') return col;
-  const bothIntegers = pair.numeric && pair.comparison === 'exact' && pair.scale === 0 && !/DECIMAL/.test(pair.left + pair.right);
-  return bothIntegers ? `TRY_CAST(${col} AS HUGEINT)` : `CAST(${col} AS VARCHAR)`;
+  const match = keyMatch(pair);
+  if (match === 'stored') return col;
+  return match === 'integer' ? `TRY_CAST(${col} AS HUGEINT)` : `CAST(${col} AS VARCHAR)`;
+}
+
+const NUMERIC_DISPLAY = /^(U?(TINYINT|SMALLINT|INTEGER|BIGINT|HUGEINT)|DECIMAL\(|NUMERIC\(|FLOAT|REAL|DOUBLE)/;
+
+/** A key's name as people read it: "id", or "customer_id" = "id" when the two files name it differently. */
+export function keyLabel(pair: ColumnPair): string {
+  return pair.rightName && pair.rightName !== pair.name ? `"${pair.name}" = "${rightName(pair)}"` : `"${pair.name}"`;
+}
+
+/**
+ * KEY_TYPE_MISMATCH (#5, #11): one warning per key whose two types are matched as text, which is
+ * every pair of different types except two integer types. The same value written two ways then
+ * doesn't match: BIGINT 1 against DECIMAL 1.00, the number 42 against the text "042". Shared, so
+ * DAT-07 and DAT-18 word it the same way.
+ */
+export function keyTypeDiagnostics(keys: readonly ColumnPair[]): DataDiagnostic[] {
+  const out: DataDiagnostic[] = [];
+  for (const k of keys) {
+    if (keyMatch(k) !== 'text') continue;
+    const leftNumber = NUMERIC_DISPLAY.test(k.left);
+    const rightNumber = NUMERIC_DISPLAY.test(k.right);
+    const types = `The key ${keyLabel(k)} is ${k.left} on the left and ${k.right} on the right`;
+    let what: string;
+    if (leftNumber && rightNumber) what = `${types}. Keys whose types differ are matched as their text here, so the same number written two ways, such as 1 and 1.00, does not match.`;
+    else if (leftNumber || rightNumber) what = `${types}: a number against text. Keys whose types differ are matched as their text here, so 42 matches "42" but not "042", " 42" or "42.0".`;
+    else what = `${types}. Keys whose types differ are matched as their text here, so values such as 2026-11-02 and 2026-11-02 00:00:00 do not match.`;
+    out.push({
+      level: 'warning',
+      code: 'KEY_TYPE_MISMATCH',
+      message: `${what} A database may convert one side and match them, so cast both columns to one type before you rely on the match.`,
+    });
+  }
+  return out;
 }
 
 /**

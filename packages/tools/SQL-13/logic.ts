@@ -1039,18 +1039,63 @@ function cleanLine(raw: string): string {
 const SKIP_LINE =
   /^(?:\)|\(|;|(?:CREATE|CONSTRAINT|UNIQUE|PRIMARY\s+KEY|FOREIGN\s+KEY|(?:UNIQUE\s+)?PRIMARY\s+INDEX)\b|(?:PARTITION(?:ED)?|CLUSTER(?:ED)?)\s+BY\b|LOCATION\s+'|TBLPROPERTIES\s*\(|WITH\s*\(|USING\s+\w+\s*;?$)/i;
 
-export function parseLine(platform: Platform, raw: string): { column: string | null; type: string; parsed: ReturnType<typeof parseType> } {
+/**
+ * Table-level clauses that start a line of their own: a bare CHECK constraint, BigQuery OPTIONS,
+ * a table COMMENT (or a COMMENT ON statement) and a PostgreSQL or Oracle-style TABLESPACE.
+ * They are skipped only when the line does not read as a column, so a column named `comment` or
+ * `options` still maps.
+ */
+const CLAUSE_LINE = /^(?:CHECK\s*\(|OPTIONS\s*\(|COMMENT\s*(?:=\s*)?'|COMMENT\s+ON\s|(?:USING\s+INDEX\s+)?TABLESPACE\s+\S+\s*;?$)/i;
+
+export function parseLine(platform: Platform, raw: string): { column: string | null; quoted: boolean; type: string; parsed: ReturnType<typeof parseType> } {
   const text = cleanLine(raw);
   const whole = parseType(platform, text);
-  if (whole.ok) return { column: null, type: text, parsed: whole };
+  if (whole.ok) return { column: null, quoted: false, type: text, parsed: whole };
   // "name TYPE" or "name: TYPE": the first word (or quoted name) is the column.
   const m = /^("(?:[^"]|"")+"|`[^`]+`|\[[^\]]+\]|[A-Za-z_][A-Za-z0-9_$]*)\s*:?\s+(\S.*)$/.exec(text);
-  if (!m) return { column: null, type: text, parsed: whole };
-  return { column: unquote(m[1]!), type: m[2]!, parsed: parseType(platform, m[2]!) };
+  if (!m) return { column: null, quoted: false, type: text, parsed: whole };
+  return { column: unquote(m[1]!), quoted: /^["`[]/.test(m[1]!), type: m[2]!, parsed: parseType(platform, m[2]!) };
 }
 
 const unquote = (name: string) =>
   name.startsWith('"') ? name.slice(1, -1).replace(/""/g, '"') : name.startsWith('`') || name.startsWith('[') ? name.slice(1, -1) : name;
+
+/**
+ * Words that need quoting as a column name on at least one platform. Not every platform's full
+ * list: the common ANSI reserved words plus the ones Snowflake, BigQuery, Databricks, PostgreSQL,
+ * Teradata and DuckDB reserve that show up as column names (date, order, user, year…).
+ */
+const RESERVED = new Set(
+  (
+    'all alter and any array as asc between both by case cast check collate column constraint create cross current current_date ' +
+    'current_time current_timestamp current_user date day default delete desc distinct do drop else end except exists extract false ' +
+    'fetch for foreign from full grant group having hour ilike in inner insert intersect interval into is join lateral leading left ' +
+    'like limit localtime localtimestamp minute month natural not null of offset on only or order outer over partition primary ' +
+    'qualify range references regexp right rlike row rows sample second select session_user set some table tablesample then time ' +
+    'timestamp title to trailing true union unique unnest update user using values when where window with year'
+  ).split(' '),
+);
+
+const PLAIN_NAME = /^[A-Za-z_][A-Za-z0-9_]*$/;
+
+/**
+ * A column name as `target` needs it written. A name that was quoted in the source keeps its exact
+ * case, so it is quoted when it has upper and lower case letters; any name that is not a plain
+ * identifier, or is a reserved word, is quoted too. An unquoted reserved word takes the case the
+ * target folds unquoted names to (upper in Snowflake, lower in PostgreSQL) so it still matches.
+ */
+export function quoteColumn(name: string, sourceQuoted: boolean, target: Platform): string {
+  const mixed = /[a-z]/.test(name) && /[A-Z]/.test(name);
+  if (PLAIN_NAME.test(name) && !RESERVED.has(name.toLowerCase()) && !(sourceQuoted && mixed)) return name;
+  let written = name;
+  if (!sourceQuoted) {
+    if (target === 'snowflake') written = name.toUpperCase();
+    else if (target === 'postgres') written = name.toLowerCase();
+  }
+  if (target === 'bigquery') return `\`${written.replace(/[\\`]/g, '\\$&')}\``;
+  if (target === 'delta') return `\`${written.replace(/`/g, '``')}\``;
+  return `"${written.replace(/"/g, '""')}"`;
+}
 
 export function mapTypes(input: MapperInput, options: MapperOptions): ToolResult<MapperOutput> {
   const diagnostics: Diagnostic[] = [];
@@ -1060,6 +1105,7 @@ export function mapTypes(input: MapperInput, options: MapperOptions): ToolResult
   }
   const rawLines = input.types.split(/\r?\n/);
   const lines: MappedLine[] = [];
+  const names = new Map<MappedLine, string>();
   let truncated = false;
   rawLines.forEach((raw, idx) => {
     const trimmed = raw.trim();
@@ -1068,14 +1114,17 @@ export function mapTypes(input: MapperInput, options: MapperOptions): ToolResult
       truncated = true;
       return;
     }
-    const { column, type, parsed } = parseLine(source, trimmed);
+    const { column, quoted, type, parsed } = parseLine(source, trimmed);
     if (!type) return;
     if (!parsed.ok) {
+      if (CLAUSE_LINE.test(trimmed)) return;
       lines.push({ line: idx + 1, column, sourceType: type, ok: false, sql: '', rating: null, notes: [], error: parsed.message });
       return;
     }
     const m = mapSpec(parsed.parsed, source, target);
-    lines.push({ line: idx + 1, column, sourceType: type, ok: true, sql: m.sql, rating: m.rating, notes: m.notes, error: '' });
+    const line: MappedLine = { line: idx + 1, column, sourceType: type, ok: true, sql: m.sql, rating: m.rating, notes: m.notes, error: '' };
+    if (column) names.set(line, quoteColumn(column, quoted, target));
+    lines.push(line);
   });
   if (truncated) {
     diagnostics.push({ level: 'warning', code: 'TOO_MANY_LINES', message: `Only the first ${MAX_LINES} types are mapped.` });
@@ -1092,7 +1141,7 @@ export function mapTypes(input: MapperInput, options: MapperOptions): ToolResult
   if (failed) diagnostics.push({ level: 'warning', code: 'UNREADABLE_TYPES', message: `${failed} ${failed === 1 ? 'line was' : 'lines were'} not read as a ${PLATFORM_NAMES[source]} type.` });
   const named = lines.filter((l) => l.ok);
   const columnList = named
-    .map((l, i) => `${l.column ? `${l.column} ` : `column_${i + 1} `}${l.sql}${i < named.length - 1 ? ',' : ''}`)
+    .map((l, i) => `${names.get(l) ?? `column_${i + 1}`} ${l.sql}${i < named.length - 1 ? ',' : ''}`)
     .join('\n');
   return { ok: true, output: { source, target, lines, counts, failed, columnList }, diagnostics };
 }
