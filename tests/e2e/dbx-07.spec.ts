@@ -4,7 +4,7 @@
  */
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type BrowserContext, type Page } from '@playwright/test';
 import { buildSampleLog } from '../../packages/tools/DBX-07/sample.ts';
 import { cspViolations } from './data-studio.ts';
 
@@ -19,12 +19,39 @@ test.beforeEach(async ({ page }) => {
   });
 });
 
-/** Every request after the page settles: there should be none. */
+const WORKER_SCRIPT = /\/_astro\/worker-[\w-]+\.js$/;
+
+/**
+ * Every request after the page settles. The only one allowed is the page's own worker script, a
+ * pinned same-origin chunk that parses the log off the main thread (#3); nothing carries input.
+ */
 async function settle(page: Page) {
   await page.goto(PATH, { waitUntil: 'networkidle' });
   const requests: string[] = [];
-  page.on('request', (req) => requests.push(req.url()));
+  const origin = new URL(page.url()).origin;
+  page.on('request', (req) => {
+    const url = new URL(req.url());
+    if (url.origin === origin && WORKER_SCRIPT.test(url.pathname) && !url.search && req.method() === 'GET') return;
+    requests.push(req.url());
+  });
   return requests;
+}
+
+/** Holds every request for a worker script until `release`, so a parse stays in flight (#3). */
+async function holdWorkerScripts(context: BrowserContext) {
+  let open!: () => void;
+  const gate = new Promise<void>((resolve) => (open = resolve));
+  await context.route(WORKER_SCRIPT, async (route) => {
+    await gate;
+    // A worker the page has terminated no longer wants its script.
+    await route.continue().catch(() => undefined);
+  });
+  return {
+    async release() {
+      open();
+      await context.unroute(WORKER_SCRIPT);
+    },
+  };
 }
 
 const report = (page: Page) => page.getByRole('region', { name: 'Delta log report' });
@@ -118,4 +145,54 @@ test('Explore log with nothing open asks for files, and Clear empties the report
   await page.getByRole('button', { name: 'Clear', exact: true }).click();
   await expect(report(page).locator('[data-field="versions"]')).toHaveCount(0);
   await expect(page.locator('[data-field="loaded"]')).toContainText('Up to 2,000 files');
+});
+
+test('parses in a worker: busy while it runs, Cancel goes back to the last report, and the newest input wins (#3)', async ({ page, context }) => {
+  const requests = await settle(page);
+  const workers: string[] = [];
+  page.on('worker', (worker) => workers.push(new URL(worker.url()).pathname));
+  const r = report(page);
+  const status = page.locator('[data-field="status"]');
+  const cancel = page.getByRole('button', { name: 'Cancel', exact: true });
+  const partial = buildSampleLog()
+    .slice(5)
+    .map((f) => ({ name: f.name.split('/').pop()!, mimeType: 'application/json', buffer: Buffer.from(f.text) }));
+
+  // Cancel with nothing read before: back to empty.
+  let held = await holdWorkerScripts(context);
+  await page.getByRole('button', { name: 'Try a sample', exact: true }).click();
+  await expect(status).toHaveText('Parsing locally…');
+  await expect(status).toHaveAttribute('aria-busy', 'true');
+  await cancel.click();
+  await expect(status).toHaveText('Cancelled. Nothing was read.');
+  await expect(cancel).toHaveCount(0);
+  await expect(page.locator('[data-field="loaded"]')).toContainText('Up to 2,000 files');
+  await held.release();
+  await expect(r.locator('[data-field="versions"]')).toHaveCount(0);
+
+  await page.getByRole('button', { name: 'Try a sample', exact: true }).click();
+  await expect(r.locator('[data-field="versions"]')).toHaveText('0–23');
+
+  // Cancel other files: the sample's report comes back, and the new files never show.
+  held = await holdWorkerScripts(context);
+  await page.getByLabel('Commit files').setInputFiles(partial);
+  await expect(status).toHaveText('Parsing locally…');
+  await expect(r.locator('[data-field="versions"]')).toHaveCount(0);
+  await cancel.click();
+  await expect(status).toHaveText('Cancelled. The files read before are shown again.');
+  await expect(r.locator('[data-field="versions"]')).toHaveText('0–23');
+  await expect(page.locator('[data-field="loaded"]')).toHaveText('24 files open.');
+  await held.release();
+
+  // A newer input stops the parse in flight: only the newest report reaches the page.
+  held = await holdWorkerScripts(context);
+  await page.getByRole('button', { name: 'Try a sample', exact: true }).click();
+  await page.getByLabel('Commit files').setInputFiles(partial);
+  await held.release();
+  await expect(r.locator('[data-field="versions"]')).toHaveText('5–23');
+  await expect(status).toHaveText('Read 19 commits, versions 5 to 23.');
+
+  expect(workers.some((p) => WORKER_SCRIPT.test(p))).toBe(true);
+  expect(requests).toEqual([]);
+  expect(await cspViolations(page)).toEqual([]);
 });
