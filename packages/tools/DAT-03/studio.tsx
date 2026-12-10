@@ -103,6 +103,19 @@ const defaultEngine: EngineFactory = async (onProgress) => {
  * The engine's first-start progress as UI state (#188): the status line names the download and
  * its size, and `percent` drives <EngineDownload>. `clear()` hides the bar once the start ends.
  */
+export function useEngineProgress(setStatus: (status: string) => void) {
+  const [percent, setPercent] = useState<number | null>(null);
+  const onProgress = useCallback(
+    (progress: EngineProgress) => {
+      setPercent(progress.phase === 'download' ? downloadPercent(progress.loaded, progress.total) : null);
+      setStatus(progressMessage(progress));
+    },
+    [setStatus],
+  );
+  const clear = useCallback(() => setPercent(null), []);
+  return { percent, onProgress, clear };
+}
+
 /**
  * Closes the page's engine when the page unmounts (#5). Pass every engine the page creates to the
  * returned `adopt` before awaiting ready(); it returns false, having closed the engine, if the page
@@ -122,19 +135,6 @@ export function useEngineOwner(onUnmount: () => void): (engine: unknown) => bool
     };
   }, []);
   return useCallback((engine: unknown) => owner.current!.adopt(engine), []);
-}
-
-export function useEngineProgress(setStatus: (status: string) => void) {
-  const [percent, setPercent] = useState<number | null>(null);
-  const onProgress = useCallback(
-    (progress: EngineProgress) => {
-      setPercent(progress.phase === 'download' ? downloadPercent(progress.loaded, progress.total) : null);
-      setStatus(progressMessage(progress));
-    },
-    [setStatus],
-  );
-  const clear = useCallback(() => setPercent(null), []);
-  return { percent, onProgress, clear };
 }
 
 /**
