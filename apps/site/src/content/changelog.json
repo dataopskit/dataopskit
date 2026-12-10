@@ -5,7 +5,7 @@
     "title": "Results as you type in three small tools",
     "detail": "The IPv4 CIDR Calculator, the UTC & Timezone Converter and the JWT Inspector now show their result once you stop typing for a moment, with no button to press. The last good result stays on screen, marked Updating…, while your change runs, and a mistake shows under the field it belongs to while the last valid result stays visible. The Calculate, Convert and Decode buttons still run at once. A shared link still only fills the form: nothing runs until you select the button.",
     "tools": ["NET-01", "ORC-03", "IDN-01"],
-    "pullRequests": []
+    "pullRequests": [77]
   },
   {
     "id": "join-checker",
