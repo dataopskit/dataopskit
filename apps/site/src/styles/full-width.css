@@ -8,7 +8,7 @@ html[data-full-width='on'] .main-wide > .container {
   max-width: none;
 }
 
-html[data-full-width='on'] .main-wide > .container > :not(.tool-workbench) {
+html[data-full-width='on'] .main-wide > .container > :not(.tool-workbench-section) {
   max-width: 1072px;
   margin-inline: auto;
 }
