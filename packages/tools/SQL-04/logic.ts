@@ -32,6 +32,19 @@ export const MAX_ROWS = 1000;
 export const TIME_LIMIT_MS = 30_000;
 /** Queries longer than this are refused before parsing. */
 export const MAX_SQL_CHARS = 100_000;
+
+/** The query's length after an edit that replaces `replaced` characters with `inserted` ones. */
+export const editedLength = (current: number, replaced: number, inserted: number): number =>
+  Math.max(0, current - replaced) + inserted;
+
+/**
+ * What the page says when an edit, usually a paste, would make the query longer than the editor
+ * holds (#5). The editor refuses the whole edit rather than cut it short, so nothing is half pasted.
+ */
+export function sqlTooLongNote(length: number): string {
+  const n = (v: number) => v.toLocaleString('en-US');
+  return `That paste would make the query ${n(length)} characters long. The editor holds up to ${n(MAX_SQL_CHARS)}, so nothing was pasted. Shorten it, or split the work into smaller queries.`;
+}
 /** What the editor holds before the user types. */
 export const DEFAULT_QUERY = 'SELECT * FROM "input" LIMIT 100';
 

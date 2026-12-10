@@ -2,7 +2,20 @@
 import { useEffect, useId, useState } from 'react';
 import { engineDiagnostic } from '@dataopskit/tool-dat-03/logic';
 import { DiagnosticList, useOncePerImport, type StudioPanel, type StudioPanelProps } from '@dataopskit/tool-dat-03/studio';
-import { collectFacts, defaultTableName, defaultsToUnquoted, generateDdl, TARGET_NAMES, TARGETS, type Target } from './logic.ts';
+import {
+  collectFacts,
+  ddlEditsKept,
+  defaultTableName,
+  defaultsToUnquoted,
+  freshDdlDraft,
+  generateDdl,
+  isEditedDdl,
+  nextDdlDraft,
+  TARGET_NAMES,
+  TARGETS,
+  type DdlDraft,
+  type Target,
+} from './logic.ts';
 
 export function DdlPanel(props: StudioPanelProps) {
   const { table, importId } = props;
@@ -10,7 +23,7 @@ export function DdlPanel(props: StudioPanelProps) {
   const [target, setTarget] = useState<Target>('snowflake');
   const [customName, setCustomName] = useState<{ importId: number; name: string }>();
   const [quotePreference, setQuotePreference] = useState<Partial<Record<Target, boolean>>>({});
-  const [text, setText] = useState('');
+  const [draft, setDraft] = useState<DdlDraft | null>(null);
   const [copyMessage, setCopyMessage] = useState('');
   const name = useId();
   const editorId = useId();
@@ -20,11 +33,16 @@ export function DdlPanel(props: StudioPanelProps) {
   const unquotedIdentifiers = quotePreference[target] ?? defaultsToUnquoted(target);
   const result = table && facts.value ? generateDdl(table, target, facts.value, { tableName, unquotedIdentifiers }) : null;
   const generated = result?.sql ?? '';
-  // Refresh the editor when the source or DDL settings change.
+  // Refresh the editor when the source or DDL settings change, but keep hand edits through a
+  // settings change and say so (#5).
   useEffect(() => {
-    setText(generated);
+    setDraft((current) => nextDdlDraft(current, generated, target, importId));
     setCopyMessage('');
   }, [generated, importId, target]);
+  const text = draft?.importId === importId ? draft.text : generated;
+  const edited = draft?.importId === importId && isEditedDdl(draft);
+  const kept = ddlEditsKept(draft?.importId === importId ? draft : null, generated, target);
+  const editorTarget = edited ? draft.target : target;
 
   if (!table) {
     return <p className="muted-copy">No file yet. Drop a file, choose one or try a sample to generate a CREATE TABLE from its schema.</p>;
@@ -75,12 +93,12 @@ export function DdlPanel(props: StudioPanelProps) {
         <p className="field-hint">Snowflake stores unquoted names in uppercase.</p>
       )}
       {!result ? <p className="muted-copy">Checking text widths and ranges over every record…</p> : null}
-      {result ? <DiagnosticList diagnostics={own} /> : null}
+      {result ? <DiagnosticList diagnostics={kept ? [...own, kept] : own} /> : null}
       {result?.sql ? (
         <>
           <div className="result-header">
             <label htmlFor={editorId} className="panel-title">
-              {TARGET_NAMES[target]} DDL (editable)
+              {TARGET_NAMES[editorTarget]} DDL (editable)
             </label>
             <button type="button" className="btn btn-subtle" onClick={() => void copy()}>
               Copy DDL
@@ -92,11 +110,11 @@ export function DdlPanel(props: StudioPanelProps) {
             spellCheck={false}
             rows={Math.min(30, text.split('\n').length + 1)}
             value={text}
-            onChange={(e) => setText(e.target.value)}
+            onChange={(e) => setDraft({ ...(draft ?? freshDdlDraft(generated, target, importId)), text: e.target.value })}
           />
           {text !== generated ? (
-            <button type="button" className="btn btn-subtle" onClick={() => setText(generated)}>
-              Reset to generated DDL
+            <button type="button" className="btn btn-subtle" onClick={() => setDraft(freshDdlDraft(generated, target, importId))}>
+              {kept ? 'Replace with the new DDL' : 'Reset to generated DDL'}
             </button>
           ) : null}
           <p className="muted-copy" role="status" aria-live="polite">

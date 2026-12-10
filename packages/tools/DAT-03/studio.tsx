@@ -12,14 +12,18 @@ import { useCallback, useEffect, useId, useReducer, useRef, useState, type DragE
 import type { QueryEngine } from '@dataopskit/core';
 import { downloadPercent, progressMessage, type EngineProgress } from '@dataopskit/engines';
 import {
+  cellText,
+  claimedFileText,
   DELIMITERS,
   DELIMITER_NAMES,
   describeFormat,
   engineDiagnostic,
+  engineOwner,
   FILE_LOAD_DOCTOR_PATH,
   formatSize,
   importFile,
   inputSize,
+  isBlobValue,
   LARGE_FILE_BYTES,
   MAX_CLAIMED_BYTES,
   prepareImport,
@@ -116,6 +120,27 @@ export function useEngineProgress(setStatus: (status: string) => void) {
 }
 
 /**
+ * Closes the page's engine when the page unmounts (#5). Pass every engine the page creates to the
+ * returned `adopt` before awaiting ready(); it returns false, having closed the engine, if the page
+ * is already gone. `onUnmount` forgets the page's own reference, so nothing reuses a closed engine.
+ */
+export function useEngineOwner(onUnmount: () => void): (engine: unknown) => boolean {
+  const owner = useRef<ReturnType<typeof engineOwner> | null>(null);
+  owner.current ??= engineOwner();
+  const forget = useRef(onUnmount);
+  forget.current = onUnmount;
+  useEffect(() => {
+    const current = owner.current!;
+    current.open();
+    return () => {
+      current.close();
+      forget.current();
+    };
+  }, []);
+  return useCallback((engine: unknown) => owner.current!.adopt(engine), []);
+}
+
+/**
  * The download bar: a native <progress>, so its width needs no inline style under the CSP. Kept
  * out of the status live region; the bar itself carries the value for assistive technology.
  * Indeterminate (no value) until DuckDB's first byte count arrives, which can be never on a
@@ -204,11 +229,16 @@ export function DataStudio({
     setSeen((prev) => (prev.has(id) ? prev : new Set([...prev, id])));
   }, []);
 
+  // The engine closes with the page, even mid-boot (#5).
+  const adoptEngine = useEngineOwner(() => {
+    engineRef.current = null;
+  });
   const startEngine = useCallback(async () => {
     if (!engineRef.current) {
       engineRef.current = (async () => {
         try {
           const created = await createEngine(onEngineProgress);
+          if (!adoptEngine(created)) throw new Error('The page was closed.');
           await created.ready();
           return created;
         } finally {
@@ -220,7 +250,7 @@ export function DataStudio({
       });
     }
     return engineRef.current;
-  }, [createEngine, onEngineProgress, clearEngineProgress]);
+  }, [createEngine, onEngineProgress, clearEngineProgress, adoptEngine]);
 
   // Imports and releases mutate the same DuckDB relations. Let file reads overlap,
   // but finish each engine mutation and its cleanup before starting the next one.
@@ -389,8 +419,15 @@ export function DataStudio({
         return;
       }
       try {
-        const text = await file.text();
+        const bytes = new Uint8Array(await file.arrayBuffer());
         if (id !== selection.current) return;
+        // Strict UTF-8: a UTF-16 or legacy-encoded file is refused with a reason, not garbled (#5).
+        const decoded = claimedFileText(file.name, bytes);
+        if (!decoded.ok) {
+          setDiagnostics([decoded.diagnostic]);
+          return;
+        }
+        const text = decoded.text;
         setDiagnostics([]);
         setIncoming((prev) => ({ ...prev, [claimant.id]: { name: file.name, text, seq: id } }));
         activate(claimant.id);
@@ -607,7 +644,14 @@ export function ValueText({ value }: { value: unknown }) {
       </span>
     );
   }
-  if (typeof value === 'object') return <span className="dv-nested mono">{JSON.stringify(value)}</span>;
+  if (isBlobValue(value)) {
+    return (
+      <span className="dv-nested mono" title={`BLOB, ${value.length.toLocaleString('en-US')} bytes`}>
+        {cellText(value)}
+      </span>
+    );
+  }
+  if (typeof value === 'object') return <span className="dv-nested mono">{cellText(value)}</span>;
   return <span className="dv-text">{String(value)}</span>;
 }
 
