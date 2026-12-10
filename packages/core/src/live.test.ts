@@ -177,6 +177,62 @@ describe('createDebouncer (#6)', () => {
     expect(d.pending).toBe(false);
   });
 
+  it('pause() holds live runs, records what arrives meanwhile, and handled() ends it', () => {
+    const run = vi.fn();
+    const d = createDebouncer(run);
+    d.update(['sample']);
+    d.pause();
+    d.update(['from a link']);
+    vi.advanceTimersByTime(1000);
+    d.update(['edited before the first run']);
+    vi.advanceTimersByTime(1000);
+    expect(run).not.toHaveBeenCalled();
+    expect(d.paused).toBe(true);
+    d.handled(['edited before the first run']);
+    d.update(['edited before the first run']);
+    vi.advanceTimersByTime(1000);
+    expect(run).not.toHaveBeenCalled();
+    expect(d.paused).toBe(false);
+    d.update(['edited after']);
+    vi.advanceTimersByTime(200);
+    expect(run).toHaveBeenCalledTimes(1);
+  });
+
+  it('pause() drops a waiting run', () => {
+    const run = vi.fn();
+    const d = createDebouncer(run);
+    d.update(['a']);
+    d.update(['b']);
+    d.pause();
+    vi.advanceTimersByTime(1000);
+    expect(run).not.toHaveBeenCalled();
+  });
+
+  it('handled() keeps values run by hand from running again, once', () => {
+    const run = vi.fn();
+    const d = createDebouncer(run);
+    d.update(['typed']);
+    d.update(['typ']);
+    d.handled(['sample']); // Try a sample: drops the waiting run, runs the sample by hand.
+    d.update(['sample']);
+    vi.advanceTimersByTime(1000);
+    expect(run).not.toHaveBeenCalled();
+    d.update(['sample!']);
+    d.update(['sample']); // Typed back to the sample: a real edit, so it runs.
+    vi.advanceTimersByTime(200);
+    expect(run).toHaveBeenCalledTimes(1);
+  });
+
+  it('handled() for values that do not change is forgotten at the next update', () => {
+    const run = vi.fn();
+    const d = createDebouncer(run);
+    d.update(['a']);
+    d.handled(['a']); // The primary button, with no edit since the last render.
+    d.update(['ab']);
+    vi.advanceTimersByTime(200);
+    expect(run).toHaveBeenCalledTimes(1);
+  });
+
   it('takes a custom delay', () => {
     const run = vi.fn();
     const d = createDebouncer(run, { delay: 50 });
@@ -245,7 +301,22 @@ describe('useLiveRun (#6)', () => {
     expect(t.runs).toEqual([]);
   });
 
-  it('does not run a value filled in while disabled (a #state= link, D-012)', () => {
+  it('a #state= link fills the form while paused and waits for one explicit run (D-012)', () => {
+    const t = mount({ value: 'sample' });
+    t.live.pause();
+    t.rerender({ value: 'from link' });
+    vi.advanceTimersByTime(1000);
+    expect(t.runs).toEqual([]);
+    t.live.handled(['from link']); // The primary button runs the link's values by hand.
+    t.rerender({ value: 'from link' });
+    vi.advanceTimersByTime(1000);
+    expect(t.runs).toEqual([]);
+    t.rerender({ value: 'edited' });
+    vi.advanceTimersByTime(200);
+    expect(t.runs).toEqual(['edited']);
+  });
+
+  it('does not run a value that arrives while disabled (DAT-02 over 64 KiB)', () => {
     const t = mount({ value: 'sample' });
     t.rerender({ value: 'from link', enabled: false });
     vi.advanceTimersByTime(1000);

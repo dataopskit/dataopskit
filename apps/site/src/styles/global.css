@@ -1517,6 +1517,36 @@ main {
   font-size: 14px;
 }
 
+/* Live results as you type (#6): errors under the field, and a quiet note on the result while it
+   catches up. The result stays at full contrast; only the note and the panel's edge change. */
+.field-error {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 13px;
+  color: var(--error-ink);
+}
+
+.field-error p {
+  margin: 0;
+}
+
+:is(input, textarea)[aria-invalid='true'] {
+  border-color: var(--error-ink);
+}
+
+.live-status {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+.result-panel[data-live='updating'],
+.result-panel[data-live='stale'] {
+  border: 1px dashed var(--line);
+}
+
 /* Info boxes below the fold */
 .info-strip {
   display: flex;

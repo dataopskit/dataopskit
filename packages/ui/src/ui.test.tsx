@@ -1,7 +1,7 @@
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it, vi } from 'vitest';
-import { CodeBlock, CopyButton, copyText, COPY_MESSAGES, isSelectAll, keepSelectAllInside } from './index.ts';
+import { CodeBlock, CopyButton, copyText, COPY_MESSAGES, FieldError, isSelectAll, keepSelectAllInside, LiveStatus } from './index.ts';
 
 const key = (over: Partial<Parameters<typeof isSelectAll>[0]> = {}) => ({ key: 'a', metaKey: false, ctrlKey: false, altKey: false, shiftKey: false, ...over });
 
@@ -73,5 +73,30 @@ describe('CopyButton and CodeBlock markup (#53)', () => {
     expect(html).toContain('tabindex="-1"');
     expect(html).toContain('<span class="kw">SELECT</span> 1');
     expect(html).toContain('aria-label="Copy the query"');
+  });
+});
+
+describe('live results pieces (#6)', () => {
+  it('FieldError lists each problem with its code, as an alert, and is absent without problems', () => {
+    const html = renderToStaticMarkup(
+      createElement(FieldError, { id: 'cidr-error', problems: [{ code: 'INVALID_CIDR', message: 'Use a.b.c.d/n.' }] }),
+    );
+    expect(html).toContain('id="cidr-error"');
+    expect(html).toContain('role="alert"');
+    expect(html).toContain('<strong class="mono">INVALID_CIDR</strong>: Use a.b.c.d/n.');
+    expect(renderToStaticMarkup(createElement(FieldError, { id: 'x', problems: [] }))).toBe('');
+  });
+
+  it('FieldError escapes user text in messages', () => {
+    const html = renderToStaticMarkup(
+      createElement(FieldError, { id: 'x', problems: [{ code: 'BAD', message: '<img src=x onerror=alert(1)>' }] }),
+    );
+    expect(html).not.toContain('<img');
+  });
+
+  it('LiveStatus says Updating before Last valid result, and nothing when current', () => {
+    expect(renderToStaticMarkup(createElement(LiveStatus, { updating: true, stale: true }))).toContain('Updating…');
+    expect(renderToStaticMarkup(createElement(LiveStatus, { updating: false, stale: true }))).toContain('Last valid result');
+    expect(renderToStaticMarkup(createElement(LiveStatus, { updating: false, stale: false }))).toBe('');
   });
 });
