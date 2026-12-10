@@ -229,9 +229,62 @@ const SECRET_KEY =
   /secret|token|passw(?:or)?d|api[-_. ]?key|authorization|private[-_. ]?key/i;
 // Base64url of `{"` is `eyJ`: a header, a payload and a signature (empty for unsigned tokens).
 const JWT_SHAPE = /(?<![\w-])eyJ[\w-]+\.[\w-]+\.[\w-]*/;
-// A JSON string, then the colon that makes it a key. A token scan rather than JSON.parse, so it
-// also sees duplicate keys and text that does not parse, both of which a link would carry as is.
-const STRING_TOKEN = /"[^"\\]*(?:\\[\s\S][^"\\]*)*"(\s*:)?/g;
+
+export interface StringToken {
+  /** The quoted string, quotes included. */
+  token: string;
+  /** True when a colon follows (after any whitespace), so the string is a key. */
+  key: boolean;
+}
+
+const WHITESPACE = /\s/;
+
+/**
+ * Every JSON-style string in the text, and whether a colon makes it a key. A token scan rather
+ * than JSON.parse, so it also sees duplicate keys and text that does not parse, both of which a
+ * link would carry as is.
+ *
+ * One pass, linear in the text. A regex with the same meaning retried from every later quote
+ * after an unterminated string, which made `"\"\"\"…` quadratic (about 130 ms at 16 KiB, on every
+ * keystroke). No string can close after an unterminated one: every later quote is escaped, so the
+ * scan stops there. `steps` counts the characters read, for the linearity test.
+ */
+export function scanStringTokens(text: string, steps?: { count: number }): StringToken[] {
+  const tokens: StringToken[] = [];
+  let i = 0;
+  let read = 0;
+  while (i < text.length) {
+    const start = text.indexOf('"', i);
+    if (start < 0) {
+      read += text.length - i;
+      break;
+    }
+    read += start - i + 1;
+    let j = start + 1;
+    let closed = false;
+    while (j < text.length) {
+      read++;
+      const ch = text.charCodeAt(j);
+      if (ch === 0x5c /* \\ */) j += 2;
+      else if (ch === 0x22 /* " */) {
+        closed = true;
+        break;
+      } else j++;
+    }
+    if (!closed) break;
+    const end = j + 1;
+    let k = end;
+    while (k < text.length && WHITESPACE.test(text[k]!)) {
+      read++;
+      k++;
+    }
+    const key = text[k] === ':';
+    tokens.push({ token: text.slice(start, end), key });
+    i = key ? k + 1 : end;
+  }
+  if (steps) steps.count += read;
+  return tokens;
+}
 
 export interface SecretHints {
   /**
@@ -250,16 +303,14 @@ export function findSecretHints(text: string): SecretHints | null {
   if (text.length > SECRET_SCAN_LIMIT) return null;
   const words = new Set<string>();
   let jwt = JWT_SHAPE.test(text);
-  for (const match of text.matchAll(STRING_TOKEN)) {
-    const colon = match[1];
-    const token = match[0].slice(0, match[0].length - (colon?.length ?? 0));
+  for (const { token, key } of scanStringTokens(text)) {
     let value = token.slice(1, -1);
     try {
       value = JSON.parse(token) as string;
     } catch {
       // Not a valid JSON string: judge the raw characters.
     }
-    if (colon === undefined) jwt ||= JWT_SHAPE.test(value);
+    if (!key) jwt ||= JWT_SHAPE.test(value);
     else {
       const word = SECRET_KEY.exec(value)?.[0];
       if (word) words.add(word.toLowerCase());

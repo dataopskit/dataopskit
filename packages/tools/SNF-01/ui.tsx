@@ -1,13 +1,25 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { memo, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import * as Plot from '@observablehq/plot';
 import { executeTool, type ToolResult } from '@dataopskit/core';
 import { BarChart, formatNumber, useFrameWidth } from '@dataopskit/charts';
-import { estimateIdleCost, MAX_BYTES, parseCreditRate, warehouseCredits, type Report } from './logic.ts';
+import {
+  coverageText as coverage,
+  dailyTrend,
+  estimateIdleCost,
+  MAX_BYTES,
+  parseCreditRate,
+  reportTables,
+  warehouseCredits,
+  type DailyPoint,
+  type Report,
+} from './logic.ts';
 import { snf01Tool } from './tool.ts';
 import query from './generator.sql?raw';
 import { CodeBlock } from '@dataopskit/ui';
 
-function Table({
+// Memoized with the rows built once per report, so typing a price per credit doesn't re-render
+// the daily and hourly tables (#5).
+const Table = memo(function Table({
   title,
   headers,
   rows,
@@ -69,45 +81,16 @@ function Table({
       )}
     </section>
   );
-}
+});
 
 /** Room one date tick label ("2026-11-01" at 11px) needs, in px. */
 const DATE_TICK_ROOM = 68;
 
-interface DailyPoint {
-  day: string;
-  value: number;
-  idleText: string;
-  complete: boolean;
-  coverageLabel: string;
-}
-
-function DailyTrendChart({ days }: { days: Report['days'] }) {
+// Memoized: it depends on the report's days only, not on the price per credit (#5).
+const DailyTrendChart = memo(function DailyTrendChart({ days }: { days: Report['days'] }) {
   const containerRef = useRef<HTMLDivElement>(null);
   const [measureRef, width] = useFrameWidth(680);
-
-  const points: DailyPoint[] = [];
-  let unavailableDays = 0;
-  let overflowDays = 0;
-
-  for (const d of days) {
-    if (d.summary.idle === null) {
-      unavailableDays++;
-      continue;
-    }
-    const numeric = Number(d.summary.idle);
-    if (!Number.isFinite(numeric)) {
-      overflowDays++;
-      continue;
-    }
-    points.push({
-      day: d.day,
-      value: numeric,
-      idleText: d.summary.idle,
-      complete: d.summary.eligible === d.summary.observed,
-      coverageLabel: `${d.summary.eligible} of ${d.summary.observed} hours`,
-    });
-  }
+  const { points, unavailableDays, overflowDays } = dailyTrend(days);
 
   const hasComplete = points.some((p) => p.complete);
   const hasPartial = points.some((p) => !p.complete);
@@ -234,9 +217,8 @@ function DailyTrendChart({ days }: { days: Report['days'] }) {
       )}
     </section>
   );
-}
+});
 
-const coverage = (s: Report['total']) => s.eligible + ' of ' + s.observed;
 
 /**
  * Top warehouses by credits, split into active (query-attributed) and idle (#140), so the biggest
@@ -244,7 +226,7 @@ const coverage = (s: Report['total']) => s.eligible + ' of ' + s.observed;
  */
 function WarehouseCreditsChart({ data, idleCost }: { data: Report; idleCost: ((idle: string | null) => string) | null }) {
   const [frameRef, width] = useFrameWidth(440);
-  const { rows, omitted } = warehouseCredits(data, 10);
+  const { rows, omitted } = warehouseCredits(data, 10); // cached per report
   if (!rows.length) return null;
   const worst = rows.reduce((m, r) => (r.idle > m.idle ? r : m), rows[0]!);
   return (
@@ -274,7 +256,7 @@ function WarehouseCreditsChart({ data, idleCost }: { data: Report; idleCost: ((i
         {worst.idle > 0 ? (
           <>
             Most idle: <strong>{worst.name}</strong>, {formatNumber(worst.idle)} of {formatNumber(worst.total)} credits idle
-            {idleCost ? ` (${idleCost(data.warehouses.find((w) => w.id === worst.id)?.summary.idle ?? null)})` : ''}.
+            {idleCost ? ` (${idleCost(reportTables(data).idleById.get(worst.id) ?? null)})` : ''}.
           </>
         ) : (
           'No idle credits in these warehouses.'
@@ -285,14 +267,39 @@ function WarehouseCreditsChart({ data, idleCost }: { data: Report; idleCost: ((i
   );
 }
 
+const DAILY_HEADERS = ['Date', 'Idle credits', 'Coverage'];
+const HOURLY_HEADERS = ['UTC start', 'Warehouse ID', 'Compute', 'Query-attributed', 'Idle'];
+
 function Results({ data }: { data: Report }) {
   const { total } = data;
   const [rateText, setRateText] = useState('');
   const rate = parseCreditRate(rateText);
-  const idleCost = (idle: string | null) => {
-    const estimate = rate === null ? null : estimateIdleCost(idle, rate);
-    return estimate === null ? 'Unavailable' : '$' + estimate;
-  };
+  const idleCost = useCallback(
+    (idle: string | null) => {
+      const estimate = rate === null ? null : estimateIdleCost(idle, rate);
+      return estimate === null ? 'Unavailable' : '$' + estimate;
+    },
+    [rate],
+  );
+  // Only the warehouse table and the cost lines change with the rate; the rest is built once per
+  // report (#5).
+  const tables = reportTables(data);
+  const warehouseHeaders = useMemo(
+    () => ['Warehouse', 'ID', 'Idle credits', 'Idle share', 'Coverage', ...(rate === null ? [] : ['Estimated idle cost'])],
+    [rate],
+  );
+  const warehouseRows = useMemo(
+    () =>
+      data.warehouses.map((w) => [
+        w.name,
+        w.id,
+        w.summary.idle ?? 'Unavailable',
+        w.summary.idleShare ?? 'Unavailable',
+        coverage(w.summary),
+        ...(rate === null ? [] : [idleCost(w.summary.idle)]),
+      ]),
+    [data, rate, idleCost],
+  );
   return (
     <section aria-label="Report" className="result-content">
       <div className="kpi-grid">
@@ -340,47 +347,9 @@ function Results({ data }: { data: Report }) {
       </div>
       <DailyTrendChart days={data.days} />
       <WarehouseCreditsChart data={data} idleCost={rate === null ? null : idleCost} />
-      <Table
-        title="By warehouse"
-        headers={[
-          'Warehouse', 'ID', 'Idle credits', 'Idle share', 'Coverage',
-          ...(rate === null ? [] : ['Estimated idle cost']),
-        ]}
-        rows={data.warehouses.map((w) => [
-          w.name,
-          w.id,
-          w.summary.idle ?? 'Unavailable',
-          w.summary.idleShare ?? 'Unavailable',
-          coverage(w.summary),
-          ...(rate === null ? [] : [idleCost(w.summary.idle)]),
-        ])}
-      />
-      <Table
-        title="Daily trend (UTC)"
-        headers={['Date', 'Idle credits', 'Coverage']}
-        rows={data.days.map((d) => [
-          d.day,
-          d.summary.idle ?? 'Unavailable',
-          coverage(d.summary),
-        ])}
-      />
-      <Table
-        title="Hourly detail"
-        headers={[
-          'UTC start',
-          'Warehouse ID',
-          'Compute',
-          'Query-attributed',
-          'Idle',
-        ]}
-        rows={data.rows.map((r) => [
-          r.start,
-          r.warehouse,
-          r.compute ?? 'Unavailable',
-          r.attributed ?? 'Unavailable',
-          r.idle ?? 'Unavailable',
-        ])}
-      />
+      <Table title="By warehouse" headers={warehouseHeaders} rows={warehouseRows} />
+      <Table title="Daily trend (UTC)" headers={DAILY_HEADERS} rows={tables.daily} />
+      <Table title="Hourly detail" headers={HOURLY_HEADERS} rows={tables.hourly} />
     </section>
   );
 }

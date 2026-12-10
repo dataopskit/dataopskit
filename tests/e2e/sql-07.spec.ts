@@ -38,6 +38,23 @@ test.describe('SQL-07 schema to DDL', () => {
     await page.getByRole('button', { name: 'Reset to generated DDL' }).click();
     await expect(td).toHaveValue(/NO PRIMARY INDEX;$/);
 
+    // A settings change keeps hand edits and warns instead of overwriting them (#5).
+    await td.fill('CREATE TABLE kept_by_hand;');
+    await tableName.fill('PRIVATE_AGAIN');
+    await expect(td).toHaveValue('CREATE TABLE kept_by_hand;');
+    const kept = page.getByRole('status').filter({ hasText: 'DDL_EDITS_KEPT' });
+    await expect(kept).toContainText('your edits to the earlier DDL');
+    await page.getByRole('radio', { name: 'PostgreSQL' }).check();
+    await expect(page.getByLabel('Teradata DDL (editable)')).toHaveValue('CREATE TABLE kept_by_hand;');
+    await expect(kept).toContainText('your edits to the Teradata DDL');
+    await page.getByRole('button', { name: 'Replace with the new DDL' }).click();
+    await expect(page.getByLabel('PostgreSQL DDL (editable)')).toHaveValue(/CREATE TABLE "PRIVATE_AGAIN"/);
+    await expect(kept).toHaveCount(0);
+    await page.getByRole('radio', { name: 'Teradata' }).check();
+    await expect(td).toHaveValue(/CREATE MULTISET TABLE PRIVATE_AGAIN/);
+
+    // A new file starts afresh even over hand edits.
+    await td.fill('CREATE TABLE old_file;');
     await chooseFile(page, 'orders.csv', fixture('mixed.csv'), 'text/csv');
     await expect(tableName).toHaveValue('orders');
     await expect(td).toHaveValue(/CREATE MULTISET TABLE orders/);

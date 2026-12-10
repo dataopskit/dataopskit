@@ -79,21 +79,31 @@ export function Obs03ToolUi() {
   const [result, setResult] = useState<ToolResult<SloOutput> | null>(null),
     [includeInput, setIncludeInput] = useState(false),
     [message, setMessage] = useState('');
-  /** Fills the form from a #state= link. Never runs the tool (D-012). */
-  function restoreLink(hash: string) {
+  const [linkError, setLinkError] = useState('');
+  /**
+   * Fills the form from a #state= link. Never runs the tool (D-012). A link that can't be read
+   * changes nothing and says so in an alert; `onValid` runs only once the link has been read, so
+   * nothing announces "Loaded" before then.
+   */
+  function restoreLink(hash: string, onValid?: () => void) {
     const d = decodeToolHash(obs03Tool, hash);
-    if (d.ok) {
-      if (d.input) setInput(d.input);
-      if (d.options) setOptions(d.options);
-    } else setMessage(d.message);
+    if (!d.ok) {
+      setLinkError(`${d.message} Nothing was loaded from it, and nothing ran.`);
+      return;
+    }
+    setLinkError('');
+    onValid?.();
+    if (d.input) setInput(d.input);
+    if (d.options) setOptions(d.options);
   }
   useEffect(() => {
     restoreLink(location.hash);
     // Another link pasted into this tab changes only the fragment, so the page doesn't reload (#172).
     return watchSharedLinks((hash) => {
-      setResult(null);
-      setMessage('Loaded the new link. Nothing ran: run it when you are ready.');
-      restoreLink(hash);
+      restoreLink(hash, () => {
+        setResult(null);
+        setMessage('Loaded the new link. Nothing ran: run it when you are ready.');
+      });
     });
   }, []);
   function change(key: keyof SloInput, value: string) {
@@ -103,6 +113,7 @@ export function Obs03ToolUi() {
   }
   async function calculate(next = input, opt = options) {
     setMessage('');
+    setLinkError('');
     setResult(await executeTool(obs03Tool, next, opt));
   }
   function run(e: FormEvent) {
@@ -443,6 +454,13 @@ export function Obs03ToolUi() {
               </p>
             ))}
           </>
+        )}
+        {linkError && (
+          <div className="diagnostic-list" role="alert">
+            <p className="diagnostic diagnostic-error">
+              <strong>INVALID_HASH</strong>: {linkError}
+            </p>
+          </div>
         )}
         <p className="toast-status" role="status" aria-live="polite">
           {message}

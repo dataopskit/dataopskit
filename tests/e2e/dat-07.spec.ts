@@ -110,6 +110,16 @@ test.describe('DAT-07 data diff', () => {
     await expect(page.getByRole('checkbox', { name: 'legacy_code' })).toHaveCount(0);
   });
 
+  test('says why BIGINT keys against DECIMAL keys match nothing (#5)', async ({ page }) => {
+    await page.goto(PAGE, { waitUntil: 'networkidle' });
+    await choose(page, 'left', 'l.csv', Buffer.from('id,v\n1,a\n2,b\n'));
+    await choose(page, 'right', 'r.csv', Buffer.from('id,v\n1.00,a\n2.00,b\n'));
+    await page.getByRole('checkbox', { name: 'id' }).check();
+    await page.getByRole('button', { name: 'Compare', exact: true }).click();
+    await expect(kpi(page, 'removed')).toHaveText('2');
+    await expect(page.getByRole('status').filter({ hasText: 'KEY_TYPE_MISMATCH' })).toContainText('such as 1 and 1.00');
+  });
+
   test('renders XSS-shaped names and values as text', async ({ page, context }) => {
     const w = await watch(page, context);
     let dialogs = 0;

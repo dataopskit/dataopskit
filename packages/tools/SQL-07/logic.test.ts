@@ -4,7 +4,16 @@ import { NodeDuckDBEngine } from '@dataopskit/engines/node';
 import { scalar, struct, list, type TypeNode } from '@dataopskit/tool-dat-03/types';
 import { diagnosticShape, fixtureBytes, fixtureNames, oracle } from '../DAT-03/test-support.ts';
 import { sql07Tool } from './tool.ts';
-import { defaultTableName, generateDdl, TARGETS, type DdlNaming, type Target } from './logic.ts';
+import {
+  ddlEditsKept,
+  defaultTableName,
+  freshDdlDraft,
+  generateDdl,
+  nextDdlDraft,
+  TARGETS,
+  type DdlNaming,
+  type Target,
+} from './logic.ts';
 
 const EXPECTED = new URL('./expected/', import.meta.url);
 const enc = new TextEncoder();
@@ -233,5 +242,49 @@ describe('SQL-07 Teradata widths, measured over every record', () => {
     const result = await ddl('h.csv', enc.encode('a,A\n1,2\n'), 'postgres');
     expect(codes(result)).toEqual(['HEADER_RENAMED']);
     expect(sqlOf(result)).toContain('"A_1" BIGINT');
+  });
+});
+
+describe('SQL-07 hand-edited DDL (#5)', () => {
+  const snow = 'CREATE TABLE T (a NUMBER);';
+  const snowRenamed = 'CREATE TABLE U (a NUMBER);';
+  const delta = 'CREATE TABLE t (a DECIMAL) USING DELTA;';
+
+  it('an unedited editor follows every change', () => {
+    const draft = freshDdlDraft(snow, 'snowflake', 1);
+    expect(nextDdlDraft(draft, snowRenamed, 'snowflake', 1)).toEqual(freshDdlDraft(snowRenamed, 'snowflake', 1));
+    expect(nextDdlDraft(draft, delta, 'delta', 1)).toEqual(freshDdlDraft(delta, 'delta', 1));
+    expect(nextDdlDraft(null, snow, 'snowflake', 1)).toEqual(freshDdlDraft(snow, 'snowflake', 1));
+    expect(ddlEditsKept(draft, snowRenamed, 'snowflake')).toBeNull();
+  });
+
+  it('a settings change keeps hand edits and warns', () => {
+    const edited = { ...freshDdlDraft(snow, 'snowflake', 1), text: snow + ' -- mine' };
+    expect(nextDdlDraft(edited, snowRenamed, 'snowflake', 1)).toBe(edited);
+    expect(ddlEditsKept(edited, snow, 'snowflake')).toBeNull(); // nothing changed yet
+    const renamed = ddlEditsKept(edited, snowRenamed, 'snowflake');
+    expect(renamed).toMatchObject({ level: 'warning', code: 'DDL_EDITS_KEPT' });
+    expect(renamed!.message).toContain('your edits to the earlier DDL');
+    expect(nextDdlDraft(edited, delta, 'delta', 1)).toBe(edited);
+    expect(ddlEditsKept(edited, delta, 'delta')!.message).toContain('generated Databricks Delta DDL changed');
+    expect(ddlEditsKept(edited, delta, 'delta')!.message).toContain('your edits to the Snowflake DDL');
+    // Back to the settings the edits were made under: no warning, edits still there.
+    expect(nextDdlDraft(edited, snow, 'snowflake', 1)).toBe(edited);
+    expect(ddlEditsKept(edited, snow, 'snowflake')).toBeNull();
+  });
+
+  it('keeps edits when the new target cannot be generated at all', () => {
+    const edited = { ...freshDdlDraft(snow, 'snowflake', 1), text: 'mine' };
+    expect(nextDdlDraft(edited, '', 'teradata', 1)).toBe(edited);
+  });
+
+  it('a new file starts afresh, edits or not', () => {
+    const edited = { ...freshDdlDraft(snow, 'snowflake', 1), text: 'mine' };
+    expect(nextDdlDraft(edited, delta, 'delta', 2)).toEqual(freshDdlDraft(delta, 'delta', 2));
+  });
+
+  it('text edited back to the generated DDL counts as unedited', () => {
+    const back = { ...freshDdlDraft(snow, 'snowflake', 1), text: snow };
+    expect(nextDdlDraft(back, snowRenamed, 'snowflake', 1).text).toBe(snowRenamed);
   });
 });
