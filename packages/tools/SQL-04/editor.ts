@@ -84,7 +84,7 @@ const theme = EditorView.theme({
   '&': {
     backgroundColor: 'var(--surface)',
     color: 'var(--ink)',
-    border: '1px solid var(--line)',
+    border: '1px solid var(--field-border)', // 3:1 or more in both themes (#5)
     borderRadius: 'var(--radius)',
     // 16px on phones and touch screens (global.css), so iOS Safari does not zoom on focus (#180).
     fontSize: 'var(--editor-font-size, 13px)',

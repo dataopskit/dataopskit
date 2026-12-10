@@ -29,6 +29,7 @@ import {
   DownloadBar,
   EngineDownload,
   ResultTable,
+  useEngineOwner,
   useEngineProgress,
   ValueText,
   type DownloadSource,
@@ -112,11 +113,16 @@ export function Dat07ToolUi({ createEngine = defaultEngine }: { createEngine?: E
   const [diagnostics, setDiagnostics] = useState<DataDiagnostic[]>([]);
   const [result, setResult] = useState<{ result: DiffResult; plan: DiffPlan; left: ImportedTable; right: ImportedTable } | null>(null);
 
+  // The engine closes with the page, even mid-boot (#5).
+  const adoptEngine = useEngineOwner(() => {
+    engineRef.current = null;
+  });
   const startEngine = useCallback(async () => {
     if (!engineRef.current) {
       engineRef.current = (async () => {
         try {
           const created = await createEngine(onEngineProgress);
+          if (!adoptEngine(created)) throw new Error('The page was closed.');
           await created.ready();
           return created;
         } finally {
@@ -128,7 +134,7 @@ export function Dat07ToolUi({ createEngine = defaultEngine }: { createEngine?: E
       });
     }
     return engineRef.current;
-  }, [createEngine, onEngineProgress, clearEngineProgress]);
+  }, [createEngine, onEngineProgress, clearEngineProgress, adoptEngine]);
 
   /** Imports, releases and diffs all change the engine's relations: one at a time. */
   const serial = useCallback(<T,>(work: () => Promise<T>): Promise<T> => {
