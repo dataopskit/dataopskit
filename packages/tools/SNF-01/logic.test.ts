@@ -1,6 +1,17 @@
 import { readFileSync, readdirSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { analyze, estimateIdleCost, MAX_BYTES, MAX_COLUMNS, MAX_ROWS, parseCreditRate, warehouseCredits } from './logic.ts';
+import {
+  analyze,
+  dailyTrend,
+  estimateIdleCost,
+  MAX_BYTES,
+  MAX_COLUMNS,
+  MAX_ROWS,
+  parseCreditRate,
+  reportTables,
+  warehouseCredits,
+  type Report,
+} from './logic.ts';
 
 const dir = new URL('./fixtures/', import.meta.url);
 const HEADER =
@@ -353,5 +364,77 @@ describe('warehouseCredits (#140)', () => {
     expect(rows).toHaveLength(10);
     expect(rows[0]!.name).toBe('WH_12');
     expect(omitted).toBe(2);
+  });
+});
+
+describe('derivations are computed once per report (#5)', () => {
+  const report = (csv: string) => {
+    const r = analyze(csv);
+    if (!r.ok) throw new Error(JSON.stringify(r.diagnostics));
+    return r.output;
+  };
+  const csv = [
+    HEADER,
+    '2026-11-01T00:00:00Z,2026-11-01T01:00:00Z,1,WH_A,4,4,0,1',
+    '2026-11-01T01:00:00Z,2026-11-01T02:00:00Z,1,WH_A,2,2,0,',
+    '2026-11-02T00:00:00Z,2026-11-02T01:00:00Z,2,WH_B,3,3,0,3',
+    '2026-11-03T00:00:00Z,2026-11-03T01:00:00Z,2,WH_B,5,5,0,',
+  ].join('\n');
+
+  it('returns the same object for the same report, so re-renders do no O(rows) work', () => {
+    const data = report(csv);
+    expect(warehouseCredits(data, 10)).toBe(warehouseCredits(data, 10));
+    expect(warehouseCredits(data, 1)).not.toBe(warehouseCredits(data, 10));
+    expect(warehouseCredits(data, 1).rows).toHaveLength(1);
+    expect(reportTables(data)).toBe(reportTables(data));
+    expect(dailyTrend(data.days)).toBe(dailyTrend(data.days));
+    // A new report (a new file) is summed afresh.
+    const other = report(csv);
+    expect(warehouseCredits(other, 10)).not.toBe(warehouseCredits(data, 10));
+    expect(warehouseCredits(other, 10)).toEqual(warehouseCredits(data, 10));
+  });
+
+  it('reads the rows once however many times the page asks', () => {
+    const data = report(csv);
+    let reads = 0;
+    const counted: Report = {
+      ...data,
+      rows: new Proxy(data.rows, {
+        get(target, key, receiver) {
+          if (key === Symbol.iterator || key === 'map') reads++;
+          return Reflect.get(target, key, receiver);
+        },
+      }),
+    };
+    for (let i = 0; i < 50; i++) {
+      warehouseCredits(counted, 10);
+      reportTables(counted);
+    }
+    expect(reads).toBe(2);
+  });
+
+  it('builds the tables and chart points with gaps marked, not plotted as zero', () => {
+    const data = report(csv);
+    const tables = reportTables(data);
+    expect(tables.hourly).toHaveLength(4);
+    expect(tables.hourly[1]).toEqual(['2026-11-01T01:00:00.000Z', '1', '2', 'Unavailable', 'Unavailable']);
+    expect(tables.daily.map((row) => row[0])).toEqual(['2026-11-01', '2026-11-02', '2026-11-03']);
+    expect(tables.daily[2]).toEqual(['2026-11-03', 'Unavailable', '0 of 1']);
+    expect(tables.idleById.get('1')).toBe(data.warehouses.find((w) => w.id === '1')!.summary.idle);
+    const trend = dailyTrend(data.days);
+    expect(trend.unavailableDays).toBe(1);
+    expect(trend.overflowDays).toBe(0);
+    expect(trend.points.map((p) => [p.day, p.complete, p.coverageLabel])).toEqual([
+      ['2026-11-01', false, '1 of 2 hours'],
+      ['2026-11-02', true, '1 of 1 hours'],
+    ]);
+  });
+
+  it('counts a day too large for a chart number as overflow, keeping its exact text', () => {
+    const huge = '9'.repeat(400);
+    const days: Report['days'] = [
+      { day: '2026-11-01', summary: { ...report(csv).total, idle: huge, eligible: 1, observed: 1 } },
+    ];
+    expect(dailyTrend(days)).toEqual({ points: [], unavailableDays: 0, overflowDays: 1 });
   });
 });
