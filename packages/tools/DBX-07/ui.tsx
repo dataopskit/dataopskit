@@ -1,8 +1,13 @@
 import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { useFrameWidth } from '@dataopskit/charts';
-import { executeTool, type Diagnostic, type ToolResult } from '@dataopskit/core';
+import type { Diagnostic, ToolResult } from '@dataopskit/core';
+import { trustedWorker } from '@dataopskit/core/trusted-types';
 import { formatBytes, MAX_FILES, MAX_TOTAL_BYTES, MIB, type CommitRow, type Dbx07Options, type Dbx07Output, type LogFile, type SizeBin } from './logic.ts';
 import { dbx07Tool, DBX07_DEFAULT_OPTIONS } from './tool.ts';
+// Vite builds the worker and gives its hashed /_astro/ URL; new Worker goes through the Trusted
+// Types policy (#115), as in ORC-01 and ORC-02.
+import workerUrl from './worker.ts?worker&url';
+import { startExploreJob, type ExploreJob } from './worker-protocol.ts';
 
 const PAGE = 50;
 const count = (n: number) => n.toLocaleString('en-US');
@@ -360,6 +365,16 @@ function FileSizes({ out, options }: { out: Dbx07Output; options: Dbx07Options }
   );
 }
 
+/** What the page last finished reading: Cancel goes back to it, so files and report always match. */
+interface Committed {
+  files: LogFile[];
+  result: ToolResult<Dbx07Output> | null;
+  options: Dbx07Options;
+}
+
+const spawnWorker = () => trustedWorker(workerUrl, { type: 'module' });
+const WORKER_FAILED = 'Could not start the local worker. Reload and try again.';
+
 export function Dbx07ToolUi() {
   const ids = useId();
   const [files, setFiles] = useState<LogFile[]>([]);
@@ -369,9 +384,12 @@ export function Dbx07ToolUi() {
   const [result, setResult] = useState<ToolResult<Dbx07Output> | null>(null);
   const [readErrors, setReadErrors] = useState<Diagnostic[]>([]);
   const [status, setStatus] = useState('');
+  const [busy, setBusy] = useState(false);
   const [dragging, setDragging] = useState(false);
   const folderInput = useRef<HTMLInputElement>(null);
   const latest = useRef(0);
+  const job = useRef<ExploreJob | null>(null);
+  const committed = useRef<Committed>({ files: [], result: null, options: DBX07_DEFAULT_OPTIONS });
 
   // React has no prop for it: lets the second picker choose a whole _delta_log folder.
   useEffect(() => {
@@ -389,34 +407,83 @@ export function Dbx07ToolUi() {
     };
   }, []);
 
+  useEffect(() => () => job.current?.cancel(), []);
+
   const readOptions = (): Dbx07Options => ({ smallMiB: Number(smallText), mediumMiB: Number(mediumText) });
 
-  async function explore(next: LogFile[], options: Dbx07Options) {
+  /** Stops any read or parse in flight: a later reply or read for it is dropped. */
+  function stop() {
+    latest.current += 1;
+    job.current?.cancel();
+    job.current = null;
+    setBusy(false);
+  }
+
+  /** Back to what the page last finished reading. */
+  function restore() {
+    setFiles(committed.current.files);
+    setResult(committed.current.result);
+    setShownOptions(committed.current.options);
+    setReadErrors([]);
+  }
+
+  // 64 MiB of commit files take seconds to parse, so exploreDeltaLog runs in a worker (#3). A newer
+  // file, the sample, Clear, Cancel or leaving the page stops the one in flight.
+  function explore(next: LogFile[], options: Dbx07Options) {
+    stop();
+    const token = latest.current;
     if (!next.length) {
       setResult(null);
       setStatus('Choose commit files first, or try the sample.');
       return;
     }
-    const res = await executeTool(dbx07Tool, { files: next }, options);
-    setResult(res);
-    if (res.ok) {
-      setShownOptions(options);
-      setStatus(`Read ${plural(res.output.commitCount, 'commit')}, versions ${res.output.firstVersion} to ${res.output.lastVersion}.`);
-    } else setStatus('');
+    setFiles(next);
+    setResult(null);
+    setBusy(true);
+    setStatus('Parsing locally…');
+    job.current = startExploreJob(
+      spawnWorker,
+      { id: token, input: { files: next }, options },
+      ({ result: res }) => {
+        if (token !== latest.current) return;
+        job.current = null;
+        setBusy(false);
+        setResult(res);
+        setFiles(next);
+        if (res.ok) {
+          committed.current = { files: next, result: res, options };
+          setShownOptions(options);
+          setStatus(`Read ${plural(res.output.commitCount, 'commit')}, versions ${res.output.firstVersion} to ${res.output.lastVersion}.`);
+        } else {
+          committed.current = { files: next, result: res, options: committed.current.options };
+          setStatus('');
+        }
+      },
+      () => {
+        if (token !== latest.current) return;
+        job.current = null;
+        setBusy(false);
+        restore();
+        setStatus(WORKER_FAILED);
+      },
+    );
   }
 
   async function open(list: File[]) {
     if (!list.length) return;
-    const token = ++latest.current;
     const errors: Diagnostic[] = [];
     // Only JSON is read; a folder also holds checkpoints and .crc files, which are named in the report.
     const wanted = list.filter((f) => f.name.endsWith('.json'));
     const skipped = list.length - wanted.length;
     const totalSize = wanted.reduce((sum, f) => sum + f.size, 0);
+    // Too much to read: say so, and leave whatever is shown or still parsing alone.
     if (wanted.length > MAX_FILES || totalSize > MAX_TOTAL_BYTES) {
       setReadErrors([{ level: 'error', code: 'INPUT_TOO_LARGE', message: `Choose at most ${count(MAX_FILES)} commit files and ${MAX_TOTAL_BYTES / MIB} MiB; these are ${plural(wanted.length, 'file')}, ${formatBytes(totalSize)}.` }]);
       return;
     }
+    stop();
+    const token = latest.current;
+    setBusy(true);
     setStatus('Reading…');
     const next: LogFile[] = [];
     for (const file of wanted) {
@@ -429,26 +496,30 @@ export function Dbx07ToolUi() {
     }
     if (skipped) errors.push({ level: 'info', code: 'NOT_JSON', message: `Left out ${plural(skipped, 'file')} that ${skipped === 1 ? 'is' : 'are'} not .json, such as Parquet checkpoints.` });
     setReadErrors(errors);
-    setFiles(next);
-    await explore(next, readOptions());
+    explore(next, readOptions());
   }
 
   function submit(e: FormEvent) {
     e.preventDefault();
-    void explore(files, readOptions());
+    explore(files, readOptions());
   }
 
   function trySample() {
-    latest.current++;
     setSmallText(String(DBX07_DEFAULT_OPTIONS.smallMiB));
     setMediumText(String(DBX07_DEFAULT_OPTIONS.mediumMiB));
     setReadErrors([]);
-    setFiles(dbx07Tool.sample.input.files);
-    void explore(dbx07Tool.sample.input.files, DBX07_DEFAULT_OPTIONS);
+    explore(dbx07Tool.sample.input.files, DBX07_DEFAULT_OPTIONS);
+  }
+
+  function cancel() {
+    stop();
+    restore();
+    setStatus(committed.current.files.length ? 'Cancelled. The files read before are shown again.' : 'Cancelled. Nothing was read.');
   }
 
   function clear() {
-    latest.current++;
+    stop();
+    committed.current = { files: [], result: null, options: DBX07_DEFAULT_OPTIONS };
     setFiles([]);
     setResult(null);
     setReadErrors([]);
@@ -564,13 +635,18 @@ export function Dbx07ToolUi() {
           <button type="button" className="btn" onClick={clear}>
             Clear
           </button>
+          {busy && (
+            <button type="button" className="btn" onClick={cancel}>
+              Cancel
+            </button>
+          )}
         </div>
         <Diagnostics items={readErrors} alert />
       </form>
 
       <section className="tool-panel result-panel dbx07-results" aria-label="Delta log report">
         <h2 className="panel-title">Local result</h2>
-        {!result && <p className="muted-copy">Open commit files or try the sample. Files are read in this tab: nothing is uploaded or stored.</p>}
+        {!result && !busy && <p className="muted-copy">Open commit files or try the sample. Files are read in this tab: nothing is uploaded or stored.</p>}
         {result && <Diagnostics items={result.diagnostics} alert={!result.ok} />}
         {out && (
           <>
@@ -583,7 +659,7 @@ export function Dbx07ToolUi() {
         )}
       </section>
 
-      <p className="toast-status" role="status" aria-live="polite" data-field="status">
+      <p className="toast-status" role="status" aria-live="polite" aria-busy={busy} data-field="status">
         {status}
       </p>
     </div>

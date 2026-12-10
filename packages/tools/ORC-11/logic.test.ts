@@ -7,8 +7,11 @@ import {
   artifactKindOf,
   formatSeconds,
   identifyArtifact,
+  lineageSuggestions,
   lineageTree,
   lineageView,
+  MAX_SUGGESTIONS,
+  nearestFailedAncestor,
   MAX_LINEAGE_ENTRIES,
   MAX_MESSAGE_CHARS,
   MAX_NODES,
@@ -491,5 +494,76 @@ describe('data dictionary (#14)', () => {
       '| m | x\\_y |   | &lt;b&gt;\\`code\\`&lt;/b&gt; |   | a\\*b |',
       '',
     ]);
+  });
+});
+
+describe('skipped causes in linear time (#5)', () => {
+  const graph = (edges: Record<string, string[]>) => new Map(Object.entries(edges).map(([id, parents]) => [id, { parents }]));
+
+  it('names the nearest failed ancestor, the first in depends_on order on a tie', () => {
+    // d reads b and c; b reads a (failed two levels up), c failed one level up.
+    const g = graph({ a: [], b: ['a'], c: [], d: ['b', 'c'], e: ['d'], f: ['x', 'y'], x: [], y: [] });
+    const causeOf = nearestFailedAncestor(g, new Set(['a', 'c', 'x', 'y']));
+    expect(causeOf('d')).toBe('c');
+    expect(causeOf('e')).toBe('c');
+    expect(causeOf('b')).toBe('a');
+    expect(causeOf('f')).toBe('x');
+    expect(causeOf('a')).toBeNull();
+    expect(causeOf('unknown')).toBeNull();
+  });
+
+  it('matches the per-resource search on the sample', () => {
+    const run = sample.output.run!;
+    expect(run.problems.filter((p) => p.category === 'skipped').map((p) => p.cause)).toEqual([
+      `model.${P}.int_customer_lifetime`,
+      `model.${P}.int_customer_lifetime`,
+      `model.${P}.int_customer_lifetime`,
+    ]);
+  });
+
+  it('follows a failure outside the manifest and survives a cycle', () => {
+    const g = graph({ a: ['b', 'gone'], b: ['a'] });
+    expect(nearestFailedAncestor(g, new Set(['gone']))('a')).toBe('gone');
+    expect(nearestFailedAncestor(g, new Set(['gone']))('b')).toBe('gone');
+    expect(nearestFailedAncestor(graph({ a: ['b'], b: ['a'] }), new Set(['z']))('a')).toBeNull();
+  });
+
+  it('handles a 50,000-model chain where everything below the first model is skipped, without deep recursion', () => {
+    const count = 50_000;
+    const nodes: Record<string, unknown> = {};
+    const results: unknown[] = [];
+    for (let i = 0; i < count; i += 1) {
+      const id = `model.p.m${i}`;
+      nodes[id] = model(`m${i}`, i ? [`model.p.m${i - 1}`] : []);
+      results.push({ unique_id: id, status: i ? 'skipped' : 'error', execution_time: 0, timing: [] });
+    }
+    const runResults = JSON.stringify({ metadata: { dbt_schema_version: 'https://schemas.getdbt.com/dbt/run-results/v6.json' }, results });
+    const started = performance.now();
+    const { output } = analyze(manifestOf(nodes), runResults);
+    expect(performance.now() - started).toBeLessThan(15_000);
+    const skipped = output.run!.problems.filter((p) => p.category === 'skipped');
+    expect(skipped).toHaveLength(count - 1);
+    expect(skipped.every((p) => p.cause === 'model.p.m0')).toBe(true);
+  });
+});
+
+describe('lineage suggestions (#5)', () => {
+  const nodes = sample.output.nodes;
+
+  it('lists resources whose ID or name contains the text, ignoring case', () => {
+    const { matches, more } = lineageSuggestions(nodes, '  FCT_ORD ');
+    expect(more).toBe(false);
+    expect(matches.map((n) => n.name)).toEqual(['fct_orders']);
+    expect(lineageSuggestions(nodes, 'source.').matches.every((n) => n.type === 'source')).toBe(true);
+    expect(lineageSuggestions(nodes, 'no such thing').matches).toEqual([]);
+  });
+
+  it('caps the list, so 50,000 resources never become 50,000 options', () => {
+    const many: GraphNode[] = Array.from({ length: 50_000 }, (_, i) => ({ id: `model.p.m${i}`, name: `m${i}`, type: 'model', package: 'p', path: '', parents: [], children: [] }));
+    const all = lineageSuggestions(many, '');
+    expect(all.matches).toHaveLength(MAX_SUGGESTIONS);
+    expect(all.more).toBe(true);
+    expect(lineageSuggestions(many, 'm4999').matches.map((n) => n.name)).toEqual(['m4999', 'm49990', 'm49991', 'm49992', 'm49993', 'm49994', 'm49995', 'm49996', 'm49997', 'm49998', 'm49999']);
+    expect(lineageSuggestions(many, 'm1', 3)).toMatchObject({ more: true, matches: [{ name: 'm1' }, { name: 'm10' }, { name: 'm11' }] });
   });
 });

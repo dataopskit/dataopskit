@@ -18,6 +18,7 @@ import {
   nameProblem,
   plainDecimal,
   sodaIdent,
+  splitQualifiedName,
   yamlString,
   yamlText,
   type Format,
@@ -210,6 +211,31 @@ describe('DAT-12 escaping', () => {
     expect(yamlText('missing_count(id) = 0')).toBe('missing_count(id) = 0');
   });
 
+  it('escapes DEL and the C1 controls (U+007F to U+009F), which YAML does not allow raw', () => {
+    for (let code = 0x7f; code <= 0x9f; code++) {
+      const s = `a${String.fromCharCode(code)}b`;
+      const hex = code.toString(16).padStart(4, '0');
+      expect(yamlString(s)).toBe(`"a\\u${hex}b"`);
+      expect(yamlText(`missing_count(${s}) = 0`)).toContain(`\\u${hex}`);
+      expect(jsonString(s)).toBe(`"a\\u${hex}b"`);
+      const doc = `k: ${yamlString(s)}\n`;
+      expect((yaml12(doc) as { k: unknown }).k).toBe(s);
+      expect((yaml11(doc) as { k: unknown }).k).toBe(s);
+      expect(JSON.parse(jsonString(s))).toBe(s);
+    }
+    // The emitted files never hold a raw C1 character.
+    const rules: Rule[] = [{ id: 'accepted_values:0', kind: 'accepted_values', column: 'st\u0090', values: ['a\u007f', 'b\u009f'], reason: 'r', defaultOn: true }];
+    for (const format of FORMATS) expect(emitRules(format, rules, { name: 'orders', dbtSyntax: 'arguments' })).not.toMatch(/[\u007f-\u009f]/);
+  });
+
+  it('splits schema-qualified dataset names at dots outside double quotes', () => {
+    expect(splitQualifiedName('orders')).toEqual({ prefix: [], table: 'orders' });
+    expect(splitQualifiedName('analytics.orders')).toEqual({ prefix: ['analytics'], table: 'orders' });
+    expect(splitQualifiedName('wh.analytics.orders')).toEqual({ prefix: ['wh', 'analytics'], table: 'orders' });
+    expect(splitQualifiedName('"My.Schema"."Order ""x"""')).toEqual({ prefix: ['My.Schema'], table: 'Order "x"' });
+    for (const odd of ['orders.', '.orders', 'a..b', '"a.b']) expect(splitQualifiedName(odd)).toEqual({ prefix: [], table: odd });
+  });
+
   it('quotes SodaCL identifiers that are not lowercase snake_case', () => {
     expect(sodaIdent('order_id')).toBe('order_id');
     expect(sodaIdent('Order ID')).toBe('"Order ID"');
@@ -232,6 +258,8 @@ describe('DAT-12 escaping', () => {
     expect(nameProblem('orders')).toBeNull();
     expect(nameProblem('')).not.toBeNull();
     expect(nameProblem('a\nb')).not.toBeNull();
+    expect(nameProblem('a\u0085b')).not.toBeNull();
+    expect(nameProblem('a b')).not.toBeNull();
   });
 });
 
@@ -278,6 +306,17 @@ describe('DAT-12 emitters', () => {
       'min(n) >= -9007199254740993',
       'max(n) <= 0.000001',
     ]);
+  });
+
+  it('SodaCL: a schema-qualified name becomes the bare table and a note on the schema', () => {
+    const text = emit('sodacl', 'analytics.orders');
+    const doc = yaml12(text) as Record<string, unknown[]>;
+    expect(Object.keys(doc)).toEqual(['checks for orders']);
+    expect(text).toContain('# SodaCL names the table only: point the data source at schema analytics (schema: in its configuration).\nchecks for orders:\n');
+    const three = emit('sodacl', 'wh.Sales."Order Lines"');
+    expect(Object.keys(yaml12(three) as object)).toEqual(['checks for "Order Lines"']);
+    expect(three).toContain('schema Sales, database wh ');
+    expect(emit('sodacl', 'orders')).not.toContain('SodaCL names the table only');
   });
 
   it('Great Expectations: valid JSON with exact numbers', () => {

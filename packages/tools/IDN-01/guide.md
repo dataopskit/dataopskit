@@ -24,7 +24,8 @@
 ## Common gotchas
 
 - **Decoding is not verification:** Anyone can forge a syntactically valid JWT with `alg: "none"` or an arbitrary future `exp` timestamp. Never treat decoded claims as authenticated or authorized without verifying the cryptographic signature, `iss`, `aud`, and `exp` on a trusted backend or identity provider.
-- **Invalid `NumericDate` types:** RFC 7519 defines `exp`, `nbf`, and `iat` as numbers of seconds since the Unix epoch (not millisecond timestamps or ISO date strings). String dates produce an `INVALID_NUMERIC_DATE` warning.
+- **`alg: "none"` means unsigned:** RFC 7518 §3.6 defines `none` as an unsecured JWS with no signature. The inspector warns with `ALG_NONE` (any letter case) so you can check that your verifier rejects it ([RFC 7518](https://www.rfc-editor.org/rfc/rfc7518#section-3.6)).
+- **Invalid `NumericDate` types:** RFC 7519 defines `exp`, `nbf`, and `iat` as numbers of seconds since the Unix epoch (not millisecond timestamps or ISO date strings). String dates produce an `INVALID_NUMERIC_DATE` warning ([RFC 7519 §2](https://www.rfc-editor.org/rfc/rfc7519#section-2)). A number above 100,000,000,000 (past the year 5000 in seconds) is almost always milliseconds, so the inspector adds a `LIKELY_MILLISECONDS` warning with the date it gives as milliseconds.
 - **Employer security policy:** Even though the inspector runs 100% locally and never stores or transmits tokens, prefer synthetic or redacted tokens and follow your organization's secret-handling policy.
 
 ## FAQ

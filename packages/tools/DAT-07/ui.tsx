@@ -43,6 +43,7 @@ import {
   DIFF_PREVIEW_ROWS,
   exportDiff,
   importSide,
+  JOIN_CHECKER_PATH,
   prepareSide,
   runDiff,
   suggestKeys,
@@ -454,6 +455,11 @@ export function Dat07ToolUi({ createEngine = defaultEngine }: { createEngine?: E
       ) : null}
 
       <DiagnosticList diagnostics={diagnostics} />
+      {diagnostics.some((d) => d.code === 'DUPLICATE_KEYS') ? (
+        <p className="result-note">
+          To see the cardinality, the row count of each join type and the keys that fan out, open <a href={JOIN_CHECKER_PATH}>Join Checker</a> with the same two files.
+        </p>
+      ) : null}
 
       {result ? <DiffResultView key={runSeq.current} view={result} engine={engine} /> : null}
     </div>

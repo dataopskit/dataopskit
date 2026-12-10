@@ -162,8 +162,34 @@ export function typeName(type: unknown): string {
   return typeof type.type === 'string' ? type.type : 'unknown';
 }
 
+/**
+ * Deepest nesting of objects and arrays a schemaString may have (#5). Each struct level costs
+ * three (field, type, fields) and each array or map level one, so real schemas stay far below it;
+ * a deeper one would overflow the stack in typeName or walk, and is read as unreadable instead.
+ */
+export const MAX_SCHEMA_DEPTH = 256;
+
+/** Whether JSON text nests objects and arrays deeper than `limit`. Brackets inside strings don't count. */
+export function nestsDeeperThan(text: string, limit: number): boolean {
+  let depth = 0;
+  let inString = false;
+  for (let i = 0; i < text.length; i += 1) {
+    const c = text.charCodeAt(i);
+    if (inString) {
+      if (c === 92 /* \\ */) i += 1;
+      else if (c === 34 /* " */) inString = false;
+    } else if (c === 34) inString = true;
+    else if (c === 123 /* { */ || c === 91 /* [ */) {
+      depth += 1;
+      if (depth > limit) return true;
+    } else if (c === 125 /* } */ || c === 93 /* ] */) depth -= 1;
+  }
+  return false;
+}
+
 /** Columns of a schemaString, with nested struct fields as dotted paths ("address.city"). */
 export function parseSchema(schemaString: string): Column[] | null {
+  if (nestsDeeperThan(schemaString, MAX_SCHEMA_DEPTH)) return null;
   let schema: unknown;
   try {
     schema = JSON.parse(schemaString);

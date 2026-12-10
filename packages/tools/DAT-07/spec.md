@@ -38,7 +38,7 @@ The page keeps nothing in the URL. A shared link opens the empty page and never 
 ### Keys
 
 - One to 8 key columns, each in both files. A key that only one file has is refused with `KEY_MISSING`, which says which file has it.
-- **Duplicate keys are refused** (`DUPLICATE_KEYS`) before the join. The message gives, for each side, the number of repeated key values and the records holding them, plus up to 5 examples in file order (`"2" ×2; "4" ×3`). A join on a repeated key would multiply rows, and that never happens silently.
+- **Duplicate keys are refused** (`DUPLICATE_KEYS`) before the join. The message gives, for each side, the number of repeated key values and the records holding them, plus up to 5 examples in file order (`"2" ×2; "4" ×3`). A join on a repeated key would multiply rows, and that never happens silently. The message and the page point to DAT-18, Join Checker, which analyses repeated keys (#11).
 - The join is one `FULL OUTER JOIN` with one equality per key: `IS NOT DISTINCT FROM` when NULL matches NULL, `=` when it doesn't. Each side of each equality reads only its own table, so DuckDB plans a hash join. A test checks `EXPLAIN` for `HASH_JOIN` and no nested-loop or cross product.
 - Keys of different types match as HUGEINT when both are integers, otherwise as text, with a `COMPARED_AS_TEXT` warning.
 

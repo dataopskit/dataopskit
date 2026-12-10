@@ -24,6 +24,12 @@ Tool pages load only the site's own files. A strict Content Security Policy bloc
 |---|---|---|
 | DAT-07 | Data diff and reconciliation (CSV, Parquet, JSON) | beta |
 
+**Join checker.** Before you join two local files: the cardinality, the exact row count of each join type (never by running the join), unmatched and NULL keys, the keys that fan out, and key hygiene.
+
+| ID | Tool | Status |
+|---|---|---|
+| DAT-18 | Join checker (CSV, Parquet, JSON) | beta |
+
 **File load doctor.** Find out why a CSV file won't load: encoding, delimiter, quoting, ragged records and mojibake. Repair only what you choose, and download clean UTF-8.
 
 | ID | Tool | Status |
