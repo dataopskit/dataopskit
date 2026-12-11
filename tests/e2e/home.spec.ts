@@ -136,3 +136,26 @@ test.describe('Homepage workbench (issue #34)', () => {
     });
   }
 });
+
+test('search ranks the hero, catalog and Enter together, even with a favorite', async ({ page }) => {
+  for (const [query, slug] of [
+    ['json', 'json-formatter'],
+    ['unix', 'unix-epoch-converter'],
+    ['csv', 'csv-file-load-doctor'],
+  ] as const) {
+    await page.goto('/');
+    const filter = page.getByLabel('Find a tool');
+    await filter.fill(query);
+    if (query === 'json') {
+      await page.locator('#tool-grid [data-favorite-tool="SQL-04"]').click();
+      await filter.clear();
+      await expect(visibleCards(page).first()).toHaveAttribute('data-tool-id', 'SQL-04');
+      await filter.fill(query);
+    }
+    const href = '/tools/' + slug + '/';
+    await expect(page.locator('#home-matches a').first()).toHaveAttribute('href', href);
+    await expect(visibleCards(page).first().locator('a.tool-card-link')).toHaveAttribute('href', href);
+    await filter.press('Enter');
+    await expect(page).toHaveURL(href);
+  }
+});

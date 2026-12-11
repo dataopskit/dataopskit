@@ -11,9 +11,9 @@
  * this page; starred and recent tools are read as tool IDs (scripts/tool-preferences.ts).
  */
 import { initHomePreferences, initToolStars, onPreferencesChanged } from './tool-preferences.ts';
-import { readToolPreferences } from '../lib/tool-preferences.ts';
+import { orderedToolIds, readToolPreferences } from '../lib/tool-preferences.ts';
 import { homeResultLabel, wantsSqlVisualization } from '../lib/home-search.ts';
-import { searchTools, type FilterState, type SearchItem } from '../lib/tool-filter.ts';
+import { homeSearchResults, type FilterState } from '../lib/tool-filter.ts';
 import { copyText, COPY_MESSAGES } from '@dataopskit/ui/copy';
 import { keepSelectAllInside } from '@dataopskit/ui/select-all';
 import { isTypingTarget } from './quick-open.ts';
@@ -50,6 +50,9 @@ function init() {
   if (!grid) return;
   const toolGrid: HTMLElement = grid;
   const cards = [...toolGrid.querySelectorAll<HTMLElement>('[data-tool-card]')];
+  const byId = new Map(cards.map((card) => [card.dataset.toolId!, card]));
+  const catalog = [...byId.keys()];
+  cards.sort((a, b) => Number(a.dataset.registryIndex) - Number(b.dataset.registryIndex));
   const chips = [...panel.querySelectorAll<HTMLButtonElement>('button[data-chip]')];
   const state: FilterState = { query: '', category: '', role: '' };
   const suggest = document.getElementById('tool-filter-suggest');
@@ -64,7 +67,10 @@ function init() {
   const toggle = document.getElementById('tool-filters-toggle');
   const rolePanel = document.getElementById('tool-role-filters');
   const filterCount = document.getElementById('tool-filters-count');
-  const items: SearchItem[] = cards.map((card) => ({
+  const items = cards.map((card) => ({
+    id: card.dataset.toolId!,
+    name: cardName(card),
+    keywords: card.dataset.keywords ?? '',
     search: card.dataset.search ?? '',
     category: card.dataset.category ?? '',
     roles: (card.dataset.roles ?? '').split(' ').filter(Boolean),
@@ -137,7 +143,20 @@ function init() {
   }
 
   function apply() {
-    const result = searchTools(items, state);
+    const result = homeSearchResults(items, state);
+    // Move the cards themselves so Tab, the top links and Enter all follow the same order.
+    const order = state.query.trim()
+      ? result.matches.map((i) => cards[i]!)
+      : orderedToolIds(readToolPreferences(), catalog).map((id) => byId.get(id)!);
+    const focused = document.activeElement;
+    order.forEach((card, index) => {
+      const before = toolGrid.children.item(index);
+      if (card !== before) toolGrid.insertBefore(card, before);
+    });
+    if (focused instanceof HTMLElement && toolGrid.contains(focused) && document.activeElement !== focused) {
+      focused.focus({ preventScroll: true });
+    }
+
     const matches = new Set(result.matches);
     cards.forEach((card, i) => {
       card.hidden = !matches.has(i);
@@ -231,7 +250,7 @@ function init() {
   searchBox.hidden = false;
   panel.hidden = false;
   state.query = input.value;
-  apply();
+  onPreferencesChanged(apply);
 }
 
 /**
