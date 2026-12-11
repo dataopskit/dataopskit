@@ -6,7 +6,7 @@ import { layoutSegments } from '@dataopskit/charts/geometry';
 import { segmentLengths, tokenLifetime, type Lifetime, type SegmentLengths } from './logic.ts';
 import type { JwtOutput } from './logic.ts';
 import { idn01Tool } from './tool.ts';
-import { CodeBlock, FieldError, LiveStatus } from '@dataopskit/ui';
+import { CodeBlock, FieldError, LiveStatus, StaleNotice } from '@dataopskit/ui';
 
 /** Where a numeric date claim can go (#128). Only the number is sent, never the token. */
 const EPOCH_CONVERTER = { id: 'ORC-04', slug: 'unix-epoch-converter' };
@@ -235,6 +235,11 @@ export function Idn01ToolUi({ initialToken, pasted = false }: { initialToken?: s
     }
   }
 
+  // A kept result is marked while a change waits to run or the token has errors, and nothing in it
+  // can be copied or sent on until it matches the input again (#81).
+  const stale = fieldErrors.length > 0 && !!result?.ok;
+  const locked = live.pending || stale;
+
   return (
     <div className="tool-workbench" data-tool-id="IDN-01">
       <form className="tool-panel" onSubmit={handleSubmit} noValidate>
@@ -289,16 +294,16 @@ export function Idn01ToolUi({ initialToken, pasted = false }: { initialToken?: s
       <section
         className="tool-panel result-panel"
         aria-label="Decoded JWT result"
-        data-live={live.pending ? 'updating' : fieldErrors.length > 0 && result?.ok ? 'stale' : undefined}
+        data-live={live.pending ? 'updating' : stale ? 'stale' : undefined}
       >
         <div className="result-header">
           <h2 className="panel-title">Decoded claims (unverified)</h2>
-          <LiveStatus updating={live.pending} stale={fieldErrors.length > 0 && !!result?.ok} />
+          <LiveStatus updating={live.pending} stale={stale} />
           <button
             type="button"
             className="btn btn-subtle"
             onClick={handleCopyJson}
-            disabled={!result?.ok}
+            disabled={!result?.ok || locked}
           >
             Copy JSON
           </button>
@@ -320,6 +325,7 @@ export function Idn01ToolUi({ initialToken, pasted = false }: { initialToken?: s
           </div>
         )}
 
+        <StaleNotice stale={stale} />
         {result && result.ok && (
           <div className="result-content" role="status" aria-live="polite">
             <div className="diagnostic-list">
@@ -355,7 +361,7 @@ export function Idn01ToolUi({ initialToken, pasted = false }: { initialToken?: s
                     <dd className="mono" data-field={field}>{result.output[field]}</dd>
                     {Number.isSafeInteger(seconds) && (
                       <dd className="kv-action">
-                        <button type="button" className="btn btn-subtle" onClick={() => sendClaim(claim, seconds as number)}>
+                        <button type="button" className="btn btn-subtle" disabled={locked} onClick={() => sendClaim(claim, seconds as number)}>
                           Send {claim} to Epoch Converter <span aria-hidden="true">→</span>
                         </button>
                       </dd>
@@ -371,12 +377,12 @@ export function Idn01ToolUi({ initialToken, pasted = false }: { initialToken?: s
 
             <div>
               <h3 className="panel-title">Header</h3>
-              <CodeBlock className="mono" data-field="header" id="idn01-header" tabIndex={-1} label="Header" copyLabel="Copy header JSON" text={JSON.stringify(result.output.header, null, 2)} />
+              <CodeBlock className="mono" data-field="header" id="idn01-header" tabIndex={-1} label="Header" copyLabel="Copy header JSON" disabled={locked} text={JSON.stringify(result.output.header, null, 2)} />
             </div>
 
             <div>
               <h3 className="panel-title">Claims</h3>
-              <CodeBlock className="mono" data-field="claims" id="idn01-claims" tabIndex={-1} label="Claims" copyLabel="Copy claims JSON" text={JSON.stringify(result.output.claims, null, 2)} />
+              <CodeBlock className="mono" data-field="claims" id="idn01-claims" tabIndex={-1} label="Claims" copyLabel="Copy claims JSON" disabled={locked} text={JSON.stringify(result.output.claims, null, 2)} />
             </div>
           </div>
         )}

@@ -69,6 +69,12 @@ Run only (DAT-01, DAT-03, DAT-07, DAT-12, DAT-19, SQL-04, SQL-07, DBX-07, ORC-11
   linked by `aria-describedby` and `aria-invalid`. It is a polite `role="status"` region, not an
   alert, because it can change at every pause while someone is still typing. A manual run shows
   its errors in the result panel's `role="alert"` as usual.
+- While that result is kept from the last valid input, put `StaleNotice` from `@dataopskit/ui` at
+  the top of the result, in place of any "valid" message, and outside the result's own live region,
+  so the field's error stays the only announcement (#81).
+- While the result is updating or stale, turn off everything that copies or sends on its output:
+  header copy buttons, per-value copies, `CodeBlock` (its `disabled` prop) and send-to buttons.
+  Copy share link stays on: it copies the settings, not the result.
 - Run in the tool's worker where it has one, and ignore a reply to an older run. Turn live runs off
   (`enabled: false`) for input too large to run on every pause (DAT-02 above 64 KiB).
 

@@ -12,7 +12,7 @@ import {
 import { useLiveRun } from '@dataopskit/core/live';
 import { type ClassifierOutput } from './logic.ts';
 import { net02Tool } from './tool.ts';
-import { CodeBlock, FieldError, LiveStatus } from '@dataopskit/ui';
+import { CodeBlock, FieldError, LiveStatus, StaleNotice } from '@dataopskit/ui';
 export function Net02ToolUi() {
   const inputId = useId(),
     shareId = useId(),
@@ -133,6 +133,10 @@ export function Net02ToolUi() {
       : output?.globallyReachable
         ? 'Yes'
         : 'No';
+  // A kept result is marked while a change waits to run or the input has errors, and it can't be
+  // copied until it matches the input again (#81).
+  const stale = fieldErrors.length > 0 && !!output;
+  const locked = live.pending || stale;
   return (
     <div className="tool-workbench" data-tool-id="NET-02">
       <form className="tool-panel" onSubmit={run} noValidate>
@@ -225,15 +229,15 @@ export function Net02ToolUi() {
       <section
         className="tool-panel result-panel"
         aria-label="IPv4 classification result"
-        data-live={live.pending ? 'updating' : fieldErrors.length > 0 && output ? 'stale' : undefined}
+        data-live={live.pending ? 'updating' : stale ? 'stale' : undefined}
       >
         <div className="result-header">
           <h2 className="panel-title">Local result</h2>
-          <LiveStatus updating={live.pending} stale={fieldErrors.length > 0 && !!output} />
+          <LiveStatus updating={live.pending} stale={stale} />
           <button
             type="button"
             className="btn btn-subtle"
-            disabled={!output}
+            disabled={!output || locked}
             onClick={() =>
               output &&
               void copy(JSON.stringify(output, null, 2), 'JSON result copied.')
@@ -257,6 +261,7 @@ export function Net02ToolUi() {
             ))}
           </div>
         )}
+        <StaleNotice stale={stale} />
         {output && (
           <>
             <dl className="kv-grid">
@@ -334,7 +339,7 @@ export function Net02ToolUi() {
             </p>
             <details className="raw-json">
               <summary>Raw JSON output</summary>
-              <CodeBlock className="mono" label="Raw JSON output" copyLabel="Copy raw JSON" text={JSON.stringify(output, null, 2)} />
+              <CodeBlock className="mono" label="Raw JSON output" copyLabel="Copy raw JSON" disabled={locked} text={JSON.stringify(output, null, 2)} />
             </details>
           </>
         )}

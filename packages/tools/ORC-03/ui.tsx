@@ -12,7 +12,7 @@ import {
 import { useLiveRun } from '@dataopskit/core/live';
 import { conversionKey, conversionOptions, type Occurrence, type TimezoneOutput } from './logic.ts';
 import { orc03Tool } from './tool.ts';
-import { CodeBlock, FieldError, LiveStatus } from '@dataopskit/ui';
+import { CodeBlock, FieldError, LiveStatus, StaleNotice } from '@dataopskit/ui';
 
 const COMMON_ZONES = [
   'UTC',
@@ -65,6 +65,8 @@ export function Orc03ToolUi() {
   const kept = !current && run !== null && run.result.ok && (live.pending || fieldErrors.length > 0);
   const result = current || kept ? run!.result : null;
   const stale = run !== null && result === null;
+  // A kept result's output can't be copied, and an invalid input says so in the result (#81).
+  const invalidKept = kept && fieldErrors.length > 0;
   // Each error goes under its own field; anything without one goes under the instant.
   const fieldOf = (d: Diagnostic) => (d.path === 'sourceTimezone' || d.path === 'timezone' ? d.path : 'instant');
   const errorsFor = (field: 'instant' | 'sourceTimezone' | 'timezone') => fieldErrors.filter((d) => fieldOf(d) === field);
@@ -397,6 +399,7 @@ export function Orc03ToolUi() {
           </div>
         )}
 
+        <StaleNotice stale={invalidKept} />
         {result && result.ok && (
           <div className="result-content" role="status" aria-live="polite">
             {result.diagnostics.length > 0 && (
@@ -458,7 +461,7 @@ export function Orc03ToolUi() {
 
             <details className="raw-json">
               <summary>Raw JSON output</summary>
-              <CodeBlock className="mono" label="Raw JSON output" copyLabel="Copy raw JSON" text={JSON.stringify(result.output, null, 2)} />
+              <CodeBlock className="mono" label="Raw JSON output" copyLabel="Copy raw JSON" disabled={!current} text={JSON.stringify(result.output, null, 2)} />
             </details>
           </div>
         )}

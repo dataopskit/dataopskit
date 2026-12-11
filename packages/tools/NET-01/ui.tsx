@@ -14,7 +14,7 @@ import {
 import { useLiveRun } from '@dataopskit/core/live';
 import { net01Tool } from './tool.ts';
 import { bitmaskView, type BitmaskView, type CidrOutput } from './logic.ts';
-import { CodeBlock, FieldError, LiveStatus } from '@dataopskit/ui';
+import { CodeBlock, FieldError, LiveStatus, StaleNotice } from '@dataopskit/ui';
 
 /** The subnet planner takes the network as its block to split (#128). */
 const SUBNET_PLANNER = { id: 'NET-03', slug: 'cidr-overlap-subnet-planner' };
@@ -104,11 +104,14 @@ export function CidrResultView({
   diagnostics,
   onSplit,
   onPick,
+  locked = false,
 }: {
   output: CidrOutput;
   diagnostics: Diagnostic[];
   onSplit: () => void;
   onPick: (prefix: number) => void;
+  /** The result no longer matches the input (updating or stale): its copy and send are off (#81). */
+  locked?: boolean;
 }) {
   // The normalization note sits with the Network value it explains (#26); any other
   // diagnostic keeps the list above the result.
@@ -139,7 +142,7 @@ export function CidrResultView({
             </dd>
           )}
           <dd className="kv-action">
-            <button type="button" className="btn btn-subtle" onClick={onSplit}>
+            <button type="button" className="btn btn-subtle" disabled={locked} onClick={onSplit}>
               Split in Subnet Planner <span aria-hidden="true">→</span>
             </button>
           </dd>
@@ -194,7 +197,7 @@ export function CidrResultView({
 
       <details className="raw-json">
         <summary>Raw JSON output</summary>
-        <CodeBlock className="mono" label="Raw JSON output" copyLabel="Copy raw JSON" text={JSON.stringify(out, null, 2)} />
+        <CodeBlock className="mono" label="Raw JSON output" copyLabel="Copy raw JSON" disabled={locked} text={JSON.stringify(out, null, 2)} />
       </details>
     </div>
   );
@@ -377,6 +380,11 @@ export function Net01ToolUi() {
     else setCopyMessage(sent.message);
   }
 
+  // A kept result is marked while a change waits to run or the input has errors, and nothing in it
+  // can be copied or sent on until it matches the input again (#81).
+  const stale = fieldErrors.length > 0 && !!result?.ok;
+  const locked = live.pending || stale;
+
   return (
     <div className="tool-workbench net01-tool" data-tool-id="NET-01">
       <form className="tool-panel" onSubmit={handleSubmit} noValidate>
@@ -462,16 +470,16 @@ export function Net01ToolUi() {
       <section
         className="tool-panel result-panel"
         aria-label="Calculation result"
-        data-live={live.pending ? 'updating' : fieldErrors.length > 0 && result?.ok ? 'stale' : undefined}
+        data-live={live.pending ? 'updating' : stale ? 'stale' : undefined}
       >
         <div className="result-header">
           <h2 className="panel-title">Local result</h2>
-          <LiveStatus updating={live.pending} stale={fieldErrors.length > 0 && !!result?.ok} />
+          <LiveStatus updating={live.pending} stale={stale} />
           <button
             type="button"
             className="btn btn-subtle net01-quiet"
             onClick={handleCopyJson}
-            disabled={!result?.ok}
+            disabled={!result?.ok || locked}
           >
             Copy JSON
           </button>
@@ -501,8 +509,10 @@ export function Net01ToolUi() {
           </div>
         )}
 
+        <StaleNotice stale={stale} />
         {result && result.ok && (
           <CidrResultView
+            locked={locked}
             output={result.output}
             diagnostics={result.diagnostics}
             onSplit={() => sendNetwork(result.output)}

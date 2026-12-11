@@ -9,7 +9,7 @@ import {
 } from '@dataopskit/core';
 import { useLiveRun } from '@dataopskit/core/live';
 import { BarChart, formatNumber, LineChart, useFrameWidth } from '@dataopskit/charts';
-import { FieldError, LiveStatus } from '@dataopskit/ui';
+import { FieldError, LiveStatus, StaleNotice } from '@dataopskit/ui';
 import { burnCurves, ninesComparison, type SloInput, type SloOptions, type SloOutput } from './logic.ts';
 
 /**
@@ -188,6 +188,10 @@ export function Obs03ToolUi() {
     );
   }
   const out = result?.ok ? result.output : null;
+  // A kept result is marked while a change waits to run or the input has errors, and it can't be
+  // copied until it matches the input again (#81).
+  const stale = fieldErrors.length > 0 && !!out;
+  const locked = live.pending || stale;
   return (
     <div className="tool-workbench obs03-workbench" data-tool-id="OBS-03">
       <form className="tool-panel" onSubmit={run} noValidate>
@@ -369,16 +373,16 @@ export function Obs03ToolUi() {
       <section
         className="tool-panel result-panel"
         aria-label="SLO budget result"
-        data-live={live.pending ? 'updating' : fieldErrors.length > 0 && out ? 'stale' : undefined}
+        data-live={live.pending ? 'updating' : stale ? 'stale' : undefined}
       >
         <div className="result-header obs03-header">
           <h2 className="panel-title">Local result</h2>
-          <LiveStatus updating={live.pending} stale={fieldErrors.length > 0 && !!out} />
+          <LiveStatus updating={live.pending} stale={stale} />
           <div className="button-row">
             <button
               className="btn btn-subtle"
               type="button"
-              disabled={!out}
+              disabled={!out || locked}
               onClick={() =>
                 out &&
                 void copy(JSON.stringify(out, null, 2), 'JSON result copied.')
@@ -389,7 +393,7 @@ export function Obs03ToolUi() {
             <button
               className="btn btn-subtle"
               type="button"
-              disabled={!out}
+              disabled={!out || locked}
               onClick={() => out && void copy(out.summary, 'Summary copied.')}
             >
               Copy summary
@@ -410,6 +414,7 @@ export function Obs03ToolUi() {
             ))}
           </div>
         )}
+        <StaleNotice stale={stale} />
         {out && (
           <>
             <dl className="kpi-grid">

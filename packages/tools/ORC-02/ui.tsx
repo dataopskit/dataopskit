@@ -5,7 +5,7 @@
 import { useEffect, useId, useRef, useState, type FormEvent, type KeyboardEvent } from 'react';
 import { decodeToolHash, watchSharedLinks, encodeToolHash, sessionStore, takeHandoff, type Diagnostic, type ToolResult } from '@dataopskit/core';
 import { useLiveRun } from '@dataopskit/core/live';
-import { FieldError, LiveStatus } from '@dataopskit/ui';
+import { FieldError, LiveStatus, StaleNotice } from '@dataopskit/ui';
 import { trustedWorker } from '@dataopskit/core/trusted-types';
 // Vite builds the worker and gives its hashed /_astro/ URL; new Worker goes through the Trusted
 // Types policy (#115), as in ORC-01.
@@ -405,6 +405,9 @@ export function Orc02ToolUi() {
     return Number.isNaN(t) ? null : t;
   })();
 
+  // A kept result is marked while a change waits to run or the input has errors (#6, #81).
+  const pendingRun = live.pending || updating;
+  const stale = fieldErrors.length > 0 && !!result?.ok;
   return (
     <div className="tool-panel orc02">
       <div className="orc02-scenarios" role="group" aria-label="Scenarios">
@@ -554,7 +557,7 @@ export function Orc02ToolUi() {
       <p role="status" aria-live="polite" id={`${ids}-busy`} aria-busy={busy}>
         {busy ? 'Working out the runs…' : message}
       </p>
-      <LiveStatus updating={live.pending || updating} stale={fieldErrors.length > 0 && !!result?.ok} />
+      <LiveStatus updating={pendingRun} stale={stale} />
 
       {result && !result.ok
         ? result.diagnostics.map((d) => (
@@ -568,8 +571,9 @@ export function Orc02ToolUi() {
         <section
           aria-label="DAG runs"
           className="orc02-result"
-          data-live={live.pending || updating ? 'updating' : fieldErrors.length > 0 ? 'stale' : undefined}
+          data-live={pendingRun ? 'updating' : stale ? 'stale' : undefined}
         >
+          <StaleNotice stale={stale} />
           <h2>
             {report.runs.length} runs of <code>{report.expression}</code> in {report.timezone}
           </h2>

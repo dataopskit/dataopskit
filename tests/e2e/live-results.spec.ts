@@ -4,6 +4,9 @@
  * field. A #state= link, on load or pasted into the open tab, still fills the form and waits for
  * one explicit run (D-012): neither the wait nor an edit runs it. The page clock is faked, so
  * "the pause" is exact rather than a sleep. DAT-02 also stops running live above 64 KiB.
+ *
+ * A kept result says in words that the input is invalid, and nothing in it can be copied while it
+ * is updating or stale (#81).
  */
 import { expect, test, type Page } from '@playwright/test';
 
@@ -242,6 +245,17 @@ const shown = (page: Page, tool: LiveTool) =>
 /** The field error region that has something in it (a tool with several fields has one per field). */
 const fieldError = (page: Page) => page.locator('[data-field="field-error"]:not(:empty)');
 const liveStatus = (page: Page) => page.locator('.live-status');
+const staleNotice = (page: Page, tool: LiveTool) => region(page, tool).locator('[data-field="stale-notice"]');
+const STALE_TEXT = 'Current input is invalid. Showing the last valid result.';
+
+/** Every copy button in the result, closed Raw JSON included, is off (or on) (#81). */
+async function expectCopies(page: Page, tool: LiveTool, enabled: boolean) {
+  const copies = region(page, tool).getByRole('button', { name: /^Copy\b/, includeHidden: true });
+  for (const button of await copies.all()) {
+    if (enabled) await expect(button).toBeEnabled();
+    else await expect(button).toBeDisabled();
+  }
+}
 const input = (page: Page, tool: LiveTool) => page.getByLabel(tool.field, { exact: true });
 
 /** Opens the page with a faked clock, then stops it, so only runFor moves time. */
@@ -269,11 +283,13 @@ for (const tool of LIVE_TOOLS) {
       await expect(shown(page, tool)).toContainText(tool.sample);
       await expect(region(page, tool)).toHaveAttribute('data-live', 'updating');
       await expect(liveStatus(page)).toHaveText('Updating…');
+      await expectCopies(page, tool, false);
 
       await page.clock.runFor(150);
       await expect(shown(page, tool)).toContainText(tool.valid.expected);
       await expect(region(page, tool)).not.toHaveAttribute('data-live');
       await expect(liveStatus(page)).toHaveCount(0);
+      await expectCopies(page, tool, true);
     });
 
     const invalid = tool.invalid;
@@ -292,6 +308,14 @@ for (const tool of LIVE_TOOLS) {
         await expect(liveStatus(page)).toHaveText('Last valid result');
         // A live-run error is polite: no alert interrupts the typing.
         await expect(page.getByRole('alert')).toHaveCount(0);
+        // The result says it is stale in words screen readers reach, outside any live region, so
+        // the field's error is the only announcement; and nothing in it can be copied (#81).
+        await expect(staleNotice(page, tool)).toHaveText(STALE_TEXT);
+        await expect(staleNotice(page, tool)).not.toHaveAttribute('aria-hidden');
+        await expect(
+          staleNotice(page, tool).locator('xpath=ancestor-or-self::*[@aria-live or @role="status" or @role="alert"]'),
+        ).toHaveCount(0);
+        await expectCopies(page, tool, false);
 
         // The primary button still runs at once, and its errors replace the result as an alert.
         await page.getByRole('button', { name: tool.run, exact: true }).click();
@@ -303,6 +327,8 @@ for (const tool of LIVE_TOOLS) {
         await page.clock.runFor(250);
         await expect(shown(page, tool)).toContainText(tool.valid.expected);
         await expect(field).not.toHaveAttribute('aria-invalid');
+        await expect(staleNotice(page, tool)).toHaveCount(0);
+        await expectCopies(page, tool, true);
       });
     }
 
@@ -367,6 +393,35 @@ for (const tool of LIVE_TOOLS) {
     }
   });
 }
+
+test.describe('DAT-02 never calls a stale result valid (#81)', () => {
+  test('valid, then invalid, then valid again: the message and Copy follow the input', async ({ page }) => {
+    const tool = LIVE_TOOLS.find((t) => t.id === 'DAT-02')!;
+    await open(page, tool.path);
+    const field = input(page, tool);
+    const copy = page.getByRole('button', { name: 'Copy formatted output', exact: true });
+
+    await field.fill('{"a":123}');
+    await page.clock.runFor(250);
+    await expect(region(page, tool).getByText('Valid JSON.', { exact: true })).toBeVisible();
+    await expect(copy).toBeEnabled();
+
+    await field.fill('{"b":');
+    await page.clock.runFor(250);
+    await expect(fieldError(page)).toContainText('INVALID_JSON');
+    await expect(region(page, tool).getByText('Valid JSON.', { exact: true })).toHaveCount(0);
+    await expect(staleNotice(page, tool)).toHaveText(STALE_TEXT);
+    await expect(copy).toBeDisabled();
+    // The last valid output stays on screen, for reference.
+    await expect(page.getByLabel('Formatted JSON', { exact: true })).toHaveValue(/"a": 123/);
+
+    await field.fill('{"c":1}');
+    await page.clock.runFor(250);
+    await expect(region(page, tool).getByText('Valid JSON.', { exact: true })).toBeVisible();
+    await expect(staleNotice(page, tool)).toHaveCount(0);
+    await expect(copy).toBeEnabled();
+  });
+});
 
 test.describe('DAT-02 live formatting stops above 64 KiB (#6)', () => {
   test('a large paste waits for Format JSON, and a small one runs live again', async ({ page }) => {
