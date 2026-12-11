@@ -4,15 +4,20 @@ Thanks for your interest. DataOpsKit is a local-first workbench for data and pla
 
 ## Start here
 
-1. Read **[AGENTS.md](AGENTS.md)**: how the repository is organised and the rules for writing code. They apply to people as well as AI agents.
-2. Security problems go through **[SECURITY.md](SECURITY.md)**, never a public issue.
-3. Everyone taking part follows the **[code of conduct](CODE_OF_CONDUCT.md)**.
+Read the [code of conduct](CODE_OF_CONDUCT.md). Report security problems privately using [SECURITY.md](SECURITY.md).
 
 ## Ways to help
 
 - **Suggest a tool.** Check the [open issues](https://github.com/dataopskit/dataopskit/issues) first. If it's new, describe the problem, the input (a file, an export, pasted text) and the output you'd expect.
 - **Share sample data.** Synthetic or fully anonymized exports (dbt artifacts, query history, Spark event logs, billing files) help build test fixtures. Never share real credentials or company data.
 - **Write code.** Pick an open issue, or ask in a new one before starting a tool that has none.
+
+## Your first change
+
+1. Find an unclaimed issue or open one to describe your proposal. Claim it by commenting with what you plan to do. If someone is already working on it, coordinate with them first.
+2. Fork the repository, clone your fork and branch from the latest upstream `main`. Use `fix/<issue>-<slug>`, `feat/<ID>-<slug>` or `docs/<topic>`. For example, run `git switch -c fix/82-home-search`.
+3. Make one focused change. Include regression tests for fixes and use synthetic fixtures. For a new tool, agree on the next unused ID in its category with a maintainer. IDs stay with their tools permanently.
+4. Run `npm run check` before pushing to your fork. Open a pull request against `dataopskit/dataopskit:main` and link the issue. A maintainer will review it and the owner merges approved changes.
 
 ## Development setup
 
@@ -41,6 +46,7 @@ A tool lives in `packages/tools/<ID>/`: `tool.ts` (metadata, including the searc
 - **Consistent layout.** Follow the [tool layout guide](docs/tool-layout-guide.md): inputs, actions, the result panel, the guide and a checklist before the PR.
 - **Honest limits.** Every tool has a short "Limits" box. Mark a tool `beta` only when it works and has tests, and `stable` only when it passes the [release checklist](#release-checklist).
 - **Shared links never include input by default.** Identity and secret tools never include it at all.
+- **Release notes.** For a visible change, add an entry to [the changelog](apps/site/src/content/changelog.json). Omit `launch`, list only the affected tool IDs and fill in `pullRequests` once the PR opens. Skip this for docs, tests, tooling and development-only fixes.
 
 ## Release checklist
 
@@ -63,38 +69,11 @@ A tool is `stable` only when it has all of the following:
 - Keep each PR to one tool or one concern.
 - Use the tool ID in the branch name and the PR title, e.g. `feat/ORC-01-cron-lab`.
 - Commit messages follow a simple prefix style: `feat:`, `fix:`, `docs:`, `test:`, `chore:`.
-- Say what you tested, and how you checked that the tool makes no input-carrying requests.
+- Describe the change, how you tested it, how you verified that requests carry no input, known limits and any follow-up work.
+- Keep shared infrastructure changes in their own PR. Wait for that PR to land before rebasing dependent tool changes on `main`.
+- Respond to review feedback on the PR. Flag correctness, security, privacy, factual or release-checklist problems before merge. Small style suggestions can wait for a later change.
 - Code comments and specs often cite issue or pull request numbers (`#55`), decision IDs (`D-016`) or question IDs (`Q-013`). Numbers up to #193 and all D- and Q- IDs come from the project's private pre-launch tracker and planning notes, so they don't match this repository's issues.
 - AI-assisted contributions are welcome. You're responsible for understanding, testing and standing behind every line.
-
-## Deploy (owner only)
-
-The site is one Cloudflare Worker with static assets (`apps/site/wrangler.jsonc`). It is served only at the `dataopskit.com` Custom Domain: `workers_dev` and `preview_urls` are off, so there is no `*.workers.dev` copy. There is no deploy workflow yet; the owner deploys from a clean checkout of `main`:
-
-```bash
-npm ci && npm run check
-```
-
-```bash
-cd apps/site && npx wrangler login && npx wrangler deploy
-```
-
-- `npm run check` builds `apps/site/dist` (pages, `_headers`, the offline manifest and the DuckDB files) and tests it; `wrangler deploy` uploads that folder and the Worker. Don't deploy a `dist` from `npm run dev`.
-- The first deploy creates the Custom Domain's DNS record and certificate. The `dataopskit.com` zone must be on the same Cloudflare account, and the apex must not already have a CNAME record.
-- After deploying, check the live headers: `curl -sI https://dataopskit.com/tools/jwt-inspector/` and `curl -sI https://dataopskit.com/no-such-page/` (status 404) should both show the [security headers](apps/site/worker/security-headers.js), including `Strict-Transport-Security`.
-- Keep two zone settings in the Cloudflare dashboard as they are. Cloudflare's defaults can change either one:
-  - **Speed → Real user monitoring: disabled.** When it's on, Cloudflare injects its Web Analytics beacon (`static.cloudflareinsights.com`) into every HTML page a browser requests. The CSP blocks it, so each page logs a console error. The local preview doesn't run through Cloudflare, so the tests can't catch this. Check in a real browser: the page should load no script from another origin. `curl` alone isn't enough, because Cloudflare only injects into requests that look like a browser's.
-  - **SSL/TLS → Edge Certificates → Always Use HTTPS: on.** Plain HTTP requests then get a 301 redirect to HTTPS.
-- To deploy from GitHub Actions later, the owner creates a Cloudflare API token with the "Edit Cloudflare Workers" template, adds it as the `CLOUDFLARE_API_TOKEN` repository secret (plus `CLOUDFLARE_ACCOUNT_ID`), and adds a workflow that runs `npm run check` and then `wrangler deploy`. Contributors never need these.
-
-### Edge analytics and search indexing
-
-1. After the first deployment, open the live homepage and sitemap index over HTTPS. Confirm that the index and the sitemaps it lists return XML. Use the production hostname. [DataOpsKit sitemap index](https://dataopskit.com/sitemap-index.xml)
-2. In Cloudflare, select the `dataopskit.com` zone and use aggregate **Page views** under Analytics → HTTP Traffic. Page views count successful HTML responses, so they should be used for the launch baseline. The Free dashboard documents request totals rather than a Page views panel. If the panel lacks Page views, check whether the zone exposes `sum.pageViews` through the GraphQL Analytics API and use only that aggregate. Keep the baseline unset if the metric is unavailable. The privacy disclosure lives on [the About page](https://dataopskit.com/about/). [Cloudflare zone analytics](https://developers.cloudflare.com/analytics/account-and-zone-analytics/zone-analytics/) · [Cloudflare GraphQL examples](https://developers.cloudflare.com/analytics/graphql-api/migration-guides/zone-analytics/)
-3. Add `dataopskit.com` as a Domain property in Google Search Console. Add the TXT record shown by Google to the zone apex and verify the property. Submit the live sitemap index from the Sitemaps report and check that Google can read it. [Google domain verification](https://support.google.com/webmasters/answer/9008080#domain_name_provider) · [Google Sitemaps report](https://support.google.com/webmasters/answer/7451001)
-4. Add `https://dataopskit.com/` in Bing Webmaster Tools. Verify it using Bing’s DNS CNAME, keeping the verification CNAME DNS-only with flattening off. Submit the same sitemap index and check its status in Bing. [Bing site verification](https://www.bing.com/webmasters/help/add-and-verify-site-12184f8b) · [Bing sitemap submission](https://www2.bing.com/webmasters/help/sitemaps-3b5cf6ed) · [Cloudflare CNAME verification](https://developers.cloudflare.com/dns/manage-dns-records/troubleshooting/cname-domain-verification/)
-
-The site’s measurements use Cloudflare edge counts. Search verification uses DNS, and the app keeps the existing CSP and browser code.
 
 ## License
 

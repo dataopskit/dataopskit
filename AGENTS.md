@@ -1,6 +1,6 @@
-# Working on this repo (agents and contributors)
+# Instructions for AI agents
 
-DataOpsKit is a set of browser tools for data and platform engineers. Every tool runs in the user's browser: no login, no backend, no upload. These rules apply to AI agents and people alike. [CONTRIBUTING.md](CONTRIBUTING.md) has the development setup, the commands and the release checklist.
+DataOpsKit is a set of browser tools for data and platform engineers. Every tool runs in the user's browser: no login, no backend, no upload. These instructions govern AI agents. Human contributors should start with [CONTRIBUTING.md](CONTRIBUTING.md), which also covers setup, shared coding rules and the release checklist.
 
 ## Files
 
@@ -14,6 +14,7 @@ DataOpsKit is a set of browser tools for data and platform engineers. Every tool
 | `packages/tools/<ID>/` | One folder per tool: `tool.ts`, `logic.ts`, `ui.tsx`, `guide.md`, `fixtures/` and tests. Some also have a `spec.md` with the tool's detailed rules |
 | `tests/e2e/` | Playwright tests: journeys, security headers, network and offline checks |
 | `docs/tool-layout-guide.md` | How a tool page is laid out, with a checklist to run before the PR. Keep it in step with the page template and the e2e markup checks |
+| [docs/deployment.md](docs/deployment.md) | Owner deployment runbook and manual UX release checklist |
 | `docs/spikes/` | Reports on how the DuckDB-WASM engine is delivered and locked down. Factual fixes only |
 | `README.md`, `CONTRIBUTING.md`, `SECURITY.md`, `CODE_OF_CONDUCT.md` | Public docs. Keep the README short |
 | `.github/` | Issue templates, the PR checklist and CI. Keep the PR checklist in step with the rules below and the layout guide |
