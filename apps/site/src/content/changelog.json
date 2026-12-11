@@ -1,5 +1,13 @@
 [
   {
+    "id": "sql-studio-into-view",
+    "published": "2026-12-11T15:30:00Z",
+    "title": "SQL Studio keeps the editor and your result on screen",
+    "detail": "When a file or the sample opens in SQL Studio, the page now scrolls to the SQL editor and its Run button if they are out of view, as on a phone after Try this in SQL Studio. After a Run, it scrolls to the start of the result, or to the error if the query failed, unless it already shows. The page only moves when there is something new to see, never while you type, and it jumps instead of gliding if your system asks for reduced motion. The sample still waits for you to press Run.",
+    "tools": ["SQL-04"],
+    "pullRequests": [90]
+  },
+  {
     "id": "sql-multi-file",
     "published": "2026-12-10T15:00:00Z",
     "title": "SQL Studio queries up to 4 files together",

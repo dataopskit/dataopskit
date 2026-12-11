@@ -447,6 +447,48 @@ test.describe('SQL-04 empty state, #sample and SQL Crack (#25)', () => {
     await expectCleanNetwork(request, baseURL, w, ['PRIVATE_SENTINEL', 'PRIVATE_QUERY']);
   });
 
+  for (const reducedMotion of ['reduce', 'no-preference'] as const) {
+    test(`on a phone, #sample shows the editor and Run, and a Run shows its result or error (#85, ${reducedMotion} motion)`, async ({ page }) => {
+      await page.setViewportSize({ width: 375, height: 812 });
+      await page.emulateMedia({ reducedMotion });
+      const sent = await countQueriesSent(page, 'count(*) AS orders');
+      await page.goto(`${PAGE}#sample`, { waitUntil: 'networkidle' });
+      await expect(page.locator('.studio-status')).toContainText('orders.csv: 6 records');
+
+      // Once loaded, the editor and the whole Run button are on screen, with focus in the editor.
+      const run = page.getByRole('button', { name: 'Run', exact: true });
+      await expect(run).toBeInViewport({ ratio: 1 });
+      await expect(sqlEditor(page)).toBeInViewport();
+      await expect(sqlEditor(page)).toBeFocused();
+      // Still nothing runs on its own.
+      await page.waitForTimeout(300);
+      await expect(results(page)).toHaveCount(0);
+      expect(await sent()).toBe(0);
+
+      // Ctrl/⌘ + Enter from the editor (no click to scroll anything): the result and its
+      // Table | Chart choice come into view, and focus stays in the editor.
+      await page.keyboard.press('ControlOrMeta+Enter');
+      const result = page.locator('[data-field="sql-result"]');
+      await expect(results(page).getByRole('columnheader', { name: /orders/ })).toBeAttached();
+      await expect(page.getByRole('group', { name: 'Result view' })).toBeInViewport();
+      await expect(page.getByRole('button', { name: 'Table', exact: true })).toHaveAttribute('aria-pressed', 'true');
+      await expect(sqlEditor(page)).toBeFocused();
+
+      // A failing Run, started with the page scrolled away, brings its error into view.
+      await enterSql(page, 'SELECT no_such_column FROM "input"');
+      await page.evaluate(() => window.scrollTo(0, 0));
+      await expect(result).not.toBeInViewport();
+      await page.keyboard.press('ControlOrMeta+Enter');
+      await expect(result.getByRole('alert')).toBeInViewport();
+      await expect(sqlEditor(page)).toBeFocused();
+
+      // Scrolling back up afterwards stays put: only a new result moves the page.
+      await page.evaluate(() => window.scrollTo(0, 0));
+      await page.waitForTimeout(300);
+      expect(await page.evaluate(() => window.scrollY)).toBe(0);
+    });
+  }
+
   test('links to SQL Crack without the query', async ({ page }) => {
     await page.goto(PAGE, { waitUntil: 'networkidle' });
     const link = page.getByRole('link', { name: /Visualize query flow in SQL Crack/ });

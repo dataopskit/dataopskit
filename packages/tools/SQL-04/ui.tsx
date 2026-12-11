@@ -5,7 +5,22 @@ import type { DataDiagnostic, ImportedTable } from '@dataopskit/tool-dat-03/logi
 import { DiagnosticList, ResultTable, type DownloadSource, type StudioPanel, type StudioPanelProps } from '@dataopskit/tool-dat-03/studio';
 import { downloadName, ENGINE_FORMATS, EXPORT_ROW_CAP } from '@dataopskit/tool-dat-03/export';
 import { displayType } from '@dataopskit/tool-dat-03/types';
-import { claimsSqlFile, DEFAULT_QUERY, exportQuery, isSampleHash, MAX_ROWS, MAX_SQL_CHARS, mayTakeFocus, runQuery, sqlTooLongNote, TIME_LIMIT_MS, type QueryOutput } from './logic.ts';
+import {
+  claimsSqlFile,
+  DEFAULT_QUERY,
+  exportQuery,
+  isSampleHash,
+  MAX_ROWS,
+  MAX_SQL_CHARS,
+  mayTakeFocus,
+  outOfView,
+  RESULT_START_PX,
+  runQuery,
+  scrollBehavior,
+  sqlTooLongNote,
+  TIME_LIMIT_MS,
+  type QueryOutput,
+} from './logic.ts';
 import { sql04Tool } from './tool.ts';
 import { SqlEditor, type SqlEditorHandle } from './editor-control.tsx';
 import { columnInsertText, historyLabel, MAX_HISTORY, pushHistory, runScope, type RunScope } from './editor-depth.ts';
@@ -22,6 +37,20 @@ export const SQL_CRACK_URL = 'https://sqlcrack.com/';
 
 const SAMPLE_NOTE = 'Loaded the sample orders file and its query. Review it, then press Run.';
 const SAMPLE_LOADING = 'Loading the sample orders file…';
+
+/**
+ * Scrolls `start` to the top of the window, below the sticky header, when the span from `start`'s
+ * top to `end`'s bottom is out of view (issue #85). Never moves focus, and does nothing when the
+ * span already shows, so the page only moves when there is something to bring into view.
+ */
+function bringIntoView(start: HTMLElement | null, end: HTMLElement | null = start, endLimit = Infinity) {
+  if (!start || !end) return;
+  const top = start.getBoundingClientRect().top;
+  const bottom = Math.min(end.getBoundingClientRect().bottom, top + endLimit);
+  if (!outOfView(top, bottom, window.innerHeight)) return;
+  const reduced = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
+  start.scrollIntoView({ behavior: scrollBehavior(reduced), block: 'start' });
+}
 
 type RunState =
   | { phase: 'idle' }
@@ -53,6 +82,10 @@ export function SqlPanel({ engine, table, importId, active, incoming, runSample,
   const columnsId = useId();
   const columnsHintId = useId();
   const editor = useRef<SqlEditorHandle>(null);
+  // What is brought into view (issue #85): the panel's top down to the Run button, and the result.
+  const panelRef = useRef<HTMLDivElement>(null);
+  const runRowRef = useRef<HTMLDivElement>(null);
+  const resultRef = useRef<HTMLDivElement>(null);
   // Up to three more files as named tables, for JOIN and UNION (issue #8).
   const tables = useExtraTables({ engine, input: table, session, reserveBytes });
   const extrasRef = useRef(tables.extras);
@@ -170,13 +203,19 @@ export function SqlPanel({ engine, table, importId, active, incoming, runSample,
   }, [importId]);
 
   // Once a file has loaded here, focus goes to the editor so the next step is typing or Ctrl/⌘ + Enter.
-  // Not on first showing this tab with a file already open, and not out of another field.
+  // Not on first showing this tab with a file already open, and not out of another field. The
+  // editor doesn't scroll itself into view as it takes focus, so the editor and its Run button are
+  // brought into view with it (#85): on a phone, #sample and Load sample data otherwise leave both
+  // below the file controls.
   const shownTable = useRef(table);
   useEffect(() => {
     if (table === shownTable.current) return;
     shownTable.current = table;
     if (!table || !activeRef.current) return;
-    if (mayTakeFocus(document.activeElement, editor.current?.hasFocus() ?? false)) editor.current?.focus();
+    if (mayTakeFocus(document.activeElement, editor.current?.hasFocus() ?? false)) {
+      editor.current?.focus();
+      bringIntoView(panelRef.current, runRowRef.current);
+    }
   }, [table]);
 
   function startWithSample() {
@@ -241,6 +280,15 @@ export function SqlPanel({ engine, table, importId, active, incoming, runSample,
     void execute(query);
   }, [execute, runSample, table]);
 
+  // A finished Run brings the start of its result, or its error, into view (#85), unless the user
+  // has moved on to another field meanwhile. Only a new result does: typing never scrolls the page.
+  const resultId = result?.id;
+  useEffect(() => {
+    if (resultId === undefined || !activeRef.current) return;
+    if (!mayTakeFocus(document.activeElement, editor.current?.hasFocus() ?? false)) return;
+    bringIntoView(resultRef.current, resultRef.current, RESULT_START_PX);
+  }, [resultId]);
+
   function runEditor() {
     const scope = editor.current?.scope() ?? runScope(sql, null);
     void execute(scope.sql, scope.scope, sql);
@@ -271,7 +319,7 @@ export function SqlPanel({ engine, table, importId, active, incoming, runSample,
   }
 
   return (
-    <div className="studio-sql">
+    <div className="studio-sql" ref={panelRef}>
       <div className="result-header">
         <label htmlFor={editorId} className="panel-title">
           SQL query
@@ -322,7 +370,7 @@ export function SqlPanel({ engine, table, importId, active, incoming, runSample,
               {tooLong}
             </p>
           )}
-          <div className="button-row">
+          <div className="button-row" ref={runRowRef}>
             <button type="button" className="btn btn-primary" onClick={runEditor} disabled={!canRun}>
               {run.phase === 'running' ? 'Running…' : selected ? 'Run selection' : 'Run'}
             </button>
@@ -431,7 +479,7 @@ export function SqlPanel({ engine, table, importId, active, incoming, runSample,
         <p className="muted-copy">Running… stops after {TIME_LIMIT_MS / 1000} seconds.</p>
       ) : null}
       {result ? (
-        <>
+        <div className="sql04-result" ref={resultRef} data-field="sql-result">
           <DiagnosticList diagnostics={result.diagnostics} />
           {result.output ? (
             <>
@@ -461,7 +509,7 @@ export function SqlPanel({ engine, table, importId, active, incoming, runSample,
               /> : null}
             </>
           ) : null}
-        </>
+        </div>
       ) : null}
     </div>
   );
