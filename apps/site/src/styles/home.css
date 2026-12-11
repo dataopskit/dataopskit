@@ -84,6 +84,12 @@
   gap: 8px;
 }
 
+.home-input-hint {
+  margin: 8px 0 0;
+  font-size: 13px;
+  color: var(--muted);
+}
+
 .home-drop-input {
   display: none;
 }
@@ -603,6 +609,15 @@
     margin-top: 16px;
   }
 
+  .home-search {
+    flex-basis: 0;
+    min-width: 0;
+  }
+
+  .home-input-hint .hint-purpose {
+    display: none;
+  }
+
   /* No "/" hint on a phone, and the privacy line breaks before "How to verify", not after a dot. */
   .home-search .kbd,
   .home-privacy-sep-last {
@@ -688,6 +703,37 @@
   .home-hero-grid.home-drop-zone-active::after {
     white-space: normal;
     text-align: center;
+  }
+}
+
+/* Keep the count readable when the search field and file button share a narrow row. */
+@media (max-width: 390px) {
+  .home-open svg {
+    display: none;
+  }
+
+  .home-open {
+    padding-inline: 10px;
+  }
+}
+
+@media (max-width: 360px) {
+  .home-hero-grid {
+    margin-inline: -12px;
+    row-gap: 16px;
+  }
+
+  .home-search .tool-search-icon,
+  .home-input-hint .hint-snippet {
+    display: none;
+  }
+
+  .home-tasks a {
+    padding-inline: 6px;
+  }
+
+  .home-search .tool-search-input {
+    padding-inline: 8px;
   }
 }
 
