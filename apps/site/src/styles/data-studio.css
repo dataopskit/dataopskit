@@ -608,3 +608,94 @@
 .sql04-main {
   min-width: 0;
 }
+/* SQL-04 extra tables (issue #8): "input" and up to three more files, for JOIN and UNION. */
+.sql04-columns ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.sql04-column-group + .sql04-column-group {
+  margin-top: 6px;
+  padding-top: 6px;
+  border-top: 1px solid var(--line);
+}
+.sql04-column-table {
+  margin: 0 0 2px;
+  padding: 0 6px;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.sql04-tables {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  min-width: 0;
+}
+.sql04-tables > .field-label,
+.sql04-tables > .field-hint,
+.sql04-tables > .muted-copy {
+  margin: 0;
+}
+.sql04-tables > .muted-copy:empty {
+  display: none;
+}
+.sql04-table-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  width: 100%;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--surface);
+}
+.sql04-table {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 8px;
+  padding: 6px 8px;
+  min-width: 0;
+}
+.sql04-table + .sql04-table {
+  border-top: 1px solid var(--line);
+}
+.sql04-table-name {
+  font-size: 13px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.sql04-table-meta {
+  flex-basis: 100%;
+  color: var(--muted);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+.sql04-table-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.sql04-table-actions .btn {
+  padding: 2px 8px;
+}
+.sql04-rename {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  width: 100%;
+}
+.sql04-rename .text-input {
+  width: 100%;
+}
+.sql04-rename .button-row {
+  margin: 0;
+}
+.sql04-table-input {
+  display: none;
+}
+.sql04-input-hint code {
+  overflow-wrap: anywhere;
+}

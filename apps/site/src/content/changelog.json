@@ -1,5 +1,13 @@
 [
   {
+    "id": "sql-multi-file",
+    "published": "2026-12-10T15:00:00Z",
+    "title": "SQL Studio queries up to 4 files together",
+    "detail": "Click Add a table in SQL Studio to open up to 3 more CSV, Parquet or JSON files beside \"input\", each as a table named after its file, and JOIN or UNION them in one query. Rename or remove a table from the Tables list; the column list and suggestions cover every table, and a column from another table is inserted with its table name. All open files share 256 MiB of data, so a file that would go past it is refused before it is read. The files stay in this tab: closing the main file closes them all, and a shared link never names them.",
+    "tools": ["SQL-04"],
+    "pullRequests": [80]
+  },
+  {
     "id": "sql-editor-depth",
     "published": "2026-12-10T12:00:00Z",
     "title": "SQL Studio runs a selection, remembers recent queries and lists columns",

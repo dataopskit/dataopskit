@@ -50,7 +50,7 @@ describe('SQL-04 empty state (#25)', () => {
   });
 
   it('hides the empty state once a file is open', () => {
-    const table = { columns: [], file: { name: 'orders.csv' } } as unknown as ImportedTable;
+    const table = { columns: [], rowCount: 3, file: { name: 'orders.csv', size: 120 } } as unknown as ImportedTable;
     const html = render({ table });
     expect(html).not.toContain('sql-empty-state');
     expect(html).not.toContain('>Load sample data<');

@@ -4,6 +4,7 @@ import '@dataopskit/core';
 import { z } from 'zod';
 import type { ToolDef, ToolResult } from '@dataopskit/core';
 import { importFile, MAX_CLAIMED_BYTES, MAX_FILE_BYTES, STUDIO_SIZE_LIMITS, type DataDiagnostic } from '@dataopskit/tool-dat-03/logic';
+import { STUDIO_TABLES_LIMITS } from '@dataopskit/tool-dat-03/budget';
 import { DATA_FILE_DETECTS, SAMPLE_FILES, type FileInput, type ViewerOptions } from '@dataopskit/tool-dat-03';
 import { MAX_ROWS, MAX_SQL_CHARS, runQuery, type QueryOutput } from './logic.ts';
 
@@ -21,6 +22,7 @@ export const SQL04_LIMITS = [
   'One read-only query per Run, 1,000 displayed rows, 30 seconds. Files stay in this browser. Network reads, extensions and exports through SQL are disabled.',
   'Downloads hold the full result, not only the rows shown, up to 1,000,000 rows; a larger result is refused. JSON and NDJSON downloads refuse NaN and Infinity, which JSON cannot hold; CSV and Parquet keep them. Files are built in this browser and never uploaded.',
   STUDIO_SIZE_LIMITS,
+  STUDIO_TABLES_LIMITS,
 ] as const;
 
 export const sql04Tool: ToolDef<QueryInput, ViewerOptions, QueryOutput> = {

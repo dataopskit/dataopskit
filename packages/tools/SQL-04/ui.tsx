@@ -1,5 +1,5 @@
-/** SQL-04 · the SQL panel of Data Studio: one read-only query per Run, on "input". */
-import { useCallback, useEffect, useId, useRef, useState } from 'react';
+/** SQL-04 · the SQL panel of Data Studio: one read-only query per Run, on "input" and any tables opened beside it. */
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { decodeToolHash, watchSharedLinks, encodeToolHash, sessionStore, takeHandoff } from '@dataopskit/core';
 import type { DataDiagnostic, ImportedTable } from '@dataopskit/tool-dat-03/logic';
 import { DiagnosticList, ResultTable, type DownloadSource, type StudioPanel, type StudioPanelProps } from '@dataopskit/tool-dat-03/studio';
@@ -10,6 +10,8 @@ import { sql04Tool } from './tool.ts';
 import { SqlEditor, type SqlEditorHandle } from './editor-control.tsx';
 import { columnInsertText, historyLabel, MAX_HISTORY, pushHistory, runScope, type RunScope } from './editor-depth.ts';
 import { ChartView } from './chart-view.tsx';
+import { TablesBox, useExtraTables } from './tables-panel.tsx';
+import type { SchemaTable } from './editor.ts';
 import { CopyButton } from '@dataopskit/ui';
 
 /**
@@ -24,9 +26,9 @@ const SAMPLE_LOADING = 'Loading the sample orders file…';
 type RunState =
   | { phase: 'idle' }
   | { phase: 'running' }
-  | { phase: 'done'; id: number; sql: string; scope: RunScope['scope']; doc: string; table: ImportedTable; output: QueryOutput | null; diagnostics: DataDiagnostic[]; ms: number };
+  | { phase: 'done'; id: number; sql: string; scope: RunScope['scope']; doc: string; table: ImportedTable; extras: ImportedTable[]; output: QueryOutput | null; diagnostics: DataDiagnostic[]; ms: number };
 
-export function SqlPanel({ engine, table, importId, active, incoming, runSample, openFile, loadSample, startPanel }: StudioPanelProps) {
+export function SqlPanel({ engine, table, importId, active, incoming, runSample, openFile, loadSample, startPanel, reserveBytes, session }: StudioPanelProps) {
   const [sql, setSql] = useState(DEFAULT_QUERY);
   const [run, setRun] = useState<RunState>({ phase: 'idle' });
   const [note, setNote] = useState('');
@@ -51,6 +53,15 @@ export function SqlPanel({ engine, table, importId, active, incoming, runSample,
   const columnsId = useId();
   const columnsHintId = useId();
   const editor = useRef<SqlEditorHandle>(null);
+  // Up to three more files as named tables, for JOIN and UNION (issue #8).
+  const tables = useExtraTables({ engine, input: table, session, reserveBytes });
+  const extrasRef = useRef(tables.extras);
+  extrasRef.current = tables.extras;
+  // What autocomplete and the column list offer: "input" first, then the extra tables.
+  const schema = useMemo<SchemaTable[] | undefined>(
+    () => (table ? [{ name: 'input', columns: table.columns }, ...tables.extras.map((e) => ({ name: e.name, columns: e.table.columns }))] : undefined),
+    [table, tables.extras],
+  );
   const activeRef = useRef(active);
   activeRef.current = active;
   const loadSampleRef = useRef(loadSample);
@@ -176,7 +187,7 @@ export function SqlPanel({ engine, table, importId, active, incoming, runSample,
     openSample(loadSample, untouched ? SAMPLE_NOTE : 'Loaded the sample orders file. Your query is unchanged; press Run when ready.');
   }
 
-  const canRun = Boolean(engine && table) && run.phase !== 'running';
+  const canRun = Boolean(engine && table) && run.phase !== 'running' && tables.reading === '';
   const result = run.phase === 'done' && run.table === table ? run : null;
 
   const download: DownloadSource | undefined =
@@ -185,7 +196,7 @@ export function SqlPanel({ engine, table, importId, active, incoming, runSample,
           scope: `Save the full result (up to ${EXPORT_ROW_CAP.toLocaleString('en-US')} rows) as`,
           formats: ENGINE_FORMATS,
           fileName: (format) => downloadName(result.table.file.name, '-query', format),
-          build: (format, signal) => exportQuery(engine, result.table, result.sql, format, { signal }),
+          build: (format, signal) => exportQuery(engine, result.table, result.sql, format, { signal, extras: result.extras }),
         }
       : undefined;
 
@@ -203,7 +214,10 @@ export function SqlPanel({ engine, table, importId, active, incoming, runSample,
     setLinkError('');
     setRun({ phase: 'running' }); // clears the previous result and errors
     const started = performance.now();
-    const outcome = await runQuery(engine, table, query, abort.signal);
+    // After any table step still finishing, with the tables open now.
+    await tables.settled();
+    const extras = extrasRef.current.map((e) => e.table);
+    const outcome = await runQuery(engine, table, query, abort.signal, extras);
     if (id !== runId.current) return; // a newer Run or a new file: discard late output
     controller.current = null;
     setRun({
@@ -213,11 +227,12 @@ export function SqlPanel({ engine, table, importId, active, incoming, runSample,
       scope,
       doc,
       table,
+      extras,
       output: outcome.ok ? outcome.output : null,
       diagnostics: outcome.diagnostics,
       ms: Math.round(performance.now() - started),
     });
-  }, [engine, table]);
+  }, [engine, table, tables.settled]);
 
   useEffect(() => {
     if (!runSample || !table) return;
@@ -262,8 +277,8 @@ export function SqlPanel({ engine, table, importId, active, incoming, runSample,
           SQL query
         </label>
         {table ? (
-          <span className="muted-copy">
-            Your file is <code>"input"</code>. One read-only query per Run · Ctrl/⌘ + Enter · Select text to run only that
+          <span className="muted-copy sql04-input-hint">
+            Your file is <code>"input"</code>{tables.extras.length > 0 ? <>, with {tables.extras.map((e, i) => <span key={e.name}>{i > 0 ? ', ' : ' '}<code>"{e.name}"</code></span>)}</> : null}. One read-only query per Run · Ctrl/⌘ + Enter · Select text to run only that
           </span>
         ) : null}
       </div>
@@ -291,7 +306,7 @@ export function SqlPanel({ engine, table, importId, active, incoming, runSample,
               id={editorId}
               handle={editor}
               value={sql}
-              columns={table?.columns}
+              columns={schema}
               change={(text) => {
                 setSql(text);
                 setTooLong('');
@@ -334,6 +349,7 @@ export function SqlPanel({ engine, table, importId, active, incoming, runSample,
         </div>
         {table || history.length > 0 ? (
           <div className="sql04-side">
+            {table ? <TablesBox input={table} locked={run.phase === 'running'} {...tables} /> : null}
             {history.length > 0 ? (
               <div className="field-group sql04-history">
                 <label htmlFor={historyId} className="field-label">History</label>
@@ -359,20 +375,37 @@ export function SqlPanel({ engine, table, importId, active, incoming, runSample,
                 <button type="button" className="btn btn-subtle" onClick={() => setHistory([])}>Clear history</button>
               </div>
             ) : null}
-            {table ? (
+            {table && schema ? (
               <div className="sql04-columns-box">
-                <p className="field-label" id={columnsId}>Columns of <code>"input"</code></p>
-                <p id={columnsHintId} className="field-hint">Select one to insert its quoted name at the cursor.</p>
-                <ul className="sql04-columns" aria-labelledby={columnsId} aria-describedby={columnsHintId} data-field="sql-columns">
-                  {table.columns.map((column) => (
-                    <li key={column.name}>
-                      <button type="button" className="sql04-column" onClick={() => editor.current?.insert(columnInsertText(column.name))}>
-                        <span className="mono sql04-column-name">{column.name}</span>
-                        <span className="sql04-column-type">{displayType(column.type)}</span>
-                      </button>
-                    </li>
+                <p className="field-label" id={columnsId}>Columns</p>
+                <p id={columnsHintId} className="field-hint">
+                  Select one to insert its quoted name at the cursor{schema.length > 1 ? `; other tables' columns come with the table name` : ''}.
+                </p>
+                <div className="sql04-columns" data-field="sql-columns">
+                  {schema.map((group, index) => (
+                    <div key={group.name} className="sql04-column-group">
+                      {schema.length > 1 && <p className="sql04-column-table mono" id={`${columnsId}-${index}`}>"{group.name}"</p>}
+                      <ul
+                        aria-labelledby={schema.length > 1 ? `${columnsId}-${index}` : columnsId}
+                        aria-describedby={columnsHintId}
+                        data-table={group.name}
+                      >
+                        {group.columns.map((column) => (
+                          <li key={column.name}>
+                            <button
+                              type="button"
+                              className="sql04-column"
+                              onClick={() => editor.current?.insert(index === 0 ? columnInsertText(column.name) : columnInsertText(column.name, group.name))}
+                            >
+                              <span className="mono sql04-column-name">{column.name}</span>
+                              <span className="sql04-column-type">{displayType(column.type)}</span>
+                            </button>
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
                   ))}
-                </ul>
+                </div>
               </div>
             ) : null}
           </div>

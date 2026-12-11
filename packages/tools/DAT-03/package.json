@@ -12,6 +12,7 @@
     "./scan": "./scan.ts",
     "./scan-client": "./scan-client.ts",
     "./studio": "./studio.tsx",
+    "./budget": "./budget.ts",
     "./ui": "./ui.tsx"
   },
   "dependencies": {

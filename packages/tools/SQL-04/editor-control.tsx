@@ -1,13 +1,13 @@
 import { useEffect, useImperativeHandle, useLayoutEffect, useRef, useState, type Ref } from 'react';
-import type { Column } from '@dataopskit/tool-dat-03/logic';
-import type { mountSqlEditor } from './editor.ts';
+import type { mountSqlEditor, SchemaTable } from './editor.ts';
 import { editedLength, MAX_SQL_CHARS } from './logic.ts';
 import { runScope, type RunScope } from './editor-depth.ts';
 
 interface Props {
   id: string;
   value: string;
-  columns: readonly Column[] | undefined;
+  /** The tables autocomplete offers, "input" first; undefined before a file is open. */
+  columns: readonly SchemaTable[] | undefined;
   change: (value: string) => void;
   /** Ctrl/⌘ + Enter: the selection if there is one, else the whole query (issue #8). */
   run: (scope: RunScope) => void;
