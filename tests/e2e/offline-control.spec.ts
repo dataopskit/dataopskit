@@ -8,6 +8,9 @@ import { offlineToggle, openOfflinePanel, startOfflineCopy } from './harness/off
  */
 
 const READY = '.offline-badge[data-state="ready"]';
+// How long a test waits for "Make available offline" to finish: the whole site, about 160 files.
+// That takes 2-4 s alone but more under the full suite's parallel load, so never the 5 s default.
+const INSTALL_TIMEOUT = 30_000;
 
 interface ControlTrace {
   buttons: string[];
@@ -64,7 +67,7 @@ function collectErrors(page: Page): string[] {
 async function makeOffline(page: Page) {
   await page.goto('/', { waitUntil: 'networkidle' });
   await startOfflineCopy(page);
-  await expect(page.locator(READY)).toHaveText('Ready', { timeout: 30_000 });
+  await expect(page.locator(READY)).toHaveText('Ready', { timeout: INSTALL_TIMEOUT });
 }
 
 test.describe('Offline control: refresh and remove', () => {
@@ -186,7 +189,7 @@ test.describe('Offline control: refresh and remove', () => {
 
     // And it can be made available offline again from the same tab.
     await page.getByRole('button', { name: 'Make available offline' }).click();
-    await expect(page.locator(READY)).toHaveText('Ready', { timeout: 30_000 });
+    await expect(page.locator(READY)).toHaveText('Ready', { timeout: INSTALL_TIMEOUT });
 
     expect((await readTrace(page)).csp).toEqual([]);
     expect(errors).toEqual([]);
@@ -334,9 +337,10 @@ test.describe('Offline control: refresh and remove', () => {
     await page.clock.install();
     await page.goto('/');
     await startOfflineCopy(page);
+    // The worker has published the release, so only its final reply is missing.
     await expect.poll(() => page.evaluate(async () =>
       Boolean(await caches.match('/__active_release__', { cacheName: 'dataopskit-active-meta' })),
-    )).toBe(true);
+    ), { timeout: INSTALL_TIMEOUT }).toBe(true);
     await expect(page.locator('[data-offline-progress-text]')).toHaveText(/^(\d+) of \1 files/);
     await page.clock.fastForward(31_000);
     await expect(page.locator(READY)).toHaveText('Ready');
@@ -360,7 +364,7 @@ test.describe('Offline control: refresh and remove', () => {
 
     // No reload: the page is still controlled by the unregistered worker at this point.
     await reinstall.click();
-    await expect(page.locator(READY)).toHaveText('Ready', { timeout: 30_000 });
+    await expect(page.locator(READY)).toHaveText('Ready', { timeout: INSTALL_TIMEOUT });
 
     const after = await page.evaluate(async () => {
       const reg = await navigator.serviceWorker.getRegistration('/');
