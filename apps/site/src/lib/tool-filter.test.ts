@@ -2,13 +2,13 @@ import { describe, expect, it } from 'vitest';
 import {
   editDistance,
   filterTools,
+  homeSearchResults,
   quickOpenResults,
   quickOpenScore,
   rankTools,
   resultLabel,
   searchItem,
   searchText,
-  searchTools,
   suggestionLabel,
   uniqueInOrder,
   type FilterableTool,
@@ -206,7 +206,8 @@ describe('search over the live registry (#187)', () => {
     search: searchText(t),
     keywords: (t.keywords ?? []).join(' ').toLowerCase(),
   }));
-  const home = (query: string, chips: Partial<typeof all> = {}) => searchTools(items, { ...all, ...chips, query });
+  const liveItems = items.map((item, i) => ({ ...item, ...rankable[i]! }));
+  const home = (query: string, chips: Partial<typeof all> = {}) => homeSearchResults(liveItems, { ...all, ...chips, query });
   const homeIds = (query: string) => home(query).matches.map((i) => live[i]!.id);
   const quick = (query: string) => {
     const r = quickOpenResults(rankable, query);
@@ -252,11 +253,15 @@ describe('search over the live registry (#187)', () => {
     ['manifest.json', 'ORC-11'],
     ['execution date', 'ORC-02'],
     ['json lint', 'DAT-02'],
+    ['json', 'DAT-02'],
+    ['unix', 'ORC-04'],
+    ['csv', 'DAT-19'],
   ];
 
   it.each(queries)('quick-open puts the right tool first for "%s"', (query, id) => {
     expect(quick(query)).toEqual({ ids: expect.arrayContaining([id]), suggested: false });
     expect(quick(query).ids[0]).toBe(id);
+    expect(homeIds(query)).toEqual(quick(query).ids);
   });
 
   it.each(queries)('the home filter shows the right tool for "%s"', (query, id) => {

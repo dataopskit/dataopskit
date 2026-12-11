@@ -1,5 +1,13 @@
 [
   {
+    "id": "home-search-ranking",
+    "published": "2026-12-11T19:00:00Z",
+    "title": "Home search ranks tools like Quick-Open",
+    "detail": "Search for JSON or Unix to find the formatter or epoch converter first. The suggestions, tool cards and Enter shortcut follow the same ranking. Clear the search to restore your starred and recent tools.",
+    "tools": [],
+    "pullRequests": []
+  },
+  {
     "id": "sql-multi-file",
     "published": "2026-12-10T15:00:00Z",
     "title": "SQL Studio queries up to 4 files together",

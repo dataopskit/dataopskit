@@ -1,5 +1,5 @@
 import {
-  MAX_PREFERENCES_BYTES, TOOL_PREFERENCES_CHANGED, TOOL_PREFERENCES_KEY, orderedToolIds, parseToolPreferences,
+  MAX_PREFERENCES_BYTES, TOOL_PREFERENCES_CHANGED, TOOL_PREFERENCES_KEY, parseToolPreferences,
   readToolPreferences, resetToolPreferencesSnapshot, saveToolPreferences, serializeToolPreferences, toggleFavorite,
 } from '../lib/tool-preferences.ts';
 import { LOCAL_DATA_CLEARED_EVENT } from './offline-control.ts';
@@ -41,20 +41,6 @@ export function initHomePreferences(grid: HTMLElement): void {
   const fileInput = input;
   const message = status;
   const cards = new Map([...grid.querySelectorAll<HTMLElement>('[data-tool-id]')].map((card) => [card.dataset.toolId!, card]));
-  const ids = [...cards.keys()];
-
-  onPreferencesChanged(() => {
-    const focused = document.activeElement;
-    orderedToolIds(readToolPreferences(), ids).forEach((id, index) => {
-      const card = cards.get(id)!;
-      const before = grid.children.item(index);
-      if (card !== before) grid.insertBefore(card, before);
-    });
-    if (focused instanceof HTMLElement && grid.contains(focused) && document.activeElement !== focused) {
-      focused.focus({ preventScroll: true });
-    }
-  });
-
   controls.querySelector('[data-import-preferences]')?.addEventListener('click', () => fileInput.click());
   fileInput.addEventListener('change', async () => {
     const file = fileInput.files?.[0];

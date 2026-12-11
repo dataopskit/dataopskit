@@ -245,6 +245,15 @@ export function quickOpenResults(tools: readonly RankableTool[], query: string):
     : { shown: result.suggestions, suggested: result.suggestions.length > 0 };
 }
 
+/** Home uses registry order for ties and typo matches, even when the catalog starts with favorites. */
+export function homeSearchResults(items: readonly (RankableTool & SearchItem)[], state: FilterState): SearchResult {
+  const result = searchTools(items, state);
+  if (!state.query.trim() || result.typo || !result.matches.length) return result;
+  const matches = result.matches;
+  const order = rankTools(matches.map((i) => items[i]!), state.query);
+  return { ...result, matches: order.map((i) => matches[i]!) };
+}
+
 /** Status line when nothing matches but some tools are close. */
 export function suggestionLabel(names: readonly string[]): string {
   return `No tools match. Did you mean ${names.join(', ')}?`;
