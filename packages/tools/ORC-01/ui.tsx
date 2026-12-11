@@ -10,7 +10,7 @@ import {
   type ToolResult,
 } from '@dataopskit/core';
 import { useLiveRun } from '@dataopskit/core/live';
-import { FieldError, LiveStatus } from '@dataopskit/ui';
+import { FieldError, LiveStatus, StaleNotice } from '@dataopskit/ui';
 import { ChartFrame } from '@dataopskit/charts';
 import {
   heatLevel,
@@ -300,6 +300,9 @@ export function Orc01ToolUi() {
     if (sent.ok) location.assign(sent.href);
     else setMessage(sent.message);
   }
+  // A kept result is marked while a change waits to run or the expression has errors (#6, #81).
+  const pendingRun = live.pending || updating;
+  const stale = fieldErrors.length > 0 && !!result?.ok;
 
   return (
     <div className="tool-panel">
@@ -433,7 +436,7 @@ export function Orc01ToolUi() {
         </div>
       )}
       <p role="status">{busy ? 'Calculating locally…' : message}</p>
-      <LiveStatus updating={live.pending || updating} stale={fieldErrors.length > 0 && !!result?.ok} />
+      <LiveStatus updating={pendingRun} stale={stale} />
       {result?.diagnostics.map((d) => (
         <p key={d.code} role={d.level === 'error' ? 'alert' : 'status'}>
           {d.message}
@@ -442,8 +445,9 @@ export function Orc01ToolUi() {
       {result?.ok && (
         <section
           aria-label="Cron explanation"
-          data-live={live.pending || updating ? 'updating' : fieldErrors.length > 0 ? 'stale' : undefined}
+          data-live={pendingRun ? 'updating' : stale ? 'stale' : undefined}
         >
+          <StaleNotice stale={stale} />
           <h2>Field interpretation</h2>
           <p>{result.output.dayRule}</p>
           <dl>

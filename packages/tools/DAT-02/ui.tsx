@@ -16,7 +16,7 @@ import {
   type ToolResult,
 } from '@dataopskit/core';
 import { useLiveRun } from '@dataopskit/core/live';
-import { FieldError, LiveStatus } from '@dataopskit/ui';
+import { FieldError, LiveStatus, StaleNotice } from '@dataopskit/ui';
 import {
   findSecretHints,
   liveSized,
@@ -238,6 +238,10 @@ export function Dat02ToolUi() {
         : 'Link copied without your JSON.',
     );
   }
+  // A kept result is marked while a change waits to run or the input has errors, and its output
+  // can't be copied until it matches the input again (#81).
+  const pendingRun = live.pending || updating;
+  const stale = fieldErrors.length > 0 && !!result?.ok;
   // Below 64 KiB an edit keeps the result until the live run replaces it (#6). Above, nothing
   // runs until Format JSON, so the old result goes, as before.
   const edited = (nextText: string) => {
@@ -428,15 +432,15 @@ export function Dat02ToolUi() {
       <section
         className="tool-panel result-panel"
         aria-label="JSON formatting result"
-        data-live={live.pending || updating ? 'updating' : fieldErrors.length > 0 && result?.ok ? 'stale' : undefined}
+        data-live={pendingRun ? 'updating' : stale ? 'stale' : undefined}
       >
         <div className="result-header">
           <h2 className="panel-title">Local result</h2>
-          <LiveStatus updating={live.pending || updating} stale={fieldErrors.length > 0 && !!result?.ok} />
+          <LiveStatus updating={pendingRun} stale={stale} />
           <button
             type="button"
             className="btn btn-subtle"
-            disabled={!result?.ok}
+            disabled={!result?.ok || pendingRun || stale}
             onClick={() =>
               result?.ok &&
               void copy(result.output.formatted, 'Formatted JSON copied.')
@@ -461,7 +465,7 @@ export function Dat02ToolUi() {
         )}
         {result?.ok && (
           <>
-            <p role="status">Valid JSON.</p>
+            {stale ? <StaleNotice stale /> : <p role="status">Valid JSON.</p>}
             <dl className="kv-grid">
               {[
                 ['Root type', result.output.rootType],

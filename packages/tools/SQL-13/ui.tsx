@@ -1,7 +1,7 @@
 import { useEffect, useId, useMemo, useRef, useState, type FormEvent } from 'react';
 import { decodeToolHash, watchSharedLinks, encodeToolHash, executeTool, type Diagnostic, type ToolResult } from '@dataopskit/core';
 import { useLiveRun } from '@dataopskit/core/live';
-import { FieldError, LiveStatus } from '@dataopskit/ui';
+import { FieldError, LiveStatus, StaleNotice } from '@dataopskit/ui';
 import {
   CONCEPTS,
   matrixRow,
@@ -247,6 +247,10 @@ export function Sql13ToolUi() {
   }
 
   const output = result?.ok ? result.output : null;
+  // A kept result is marked while a change waits to run or the input has errors, and it can't be
+  // copied until it matches the input again (#81).
+  const stale = fieldErrors.length > 0 && !!output;
+  const locked = live.pending || stale;
   return (
     <div className="tool-workbench sql13" data-tool-id="SQL-13">
       <form className="tool-panel" onSubmit={submit} noValidate aria-label="Types to map">
@@ -334,11 +338,11 @@ export function Sql13ToolUi() {
       <section
         className="tool-panel result-panel"
         aria-label="Mapped types"
-        data-live={live.pending ? 'updating' : fieldErrors.length > 0 && output ? 'stale' : undefined}
+        data-live={live.pending ? 'updating' : stale ? 'stale' : undefined}
       >
         <div className="result-header">
           <h2 className="panel-title">Local result</h2>
-          <LiveStatus updating={live.pending} stale={fieldErrors.length > 0 && !!output} />
+          <LiveStatus updating={live.pending} stale={stale} />
         </div>
         {!result && (
           <p className="muted-copy">
@@ -355,6 +359,7 @@ export function Sql13ToolUi() {
             ))}
           </div>
         )}
+        <StaleNotice stale={stale} />
         {output && (
           <>
             <dl className="kpi-grid">
@@ -428,6 +433,7 @@ export function Sql13ToolUi() {
                 <button
                   type="button"
                   className="btn btn-subtle"
+                  disabled={locked}
                   onClick={() => void copy(output.columnList, 'Column list copied.')}
                 >
                   Copy column list

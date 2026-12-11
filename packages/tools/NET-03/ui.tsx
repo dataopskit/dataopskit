@@ -17,7 +17,7 @@ import type {
   SplitOutput,
 } from './logic.ts';
 import { net03Tool } from './tool.ts';
-import { CodeBlock, FieldError, LiveStatus } from '@dataopskit/ui';
+import { CodeBlock, FieldError, LiveStatus, StaleNotice } from '@dataopskit/ui';
 
 const SAMPLE = net03Tool.sample;
 
@@ -107,13 +107,13 @@ function ActiveSync({ value, onChange }: { value: number | null; onChange: (v: n
   return null;
 }
 
-function regionText(r: MapRegion, small: boolean): string {
+function regionText(r: MapRegion, small: boolean, copyable: boolean): string {
   const size = count((r.end - r.start).toString());
   const what =
     r.kind === 'subnet'
       ? `Subnet ${r.ref}${r.label ? ` ${r.label}` : ''}: ${r.text}, ${size} addresses`
       : r.kind === 'free'
-        ? `Unused: ${r.text}, ${size} addresses. Click or press Enter to copy it`
+        ? `Unused: ${r.text}, ${size} addresses${copyable ? '. Click or press Enter to copy it' : ''}`
         : `Line ${r.ref}${r.label ? ` ${r.label}` : ''}: ${r.text}, ${size} addresses`;
   return small ? `${what} (drawn wider than scale).` : `${what}.`;
 }
@@ -161,7 +161,7 @@ function AddressMapView({
         <span>{map.first}</span>
         <span>{map.last}</span>
       </div>
-      <ChartFrame title={title} desc={desc} width={MAP_WIDTH} height={height} items={map.regions.map((r, i) => regionText(r, small[i]!))} grid onActivate={activate}>
+      <ChartFrame title={title} desc={desc} width={MAP_WIDTH} height={height} items={map.regions.map((r, i) => regionText(r, small[i]!, !!onCopy))} grid onActivate={activate}>
         {(active, set) => (
           <>
             <ActiveSync value={active} onChange={report} />
@@ -337,7 +337,7 @@ function OverlapResult({ out }: { out: OverlapOutput }) {
   );
 }
 
-function AggregateResult({ out }: { out: AggregateOutput }) {
+function AggregateResult({ out, locked }: { out: AggregateOutput; locked: boolean }) {
   const all = [...out.ipv4, ...out.ipv6];
   return (
     <>
@@ -371,12 +371,13 @@ function AggregateResult({ out }: { out: AggregateOutput }) {
         Exact cover: the CIDRs below contain every input address and no others. {out.redundantCount} input{' '}
         {out.redundantCount === 1 ? 'entry was' : 'entries were'} already covered by others.
       </p>
-      <CodeBlock className="mono" data-field="aggregate" label="Covering CIDRs" text={all.join('\n')} />
+      <CodeBlock className="mono" data-field="aggregate" label="Covering CIDRs" disabled={locked} text={all.join('\n')} />
     </>
   );
 }
 
-function SplitResult({ out, onCopy }: { out: SplitOutput; onCopy: (r: MapRegion) => void }) {
+/** `onCopy` is left out while the result no longer matches the input, so nothing in it copies (#81). */
+function SplitResult({ out, onCopy }: { out: SplitOutput; onCopy?: (r: MapRegion) => void }) {
   const hosts = out.splitBy === 'hosts';
   const map = splitMap(out);
   const [activeKey, setActiveKey] = useState<string | null>(null);
@@ -466,7 +467,7 @@ function SplitResult({ out, onCopy }: { out: SplitOutput; onCopy: (r: MapRegion)
           None: the subnets fill the block.
         </p>
       ) : (
-        <CodeBlock className="mono" data-field="unused" label="Unused space as CIDRs" text={out.unused.join('\n')} />
+        <CodeBlock className="mono" data-field="unused" label="Unused space as CIDRs" disabled={!onCopy} text={out.unused.join('\n')} />
       )}
     </>
   );
@@ -642,6 +643,10 @@ export function Net03ToolUi() {
   const output = result?.ok ? result.output : null;
   const { mode, splitBy } = form;
   const invalid = fieldErrors.length > 0;
+  // A kept result is marked while a change waits to run or the input has errors, and nothing in it
+  // can be copied until it matches the input again (#81).
+  const stale = invalid && !!output;
+  const locked = live.pending || stale;
 
   return (
     <div className="tool-workbench" data-tool-id="NET-03">
@@ -853,16 +858,16 @@ export function Net03ToolUi() {
       <section
         className="tool-panel result-panel"
         aria-label="CIDR planner result"
-        data-live={live.pending ? 'updating' : invalid && output ? 'stale' : undefined}
+        data-live={live.pending ? 'updating' : stale ? 'stale' : undefined}
       >
         <div className="result-header">
           <h2 className="panel-title">Local result</h2>
-          <LiveStatus updating={live.pending} stale={invalid && !!output} />
+          <LiveStatus updating={live.pending} stale={stale} />
           <div className="button-row">
             <button
               type="button"
               className="btn btn-subtle"
-              disabled={!output}
+              disabled={!output || locked}
               onClick={() => output && void copy(asText(output), 'Result copied as text.')}
             >
               Copy as text
@@ -870,7 +875,7 @@ export function Net03ToolUi() {
             <button
               type="button"
               className="btn btn-subtle"
-              disabled={!output}
+              disabled={!output || locked}
               onClick={() => output && void copy(JSON.stringify(output, null, 2), 'JSON result copied.')}
             >
               Copy JSON
@@ -895,17 +900,18 @@ export function Net03ToolUi() {
           </div>
         )}
 
+        <StaleNotice stale={stale} />
         {result?.ok && output && (
           <div className="result-content" data-result-mode={output.mode}>
             <Diagnostics items={result.diagnostics} />
             {output.mode === 'overlap' && <OverlapResult out={output} />}
-            {output.mode === 'aggregate' && <AggregateResult out={output} />}
+            {output.mode === 'aggregate' && <AggregateResult out={output} locked={locked} />}
             {output.mode === 'split' && (
-              <SplitResult out={output} onCopy={(r) => void copy(r.text, `Copied unused range ${r.text}.`)} />
+              <SplitResult out={output} onCopy={locked ? undefined : (r) => void copy(r.text, `Copied unused range ${r.text}.`)} />
             )}
             <details className="raw-json">
               <summary>Raw JSON output</summary>
-              <CodeBlock className="mono" label="Raw JSON output" copyLabel="Copy raw JSON" text={JSON.stringify(output, null, 2)} />
+              <CodeBlock className="mono" label="Raw JSON output" copyLabel="Copy raw JSON" disabled={locked} text={JSON.stringify(output, null, 2)} />
             </details>
           </div>
         )}
