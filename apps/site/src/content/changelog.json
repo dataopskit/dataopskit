@@ -13,7 +13,7 @@
     "title": "Find tools by file or snippet",
     "detail": "The homepage now shows how many tools you can search. Drop a file or paste a snippet outside the search box to see which tools can read it.",
     "tools": [],
-    "pullRequests": []
+    "pullRequests": [95]
   },
   {
     "id": "live-results-stale-warning",
