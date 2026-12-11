@@ -98,7 +98,7 @@ const studioPath = `${toolPath('SQL-04')}#sample`;
               type="search"
               id="tool-filter"
               class="tool-search-input"
-              placeholder="Find a tool"
+              placeholder={`Search ${total} tools…`}
               autocomplete="off"
               spellcheck="false"
               aria-describedby="tool-filter-hint"
@@ -115,6 +115,9 @@ const studioPath = `${toolPath('SQL-04')}#sample`;
           </button>
           <input type="file" id="home-drop-input" class="home-drop-input" tabindex="-1" aria-hidden="true" />
         </div>
+        <p class="home-input-hint">
+          Drop a file or paste<span class="hint-snippet"> a snippet</span> outside the search box<span class="hint-purpose"> to find the tool that reads it</span>.
+        </p>
         {/* What a chosen or dropped file, or a paste, can open in (scripts/home-drop-zone.ts): next in
              the Tab order after "Open a file". */}
         <p id="home-drop-status" class="home-drop-status" role="status" aria-live="polite"></p>

@@ -8,6 +8,14 @@
     "pullRequests": [90]
   },
   {
+    "id": "home-file-paste-hint",
+    "published": "2026-12-11T22:20:00Z",
+    "title": "Find tools by file or snippet",
+    "detail": "The homepage now shows how many tools you can search. Drop a file or paste a snippet outside the search box to see which tools can read it.",
+    "tools": [],
+    "pullRequests": []
+  },
+  {
     "id": "live-results-stale-warning",
     "published": "2026-12-11T15:00:00Z",
     "title": "Live results say when they no longer match your input",

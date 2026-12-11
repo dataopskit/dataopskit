@@ -278,3 +278,25 @@ for (const colorScheme of ['light', 'dark'] as const) {
     });
   });
 }
+
+test('home shows the live count and keeps paste guidance in place during a search', async ({ page }) => {
+  await page.goto('/');
+  const field = search(page);
+  const hint = page.locator('.home-input-hint');
+  const count = await page.locator('[data-tool-card]').count();
+  await expect(field).toHaveAttribute('placeholder', `Search ${count} tools…`);
+  await expect(hint).toContainText('Drop a file or paste a snippet outside the search box');
+  for (const width of [320, 375, 1366]) {
+    await page.setViewportSize({ width, height: width === 320 ? 640 : 812 });
+    await field.clear();
+    await page.evaluate(() => document.fonts.ready);
+    const box = (await field.boundingBox())!;
+    const open = (await page.locator('#home-drop-choose').boundingBox())!;
+    expect(Math.abs(box.y - open.y)).toBeLessThan(2);
+    await expect(tryInStudio(page)).toBeInViewport({ ratio: 1 });
+    const height = (await hint.boundingBox())!.height;
+    await field.fill('json');
+    await expect(hint).toBeVisible();
+    expect((await hint.boundingBox())!.height).toBe(height);
+  }
+});
