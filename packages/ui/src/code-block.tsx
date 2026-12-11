@@ -13,6 +13,11 @@ export interface CodeBlockProps extends Omit<HTMLAttributes<HTMLPreElement>, 'ch
   children?: ReactNode;
   /** -1 for a block a tool focuses itself; 0 (the default) puts it in the Tab order. */
   tabIndex?: 0 | -1;
+  /**
+   * Turns the copy button off while the text no longer matches the input (a live result that is
+   * updating or kept from the last valid input, #81). The text stays readable and selectable.
+   */
+  disabled?: boolean;
   'data-field'?: string;
 }
 
@@ -20,7 +25,7 @@ export interface CodeBlockProps extends Omit<HTMLAttributes<HTMLPreElement>, 'ch
  * A read-only block of code or output (#53). Clicking it focuses it, Cmd/Ctrl + A then selects only
  * its text, and the copy button copies all of it. Text renders through React (never innerHTML).
  */
-export function CodeBlock({ text, label, copyLabel, children, className, tabIndex = 0, ...rest }: CodeBlockProps) {
+export function CodeBlock({ text, label, copyLabel, children, className, tabIndex = 0, disabled = false, ...rest }: CodeBlockProps) {
   return (
     <div className="code-box">
       <pre
@@ -33,7 +38,7 @@ export function CodeBlock({ text, label, copyLabel, children, className, tabInde
       >
         {children ?? text}
       </pre>
-      <CopyButton text={text} label={copyLabel ?? `Copy ${label}`} />
+      <CopyButton text={text} label={copyLabel ?? `Copy ${label}`} disabled={disabled} />
     </div>
   );
 }

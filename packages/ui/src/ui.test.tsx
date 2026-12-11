@@ -1,7 +1,18 @@
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it, vi } from 'vitest';
-import { CodeBlock, CopyButton, copyText, COPY_MESSAGES, FieldError, isSelectAll, keepSelectAllInside, LiveStatus } from './index.ts';
+import {
+  CodeBlock,
+  CopyButton,
+  copyText,
+  COPY_MESSAGES,
+  FieldError,
+  isSelectAll,
+  keepSelectAllInside,
+  LiveStatus,
+  StaleNotice,
+  STALE_MESSAGE,
+} from './index.ts';
 
 const key = (over: Partial<Parameters<typeof isSelectAll>[0]> = {}) => ({ key: 'a', metaKey: false, ctrlKey: false, altKey: false, shiftKey: false, ...over });
 
@@ -74,6 +85,18 @@ describe('CopyButton and CodeBlock markup (#53)', () => {
     expect(html).toContain('<span class="kw">SELECT</span> 1');
     expect(html).toContain('aria-label="Copy the query"');
   });
+
+  it('turns the copy button off when disabled, and only the button (#81)', () => {
+    expect(renderToStaticMarkup(createElement(CopyButton, { text: 'x', label: 'Copy SQL' }))).not.toContain('disabled');
+    expect(renderToStaticMarkup(createElement(CopyButton, { text: 'x', label: 'Copy SQL', disabled: true }))).toContain(
+      '<button type="button" class="copy-button" aria-label="Copy SQL" title="Copy SQL" disabled="">',
+    );
+    const html = renderToStaticMarkup(createElement(CodeBlock, { text: 'SELECT 1', label: 'Query', disabled: true }));
+    // The block itself stays a focusable region whose text can still be selected.
+    expect(html).toMatch(/^<div class="code-box"><pre class="code-block" role="region" aria-label="Query" tabindex="0">SELECT 1<\/pre>/);
+    expect(html).toContain('aria-label="Copy Query" title="Copy Query" disabled=""');
+    expect(renderToStaticMarkup(createElement(CodeBlock, { text: 'SELECT 1', label: 'Query' }))).not.toContain('disabled');
+  });
 });
 
 describe('live results pieces (#6)', () => {
@@ -102,5 +125,14 @@ describe('live results pieces (#6)', () => {
     expect(renderToStaticMarkup(createElement(LiveStatus, { updating: true, stale: true }))).toContain('Updating…');
     expect(renderToStaticMarkup(createElement(LiveStatus, { updating: false, stale: true }))).toContain('Last valid result');
     expect(renderToStaticMarkup(createElement(LiveStatus, { updating: false, stale: false }))).toBe('');
+  });
+
+  it('StaleNotice says the input is invalid in plain text, outside any live region, and nothing when current (#81)', () => {
+    const html = renderToStaticMarkup(createElement(StaleNotice, { stale: true }));
+    expect(html).toBe(`<p class="stale-notice" data-field="stale-notice">${STALE_MESSAGE}</p>`);
+    expect(STALE_MESSAGE).toBe('Current input is invalid. Showing the last valid result.');
+    // Not announced a second time: the field's error region already speaks.
+    expect(html).not.toMatch(/role=|aria-live|aria-hidden/);
+    expect(renderToStaticMarkup(createElement(StaleNotice, { stale: false }))).toBe('');
   });
 });
