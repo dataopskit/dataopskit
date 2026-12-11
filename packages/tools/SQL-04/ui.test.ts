@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
@@ -7,7 +8,7 @@ import { DataStudio, type StudioPanelProps } from '@dataopskit/tool-dat-03/studi
 import { SAMPLE_FILES } from '@dataopskit/tool-dat-03';
 import { OWNER } from '../../../apps/site/src/lib/owner.ts';
 import { STUDIO_PANELS } from '../../../apps/site/src/lib/data-studio.ts';
-import { isSampleHash, mayTakeFocus, SAMPLE_HASH } from './logic.ts';
+import { HEADER_INSET_PX, isSampleHash, mayTakeFocus, outOfView, SAMPLE_HASH, scrollBehavior } from './logic.ts';
 import { sql04Tool } from './tool.ts';
 import { SQL_CRACK_URL, SqlPanel } from './ui.tsx';
 
@@ -118,6 +119,27 @@ describe('SQL-04 editor focus after a load (#25)', () => {
   it('keeps focus in the editor itself', () => {
     expect(mayTakeFocus(el('TEXTAREA'), true)).toBe(true);
     expect(mayTakeFocus(el('DIV', true), true)).toBe(true);
+  });
+});
+
+describe('SQL-04 brings the editor and results into view (#85)', () => {
+  it('only when a span is under the sticky header or past the bottom of the window', () => {
+    expect(outOfView(100, 700, 812)).toBe(false);
+    expect(outOfView(HEADER_INSET_PX, 812, 812)).toBe(false);
+    expect(outOfView(40, 400, 812)).toBe(true);
+    expect(outOfView(900, 1100, 812)).toBe(true);
+    expect(outOfView(600, 900, 812)).toBe(true);
+    expect(outOfView(-300, 100, 812)).toBe(true);
+  });
+
+  it("clears the header as far as the page's own scroll padding does", () => {
+    const css = readFileSync(new URL('../../../apps/site/src/styles/global.css', import.meta.url), 'utf8');
+    expect(css).toContain(`scroll-padding-top: ${HEADER_INSET_PX}px;`);
+  });
+
+  it('scrolls at once when reduced motion is preferred, smoothly otherwise', () => {
+    expect(scrollBehavior(true)).toBe('auto');
+    expect(scrollBehavior(false)).toBe('smooth');
   });
 });
 

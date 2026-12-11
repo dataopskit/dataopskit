@@ -322,6 +322,27 @@ export function mayTakeFocus(active: { tagName: string; isContentEditable?: bool
   return !/^(INPUT|SELECT|TEXTAREA)$/.test(active.tagName.toUpperCase()) && active.isContentEditable !== true;
 }
 
+/** The sticky site header's height, as global.css's `scroll-padding-top`: what it covers at the top. */
+export const HEADER_INSET_PX = 72;
+
+/**
+ * Whether a span of the page, `top` to `bottom` in viewport pixels, is out of view (issue #85):
+ * under the sticky header or past the bottom of the window. The editor and its Run button, or the
+ * start of a result, are brought into view only then, so nothing moves when they already show.
+ */
+export function outOfView(top: number, bottom: number, viewHeight: number, inset = HEADER_INSET_PX): boolean {
+  return top < inset || bottom > viewHeight;
+}
+
+/** How much of a result's start must show to count as in view: its first lines, not a sliver. */
+export const RESULT_START_PX = 160;
+
+/**
+ * How to scroll (issue #85): at once when the user prefers reduced motion, smoothly otherwise. The
+ * same choice as global.css makes for the page's own scrolling.
+ */
+export const scrollBehavior = (reducedMotion: boolean): ScrollBehavior => (reducedMotion ? 'auto' : 'smooth');
+
 /**
  * Downloads the full result of a query (issue #58), up to EXPORT_ROW_CAP rows. The statement
  * policy is the Run's, unchanged: `sql` must pass checkStatement. The tool then wraps it as
