@@ -4,7 +4,7 @@
     "published": "2026-12-12T10:00:00Z",
     "title": "What’s new in the header, and arrows on links to other sites",
     "detail": "The header now links to What’s new beside Tools, and SQL Crack and GitHub carry a small ↗ to show they open another site in a new tab. The link for the page you are on is underlined and marked for screen readers. The header stays on one row at every width: on narrower windows SQL Crack, then GitHub, then What’s new step back to the footer, which still has them all, and on the smallest phones the logo shows just its DK mark.",
-    "pullRequests": []
+    "pullRequests": [96]
   },
   {
     "id": "sql-studio-into-view",
