@@ -1479,6 +1479,15 @@ main {
   border-color: rgba(223, 234, 223, 0.6);
 }
 
+/* Off while a live result is updating or stale (#81): button:disabled dims it; no hover change. */
+.copy-button:disabled:hover {
+  border-color: var(--line);
+}
+
+.code-box .copy-button:disabled:hover {
+  border-color: rgba(223, 234, 223, 0.3);
+}
+
 .copy-icon {
   fill: none;
   stroke: currentColor;
@@ -1556,6 +1565,19 @@ main {
 .result-panel[data-live='updating'],
 .result-panel[data-live='stale'] {
   border: 1px dashed var(--line);
+}
+
+/* The result is from the last valid input (#81): said in words at the top of the result, in the
+   warning colours, in place of any "valid" message. */
+.stale-notice {
+  margin: 0 0 12px;
+  padding: 8px 10px;
+  border: 1px solid var(--warn-border);
+  border-radius: 6px;
+  background: var(--warn-bg);
+  color: var(--warn-ink);
+  font-size: 14px;
+  font-weight: 600;
 }
 
 /* Info boxes below the fold */

@@ -10,6 +10,11 @@ export interface CopyButtonProps {
   /** The button's accessible name and tooltip, such as "Copy SQL". */
   label: string;
   className?: string;
+  /**
+   * Turns the button off, for text that no longer matches the input: a live result that is
+   * updating or kept from the last valid input (#81).
+   */
+  disabled?: boolean;
 }
 
 /** Two overlapping squares, the usual copy icon. Decorative: the button carries the name. */
@@ -26,7 +31,7 @@ export function CopyIcon() {
  * An icon button that copies text (#53). The result shows beside it and is announced politely:
  * "Copied" for two seconds, or how to copy by hand when the clipboard can't be used.
  */
-export function CopyButton({ text, label, className }: CopyButtonProps) {
+export function CopyButton({ text, label, className, disabled = false }: CopyButtonProps) {
   const [outcome, setOutcome] = useState<CopyOutcome | null>(null);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   // A click after unmount, or a newer click, never lets an older result write over the newer one.
@@ -53,7 +58,14 @@ export function CopyButton({ text, label, className }: CopyButtonProps) {
       <span className="copy-status" role="status" aria-live="polite">
         {outcome ? COPY_MESSAGES[outcome] : ''}
       </span>
-      <button type="button" className="copy-button" aria-label={label} title={label} onClick={() => void copy()}>
+      <button
+        type="button"
+        className="copy-button"
+        aria-label={label}
+        title={label}
+        disabled={disabled}
+        onClick={() => void copy()}
+      >
         <CopyIcon />
       </button>
     </span>

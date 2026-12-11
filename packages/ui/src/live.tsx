@@ -40,8 +40,8 @@ export interface LiveStatusProps {
 
 /**
  * A quiet note in the result header for tools that run as you type (#6): "Updating…" while a
- * change waits to run, or "Last valid result" while the input has errors. Visual only: the result
- * region and the field's error region already speak to screen readers.
+ * change waits to run, or "Last valid result" while the input has errors. Visual only: the field's
+ * error region announces the problem, and StaleNotice says it in the result for screen readers.
  */
 export function LiveStatus({ updating, stale }: LiveStatusProps) {
   if (!updating && !stale) return null;
@@ -49,5 +49,28 @@ export function LiveStatus({ updating, stale }: LiveStatusProps) {
     <span className="live-status" data-live={updating ? 'updating' : 'stale'} aria-hidden="true">
       {updating ? 'Updating…' : 'Last valid result'}
     </span>
+  );
+}
+
+/** What StaleNotice says. */
+export const STALE_MESSAGE = 'Current input is invalid. Showing the last valid result.';
+
+export interface StaleNoticeProps {
+  /** The input has errors, so the result shown is from the last valid input. */
+  stale: boolean;
+}
+
+/**
+ * A warning at the top of the result while it is kept from the last valid input (#81), in place of
+ * any "valid" message. Plain text, not a live region: the field's error region already announces
+ * the problem as it happens, so this one is read when someone reaches the result, without a
+ * second announcement. Put it outside the result's own live region for the same reason.
+ */
+export function StaleNotice({ stale }: StaleNoticeProps) {
+  if (!stale) return null;
+  return (
+    <p className="stale-notice" data-field="stale-notice">
+      {STALE_MESSAGE}
+    </p>
   );
 }
