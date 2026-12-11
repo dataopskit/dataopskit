@@ -27,6 +27,10 @@ interface Props {
 }
 
 const { title, description, canonicalPath = '/', noindex = false, jsonLd, wide = false } = Astro.props;
+// The header link for the page itself gets aria-current="page" (#94): exact paths only, so a tool
+// page under /tools/ marks nothing.
+const currentPath = Astro.url.pathname.endsWith('/') ? Astro.url.pathname : `${Astro.url.pathname}/`;
+const current = (path: string) => (currentPath === path ? 'page' : undefined);
 const site = Astro.site ?? new URL('https://dataopskit.com');
 const canonicalUrl = new URL(canonicalPath, site).toString();
 // Link previews (LinkedIn, Slack, X). The image is a same-origin static file; crawlers fetch it,
@@ -89,15 +93,18 @@ const quickOpenTools = LIVE_TOOLS.map((tool) => {
       <div class="header-inner">
         <a class="brand" href="/">
           <span class="brand-mark mono" aria-hidden="true">DK</span>
-          <span>DataOpsKit</span>
+          <span class="brand-name">DataOpsKit</span>
         </a>
 
         <nav class="header-nav" aria-label="Primary">
-          <a href="/">Tools</a>
-          <!-- Hidden on narrow screens to keep the header to one row: the footer links to both, and below
-               440 px the whole nav hides, since the brand links to the same page as Tools. -->
-          <a class="nav-wide" href="https://sqlcrack.com/" target="_blank" rel="noopener noreferrer">SQL Crack</a>
-          <a class="nav-wide" href={REPO_URL} target="_blank" rel="noopener noreferrer">GitHub</a>
+          <a href="/" aria-current={current('/')}>Tools</a>
+          <!-- The header stays one row (#94): as the window narrows, SQL Crack goes first (below 908 px),
+               then GitHub (800), then What's new (716); the footer links to all three. Below 440 px the
+               whole nav hides, since the brand links to the same page as Tools. The arrow marks a link
+               to another site; it is decorative, so the link names stay plain. -->
+          <a class="nav-wide" href={CHANGELOG_PATH} aria-current={current(CHANGELOG_PATH)}>What’s new</a>
+          <a class="nav-wide nav-widest" href="https://sqlcrack.com/" target="_blank" rel="noopener noreferrer">SQL Crack<span class="nav-external" aria-hidden="true">↗</span></a>
+          <a class="nav-wide nav-wider" href={REPO_URL} target="_blank" rel="noopener noreferrer">GitHub<span class="nav-external" aria-hidden="true">↗</span></a>
         </nav>
 
         <div class="header-controls">

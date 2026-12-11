@@ -355,6 +355,22 @@ button:disabled {
   background: rgba(255, 255, 255, 0.08);
 }
 
+/* The page the header link points to (#94): brighter, with a lime underline, so it doesn't rely on
+   colour alone. */
+.header-nav a[aria-current='page'] {
+  color: #ffffff;
+  text-decoration: underline;
+  text-decoration-color: var(--lime);
+  text-decoration-thickness: 2px;
+  text-underline-offset: 6px;
+}
+
+/* A link to another site (#94): a small arrow after the name, read by no screen reader. */
+.nav-external {
+  margin-left: 3px;
+  font-size: 0.85em;
+}
+
 .header-controls {
   display: flex;
   flex-wrap: wrap;
@@ -743,9 +759,32 @@ button:disabled {
   }
 }
 
-/* One header row on narrow screens: the external links are left to the footer, and the theme
-   button shows an icon with its label kept for screen readers. */
-@media (max-width: 560px) {
+/* The header's links drop out one at a time so it stays one row (#94). Measured with Inter at
+   full-size buttons: all four links need about 891 px, without SQL Crack 782, Tools and What's
+   new 698, Tools alone 596. Each limit keeps about 16 px in hand. tests/e2e/header-nav.spec.ts
+   checks every width from 320 to 1440 px. */
+@media (max-width: 907px) {
+  .header-nav .nav-widest {
+    display: none;
+  }
+}
+
+@media (max-width: 799px) {
+  .header-nav .nav-wider {
+    display: none;
+  }
+}
+
+@media (max-width: 715px) {
+  .header-nav .nav-wide {
+    display: none;
+  }
+}
+
+/* One header row on narrow screens: the buttons go compact, and the theme button shows an icon
+   with its label kept for screen readers. From 640 px, not 560: Tools beside the full-size buttons
+   needs 596 px (#94). */
+@media (max-width: 640px) {
   .header-inner {
     padding: 10px 16px;
     gap: 8px;
@@ -762,10 +801,6 @@ button:disabled {
   .btn-header.offline-toggle {
     gap: 5px;
     padding: 6px 9px;
-  }
-
-  .header-nav .nav-wide {
-    display: none;
   }
 
   .header-controls {
@@ -809,6 +844,20 @@ button:disabled {
 @media (max-width: 440px) {
   .header-nav {
     display: none;
+  }
+}
+
+/* The smallest phones (320 px) can't fit the name beside the three buttons (#94): the DK mark
+   stays, and the name stays the link's accessible name. */
+@media (max-width: 359px) {
+  .brand-name {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    margin: -1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    white-space: nowrap;
   }
 }
 
