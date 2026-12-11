@@ -9,6 +9,7 @@ import type { HTMLAttributes } from 'astro/types';
 import ToolStar from './ToolStar.astro';
 import CategoryIcon from './CategoryIcon.astro';
 import StatusBadge from './StatusBadge.astro';
+import { catalogDescription } from '../lib/catalog-copy.ts';
 import { CATEGORY_LABELS } from '../lib/registry.ts';
 import { SCREEN_HEIGHT, SCREEN_WIDTH, type FeaturedTool } from '../lib/seo.ts';
 
@@ -24,7 +25,7 @@ interface Props extends HTMLAttributes<'article'> {
 const { tool, isNew = false, feature, class: className, ...attributes } = Astro.props;
 const categoryLabel = CATEGORY_LABELS[tool.category as keyof typeof CATEGORY_LABELS] ?? tool.category;
 ---
-<article class:list={['tool-card', feature && 'tool-card-featured', className]} data-tool-id={tool.id} {...attributes}>
+<article class:list={['tool-card catalog-card', feature && 'tool-card-featured', className]} data-tool-id={tool.id} {...attributes}>
   {feature && (
     /* One screenshot per theme; CSS shows the one that matches data-theme, and the hidden one is
        neither fetched (lazy) nor read by screen readers (display: none). */
@@ -43,19 +44,19 @@ const categoryLabel = CATEGORY_LABELS[tool.category as keyof typeof CATEGORY_LAB
     </div>
   )}
   <div class="tool-card-top">
-    <StatusBadge status={tool.status} />
-    {isNew && <span class="badge" data-new-tool>New</span>}
-    <ToolStar id={tool.id} name={tool.name} />
-  </div>
-  <h3>{tool.name}</h3>
-  <p>{feature?.pitch ?? tool.summary}</p>
-  <div class="tool-card-foot">
     <span class="tool-card-cat">
       <CategoryIcon category={tool.category} size={16} />
       {categoryLabel}
     </span>
+    <ToolStar id={tool.id} name={tool.name} />
+  </div>
+  <h3>{tool.name}</h3>
+  <p>{feature?.pitch ?? catalogDescription(tool.id) ?? tool.summary}</p>
+  <div class="tool-card-foot">
+    <StatusBadge status={tool.status} />
+    {isNew && <span class="badge" data-new-tool>New</span>}
     <a class="tool-card-link" href={`/tools/${tool.slug}/`}>
-      Open {tool.name} <span aria-hidden="true">→</span>
+      Open <span class="visually-hidden">{tool.name}</span> <span aria-hidden="true">→</span>
     </a>
   </div>
 </article>

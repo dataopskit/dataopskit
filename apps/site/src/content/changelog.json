@@ -24,6 +24,14 @@
     "pullRequests": [80]
   },
   {
+    "id": "catalog-descriptions",
+    "published": "2026-12-11T22:30:00Z",
+    "title": "Shorter descriptions in the tool catalog",
+    "detail": "Scan the category and description on each card to find a tool. The Open link and status now line up across each row on the homepage and category pages.",
+    "tools": [],
+    "pullRequests": []
+  },
+  {
     "id": "compact-tool-pages",
     "published": "2026-12-11T19:30:00Z",
     "title": "More room for inputs on phones",
