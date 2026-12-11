@@ -7,7 +7,7 @@ import StatusBadge from '../components/StatusBadge.astro';
 import '../styles/tool-preferences.css';
 import '../styles/full-width.css';
 import CategoryIcon from '../components/CategoryIcon.astro';
-import { CATEGORY_LABELS, LIVE_TOOLS, ROLE_LABELS } from '../lib/registry.ts';
+import { CATEGORY_LABELS, LIVE_TOOLS } from '../lib/registry.ts';
 import { toolFeedbackUrl } from '../lib/feedback.ts';
 import { guideFaq } from '../lib/guides.ts';
 import { toolDescription, toolJsonLd, toolTitle } from '../lib/seo.ts';
@@ -58,10 +58,7 @@ const relatedTools = LIVE_TOOLS.filter(
         {fullWidth && <FullWidthToggle />}
       </div>
     </div>
-    <p class="tool-summary">
-      {tool.summary}
-      <span class="tool-roles"><span class="visually-hidden">For:</span>{tool.roles.map((r) => <span class="role-tag">{ROLE_LABELS[r]}</span>)}</span>
-    </p>
+    <p class="tool-summary">{tool.summary}</p>
   </header>
 
   <section class="tool-workbench-section" aria-label={`${tool.name} workbench`}>

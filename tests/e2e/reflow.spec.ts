@@ -93,3 +93,17 @@ for (const colorScheme of ['light', 'dark'] as const) {
     });
   });
 }
+
+test('phone headers leave room for the main action and keep the local indicator', async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 812 });
+  for (const slug of ['json-formatter', 'base64-url-encoder', 'utc-timezone-converter']) {
+    await page.goto('/tools/' + slug + '/');
+    await expect(page.locator('.tool-header .local-pill')).toBeVisible();
+    await expect(page.locator('.tool-header .role-tag')).toHaveCount(0);
+    const action = page.locator('.tool-workbench .btn-primary').first();
+    await expect(action).toBeVisible();
+    await page.evaluate(() => document.fonts.ready);
+    const box = (await action.boundingBox())!;
+    expect(box.y, slug).toBeLessThan(812);
+  }
+});
