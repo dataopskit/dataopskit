@@ -13,8 +13,10 @@ test('the home page exposes new tools and the changelog publishes a matching RSS
   expect(baseline.size).toBeGreaterThan(0);
   for (const id of marked) expect(baseline.has(id ?? ''), id).toBe(false);
 
-  await page.getByRole('link', { name: 'What’s new', exact: true }).click();
-  await expect(page.getByRole('heading', { name: 'What’s new' })).toBeVisible();
+  // The footer's link: the header has one too, tested in header-nav.spec.ts (#94).
+  await page.getByRole('contentinfo').getByRole('link', { name: 'What’s new', exact: true }).click();
+  // Exact: an entry's own title may start with "What’s new" too.
+  await expect(page.getByRole('heading', { name: 'What’s new', exact: true })).toBeVisible();
   // Launch-catalog entries keep their real dates and say they shipped before launch.
   await expect(page.locator('[data-launch-entry]')).toHaveCount(releaseNotes.filter((entry) => entry.launch).length);
   await expect(page.locator('link[rel="alternate"][type="application/rss+xml"]')).toHaveAttribute('href', '/rss.xml');
