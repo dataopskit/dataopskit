@@ -530,28 +530,16 @@
   box-shadow: 0 0 0 1px var(--focus);
 }
 
-.home-catalog .tool-card h3 {
-  font-size: 16px;
-}
-
-/* Two lines at most; the full summary stays in the page (and in the search text). */
-.home-catalog .tool-card p {
-  display: -webkit-box;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
-  line-clamp: 2;
-  overflow: hidden;
-  font-size: 13.5px;
-  line-height: 1.45;
+.home-catalog .tool-card .badge {
+  padding: 1px 7px;
+  font-size: 11px;
+  font-weight: 600;
 }
 
 .home-catalog .tool-card .badge-live {
-  padding: 1px 7px;
   border-color: var(--line);
   background: transparent;
   color: var(--muted);
-  font-size: 11px;
-  font-weight: 600;
 }
 
 .home-catalog .tool-card .tool-star {
@@ -562,20 +550,6 @@
 
 .home-catalog .tool-card .tool-star[aria-pressed='true'] {
   border-color: var(--accent-border);
-}
-
-.home-catalog .tool-card-foot {
-  flex-direction: row;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 4px 12px;
-  padding-top: 8px;
-  border-top-style: solid;
-}
-
-.home-catalog .tool-card-link {
-  font-size: 13px;
 }
 
 /* ---------- Narrow screens ---------- */

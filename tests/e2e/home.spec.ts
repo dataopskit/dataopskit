@@ -109,6 +109,23 @@ test.describe('Homepage workbench (issue #34)', () => {
     const columns = await page.locator('#tool-grid').evaluate((el) => getComputedStyle(el).gridTemplateColumns.split(' ').length);
     expect(columns).toBe(3);
 
+    // New and status badges share a row with Open. Long copy wraps without clipping.
+    await page.evaluate(() => document.fonts.ready);
+    const positions = await cards.evaluateAll((nodes) => nodes.map((card) => {
+      const description = card.querySelector('p')!;
+      return {
+        row: card.getBoundingClientRect().top,
+        action: card.querySelector('.tool-card-link')!.getBoundingClientRect().top,
+        clipped: description.scrollHeight > description.clientHeight + 1,
+      };
+    }));
+    const rows = new Map<number, number>();
+    for (const { row, action, clipped } of positions) {
+      expect(clipped).toBe(false);
+      expect(action).toBeCloseTo(rows.get(row) ?? action, 0);
+      rows.set(row, action);
+    }
+
     // Tool preference transfer sits below the grid, not above it.
     const grid = await page.locator('#tool-grid').boundingBox();
     const prefs = await page.locator('#tool-preferences').boundingBox();

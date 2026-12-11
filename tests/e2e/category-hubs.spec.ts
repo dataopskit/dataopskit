@@ -86,12 +86,15 @@ test.describe('Category hubs (#117)', () => {
     await expect(breadcrumb.locator('[aria-current="page"]')).toHaveText('Networking');
 
     const cards = page.locator('#category-grid > article');
-    const links = await cards.locator('a.tool-card-link').allTextContents();
-    expect(links.map((t) => t.replace(/\s*→$/, ''))).toEqual([
-      'Open IPv4 CIDR Calculator',
-      'Open IPv4 Address Classifier',
-      'Open CIDR Overlap and Subnet Planner',
-    ]);
+    const links = cards.getByRole('link');
+    await expect(links).toHaveCount(3);
+    for (const [i, name] of [
+      'IPv4 CIDR Calculator',
+      'IPv4 Address Classifier',
+      'CIDR Overlap and Subnet Planner',
+    ].entries()) {
+      await expect(links.nth(i)).toHaveAccessibleName('Open ' + name);
+    }
     await expect(cards.locator('.badge-live')).toHaveCount(3);
 
     const blocks = await page.locator('script[type="application/ld+json"]').allTextContents();

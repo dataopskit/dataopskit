@@ -1099,6 +1099,32 @@ main {
   text-decoration: underline;
 }
 
+/* Catalog and category cards share the same footer. Related tools keep their own layout. */
+.catalog-card h3 {
+  font-size: 16px;
+}
+
+.catalog-card p {
+  line-height: 1.45;
+}
+
+.catalog-card .tool-card-foot {
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  border-top-style: solid;
+}
+
+/* Match the status badge height so New never moves the action in its row. */
+.catalog-card [data-new-tool] {
+  border: 1px solid transparent;
+}
+
+.catalog-card .tool-card-link {
+  margin-left: auto;
+}
+
 /* Tool page */
 .breadcrumb {
   display: flex;
