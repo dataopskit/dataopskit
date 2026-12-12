@@ -27,7 +27,7 @@ The lookup distinguishes private-use, shared, loopback, link-local, documentatio
 
 One strict IPv4 address, up to 1 KiB of UTF-8 text. Leading zeros (`010.0.0.1`), leading/trailing whitespace, CIDR prefixes, port suffixes, host names and IPv6 are refused. Use decimal octets from 0 through 255.
 
-This is a fixed-size local table lookup. There is no DNS, geolocation, blacklist lookup, public-IP discovery or live probe. The registry is embedded and may need future updates; it is never downloaded by the tool at runtime. Input and results are not saved in browser storage. Opt-in sharing puts the address in a URL fragment visible to anyone with the link; opening the link fills the form without running it.
+This is a fixed-size local table lookup. There is no DNS, geolocation, blacklist lookup, public-IP discovery or live probe. The registry is embedded and may need future updates; it is never downloaded by the tool at runtime. If you choose a paste suggestion that opens this tool, the browser stores the text in this tab until the tool reads it. The tool discards transfers older than 60 seconds. Opt-in sharing puts the address in a URL fragment visible to anyone with the link; opening the link fills the form without running it.
 
 ## FAQ
 

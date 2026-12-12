@@ -8,11 +8,12 @@ DataOpsKit is a set of browser tools for data and platform engineers. Every tool
 |---|---|
 | `apps/site/` | The Astro site: pages, the shared page template, the Cloudflare Worker and its security headers (`worker/`), and the offline service worker (`public/sw.js`) |
 | `packages/core/` | The shared tool contract, URL state, the network check, the Trusted Types helper and the live-run hook (`@dataopskit/core/live`) |
-| `packages/engines/` | The DuckDB-WASM engine that Data Studio and Data diff share |
+| `packages/engines/` | The DuckDB-WASM engine shared by Data Studio, Data diff and Join checker |
 | `packages/charts/` | Shared SVG chart components |
-| `packages/ui/` | Small shared React pieces: the copy button and the read-only code block |
+| `packages/ui/` | Small shared React pieces: copy buttons, code blocks, live status and stale notices |
 | `packages/tools/<ID>/` | One folder per tool: `tool.ts`, `logic.ts`, `ui.tsx`, `guide.md`, `fixtures/` and tests. Some also have a `spec.md` with the tool's detailed rules |
 | `tests/e2e/` | Playwright tests: journeys, security headers, network and offline checks |
+| [docs/architecture.md](docs/architecture.md) | Tool lifecycle, browser execution and shared packages |
 | `docs/tool-layout-guide.md` | How a tool page is laid out, with a checklist to run before the PR. Keep it in step with the page template and the e2e markup checks |
 | [docs/deployment.md](docs/deployment.md) | Owner deployment runbook and manual UX release checklist |
 | `docs/spikes/` | Reports on how the DuckDB-WASM engine is delivered and locked down. Factual fixes only |
@@ -29,7 +30,7 @@ DataOpsKit is a set of browser tools for data and platform engineers. Every tool
 - Tool logic is **pure TypeScript** in `logic.ts`, with no DOM access.
 - Render user data with `textContent` or framework escaping only. Never `innerHTML`.
 - Never execute user-provided code (Python, shell, Terraform, remote SQL). Parse declarative files only. SQL runs only in the local DuckDB-WASM sandbox, and only when the user clicks Run.
-- Every tool ships with a sample, fixtures, edge-case tests and a short "Limits" box.
+- Every tool ships with a sample, fixtures, edge-case tests and a short "Limits" box. Follow [Adding a tool](CONTRIBUTING.md#adding-a-tool), including the catalog description in `apps/site/src/lib/catalog-copy.ts`.
 - A change people can see on the site (a new tool, a new feature, a visible fix) adds a "What's new" entry to `apps/site/src/content/changelog.json` in the same PR. It feeds `/changelog/` and the RSS feed. Leave `launch` off, list in `tools` only the tools the change is about (one that isn't in the launch catalog shows a New badge for 30 days), and add the PR numbers in `pullRequests`, filling in your own once the PR is open. Skip it for tests, tooling, docs and dev-only fixes.
 - Lay out tool pages as [docs/tool-layout-guide.md](docs/tool-layout-guide.md) describes, and run its checklist before opening the PR.
 - Mark a tool `beta` or `stable` only if it works and has tests. `stable` also needs the [release checklist](CONTRIBUTING.md#release-checklist). Don't overstate.
@@ -39,7 +40,7 @@ DataOpsKit is a set of browser tools for data and platform engineers. Every tool
 
 Each tool has a stable ID such as `SQL-04` or `ORC-01`: a category prefix and a number. Never renumber or reuse an ID. A new tool takes the next free number in its category. Use the ID in branch names, commits and PR titles.
 
-Comments and specs cite older issue numbers (up to #193) and decision or question IDs (`D-016`, `Q-013`) from the private pre-launch tracker. Leave them in place; they don't match this repository's issues.
+Some older comments and specs cite private pre-launch issues (through #193) and decision or question IDs (`D-016`, `Q-013`). Preserve those references. Public issues reuse the numbers, so check context before linking them.
 
 ## Workflow
 

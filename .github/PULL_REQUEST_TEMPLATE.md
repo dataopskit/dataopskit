@@ -14,6 +14,11 @@ Closes #
 - [ ] New or changed logic has fixtures and edge-case tests
 - [ ] **Network check:** the tool makes no request built from input, and loads only its own pinned, same-origin files ([privacy model](https://github.com/dataopskit/dataopskit/blob/main/SECURITY.md#privacy-model))
 
+### For UI changes
+<!-- List viewport sizes (including 320 px) and themes checked. Screenshots are optional. -->
+- [ ] Checked keyboard access, mobile actions and light and dark themes
+- [ ] Checked applicable empty, loading, error, success and stale states
+
 ## Limits and what's left
 <!-- What this does not handle yet, and any follow-up. Update the tool's "Limits" box if they changed. -->
 

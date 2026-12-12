@@ -13,7 +13,7 @@
 
 ## Strict JSON and gotchas
 
-This tool uses `JSON.parse`, matching the prototype. JSON5, comments, single-quoted strings, trailing commas, `undefined`, `NaN`, and newline-delimited documents are refused. A scalar such as `null`, `true` or `42` is valid JSON too. See [RFC 8259](https://www.rfc-editor.org/rfc/rfc8259).
+This tool uses `JSON.parse`. JSON5, comments, single-quoted strings, trailing commas, `undefined`, `NaN`, and newline-delimited documents are refused. A scalar such as `null`, `true` or `42` is valid JSON too. See [RFC 8259](https://www.rfc-editor.org/rfc/rfc8259).
 
 Duplicate object keys keep the last value, so statistics count the **parsed** keys rather than the original tokens. Numbers use JavaScript's floating-point representation: large integers and decimal values can round, and formatting can normalize exponent notation, negative zero and string escapes. Quote exact identifiers or monetary values as strings. Numbers that parse as infinity are refused rather than emitted as null.
 
@@ -23,7 +23,7 @@ Statistics use UTF-8 byte counts. The root container has depth 1; a scalar root 
 
 Up to 4 MiB input, 8 MiB output, 128 container levels and 100,000 parsed values. The browser worker has a five-second deadline and a Cancel control. Output expansion can hit its limit even for small, deeply nested input; try compact mode. The pure logic enforces the byte, depth and value caps; the browser enforces the deadline outside the worker.
 
-There is no JSON Schema validation or lossless numeric editing. Input and output are not saved to browser storage. Share links exclude JSON by default; explicitly including it puts the text in the URL fragment, visible to anyone who has the link. Opening a link fills the form without running it. Large links are refused by the common 16 KiB state limit.
+There is no JSON Schema validation or lossless numeric editing. If you choose a paste suggestion that opens this tool, the browser stores the text in this tab until the tool reads it. The tool discards transfers older than 60 seconds. Share links exclude JSON by default; explicitly including it puts the text in the URL fragment, visible to anyone who has the link. Opening a link fills the form without running it. Large links are refused by the common 16 KiB state limit.
 
 ## Secret warning
 

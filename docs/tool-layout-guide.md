@@ -32,7 +32,7 @@ the first paint by `header-boot.js`, and cleared with the other local preference
 - Put examples and format notes in a `.field-hint` under the input, not in the label.
 - Use `.text-input` (`.text-input mono` for code, timestamps and addresses). Turn off
   `autoComplete` and `spellCheck` for code-like input.
-- Editing an input clears the old result and message, so a result never describes stale input.
+- For tools with an explicit Run action only, clear the old result and message when input changes. For [live results](#live-results), mark retained output as updating or stale and disable copying and sending it.
   Tools that run as you type (below) instead keep the last valid result, marked as updating.
 
 ## 3. Actions
@@ -56,7 +56,7 @@ One `.button-row` under the inputs, in this order:
 
 Small tools whose run takes a moment run on their own once typing pauses for about 200 ms (#6),
 with `useLiveRun` from `@dataopskit/core/live`. File, SQL and other heavy tools keep an explicit
-Run only (DAT-01, DAT-03, DAT-07, DAT-12, DAT-19, SQL-04, SQL-07, DBX-07, ORC-11, SNF-01).
+action to run. Examples include SQL Studio (SQL-04), Join checker (DAT-18) and Hash and UUID workbench (SWE-04).
 
 - Keep the primary button: it runs at once and is the accessible way to run. Call
   `live.handled(values)` before a manual run, Try a sample or Clear, so the same values do not run

@@ -18,6 +18,20 @@ cd apps/site && npx wrangler login && npx wrangler deploy
   - **SSL/TLS → Edge Certificates → Always Use HTTPS: on.** Plain HTTP requests then get a 301 redirect to HTTPS.
 - To deploy from GitHub Actions later, the owner creates a Cloudflare API token with the "Edit Cloudflare Workers" template, adds it as the `CLOUDFLARE_API_TOKEN` repository secret (plus `CLOUDFLARE_ACCOUNT_ID`), and adds a workflow that runs `npm run check` and then `wrangler deploy`. Contributors never need these.
 
+## Verify and roll back
+
+Record the deployed commit with `git rev-parse HEAD` and keep the last verified revision handy. After checking the headers above, open the [SQL Studio sample](https://dataopskit.com/tools/sql-studio/#sample) in a fresh browser profile. Confirm the editor waits for **Run**, then run the query and open **Chart**. Save an offline copy, wait for **Ready** and reload offline.
+
+If a release breaks a core journey, return to the repository root and create a separate checkout of the last verified commit. Replace `KNOWN_GOOD_SHA` with its recorded hash.
+
+```bash
+git worktree add --detach ../dataopskit-rollback KNOWN_GOOD_SHA
+cd ../dataopskit-rollback
+npm ci && npm run check
+```
+
+Only after the checks pass, repeat the deployment command from that checkout and verify the live site again. For a browser with a saved copy, reconnect and choose **Offline → Update offline copy** if offered. Record the restored revision and the failing steps for the fix.
+
 ## Edge analytics and search indexing
 
 1. After the first deployment, open the live homepage and sitemap index over HTTPS. Confirm that the index and the sitemaps it lists return XML. Use the production hostname. [DataOpsKit sitemap index](https://dataopskit.com/sitemap-index.xml)
