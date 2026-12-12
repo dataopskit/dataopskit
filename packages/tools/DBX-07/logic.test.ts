@@ -44,6 +44,18 @@ describe('the sample', () => {
     expect(out.files.bins.reduce((sum, b) => sum + b.count, 0)).toBe(35);
   });
 
+  it('keeps the record count through OPTIMIZE, and counts live rows after the DELETE', () => {
+    const log = buildSampleLog();
+    const at = (version: number) => run(log.slice(0, version + 1)).output.files;
+    expect(at(17)).toMatchObject({ activeFiles: 93, totalRecords: 1_575_200, liveRecords: 1_575_200 });
+    expect(at(17).under[0]).toMatchObject({ mib: 16, count: 93 });
+    expect(at(18)).toMatchObject({ activeFiles: 33, totalBytes: at(17).totalBytes, totalRecords: 1_575_200, liveRecords: 1_575_200 });
+    // The DELETE re-adds the same file with a deletion vector: 3 rows gone, physical records unchanged.
+    expect(at(20)).toMatchObject({ totalRecords: 2_035_408, liveRecords: 2_035_408 });
+    expect(at(23)).toMatchObject({ totalRecords: 2_035_408, liveRecords: 2_035_405 });
+    expect(at(23).under[0]).toMatchObject({ mib: 16, count: 31 });
+  });
+
   it('is the same every time it is built', () => {
     expect(buildSampleLog()).toEqual(buildSampleLog());
   });
@@ -274,6 +286,56 @@ describe('schema', () => {
     const r = run([commit(0, meta(schema(['id', 'long']))), commit(1, meta(schema(['id', 'long']), ['id'])), commit(2, meta(schema(['id', 'long']), ['id']))]);
     expect(r.output.schemaChanges).toEqual([{ version: 1, added: [], removed: [], typeChanged: [], nullabilityChanged: [], partitionColumns: { from: [], to: ['id'] } }]);
     expect(r.output.commits.map((c) => c.schemaChanged)).toEqual([false, true, false]);
+  });
+});
+
+describe('physical records and live rows', () => {
+  const stats = (n: number) => ({ stats: JSON.stringify({ numRecords: n }) });
+  const dv = (extra: object = {}) => ({ deletionVector: { storageType: 'u', pathOrInlineDv: 'xyz', offset: 4, sizeInBytes: 10, ...extra } });
+  const totals = (...adds: object[]) => {
+    const { totalRecords, liveRecords } = run([commit(0, info('WRITE'), ...adds)]).output.files;
+    return [totalRecords, liveRecords];
+  };
+
+  it('are equal without deletion vectors', () => {
+    expect(totals(add('a', 1, stats(5)), add('b', 1, { ...stats(7), deletionVector: null }))).toEqual([12, 12]);
+  });
+
+  it('differ by the cardinality of every active deletion vector', () => {
+    expect(totals(add('a', 1, { ...stats(5), ...dv({ cardinality: 2 }) }), add('b', 1, { ...stats(7), ...dv({ cardinality: 7 }) }), add('c', 1, stats(1)))).toEqual([13, 4]);
+    expect(totals(add('a', 1, { ...stats(5), ...dv({ cardinality: 0 }) }))).toEqual([5, 5]);
+  });
+
+  it('leave live rows out when any deletion vector has no usable cardinality', () => {
+    const known = add('a', 1, { ...stats(5), ...dv({ cardinality: 2 }) });
+    expect(totals(known, add('b', 1, { ...stats(7), ...dv() }))).toEqual([12, null]);
+    for (const cardinality of ['3', null, -1, 1.5, 8]) {
+      expect(totals(known, add('b', 1, { ...stats(7), ...dv({ cardinality }) }))).toEqual([12, null]);
+    }
+    expect(totals(known, add('b', 1, { ...stats(7), deletionVector: 'xyz' }))).toEqual([12, null]);
+  });
+
+  it('are both left out when any active file has no numRecords', () => {
+    expect(totals(add('a', 1, stats(5)), add('b', 1, dv({ cardinality: 2 })))).toEqual([null, null]);
+  });
+
+  it('treat a numRecords that is not a whole number from 0 up as missing', () => {
+    for (const numRecords of [-1, 2.5, '5', null, 2 ** 53]) {
+      const bad = add('b', 1, { stats: JSON.stringify({ numRecords }) });
+      expect(totals(add('a', 1, stats(5)), bad)).toEqual([null, null]);
+      expect(run([commit(0, info('WRITE'), bad)]).output.commits[0]!.addedRecords).toBeNull();
+    }
+    expect(totals(add('a', 1, stats(0)))).toEqual([0, 0]);
+  });
+
+  it('count only active files: a replaced deletion vector no longer matters', () => {
+    const first = dv();
+    const r = run([
+      commit(0, info('WRITE'), add('a', 1, stats(5))),
+      commit(1, info('DELETE'), remove('a'), add('a', 1, { ...stats(5), ...first })),
+      commit(2, info('DELETE'), remove('a', first), add('a', 1, { ...stats(5), ...dv({ offset: 9, cardinality: 4 }) })),
+    ]);
+    expect(r.output.files).toMatchObject({ activeFiles: 1, totalRecords: 5, liveRecords: 1 });
   });
 });
 

@@ -54,7 +54,7 @@ export interface CommitRow {
   addedBytes: number;
   /** Sum of remove.size; null when any remove left size out (it is optional). */
   removedBytes: number | null;
-  /** Sum of numRecords from add stats; null when any add has no stats. */
+  /** Sum of numRecords (physical records) from add stats; null when any add has no usable numRecords. */
   addedRecords: number | null;
   /** Every file action had dataChange false: files were rearranged, data unchanged (OPTIMIZE). */
   rearrangeOnly: boolean;
@@ -88,8 +88,10 @@ export interface FileHealth {
   medianBytes: number | null;
   p90Bytes: number | null;
   maxBytes: number | null;
-  /** Records in active files, when every one has stats. */
+  /** Physical records in active files (sum of numRecords), when every one has a usable count. Includes rows a deletion vector removes. */
   totalRecords: number | null;
+  /** Physical records minus the rows deletion vectors remove; null when either part is unknown. */
+  liveRecords: number | null;
   under: Array<{ mib: number; count: number; share: number }>;
   bins: SizeBin[];
 }
@@ -140,6 +142,8 @@ type Json = Record<string, unknown>;
 const isObject = (v: unknown): v is Json => typeof v === 'object' && v !== null && !Array.isArray(v);
 const str = (v: unknown): string | null => (typeof v === 'string' && v !== '' ? v : null);
 const num = (v: unknown): number | null => (typeof v === 'number' && Number.isFinite(v) ? v : null);
+/** A number of rows: a whole number from 0 up. Anything else is unknown, not a count. */
+const rowCount = (v: unknown): number | null => (typeof v === 'number' && Number.isSafeInteger(v) && v >= 0 ? v : null);
 const diag = (level: Diagnostic['level'], code: string, message: string, path?: string): Diagnostic =>
   path === undefined ? { level, code, message } : { level, code, message, path };
 
@@ -238,6 +242,16 @@ function dvId(dv: unknown): string {
   return `${str(dv.storageType) ?? ''}${str(dv.pathOrInlineDv) ?? ''}${offset === null ? '' : `@${offset}`}`;
 }
 
+/**
+ * Rows the deletion vector of an add removes: 0 without one, null when it can't be told. A
+ * cardinality above the file's numRecords contradicts the protocol, so it counts as unknown.
+ */
+function deletedRecords(dv: unknown, records: number | null): number | null {
+  if (dv === undefined || dv === null) return 0;
+  const cardinality = isObject(dv) ? rowCount(dv.cardinality) : null;
+  return cardinality !== null && records !== null && cardinality > records ? null : cardinality;
+}
+
 function percentile(sorted: number[], p: number): number | null {
   if (!sorted.length) return null;
   const index = Math.min(sorted.length - 1, Math.max(0, Math.ceil(p * sorted.length) - 1));
@@ -269,7 +283,10 @@ export const formatBytes = (bytes: number): string => {
 
 interface ActiveFile {
   size: number;
+  /** numRecords: physical records in the data file. */
   records: number | null;
+  /** Rows its deletion vector removes: 0 without one, null when unknown. */
+  deleted: number | null;
 }
 
 export function exploreDeltaLog(input: Dbx07Input, options: Dbx07Options): ToolResult<Dbx07Output> {
@@ -418,7 +435,7 @@ export function exploreDeltaLog(input: Dbx07Input, options: Dbx07Options): ToolR
           if (statsText) {
             try {
               const stats: unknown = JSON.parse(statsText);
-              records = isObject(stats) ? num(stats.numRecords) : null;
+              records = isObject(stats) ? rowCount(stats.numRecords) : null;
             } catch {
               records = null;
             }
@@ -429,7 +446,7 @@ export function exploreDeltaLog(input: Dbx07Input, options: Dbx07Options): ToolR
           const key = `${path}\u0000${dvId(body.deletionVector)}`;
           const prior = active.get(key);
           if (prior) activeBytes -= prior.size;
-          active.set(key, { size, records });
+          active.set(key, { size, records, deleted: deletedRecords(body.deletionVector, records) });
           activeBytes += size;
         } else if (action === 'remove') {
           const path = str(body.path);
@@ -508,6 +525,7 @@ export function exploreDeltaLog(input: Dbx07Input, options: Dbx07Options): ToolR
   const files = [...active.values()];
   const sizes = files.map((f) => f.size).sort((a, b) => a - b);
   const totalRecords = files.length && files.every((f) => f.records !== null) ? files.reduce((sum, f) => sum + f.records!, 0) : null;
+  const liveRecords = totalRecords !== null && files.every((f) => f.deleted !== null) ? files.reduce((sum, f) => sum - f.deleted!, totalRecords) : null;
   const under = [options.smallMiB, options.mediumMiB].map((mib) => {
     const count = sizes.filter((s) => s < mib * MIB).length;
     return { mib, count, share: sizes.length ? count / sizes.length : 0 };
@@ -557,6 +575,7 @@ export function exploreDeltaLog(input: Dbx07Input, options: Dbx07Options): ToolR
         p90Bytes: percentile(sizes, 0.9),
         maxBytes: sizes[sizes.length - 1] ?? null,
         totalRecords,
+        liveRecords,
         under,
         bins,
       },
