@@ -1,5 +1,7 @@
 ## How to use
 
+Open the [built-in example](/tools/dbt-artifact-analyzer/#sample) in a new tab to see the result without choosing a file.
+
 1. Run `dbt build` (or `run`, `test`, `seed`, `snapshot`). dbt writes `manifest.json` and `run_results.json` to `target/`.
 2. Drop both files on the page, or choose them. Each file is routed by its `dbt_schema_version`, so the order doesn't matter. `run_results.json` is optional.
 3. Read the report top-down: failures and warnings, timing and the critical path, test and documentation coverage, then lineage. Select any resource name to see what it reads from and what reads from it.

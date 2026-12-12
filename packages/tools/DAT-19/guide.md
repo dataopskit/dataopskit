@@ -1,5 +1,7 @@
 ## Find out why a file won't load
 
+Open the [built-in example](/tools/csv-file-load-doctor/#sample) in a new tab to see the result without choosing a file.
+
 1. Drop the file on the page, or choose it. It is read in this tab and never uploaded.
 2. Read the result: the encoding, the delimiter, quote and escape, and any notes. Ragged records and mojibake are listed with their line numbers.
 3. If the reading is wrong, set the encoding, delimiter, quote or escape under **Reading**. The file is read again at once.
