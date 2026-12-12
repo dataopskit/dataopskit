@@ -56,7 +56,12 @@ function Summary({ out, options }: { out: Dbx07Output; options: Dbx07Options }) 
       <div className="kpi-card">
         <dt className="kpi-label">Active files</dt>
         <dd className="kpi-value" data-field="activeFiles">{count(f.activeFiles)}</dd>
-        <dd className="kpi-sub">{formatBytes(f.totalBytes)}{f.totalRecords === null ? '' : `, ${count(f.totalRecords)} records`}</dd>
+        <dd className="kpi-sub" data-field="activeSize">{formatBytes(f.totalBytes)}</dd>
+        {f.totalRecords !== null && (
+          <dd className="kpi-sub" data-field="activeRecords">
+            {plural(f.totalRecords, 'physical record')}{f.liveRecords === null ? '' : `, ${plural(f.liveRecords, 'live row')}`}
+          </dd>
+        )}
       </div>
       <div className="kpi-card">
         <dt className="kpi-label">Small files</dt>

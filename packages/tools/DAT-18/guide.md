@@ -18,7 +18,7 @@ The join itself never runs. Each file's keys are grouped and counted, and every 
 - **Unmatched keys.** On the left, `c003`, `"C004 "`, `C009` and one NULL. On the right, `C004` and `C005`.
 - **Key hygiene.** `"C004 "` would match `C004` without its trailing space, and `c003` would match `C003` ignoring case. Only `C009` is truly missing.
 
-**A join too big to run.** Two files of 70,000 rows each, nearly all with `account_id = 1`. Join Checker reports **N:M** and an INNER JOIN of **4,900,000,001 rows** in well under a second. Run as a `SELECT`, that join would need tens of gigabytes. Counts are exact past 2^53, where JavaScript numbers start to round.
+**A join too big to run.** Two files of 70,002 rows each, 70,000 of them with `account_id = 1`. Join Checker reports **N:M** and an INNER JOIN of **4,900,000,001 rows** in well under a second. Run as a `SELECT`, that join would need tens of gigabytes. Counts are exact past 2^53, where JavaScript numbers start to round.
 
 **Mixed key types.** Join a BIGINT `id` (`1`, `2`) to a DECIMAL `id` (`1.00`, `2.50`), and a `KEY_TYPE_MISMATCH` note explains that keys of different types are matched as text, so `1` and `1.00` don't match here. Cast both columns to one type in the files, and check again.
 

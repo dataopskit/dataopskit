@@ -12,14 +12,15 @@
 
 ## Worked examples
 
-- **A streaming table full of small files.** The sample's job adds 4 to 7 files of 1–6 MiB per micro-batch. After 16 batches, nearly 90% of active files are under 16 MiB. OPTIMIZE at version 18 replaces 62 of them with 2. Its row says "Files rearranged, data unchanged", because every file action has `dataChange: false`.
+- **A streaming table full of small files.** The sample's job adds 4 to 7 files of 0.6–6 MiB per micro-batch. After 16 batches, all 93 active files are under 16 MiB. OPTIMIZE at version 18 replaces 62 of them with 2, and by the last version 31 of 35 files (89%) are under that line. The OPTIMIZE row says "Files rearranged, data unchanged", because every file action has `dataChange: false`.
 - **A schema change.** Version 13 adds `amount` and a `device` struct. Its nested fields are listed as `device.os` and `device.app_version`.
-- **Deletion vectors.** Version 20 sets `delta.enableDeletionVectors` and upgrades the protocol to reader 3 and writer 7. The DELETE at version 21 removes one file and adds it back with a deletion vector, so the active file count stays the same.
+- **Deletion vectors.** Version 20 sets `delta.enableDeletionVectors` and upgrades the protocol to reader 3 and writer 7. The DELETE at version 21 removes one file and adds it back with a deletion vector, so the active file count stays the same. The vector removes 3 rows, so the **Active files** card shows 3 fewer live rows than physical records.
 
 ## Reading a Delta log Gotchas
 
 - **One action per line.** A commit file is newline-delimited JSON, named by its version zero-padded to 20 digits. A line that doesn't parse is skipped and named, by file and line number. ([Delta protocol: Delta Log Entries](https://github.com/delta-io/delta/blob/master/PROTOCOL.md#delta-log-entries))
 - **Files are keyed by path and deletion vector.** A remove cancels the add with the same `path` and deletion-vector id. Re-adding a file with a deletion vector replaces it rather than adding a second file. ([Delta protocol: Action Reconciliation](https://github.com/delta-io/delta/blob/master/PROTOCOL.md#action-reconciliation))
+- **`numRecords` counts physical records.** A file's statistics still include the rows its deletion vector removes. Live rows subtract each vector's `cardinality`, and are left out when a file has no `numRecords` or a vector has no `cardinality`. ([Delta protocol: Per-file Statistics](https://github.com/delta-io/delta/blob/master/PROTOCOL.md#per-file-statistics))
 - **The latest `metaData` and `protocol` win.** The schema shown is the last one in the commits you open. ([Delta protocol: Action Reconciliation](https://github.com/delta-io/delta/blob/master/PROTOCOL.md#action-reconciliation))
 - **Without version 0 the file counts are partial.** Delta cleans up old commits after a checkpoint. This tool doesn't read Parquet checkpoints, so it counts only the files your commits added. A remove of an older file is reported as unmatched.
 - **Commit times can be missing.** Without in-commit timestamps, Delta takes a commit's time from the log file's modification time. A dropped file doesn't carry that, so this tool uses `commitInfo` only. ([Delta protocol: Commit Provenance Information](https://github.com/delta-io/delta/blob/master/PROTOCOL.md#commit-provenance-information))
