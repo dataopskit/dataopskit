@@ -77,7 +77,7 @@
     "title": "A failed engine download says so at once",
     "detail": "If the local query engine can't be downloaded, the page tells you straight away and you can try again. Before, it kept saying it was downloading for 60 seconds.",
     "tools": ["DAT-01", "DAT-03", "DAT-04", "DAT-07", "DAT-12", "DAT-18", "SQL-04", "SQL-07"],
-    "pullRequests": []
+    "pullRequests": [140]
   },
   {
     "id": "search-by-task",
