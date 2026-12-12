@@ -5,7 +5,7 @@
     "title": "Tell live rows from physical records in a Delta log",
     "detail": "Delta Lake Transaction Log Explorer now labels its record total as physical records, because it includes rows marked deleted by deletion vectors. It also shows live rows when the log has every file's record count and every deletion vector's cardinality.",
     "tools": ["DBX-07"],
-    "pullRequests": []
+    "pullRequests": [124]
   },
   {
     "id": "guide-tabs-and-totals",
