@@ -1,6 +1,7 @@
 ---
 import '../styles/global.css';
 import { OWNER, REPO_URL } from '../lib/owner.ts';
+import { previewMetadata, type PreviewImage } from '../lib/preview-image.ts';
 import { serializeJsonLd } from '../lib/seo.ts';
 import { CATEGORY_LABELS, LIVE_TOOLS } from '../lib/registry.ts';
 import { resultLabel, searchText } from '../lib/tool-filter.ts';
@@ -18,6 +19,7 @@ interface Props {
   title: string;
   description: string;
   canonicalPath?: string;
+  previewImage?: PreviewImage;
   /** For pages that must not be indexed (the 404 page): no canonical link, no og:url. */
   noindex?: boolean;
   /** schema.org structured data (lib/seo.ts), rendered as a JSON data block, not a script. */
@@ -33,14 +35,8 @@ const currentPath = Astro.url.pathname.endsWith('/') ? Astro.url.pathname : `${A
 const current = (path: string) => (currentPath === path ? 'page' : undefined);
 const site = Astro.site ?? new URL('https://dataopskit.com');
 const canonicalUrl = new URL(canonicalPath, site).toString();
-// Link previews (LinkedIn, Slack, X). The image is a same-origin static file; crawlers fetch it,
-// never the page's visitors' input. Regenerate it with scripts/render-og-image.mjs.
-const ogImage = {
-  url: new URL('/og/default.png', site).toString(),
-  width: 1200,
-  height: 630,
-  alt: 'DataOpsKit: local-first tools for data and platform engineers. Your input never leaves your machine.',
-};
+// Regenerate static previews with scripts/render-og-image.mjs.
+const ogImage = previewMetadata(site, Astro.props.previewImage);
 // Quick-open (scripts/quick-open.ts) filters this server-rendered list by each option's data-search:
 // ID, name, category, summary and keywords (#187). Built from the registry at build time, so opening
 // it needs no fetch and no storage.

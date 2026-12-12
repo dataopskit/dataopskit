@@ -1,5 +1,6 @@
 ---
 import type { ToolDef } from '@dataopskit/core';
+import type { PreviewImage } from '../lib/preview-image.ts';
 import BaseLayout from './BaseLayout.astro';
 import ToolStar from '../components/ToolStar.astro';
 import FullWidthToggle from '../components/FullWidthToggle.astro';
@@ -18,6 +19,7 @@ interface Props {
   tool: ToolDef<any, any, any>;
   /** Offer the Full width toggle, for workbenches with wide tables and graphs (issue #8). */
   fullWidth?: boolean;
+  previewImage?: PreviewImage;
 }
 
 const { tool, fullWidth = false } = Astro.props;
@@ -33,6 +35,7 @@ const relatedTools = LIVE_TOOLS.filter(
   description={toolDescription(tool)}
   canonicalPath={canonicalPath}
   wide={fullWidth}
+  previewImage={Astro.props.previewImage}
   jsonLd={toolJsonLd(tool, guideFaq(tool.id), { name: categoryLabel, path: categoryHref })}
 >
   <header class="tool-header" data-recent-tool={tool.id}>
