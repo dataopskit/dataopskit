@@ -51,7 +51,8 @@ test.describe('DAT-18 join checker', () => {
     const w = await watch(page, context);
     await page.goto(PAGE, { waitUntil: 'networkidle' });
     await page.getByRole('button', { name: 'Try a sample', exact: true }).click();
-    await expect(kpi(page, 'cardinality')).toHaveText('N:M');
+    // The first sample also starts DuckDB, as with the first file above.
+    await expect(kpi(page, 'cardinality')).toHaveText('N:M', { timeout: 30_000 });
     await expect(kpi(page, 'inner')).toHaveText('9');
     await expect(kpi(page, 'left')).toHaveText('13');
     await expect(kpi(page, 'right')).toHaveText('11');
@@ -61,6 +62,7 @@ test.describe('DAT-18 join checker', () => {
     const explanation = page.locator('.join-explanation');
     await expect(explanation).toContainText('10 left records into 13 rows (+3 extra rows, +30%)');
     await expect(explanation).toContainText('3 records on the left (orders.csv) each match 2 records on the right (customers.csv)');
+    await expect(explanation).toContainText('That produces 6 rows for this key, adding 3 to the total.');
     const rows = page.getByRole('region', { name: 'Repeated keys' }).locator('tbody tr');
     await expect(rows).toHaveCount(2);
     await expect(rows.nth(0).locator('td:not(.studio-rownum)')).toHaveText(['"C002"', '3', '2', '6', '3']);

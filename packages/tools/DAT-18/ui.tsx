@@ -474,11 +474,11 @@ function LeftJoinExplanation({ report, left, right }: { report: JoinReport; left
           <p>
             For <span className="mono">{report.keys.map((k, i) => `${JSON.stringify(k.name)}: ${keyText([top.key[i]!])}`).join(', ')}</span>,{' '}
             {plural(top.left, 'record')} on the left ({left}) {top.left === 1 ? 'matches' : 'each match'} {plural(top.right, 'record')} on the right ({right}).
-            {' '}This key adds {plural(extraLeftRows(top), 'row')}.
+            {' '}That produces {plural(top.rows, 'row')} for this key, adding {count(extraLeftRows(top))} to the total.
           </p>
           <p>
             If you expected one row per left record, check the repeated keys before summing a left column.
-            Each match counts that record’s value again.
+            Each extra match counts that record’s value again.
           </p>
           <h3>How can I fix this?</h3>
           <ul>
