@@ -4,7 +4,8 @@
     "published": "2026-12-12T09:30:46Z",
     "title": "Open four tools with sample results",
     "detail": "Add #sample to a Join Checker, Data Diff, CSV File Load Doctor or dbt Artifact Analyzer link to see its built-in example. The link carries no files or pasted data.",
-    "tools": ["DAT-18", "DAT-07", "DAT-19", "ORC-11"]
+    "tools": ["DAT-18", "DAT-07", "DAT-19", "ORC-11"],
+    "pullRequests": [109, 119]
   },
   {
     "id": "join-extra-rows",
