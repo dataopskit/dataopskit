@@ -3,25 +3,37 @@
  * schema DuckDB will be given explicitly:
  * - an array of objects, or objects one after another (newline-delimited);
  * - keys unioned in first-seen order at every level; absent fields become NULL;
- * - integers by the same signed 64-bit range as CSV, read from the number's own digits, so a
- *   big integer never passes through a JavaScript number; other numbers are DOUBLE;
+ * - whole numbers by size, read from the number's own digits, so a big integer never passes
+ *   through a JavaScript number: BIGINT in the signed 64-bit range, HUGEINT up to 38 digits (what
+ *   Parquet and DDL targets hold as DECIMAL(38,0)), then VARCHAR; a position with any fraction or
+ *   exponent is DOUBLE;
  * - strings VARCHAR, booleans BOOLEAN, objects STRUCT, arrays LIST;
  * - incompatible shapes are refused with a diagnostic, never silently dropped;
  * - a number DOUBLE can't hold is never lost without a word (issue #145): one that overflows
  *   (1e400) makes its position VARCHAR, which keeps its digits; one that underflows (1e-400) stays
- *   DOUBLE, because DuckDB reads it as 0 even into VARCHAR. The scan lists both.
+ *   DOUBLE, because DuckDB reads it as 0 even into VARCHAR. The scan lists both;
+ * - a number DOUBLE rounds is listed too (`rounded`). It can't be kept: DuckDB's JSON reader rounds
+ *   a long decimal before any column type applies, so VARCHAR and DECIMAL get the rounded value.
  */
 import { checkDecoded, isCanonicalInt64 } from './csv.ts';
 import { list, scalar, struct, type TypeNode } from './types.ts';
 
 export type JsonShape = 'array' | 'ndjson';
 
+/** The type that holds a whole number exactly, from smallest to largest. */
+type IntegerSize = 'BIGINT' | 'HUGEINT' | 'VARCHAR';
+const INTEGER_SIZES: readonly IntegerSize[] = ['BIGINT', 'HUGEINT', 'VARCHAR'];
+
 /** The inferred type of one position (a column, a struct field or list items). */
 type Inferred =
   | { k: 'unknown' }
   | { k: 'BOOLEAN' }
-  | { k: 'BIGINT' }
-  | { k: 'DOUBLE'; overflow?: string; underflow?: string }
+  // `wide`: the first number of more than 38 digits. `inexact` and `overflow`: the first that DOUBLE
+  // would round, or can't hold, in case a fraction joins it later.
+  | { k: 'INTEGER'; size: IntegerSize; wide?: string; inexact?: string; overflow?: string }
+  // `inexact`: the first number DOUBLE rounds. `inexactDecimal`: the first with a fraction or exponent,
+  // which is rounded even when an overflow makes the position VARCHAR.
+  | { k: 'DOUBLE'; overflow?: string; underflow?: string; inexact?: string; inexactDecimal?: string }
   | { k: 'VARCHAR' }
   | { k: 'list'; element: Inferred }
   | { k: 'struct'; fields: Map<string, Inferred>; lower: Map<string, string> };
@@ -34,10 +46,13 @@ export interface JsonScan {
   columns: Array<{ name: string; type: TypeNode }>;
   records: number;
   /**
-   * Positions holding a number outside DOUBLE's range, with the first such number: 'overflow'
-   * positions are VARCHAR; 'underflow' ones stay DOUBLE and hold 0 for that number.
+   * Positions holding a number outside its type's range, with the first such number: 'overflow'
+   * positions are VARCHAR; 'underflow' ones stay DOUBLE and hold 0 for that number; 'wide' ones are
+   * VARCHAR because a whole number there has more than 38 digits.
    */
-  outOfRange: Array<{ path: string; value: string; kind: 'overflow' | 'underflow' }>;
+  outOfRange: Array<{ path: string; value: string; kind: 'overflow' | 'underflow' | 'wide' }>;
+  /** Positions where DuckDB rounds a number, with the first such number as written. */
+  rounded: Array<{ path: string; value: string }>;
 }
 
 export interface JsonProblem {
@@ -50,6 +65,10 @@ export interface JsonProblem {
 }
 
 const MAX_DEPTH = 64;
+/** The longest whole number kept as HUGEINT: DECIMAL(38,0) holds it, so Parquet and DDL do too. */
+const MAX_INTEGER_DIGITS = 38;
+/** The smallest double with full precision. */
+const MIN_NORMAL = 2.2250738585072014e-308;
 
 class JsonError extends Error {
   constructor(
@@ -64,6 +83,19 @@ class JsonError extends Error {
 const describe = (t: Inferred): string =>
   t.k === 'list' ? 'an array' : t.k === 'struct' ? 'an object' : t.k === 'VARCHAR' ? 'text' : t.k === 'BOOLEAN' ? 'a boolean' : 'a number';
 
+type Numeric = Extract<Inferred, { k: 'INTEGER' | 'DOUBLE' }>;
+
+/** Adds another number's facts to a DOUBLE position, keeping the first value found for each. */
+function joinDouble(into: Extract<Inferred, { k: 'DOUBLE' }>, next: Numeric): Inferred {
+  into.overflow ??= next.overflow;
+  into.inexact ??= next.inexact;
+  if (next.k === 'DOUBLE') {
+    into.underflow ??= next.underflow;
+    into.inexactDecimal ??= next.inexactDecimal;
+  }
+  return into;
+}
+
 function merge(into: Inferred, next: Inferred, path: string): Inferred {
   if (next.k === 'unknown') return into;
   if (into.k === 'unknown') return next;
@@ -76,14 +108,19 @@ function merge(into: Inferred, next: Inferred, path: string): Inferred {
       for (const [key, type] of next.fields) addField(into, key, type, path);
       return into;
     }
-    if (into.k === 'DOUBLE' && next.k === 'DOUBLE') {
+    if (into.k === 'INTEGER' && next.k === 'INTEGER') {
+      if (INTEGER_SIZES.indexOf(next.size) > INTEGER_SIZES.indexOf(into.size)) into.size = next.size;
+      into.wide ??= next.wide;
+      into.inexact ??= next.inexact;
       into.overflow ??= next.overflow;
-      into.underflow ??= next.underflow;
     }
+    if (into.k === 'DOUBLE' && next.k === 'DOUBLE') joinDouble(into, next);
     return into;
   }
-  if (into.k === 'BIGINT' && next.k === 'DOUBLE') return next;
-  if (into.k === 'DOUBLE' && next.k === 'BIGINT') return into;
+  if (into.k === 'INTEGER' && next.k === 'DOUBLE') {
+    return { ...next, overflow: into.overflow ?? next.overflow, inexact: into.inexact ?? next.inexact };
+  }
+  if (into.k === 'DOUBLE' && next.k === 'INTEGER') return joinDouble(into, next);
   throw new JsonError(
     'INCOMPATIBLE_TYPES',
     `"${path || 'record'}" is ${describe(into)} in one record and ${describe(next)} in another.`,
@@ -167,10 +204,21 @@ class Parser {
     const match = m.exec(this.text);
     if (!match) this.error('Invalid number');
     this.pos += match[0].length;
-    const integer = match[1] === undefined && match[2] === undefined;
-    if (integer && (isCanonicalInt64(match[0]) || match[0] === '-0')) return { k: 'BIGINT' };
-    const range = doubleRange(match[0]);
-    return range === 'ok' ? { k: 'DOUBLE' } : { k: 'DOUBLE', [range]: match[0] };
+    const literal = match[0];
+    if (match[1] === undefined && match[2] === undefined) {
+      // Up to 15 digits: always exact in DOUBLE, so nothing more to remember.
+      if (literal.length <= 15) return { k: 'INTEGER', size: 'BIGINT' };
+      const digits = literal.length - (literal[0] === '-' ? 1 : 0);
+      const size = digits <= 19 && isCanonicalInt64(literal) ? 'BIGINT' : digits <= MAX_INTEGER_DIGITS ? 'HUGEINT' : 'VARCHAR';
+      const found: Extract<Inferred, { k: 'INTEGER' }> = { k: 'INTEGER', size };
+      if (size === 'VARCHAR') found.wide = literal;
+      if (doubleRange(literal) === 'overflow') found.overflow = literal;
+      else if (!exactInDouble(literal)) found.inexact = literal;
+      return found;
+    }
+    const range = doubleRange(literal);
+    if (range !== 'ok') return { k: 'DOUBLE', [range]: literal };
+    return exactInDouble(literal) ? { k: 'DOUBLE' } : { k: 'DOUBLE', inexact: literal, inexactDecimal: literal };
   }
 
   literal(word: string, type: Inferred): Inferred {
@@ -261,12 +309,44 @@ export function doubleRange(literal: string): 'ok' | 'overflow' | 'underflow' {
   return value === 0 && /[1-9]/.test(mantissa) ? 'underflow' : 'ok';
 }
 
-/** Every position holding an out-of-range number, in schema order. */
-function collectOutOfRange(t: Inferred, path: string, out: JsonScan['outOfRange']): void {
-  if (t.k === 'DOUBLE' && t.overflow !== undefined) out.push({ path, value: t.overflow, kind: 'overflow' });
-  else if (t.k === 'DOUBLE' && t.underflow !== undefined) out.push({ path, value: t.underflow, kind: 'underflow' });
-  else if (t.k === 'list') collectOutOfRange(t.element, `${path}[]`, out);
-  else if (t.k === 'struct') for (const [key, type] of t.fields) collectOutOfRange(type, path ? `${path}.${key}` : key, out);
+/** The significant digits of a number, without sign, point, exponent, or zeros at either end. */
+const significant = (literal: string): string =>
+  literal
+    .split(/[eE]/)[0]!
+    .replace(/[-.]/g, '')
+    .replace(/^0+/, '')
+    .replace(/0+$/, '');
+
+/**
+ * Whether DOUBLE keeps a number (one `doubleRange` calls 'ok') as written: the stored value, written
+ * with as many digits, gives the same digits back. So 0.1 and 3.141592653589793 are kept, as is any
+ * number a program wrote from a double, but 9007199254740993 and 1234567890123456.78 are not.
+ */
+export function exactInDouble(literal: string): boolean {
+  // At most 15 digits always survive, except below the normal range (1e-310). Most numbers stop here.
+  if (literal.length <= 15 && !/e/i.test(literal)) return true;
+  const value = Number(literal);
+  if (/^-?[0-9]+$/.test(literal)) return Number.isSafeInteger(value) || BigInt(value) === BigInt(literal);
+  // The shortest form of a double (JavaScript, Python) or its 17 digits (C's %.17g): what programs write.
+  if (value === 0 || String(value) === literal || value.toPrecision(17) === literal) return true;
+  const digits = significant(literal);
+  if (digits.length <= 15 && Math.abs(value) >= MIN_NORMAL) return true;
+  // toPrecision takes at most 100 digits. A longer number counts as rounded.
+  return digits.length <= 100 && significant(value.toPrecision(digits.length)) === digits;
+}
+
+/** Every position holding a number that is out of range or rounded, in schema order. */
+function collectNumbers(t: Inferred, path: string, out: Pick<JsonScan, 'outOfRange' | 'rounded'>): void {
+  if (t.k === 'INTEGER') {
+    if (t.wide !== undefined) out.outOfRange.push({ path, value: t.wide, kind: 'wide' });
+  } else if (t.k === 'DOUBLE') {
+    if (t.overflow !== undefined) out.outOfRange.push({ path, value: t.overflow, kind: 'overflow' });
+    else if (t.underflow !== undefined) out.outOfRange.push({ path, value: t.underflow, kind: 'underflow' });
+    // As text (an overflow) whole numbers keep their digits; long decimals are still rounded.
+    const lost = t.overflow === undefined ? t.inexact : t.inexactDecimal;
+    if (lost !== undefined) out.rounded.push({ path, value: lost });
+  } else if (t.k === 'list') collectNumbers(t.element, `${path}[]`, out);
+  else if (t.k === 'struct') for (const [key, type] of t.fields) collectNumbers(type, path ? `${path}.${key}` : key, out);
 }
 
 function toTypeNode(t: Inferred): TypeNode {
@@ -276,8 +356,9 @@ function toTypeNode(t: Inferred): TypeNode {
       return scalar('VARCHAR');
     case 'DOUBLE':
       return scalar(t.overflow === undefined ? 'DOUBLE' : 'VARCHAR');
+    case 'INTEGER':
+      return scalar(t.size);
     case 'BOOLEAN':
-    case 'BIGINT':
       return scalar(t.k);
     case 'list':
       return list(toTypeNode(t.element));
@@ -373,14 +454,14 @@ export function scanJson(bytes: Uint8Array): JsonScan | JsonProblem {
       message: records === 0 ? 'The file has no records, so there are no columns to show.' : 'The records have no keys, so there are no columns to show.',
     };
   }
-  const outOfRange: JsonScan['outOfRange'] = [];
-  collectOutOfRange(columns, '', outOfRange);
+  const numbers: Pick<JsonScan, 'outOfRange' | 'rounded'> = { outOfRange: [], rounded: [] };
+  collectNumbers(columns, '', numbers);
   return {
     ok: true,
     shape,
     multiline,
     columns: [...columns.fields].map(([name, type]) => ({ name, type: toTypeNode(type) })),
     records,
-    outOfRange,
+    ...numbers,
   };
 }

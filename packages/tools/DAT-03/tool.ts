@@ -54,6 +54,7 @@ export const DATA_FILE_DETECTS: readonly FileMatcher[] = [
 export const DAT03_LIMITS = [
   `Preview shows the first 100 records. ${STUDIO_SIZE_LIMITS}`,
   "CSV infers integer, decimal, approximate floating-point, date, timestamp and Boolean columns from every record; a column whose values don't all fit one type stays text, and the Preview lets you change any column's type. Parquet preserves its declared types.",
+  'JSON whole numbers are exact up to 38 digits, and longer ones become text. A JSON number with a fraction or exponent is approximate floating-point, and the page warns when that rounded a value.',
   'CSV is available under the pinned lockdown. Parquet and JSON require a verified, bundled local reader. Avro is outside this release.',
   'Downloads save every record as CSV, JSON, NDJSON or Parquet, up to 1,000,000 rows. JSON and NDJSON downloads refuse NaN and Infinity, which JSON cannot hold; CSV and Parquet keep them. Files are built in this browser and never uploaded.',
 ] as const;

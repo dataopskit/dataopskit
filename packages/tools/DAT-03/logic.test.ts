@@ -336,6 +336,57 @@ describe('DAT-03 JSON edge cases', () => {
     expect(result.diagnostics.find((d) => d.code === 'NUMBER_OUT_OF_RANGE')?.message).toContain('"s.x[]" (-1e999)');
   });
 
+  it('keeps whole numbers past 64 bits exact, at the top level and nested', async () => {
+    const nines = '9'.repeat(38);
+    const result = await json(`[{"id":10000000000000000003,"s":{"k":[18446744073709551617]}},{"id":-${nines},"s":{"k":[${nines}]}},{"id":7}]`);
+    expect(result.ok && result.output.schema).toEqual([
+      ['id', 'HUGEINT'],
+      ['s', 'STRUCT<k LIST<HUGEINT>>'],
+    ]);
+    expect(result.ok && result.output.sample).toEqual([
+      ['10000000000000000003', { k: ['18446744073709551617'] }],
+      [`-${nines}`, { k: [nines] }],
+      ['7', null],
+    ]);
+    expect(result.diagnostics).toEqual([]);
+  });
+
+  it('reads whole numbers of more than 38 digits as text, every digit kept, and says so', async () => {
+    const long = `1${'0'.repeat(37)}23`;
+    const result = await json(`[{"id":${long}},{"id":7}]`);
+    expect(result.ok && result.output.schema).toEqual([['id', 'VARCHAR']]);
+    expect(result.ok && result.output.sample).toEqual([[long], ['7']]);
+    expect(result.diagnostics).toMatchObject([{ level: 'warning', code: 'NUMBER_OUT_OF_RANGE', message: expect.stringContaining(`"id" (${long})`) }]);
+  });
+
+  it('warns about every column DuckDB rounded, with a value before and after', async () => {
+    const result = await json('[{"id":9007199254740993,"amount":1234567890123456.78,"ratio":0.30000000000000004},{"id":1.25,"amount":3.11,"ratio":1}]');
+    expect(result.ok && result.output.schema.map(([, type]) => type)).toEqual(['DOUBLE', 'DOUBLE', 'DOUBLE']);
+    expect(result.diagnostics).toHaveLength(1);
+    expect(result.diagnostics[0]).toMatchObject({ level: 'warning', code: 'PRECISION_LOSS' });
+    // The warning quotes what the engine really holds.
+    expect(result.ok && result.output.sample[0]?.slice(0, 2)).toEqual([9007199254740992, 1234567890123456.8]);
+    expect(result.diagnostics[0]!.message).toContain('"id" (9007199254740993 is read as 9007199254740992), "amount" (1234567890123456.78 is read as 1234567890123456.8).');
+    expect(result.diagnostics[0]!.message).not.toContain('ratio');
+  });
+
+  it('lists three rounded columns, then a count', async () => {
+    const record = ['a', 'b', 'c', 'd', 'e'].map((k) => `"${k}":0.1234567890123456789`).join(',');
+    expect((await json(`[{${record}}]`)).diagnostics[0]?.message).toMatch(/"c" \([^)]*\), and 2 more columns or fields\. /);
+  });
+
+  it('a long decimal can only be kept by quoting it in the file', async () => {
+    // Why the warning says so: the reader rounds before any column type applies, VARCHAR included.
+    const file = await engine.registerFile('long.json', enc.encode('[{"v":1234567890123456.78}]'));
+    for (const type of ['VARCHAR', 'DECIMAL(38,2)']) {
+      const read = await engine.query(`SELECT CAST(v AS VARCHAR) AS v FROM read_json('${file.path}', format = 'array', columns = {'v': '${type}'})`);
+      expect(read.rows[0]?.v, type).not.toBe('1234567890123456.78');
+    }
+    const quoted = await json('[{"v":"1234567890123456.78"}]');
+    expect(quoted.ok && quoted.output.sample).toEqual([['1234567890123456.78']]);
+    expect(quoted.diagnostics).toEqual([]);
+  });
+
   it('refuses incompatible shapes instead of dropping keys', async () => {
     const result = await json('[{"a":1},{"a":"x"}]');
     expect(result.diagnostics[0]).toMatchObject({ code: 'INCOMPATIBLE_TYPES', path: 'a' });

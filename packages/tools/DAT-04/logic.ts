@@ -104,11 +104,18 @@ const SAFE_DIGITS = 15;
  * What the new file won't hold as the source did, for these columns and this format. Each line is a
  * fact about DuckDB's writer, checked against its output in logic.test.ts.
  */
-export function conversionNotes(table: Pick<ImportedTable, 'columns' | 'format'>, settings: ConvertSettings): string[] {
+export function conversionNotes(table: Pick<ImportedTable, 'columns' | 'format' | 'rounded'>, settings: ConvertSettings): string[] {
   const { format } = settings;
   const having = (test: (leaf: TypeNode) => boolean) => table.columns.filter((c) => leaves(c.type).some(test)).map((c) => c.name);
   const named = (...types: string[]) => having((t) => types.includes(baseName(t)));
   const notes: string[] = [];
+
+  // First: the only change here that alters a value, and it has already happened.
+  if (table.rounded && table.rounded.length > 0) {
+    notes.push(
+      `Some numbers in ${nameList(table.rounded.map((r) => r.path))} were rounded when the JSON file was read, so the new file holds the rounded values. To keep every digit, write them in quotes in the JSON file.`,
+    );
+  }
 
   if (format === 'csv') {
     notes.push('CSV holds no column types, so the next program to open the file works them out again.');

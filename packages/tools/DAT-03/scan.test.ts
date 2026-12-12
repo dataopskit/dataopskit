@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { QueryEngine } from '@dataopskit/core';
 import { NodeDuckDBEngine } from '@dataopskit/engines/node';
 import { scanCsv } from './csv.ts';
-import { scanJson } from './json.ts';
+import { exactInDouble, scanJson } from './json.ts';
 import { importFile, MAX_FILE_BYTES, prepareImport, type InputFile } from './logic.ts';
 import { answerScan, scanBytes, scanInProcess, type ScanRequest, type ScanResult, type Scanner } from './scan.ts';
 import { fixtureBytes, fixtureNames } from './test-support.ts';
@@ -135,5 +135,63 @@ describe('importFile with a prepared import', () => {
     const second = await importFile(engine, input, { prepared: checked.prepared });
     expect(first.ok && first.table.diagnostics.map((d) => d.code)).toEqual(['BLANK_LINES_SKIPPED']);
     expect(second.ok && second.table.diagnostics.map((d) => d.code)).toEqual(['BLANK_LINES_SKIPPED']);
+  });
+});
+
+describe('JSON numbers DOUBLE would round', () => {
+  const scan = (text: string) => {
+    const result = scanJson(enc.encode(text));
+    if (!result.ok) throw new Error(result.message);
+    return result;
+  };
+  const types = (text: string) => scan(text).columns.map((c) => (c.type.kind === 'scalar' ? c.type.name : c.type.kind));
+
+  it('tells a rounded number from a long one that survives', () => {
+    const kept = [
+      '0.1', '12.50', '100.0', '1e5', '1E-7', '0.00000000000000000', '0.10000000000000000000',
+      // What JavaScript, Python and C (%.17g) write for a double.
+      '3.141592653589793', '0.30000000000000004', '0.10000000000000001', '1.7976931348623157e308',
+      '9007199254740992', '9007199254740994', '10000000000000000000', '1e-310', '5e-324',
+    ];
+    const rounded = [
+      '9007199254740993', '-9007199254740993', '10000000000000000003', '1234567890123456.78', '1.234567890123456789',
+      '0.1234567890123456789', '123456789012345678e3', '1.2345e-320', `0.${'1'.repeat(120)}`,
+    ];
+    expect(kept.filter((n) => !exactInDouble(n))).toEqual([]);
+    expect(rounded.filter((n) => exactInDouble(n))).toEqual([]);
+  });
+
+  it('sizes whole numbers: 64 bits, then 38 digits, then text', () => {
+    const nines = '9'.repeat(38);
+    expect(types('[{"a":9223372036854775807,"b":9223372036854775808,"c":-9223372036854775809}]')).toEqual(['BIGINT', 'HUGEINT', 'HUGEINT']);
+    expect(types(`[{"a":${nines},"b":-${nines},"c":1${nines}}]`)).toEqual(['HUGEINT', 'HUGEINT', 'VARCHAR']);
+    // The widest value decides, in either order, and NULLs and absent fields don't.
+    expect(types('[{"a":7},{"a":10000000000000000003},{"a":null},{}]')).toEqual(['HUGEINT']);
+    expect(types('[{"a":10000000000000000003},{"a":7}]')).toEqual(['HUGEINT']);
+    expect(scan('[{"a":10000000000000000003},{"a":7}]')).toMatchObject({ outOfRange: [], rounded: [] });
+    expect(scan(`[{"a":1},{"a":1${nines}}]`).outOfRange).toEqual([{ path: 'a', value: `1${nines}`, kind: 'wide' }]);
+  });
+
+  it('reports a whole number only once a fraction makes its column DOUBLE, in either order', () => {
+    const big = '{"v":9007199254740993}';
+    for (const text of [`[${big},{"v":1.25}]`, `[{"v":1.25},${big}]`, `${big}\n{"v":1}\n{"v":1.25}\n`]) {
+      expect(types(text)).toEqual(['DOUBLE']);
+      expect(scan(text).rounded).toEqual([{ path: 'v', value: '9007199254740993' }]);
+    }
+    expect(scan(`[${big},{"v":1}]`).rounded).toEqual([]);
+    expect(scan('[{"v":9007199254740992},{"v":1.25}]').rounded).toEqual([]);
+  });
+
+  it('names nested positions, and the first rounded number of each', () => {
+    const result = scan('[{"s":{"x":[1.5,1234567890123456.78,1.234567890123456789]},"n":0.5},{"s":{"y":0.1234567890123456789}}]');
+    expect(result.rounded).toEqual([
+      { path: 's.x[]', value: '1234567890123456.78' },
+      { path: 's.y', value: '0.1234567890123456789' },
+    ]);
+  });
+
+  it('in a column read as text, reports long decimals but not whole numbers', () => {
+    expect(scan('[{"v":1e400},{"v":10000000000000000003}]')).toMatchObject({ rounded: [], outOfRange: [{ value: '1e400' }] });
+    expect(scan('[{"v":1e400},{"v":1234567890123456.78}]').rounded).toEqual([{ path: 'v', value: '1234567890123456.78' }]);
   });
 });

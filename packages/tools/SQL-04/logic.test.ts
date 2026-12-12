@@ -261,6 +261,13 @@ describe('SQL-04 runs', () => {
     });
   });
 
+  it('queries whole numbers past 64 bits from a JSON file exactly', async () => {
+    const imported = await importFile(engine, { name: 'ids.json', bytes: enc.encode('[{"id":10000000000000000003},{"id":10000000000000000002},{"id":7}]') });
+    if (!imported.ok) throw new Error('import failed');
+    const outcome = await runQuery(engine, imported.table, 'SELECT count(DISTINCT id) AS n, max(id) AS m, sum(id) AS s FROM "input" WHERE id <> 10000000000000000002 OR id = 7');
+    expect(outcome.ok && outcome.output.rows).toEqual([['2', '10000000000000000003', '10000000000000000010']]);
+  });
+
   it('denies network reads and paths outside the opened file before they reach the engine', async () => {
     for (const sql of [
       "SELECT * FROM read_csv('https://example.invalid/x.csv')",

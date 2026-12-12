@@ -167,6 +167,31 @@ test.describe('DAT-07 data diff', () => {
     await expect(page.getByRole('status').filter({ hasText: 'KEY_TYPE_MISMATCH' })).toContainText('such as 1 and 1.00');
   });
 
+  test('keeps long JSON whole numbers exact, and warns where a number is rounded', async ({ page }) => {
+    const status = (text: string) => page.getByRole('status').filter({ hasText: text });
+    const compare = async (left: string, right: string) => {
+      await page.goto(PAGE, { waitUntil: 'networkidle' });
+      await choose(page, 'left', 'l.json', Buffer.from(left));
+      await choose(page, 'right', 'r.json', Buffer.from(right));
+      await page.getByRole('checkbox', { name: 'id' }).check();
+      await page.getByRole('button', { name: 'Compare', exact: true }).click();
+    };
+    await compare('[{"id":1,"v":10000000000000000003},{"id":2,"v":7}]', '[{"id":1,"v":10000000000000000002},{"id":2,"v":7}]');
+    await expect(kpi(page, 'changed')).toHaveText('1');
+    await expect(page.getByText('10000000000000000003', { exact: true }).first()).toBeVisible();
+    await expect(status('PRECISION_LOSS')).toHaveCount(0);
+
+    // Rounded on import, in the left file.
+    await compare('[{"id":1,"v":9007199254740993},{"id":2,"v":1.25}]', '[{"id":1,"v":9007199254740992},{"id":2,"v":1.25}]');
+    await expect(kpi(page, 'changed')).toHaveText('0');
+    await expect(status('PRECISION_LOSS')).toContainText('"v" (9007199254740993 is read as 9007199254740992)');
+
+    // Rounded only by the comparison: BIGINT against DOUBLE.
+    await compare('[{"id":1,"v":9007199254740993}]', '[{"id":1,"v":9007199254740992},{"id":2,"v":1.25}]');
+    await expect(kpi(page, 'changed')).toHaveText('0');
+    await expect(status('COMPARED_AS_DOUBLE')).toContainText('1 value on the left has more digits than that');
+  });
+
   test('renders XSS-shaped names and values as text', async ({ page, context }) => {
     const w = await watch(page, context);
     let dialogs = 0;

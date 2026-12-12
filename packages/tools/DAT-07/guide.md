@@ -31,7 +31,7 @@ With the sample, choose **amount**, group by **customer** and compare. The overa
 - The new `currency` column shows as an added column. It doesn't make a row changed.
 - Set the absolute tolerance to `0.01` and the amount change counts as unchanged. Switch to **NULL never matches** and order …000, which has NULLs on both sides, becomes changed.
 
-**Large keys stay exact.** `9007199254740993` and `9007199254740992` are different keys here, though they round to the same JavaScript number. BIGINT and DECIMAL values are compared inside DuckDB and shown with every digit.
+**Large keys stay exact.** `9007199254740993` and `9007199254740992` are different keys here, though they round to the same JavaScript number. BIGINT, HUGEINT and DECIMAL values are compared inside DuckDB and shown with every digit. This holds for a JSON column of whole numbers too, up to 38 digits. It doesn't hold for a JSON column with fractions: see **Long numbers in JSON can be rounded** below.
 
 **A migration check.** Export the table from both warehouses to Parquet or CSV, and choose the primary key. A clean migration shows 0 changed, 0 removed and 0 added. If a type changed on the way, for example DECIMAL(18,2) to DOUBLE, the schema section says so. The column is then compared as DOUBLE, and an absolute tolerance such as `0.000001` absorbs the rounding.
 
@@ -40,6 +40,7 @@ With the sample, choose **amount**, group by **customer** and compare. The overa
 - **Keys must be unique.** If a key value appears twice in either file, only the row comparison stops: a join would pair every copy with every match and multiply rows. The message shows the repeated keys. Add a key column, or remove the duplicates first. To see what a join on those keys would do, use [Join Checker](/tools/join-checker/).
 - **NULL rules apply to keys too.** With **NULL never matches**, a record whose key holds a NULL can't match anything. It shows as removed on the left and added on the right.
 - **Different types are compared carefully.** Integer against DECIMAL is exact. FLOAT or DOUBLE against any number is compared as DOUBLE. Text against a number, or a date against a timestamp, is compared as text, so `2026-11-02` and `2026-11-02 00:00:00` differ. The result lists the columns compared this way.
+- **Long numbers in JSON can be rounded.** A JSON column with any fraction is read as DOUBLE, so `9007199254740993` beside `1.25` becomes 9007199254740992, and two different values can count as the same. A `PRECISION_LOSS` warning names the column and the file. If only the comparison rounds, because one file has BIGINT and the other DOUBLE, the `COMPARED_AS_DOUBLE` warning counts the values. To compare every digit, export those columns as text or use CSV or Parquet for both files.
 - **CSV DECIMAL precision follows the data.** A CSV column holding up to `999.99` is read as DECIMAL(5,2), and one holding `1000.00` as DECIMAL(6,2). The schema section lists that as a type change; the values are still compared exactly.
 - **Relative tolerance is approximate.** It is computed in DOUBLE, to about 15 significant digits. The absolute tolerance is exact for integer and DECIMAL columns.
 - **Two large files share one engine.** Together they may hold up to 256 MiB of data, counting Parquet by its data uncompressed. A larger pair is refused before it is compared; compare a sample or one partition.

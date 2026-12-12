@@ -62,7 +62,7 @@ For each column on both sides, other than the keys:
 |---|---|
 | The same type | as stored (`IS NOT DISTINCT FROM`) |
 | Integer or DECIMAL on both sides, different types | exactly, as `DECIMAL(38, s)` with `s` the larger scale. A value too large for that can't equal one that fits, and two integers that don't fit are compared as text, which is exact for integers. |
-| FLOAT or DOUBLE against another number | as DOUBLE (`COMPARED_AS_DOUBLE` note) |
+| FLOAT or DOUBLE against another number | as DOUBLE (`COMPARED_AS_DOUBLE` note). If that rounds a BIGINT, HUGEINT or DECIMAL value, the note is a warning with the number of values and the side: BIGINT 9007199254740993 then equals DOUBLE 9007199254740992, and neither file was rounded on import. |
 | Anything else | as text, `CAST(… AS VARCHAR)` (`COMPARED_AS_TEXT` warning) |
 
 DuckDB treats NaN as equal to NaN.
@@ -112,7 +112,7 @@ In memory, the tables take about 1.33× the CSV bytes. 256 MiB is two-thirds of 
 | Code | Level | When |
 |---|---|---|
 | `FILE_LIMIT` | error | A file over its own limit (DAT-03), or the pair over the combined limit |
-| DAT-03's import codes | error / warning / info | `INVALID_FORMAT`, `RAGGED_ROW`, `HEADER_RENAMED`, `EMPTY_TABLE`, … with `Left file:` / `Right file:` and `path` set |
+| DAT-03's import codes | error / warning / info | `INVALID_FORMAT`, `RAGGED_ROW`, `HEADER_RENAMED`, `EMPTY_TABLE`, `PRECISION_LOSS`, … with `Left file:` / `Right file:` and `path` set |
 | `NO_KEY` | error | No key, more than 8, or one chosen twice |
 | `KEY_MISSING` | error | A key column not in both files |
 | `BAD_TOLERANCE` | error | A tolerance that isn't a non-negative decimal |
@@ -120,7 +120,7 @@ In memory, the tables take about 1.33× the CSV bytes. 256 MiB is two-thirds of 
 | `NULL_KEYS` | warning | NULL never matches, and some keys hold a NULL |
 | `KEY_TYPE_MISMATCH` | warning | A key with different types on the two sides, matched as text |
 | `COMPARED_AS_TEXT` | warning | A column with different types compared as text |
-| `COMPARED_AS_DOUBLE` | info | A FLOAT/DOUBLE column compared with a different numeric type |
+| `COMPARED_AS_DOUBLE` | info, or warning when it rounds a value | A FLOAT/DOUBLE column compared with a different numeric type |
 | `JSON_NONFINITE`, `EXPORT_LIMIT` | error | Downloads, as in Data Studio |
 
 ## Sample and fixtures

@@ -344,3 +344,12 @@ describe('DAT-12 emitters', () => {
     expect(yaml12(emitRules('dbt', [], { name: 'orders', dbtSyntax: 'arguments' }))).toMatchObject({ models: [{ name: 'orders', columns: [] }] });
   });
 });
+
+describe('DAT-12 with whole numbers past 64 bits, from JSON', () => {
+  it('suggests an exact range and keeps the column unique', async () => {
+    const facts = await factsOf('ids.json', enc.encode('[{"v":10000000000000000003},{"v":10000000000000000004}]'));
+    const { rules } = inferRules(facts, { maxAcceptedValues: 10 });
+    expect(rules.find((r) => r.kind === 'range')).toMatchObject({ min: '10000000000000000003', max: '10000000000000000004' });
+    expect(rules.some((r) => r.kind === 'unique' && r.column === 'v')).toBe(true);
+  });
+});

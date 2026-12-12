@@ -492,12 +492,54 @@ export interface DiffResult {
 
 export type DiffOutcome = { ok: true; result: DiffResult; plan: DiffPlan } | { ok: false; diagnostics: DataDiagnostic[] };
 
+/** Values of one side that DOUBLE rounds, in a column compared as DOUBLE. */
+export interface RoundedValues {
+  name: string;
+  side: 'left' | 'right';
+  count: number;
+}
+
+const WIDE_INTEGER = /^U?(BIGINT|HUGEINT)$/;
+
+/** True for a value of `col` that a cast to DOUBLE changes, or null when `type` has none. */
+function roundedExpr(col: string, type: string): string | null {
+  const back = (value: string) => `(${col} IS NOT NULL AND TRY_CAST(${value} AS ${type}) IS DISTINCT FROM ${col})`;
+  if (WIDE_INTEGER.test(type)) return back(`CAST(${col} AS DOUBLE)`);
+  // Up to 15 digits always survive. Back through text, the shortest form of the double: a direct
+  // cast to a DECIMAL with many decimal places adds digits of its own.
+  const precision = Number(/^DECIMAL\((\d+),/.exec(type)?.[1] ?? 0);
+  return precision > 15 ? back(`CAST(CAST(${col} AS DOUBLE) AS VARCHAR)`) : null;
+}
+
+/**
+ * Counts the exact values that comparing as DOUBLE rounds: BIGINT 9007199254740993 equals a DOUBLE
+ * 9007199254740992. Neither file lost anything on import, so only the comparison can say so.
+ */
+export async function roundedValues(engine: QueryEngine, plan: DiffPlan, signal?: AbortSignal): Promise<RoundedValues[]> {
+  const out: RoundedValues[] = [];
+  for (const side of ['left', 'right'] as const) {
+    const checks = plan.compared.flatMap((c) => {
+      if (c.comparison !== 'double') return [];
+      const test = roundedExpr(quoteIdent(side === 'left' ? c.name : rightName(c)), c[side]);
+      return test ? [{ name: c.name, test }] : [];
+    });
+    if (checks.length === 0) continue;
+    const select = checks.map((c, i) => `count(*) FILTER (WHERE ${c.test}) AS c${i}`).join(', ');
+    const result = await engine.query(`SELECT ${select} FROM ${rowsSql(plan[side])}`, { maxRows: 1, timeoutMs: DIFF_TIMEOUT_MS, signal });
+    checks.forEach((c, i) => {
+      const n = toNumber(result.rows[0]?.[`c${i}`] ?? 0);
+      if (n > 0) out.push({ name: c.name, side, count: n });
+    });
+  }
+  return out;
+}
+
 /**
  * Notes on how value columns were compared, for the result. Keys are left out: a key is matched
  * either exactly (two integer types) or as text, and keyTypeDiagnostics' KEY_TYPE_MISMATCH,
  * shared with DAT-18, says which (#5).
  */
-export function comparisonNotes(schema: SchemaDiff, keys: readonly string[]): DataDiagnostic[] {
+export function comparisonNotes(schema: SchemaDiff, keys: readonly string[], rounded: readonly RoundedValues[] = []): DataDiagnostic[] {
   const out: DataDiagnostic[] = [];
   const keySet = new Set(keys);
   for (const c of schema.typeChanged) {
@@ -505,7 +547,16 @@ export function comparisonNotes(schema: SchemaDiff, keys: readonly string[]): Da
     if (c.comparison === 'text') {
       out.push(warning('COMPARED_AS_TEXT', `The column "${c.name}" is ${c.left} on the left and ${c.right} on the right, so its values are compared as text.`));
     } else if (c.comparison === 'double') {
-      out.push(info('COMPARED_AS_DOUBLE', `The column "${c.name}" is ${c.left} on the left and ${c.right} on the right, so its values are compared as DOUBLE (about 15 significant digits).`));
+      const how = `The column "${c.name}" is ${c.left} on the left and ${c.right} on the right, so its values are compared as DOUBLE (about 15 significant digits).`;
+      const lost = rounded.find((r) => r.name === c.name);
+      out.push(
+        lost
+          ? warning(
+              'COMPARED_AS_DOUBLE',
+              `${how} ${plural(lost.count, 'value')} on the ${lost.side} ${lost.count === 1 ? 'has' : 'have'} more digits than that and ${lost.count === 1 ? 'is' : 'are'} rounded first, so different values can count as the same.`,
+            )
+          : info('COMPARED_AS_DOUBLE', how),
+      );
     }
   }
   return out;
@@ -525,7 +576,7 @@ export async function runDiff(engine: QueryEngine, left: ImportedTable, right: I
 
   // Keys of different types (BIGINT 1 against DECIMAL 1.00) are matched as text, so every row may
   // show as removed and added: say why first (#5).
-  const notes = [...keyTypeDiagnostics(plan.keys), ...comparisonNotes(schema, options.keys)];
+  const notes = [...keyTypeDiagnostics(plan.keys), ...comparisonNotes(schema, options.keys, await roundedValues(engine, plan, signal))];
   if (options.nulls === 'distinct') {
     const [l, r] = [await nullKeyRows(engine, plan, 'left', signal), await nullKeyRows(engine, plan, 'right', signal)];
     if (l + r > 0) {

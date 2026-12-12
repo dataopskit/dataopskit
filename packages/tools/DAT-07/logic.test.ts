@@ -347,6 +347,65 @@ describe('DAT-07 exact numbers', () => {
     expect(outcome.result.diagnostics).toEqual([]);
   });
 
+  it('tells apart whole numbers past 64 bits from JSON, as values, keys and totals', async () => {
+    const l = csv('l.json', '[{"id":1,"v":10000000000000000003},{"id":2,"v":7}]');
+    const r = csv('r.json', '[{"id":1,"v":10000000000000000002},{"id":2,"v":7}]');
+    const outcome = await diff(l, r, { keys: ['id'] });
+    expect(outcome.ok && outcome.result.summary).toMatchObject({ changed: 1, unchanged: 1 });
+    expect(outcome.ok && outcome.result.changed.rows[0]).toEqual(['1', '10000000000000000002']);
+    expect(outcome.ok && outcome.result.diagnostics).toEqual([]);
+    const byValue = await diff(l, r, { keys: ['v'] });
+    expect(byValue.ok && byValue.result.summary).toMatchObject({ removed: 1, added: 1, unchanged: 1 });
+    const files = await load(l, r);
+    const totals = await reconcileMeasure(engine, files.left, files.right, { measure: 'v', group: '' });
+    expect(totals).toMatchObject({ approximate: false, overall: { delta: '-1' } });
+  });
+
+  it('compares them exactly with a file whose numbers all fit 64 bits, or a CSV that kept them as text', async () => {
+    const l = csv('l.json', '[{"id":1,"v":10000000000000000003},{"id":2,"v":7}]');
+    const bigint = await diff(l, csv('r.json', '[{"id":1,"v":5},{"id":2,"v":7}]'), { keys: ['id'] });
+    expect(bigint.ok && bigint.result.summary).toMatchObject({ changed: 1, unchanged: 1 });
+    const text = await diff(l, csv('r.csv', 'id,v\n1,10000000000000000003\n2,7\n'), { keys: ['id'] });
+    expect(text.ok && text.result.summary).toMatchObject({ changed: 0, unchanged: 2 });
+  });
+
+  it('warns on import when JSON numbers were rounded, since the rows then look the same', async () => {
+    const t = await load(csv('l.json', '[{"id":1,"v":9007199254740993},{"id":2,"v":1.25}]'), csv('r.json', '[{"id":1,"v":9007199254740992},{"id":2,"v":1.25}]'));
+    const outcome = await runDiff(engine, t.left, t.right, { ...DEFAULT_OPTIONS, keys: ['id'] });
+    expect(outcome.ok && outcome.result.summary.changed).toBe(0);
+    expect(t.left.diagnostics).toMatchObject([{ level: 'warning', code: 'PRECISION_LOSS' }]);
+    expect(t.right.diagnostics).toEqual([]);
+  });
+
+  it('warns when comparing as DOUBLE rounds a value that neither file rounded', async () => {
+    // 2^53 + 1 is exact as BIGINT, and 2^53 is exact as DOUBLE, so neither import has anything to say.
+    const l = csv('l.json', '[{"id":1,"v":9007199254740993},{"id":2,"v":7}]');
+    const r = csv('r.json', '[{"id":1,"v":9007199254740992},{"id":2,"v":7},{"id":3,"v":1.25}]');
+    for (const [left, right, side] of [[l, r, 'left'], [r, l, 'right']] as const) {
+      const t = await load(left, right);
+      expect([...t.left.diagnostics, ...t.right.diagnostics]).toEqual([]);
+      const outcome = await runDiff(engine, t.left, t.right, { ...DEFAULT_OPTIONS, keys: ['id'] });
+      expect(outcome.ok && outcome.result.summary.changed).toBe(0);
+      expect(outcome.ok && outcome.result.diagnostics).toMatchObject([{ level: 'warning', code: 'COMPARED_AS_DOUBLE' }]);
+      expect(outcome.ok && outcome.result.diagnostics[0]!.message).toContain(`1 value on the ${side} has more digits than that and is rounded first`);
+    }
+  });
+
+  it('checks DECIMAL the same way, and stays a note when every value survives', async () => {
+    const level = async (left: string, right: string) => {
+      const outcome = await diff(csv('l.csv', left), csv('r.json', right), { keys: ['id'] });
+      return outcome.ok ? outcome.result.diagnostics.map((d) => `${d.level} ${d.code}`) : outcome.diagnostics;
+    };
+    const money = '[{"id":1,"v":129.9},{"id":2,"v":0.5}]';
+    expect(await level('id,v\n1,1234567890123456.78\n2,0.50\n', money)).toEqual(['warning COMPARED_AS_DOUBLE']);
+    // DECIMAL(27,15): wide enough to check, but both values survive.
+    expect(await level('id,v\n1,123456789012.5\n2,0.123456789012345\n', money)).toEqual(['info COMPARED_AS_DOUBLE']);
+    expect(await level('id,v\n1,129.90\n2,0.50\n', money)).toEqual(['info COMPARED_AS_DOUBLE']);
+    expect(await level('id,v\n1,9007199254740992\n2,\n', money)).toEqual(['info COMPARED_AS_DOUBLE']);
+    // The ends of BIGINT, whose double is outside BIGINT.
+    expect(await level('id,v\n1,9223372036854775807\n2,-9223372036854775808\n', money)).toEqual(['warning COMPARED_AS_DOUBLE']);
+  });
+
   it('compares DOUBLE against DECIMAL as DOUBLE and says so', async () => {
     const outcome = await diff(csv('l.csv', 'id,v\n1,1.5e0\n'), csv('r.csv', 'id,v\n1,1.50\n'), { keys: ['id'] });
     expect(outcome.ok && outcome.result.summary.unchanged).toBe(1);

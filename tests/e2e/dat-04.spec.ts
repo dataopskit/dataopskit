@@ -76,6 +76,9 @@ test.describe('DAT-04 file converter', () => {
     await expect(notes).not.toContainText('which is not JSON');
     await expect(notes).toContainText('key/value metadata');
 
+    await chooseFile(page, 'lossy.json', Buffer.from('[{"amount":1234567890123456.78,"id":10000000000000000003}]'), 'application/json');
+    await expect(notes.locator('li').first()).toContainText('Some numbers in "amount" were rounded when the JSON file was read');
+
     await chooseFile(page, 'ragged.csv', fixture('ragged.csv'), 'text/csv');
     await expect(page.getByRole('alert')).toContainText('RAGGED_ROW');
     await expect(panel(page)).toHaveCount(0);

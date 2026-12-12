@@ -19,7 +19,8 @@
 
 - **Leading zeros.** A column such as `00501`, `02134` is read as text, so the zeros are kept. If every code in the file happens to have no leading zero, the column is read as a number. Pick `VARCHAR` if it is an identifier.
 - **JSON or NDJSON?** JSON is one array holding every record. NDJSON, also called JSON Lines or JSONL, is one object per line, which is easier to stream and append to.
-- **Large numbers in JSON.** Every digit is written, but JavaScript's `JSON.parse` rounds integers above 9007199254740992 (2^53).
+- **Long numbers read from JSON.** Whole numbers keep up to 38 digits, and longer ones become text. In a column with fractions, a number `DOUBLE` can't hold is rounded as the file is read: `1234567890123456.78` becomes `1234567890123456.8`. **What changes** names those columns first. To keep every digit, write the values in quotes in the JSON file.
+- **Large numbers written to JSON.** Every digit is written, but JavaScript's `JSON.parse` rounds integers above 9007199254740992 (2^53).
 - **NULL and empty text in CSV.** NULL is an empty field and empty text is `""`. Some programs read both as empty.
 - **Timestamps with a time zone** are written in UTC. `2026-11-02T10:15:00+01:00` becomes `2026-11-02 09:15:00+00`. The instant is the same, but the original offset is not kept.
 - **No spreadsheet formula escaping.** A value that starts with `=`, `+`, `-` or `@` is written as it is. Take care when you open an untrusted CSV in a spreadsheet.

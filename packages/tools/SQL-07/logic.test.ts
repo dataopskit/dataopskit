@@ -201,6 +201,22 @@ describe('SQL-07 types', () => {
     expect(pure([['m', { kind: 'map', key: scalar('VARCHAR'), value: scalar('BIGINT') }]], 'delta').sql).toContain('`m` MAP<STRING, BIGINT>');
   });
 
+  it('gives whole numbers past 64 bits from JSON an exact type in every target', async () => {
+    const json = enc.encode(`[{"h":10000000000000000003},{"h":-${'9'.repeat(38)}}]`);
+    const wanted: Record<Target, string> = { snowflake: 'NUMBER(38,0)', delta: 'DECIMAL(38,0)', teradata: 'DECIMAL(38,0)', postgres: 'NUMERIC(39,0)' };
+    for (const target of TARGETS) {
+      const result = await ddl('ids.json', json, target);
+      expect(codes(result), target).toEqual([]);
+      expect(sqlOf(result), target).toContain(wanted[target]);
+    }
+  });
+
+  it('keeps the import warning when a JSON number was rounded', async () => {
+    const result = await ddl('lossy.json', enc.encode('[{"v":1234567890123456.78}]'), 'snowflake');
+    expect(result.ok).toBe(true);
+    expect(result.diagnostics).toMatchObject([{ level: 'warning', code: 'PRECISION_LOSS' }]);
+  });
+
   it('maps JSON fractions (DOUBLE) and refuses BOOLEAN in Teradata', async () => {
     expect(sqlOf(await ddl('d.json', enc.encode('[{"v":1.5}]'), 'snowflake'))).toContain('v FLOAT');
     expect(sqlOf(await ddl('d.json', enc.encode('[{"v":1.5}]'), 'postgres'))).toContain('"v" DOUBLE PRECISION');
