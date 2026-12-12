@@ -54,7 +54,7 @@ export interface CommitRow {
   addedBytes: number;
   /** Sum of remove.size; null when any remove left size out (it is optional). */
   removedBytes: number | null;
-  /** Sum of numRecords (physical records) from add stats; null when any add has no stats. */
+  /** Sum of numRecords (physical records) from add stats; null when any add has no usable numRecords. */
   addedRecords: number | null;
   /** Every file action had dataChange false: files were rearranged, data unchanged (OPTIMIZE). */
   rearrangeOnly: boolean;
@@ -88,7 +88,7 @@ export interface FileHealth {
   medianBytes: number | null;
   p90Bytes: number | null;
   maxBytes: number | null;
-  /** Physical records in active files (sum of numRecords), when every one has stats. Includes rows a deletion vector removes. */
+  /** Physical records in active files (sum of numRecords), when every one has a usable count. Includes rows a deletion vector removes. */
   totalRecords: number | null;
   /** Physical records minus the rows deletion vectors remove; null when either part is unknown. */
   liveRecords: number | null;
@@ -142,6 +142,8 @@ type Json = Record<string, unknown>;
 const isObject = (v: unknown): v is Json => typeof v === 'object' && v !== null && !Array.isArray(v);
 const str = (v: unknown): string | null => (typeof v === 'string' && v !== '' ? v : null);
 const num = (v: unknown): number | null => (typeof v === 'number' && Number.isFinite(v) ? v : null);
+/** A number of rows: a whole number from 0 up. Anything else is unknown, not a count. */
+const rowCount = (v: unknown): number | null => (typeof v === 'number' && Number.isSafeInteger(v) && v >= 0 ? v : null);
 const diag = (level: Diagnostic['level'], code: string, message: string, path?: string): Diagnostic =>
   path === undefined ? { level, code, message } : { level, code, message, path };
 
@@ -246,9 +248,8 @@ function dvId(dv: unknown): string {
  */
 function deletedRecords(dv: unknown, records: number | null): number | null {
   if (dv === undefined || dv === null) return 0;
-  const cardinality = isObject(dv) ? num(dv.cardinality) : null;
-  if (cardinality === null || !Number.isInteger(cardinality) || cardinality < 0) return null;
-  return records !== null && cardinality > records ? null : cardinality;
+  const cardinality = isObject(dv) ? rowCount(dv.cardinality) : null;
+  return cardinality !== null && records !== null && cardinality > records ? null : cardinality;
 }
 
 function percentile(sorted: number[], p: number): number | null {
@@ -434,7 +435,7 @@ export function exploreDeltaLog(input: Dbx07Input, options: Dbx07Options): ToolR
           if (statsText) {
             try {
               const stats: unknown = JSON.parse(statsText);
-              records = isObject(stats) ? num(stats.numRecords) : null;
+              records = isObject(stats) ? rowCount(stats.numRecords) : null;
             } catch {
               records = null;
             }

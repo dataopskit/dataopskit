@@ -319,6 +319,15 @@ describe('physical records and live rows', () => {
     expect(totals(add('a', 1, stats(5)), add('b', 1, dv({ cardinality: 2 })))).toEqual([null, null]);
   });
 
+  it('treat a numRecords that is not a whole number from 0 up as missing', () => {
+    for (const numRecords of [-1, 2.5, '5', null, 2 ** 53]) {
+      const bad = add('b', 1, { stats: JSON.stringify({ numRecords }) });
+      expect(totals(add('a', 1, stats(5)), bad)).toEqual([null, null]);
+      expect(run([commit(0, info('WRITE'), bad)]).output.commits[0]!.addedRecords).toBeNull();
+    }
+    expect(totals(add('a', 1, stats(0)))).toEqual([0, 0]);
+  });
+
   it('count only active files: a replaced deletion vector no longer matters', () => {
     const first = dv();
     const r = run([
