@@ -305,15 +305,6 @@ export function sqlFromFile(name: string, bytes: Uint8Array): { ok: true; sql: s
 export const claimsSqlFile = (fileName: string) => /\.sql$/i.test(fileName);
 
 /**
- * `/tools/sql-studio/#sample` (issue #25): the home page's "Try this in SQL Studio" link. It loads the
- * bundled sample and fills its query, and never runs it. A fragment, not a query string, so it never
- * reaches the server; it is not a `#state=` shared link, so decodeToolHash and watchSharedLinks ignore it.
- */
-export const SAMPLE_HASH = '#sample';
-
-export const isSampleHash = (hash: string) => hash === SAMPLE_HASH;
-
-/**
  * Whether a finished load may move focus into the SQL editor: not while the user is in another
  * field (the delimiter menu, the share checkbox), which a re-read must not pull them out of.
  */

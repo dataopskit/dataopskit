@@ -1,6 +1,6 @@
 /** SQL-04 · the SQL panel of Data Studio: one read-only query per Run, on "input" and any tables opened beside it. */
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
-import { decodeToolHash, watchSharedLinks, encodeToolHash, sessionStore, takeHandoff } from '@dataopskit/core';
+import { decodeToolHash, isSampleHash, watchSharedLinks, encodeToolHash, sessionStore, takeHandoff } from '@dataopskit/core';
 import type { DataDiagnostic, ImportedTable } from '@dataopskit/tool-dat-03/logic';
 import { DiagnosticList, ResultTable, type DownloadSource, type StudioPanel, type StudioPanelProps } from '@dataopskit/tool-dat-03/studio';
 import { downloadName, ENGINE_FORMATS, EXPORT_ROW_CAP } from '@dataopskit/tool-dat-03/export';
@@ -9,7 +9,6 @@ import {
   claimsSqlFile,
   DEFAULT_QUERY,
   exportQuery,
-  isSampleHash,
   MAX_ROWS,
   MAX_SQL_CHARS,
   mayTakeFocus,

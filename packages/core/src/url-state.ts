@@ -3,6 +3,10 @@ import type { ToolDef } from './types.ts';
 const MAX_HASH_BYTES = 16 * 1024;
 const HASH_PREFIX = '#state=';
 
+/** Opening fragment for a bundled sample. Carries no input and is ignored by shared links. */
+export const SAMPLE_HASH = '#sample';
+export const isSampleHash = (hash: string) => hash === SAMPLE_HASH;
+
 function toBase64Url(bytes: Uint8Array): string {
   let binary = '';
   for (const b of bytes) binary += String.fromCharCode(b);

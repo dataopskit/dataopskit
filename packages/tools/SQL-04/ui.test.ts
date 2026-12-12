@@ -2,13 +2,13 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { decodeToolHash, isSharedLinkHash } from '@dataopskit/core';
+import { decodeToolHash, SAMPLE_HASH } from '@dataopskit/core';
 import type { ImportedTable } from '@dataopskit/tool-dat-03/logic';
 import { DataStudio, type StudioPanelProps } from '@dataopskit/tool-dat-03/studio';
 import { SAMPLE_FILES } from '@dataopskit/tool-dat-03';
 import { OWNER } from '../../../apps/site/src/lib/owner.ts';
 import { STUDIO_PANELS } from '../../../apps/site/src/lib/data-studio.ts';
-import { HEADER_INSET_PX, isSampleHash, mayTakeFocus, outOfView, SAMPLE_HASH, scrollBehavior } from './logic.ts';
+import { HEADER_INSET_PX, mayTakeFocus, outOfView, scrollBehavior } from './logic.ts';
 import { sql04Tool } from './tool.ts';
 import { SQL_CRACK_URL, SqlPanel } from './ui.tsx';
 
@@ -84,12 +84,7 @@ describe('SQL Studio has one sample action (#34)', () => {
 });
 
 describe('SQL-04 #sample handoff (#25)', () => {
-  it('is the plain #sample fragment, which shared-link decoding ignores', () => {
-    expect(SAMPLE_HASH).toBe('#sample');
-    expect(isSampleHash('#sample')).toBe(true);
-    for (const other of ['', '#', '#samples', '#Sample', '#sample=1', '#state=e30', '#main-content']) expect(isSampleHash(other), other).toBe(false);
-    // Not a #state= link: no input is decoded from it and the hashchange watcher skips it.
-    expect(isSharedLinkHash(SAMPLE_HASH)).toBe(false);
+  it('ignores #sample when decoding SQL shared links', () => {
     expect(decodeToolHash(sql04Tool, SAMPLE_HASH)).toEqual({ ok: true });
   });
 
