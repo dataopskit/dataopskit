@@ -107,7 +107,8 @@ function TypeCell({ column, retype }: { column: Column; retype: StudioPanelProps
   );
 }
 
-function SchemaTable({ table, retype }: { table: ImportedTable; retype: StudioPanelProps['retype'] }) {
+/** The schema with its type pickers. The Convert tab (DAT-04) shows the same one before a download. */
+export function SchemaTable({ table, retype }: { table: ImportedTable; retype: StudioPanelProps['retype'] }) {
   return (
     <div className="studio-table-wrap" tabIndex={0} role="region" aria-label="Schema">
       <table className="studio-table studio-schema">

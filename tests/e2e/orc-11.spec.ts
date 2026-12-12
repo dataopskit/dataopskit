@@ -440,3 +440,148 @@ test.describe('ORC-11 dbt artifact analyzer', () => {
     expect(await page.locator('datalist option').count()).toBe(11);
   });
 });
+
+// #70: compare an earlier manifest with the current one.
+test.describe('ORC-11 manifest comparison', () => {
+  const baselineInput = (page: Page) => page.getByLabel('Baseline manifest', { exact: true });
+  const currentInput = (page: Page) => page.getByLabel('Current manifest', { exact: true });
+  const status = (page: Page) => field(page, 'compare-status');
+  const report = (page: Page) => page.getByRole('region', { name: 'Manifest comparison' });
+  const openCompare = (page: Page) => page.getByRole('button', { name: 'Compare two manifests', exact: true }).click();
+
+  /** A private project's manifest, and the same one after fct_orders lost a column, a test and its description. */
+  function pair() {
+    const { manifest: before } = privateArtifacts();
+    const after = structuredClone(before);
+    const orders = `model.${PRIVATE_PROJECT}.fct_orders`;
+    delete after.nodes[orders].columns.customer_id;
+    after.nodes[orders].description = '';
+    before.nodes[orders].description = XSS_NAME;
+    const unique = Object.keys(after.nodes).find((id) => id.includes('.unique_fct_orders_order_id.'))!;
+    delete after.nodes[unique];
+    return { before, after };
+  }
+
+  test('two slots fill independently; the report shows the losses as text; nothing leaves the page @smoke', async ({ page, context, request, baseURL }) => {
+    const w = await watch(page, context);
+    await page.goto(PAGE, { waitUntil: 'networkidle' });
+    await openCompare(page);
+    w.inputStarted();
+    const { before, after } = pair();
+    await baselineInput(page).setInputFiles(json('main.json', before));
+    await expect(status(page)).toHaveText('Baseline ready. Choose the current manifest.');
+    await currentInput(page).setInputFiles(json('branch.json', after));
+    await expect(status(page)).toHaveText('Comparison ready.');
+    await expect(field(page, 'compare-baseline-file')).toContainText('main.json,');
+    await expect(field(page, 'compare-current-file')).toContainText('branch.json,');
+
+    await expect(field(page, 'compare-resources')).toHaveText('0');
+    await expect(field(page, 'compare-columns')).toHaveText('1');
+    await expect(field(page, 'compare-tests')).toHaveText('1');
+    await expect(field(page, 'compare-descriptions')).toHaveText('1');
+    await expect(field(page, 'compare-downstream')).toHaveText('2');
+    const changed = page.getByRole('region', { name: 'Changed resources table' });
+    await expect(changed.getByRole('row').nth(1)).toContainText('1 column removed, 1 test removed, 1 description lost');
+    await changed.getByText('2 models, 1 exposure').click();
+    await expect(changed.getByRole('listitem')).toHaveText(['fct_daily_revenue', 'rpt_weekly_sales']);
+    await expect(page.getByRole('region', { name: 'Lost descriptions table' })).toContainText(XSS_NAME);
+    expect(await page.locator(`img[src*="${PRIVATE_HOST}"]`).count()).toBe(0);
+
+    // The analyzer keeps its own state, and coming back keeps the comparison.
+    await page.getByRole('button', { name: 'Analyze a build', exact: true }).click();
+    await expect(report(page)).toBeHidden();
+    await expect(manifestInput(page)).toBeVisible();
+    await openCompare(page);
+    await expect(report(page)).toBeVisible();
+
+    // A bad baseline says which file it is and leaves the other slot alone.
+    await baselineInput(page).setInputFiles(json('run_results.json', JSON.parse(RUN.toString())));
+    await expect(page.getByRole('alert')).toContainText('Baseline: This is a dbt run_results.json');
+    await expect(field(page, 'compare-current-file')).toContainText('branch.json,');
+
+    // The same file twice.
+    await baselineInput(page).setInputFiles(json('branch.json', after));
+    await expect(field(page, 'compare-same')).toContainText('No differences found.');
+
+    // A file dropped on a slot fills that slot only.
+    await dropFile(page, '[data-slot="baseline"]', 'dropped.json', Buffer.from(JSON.stringify(before)), 'application/json');
+    await expect(field(page, 'compare-baseline-file')).toContainText('dropped.json,');
+    await expect(field(page, 'compare-current-file')).toContainText('branch.json,');
+    await expect(field(page, 'compare-columns')).toHaveText('1');
+    await page.getByRole('button', { name: 'Swap', exact: true }).click();
+    await expect(field(page, 'compare-current-file')).toContainText('dropped.json,');
+    await expect(field(page, 'compare-columns')).toHaveText('0');
+
+    expect(page.url()).not.toContain('#');
+    expect(await cspViolations(page)).toEqual([]);
+    expect(await page.locator('#orc-11-root [style]').count()).toBe(0);
+    expect(w.consoleErrors).toEqual([]);
+    await expectCleanNetwork(request, baseURL, w, [PRIVATE_PROJECT, PRIVATE_HOST]);
+  });
+
+  test('refuses manifests that are too large together, before reading them, and replaces nothing', async ({ page }) => {
+    await page.goto(PAGE, { waitUntil: 'networkidle' });
+    await openCompare(page);
+    const { before } = pair();
+    await baselineInput(page).setInputFiles(json('main.json', before));
+    await expect(status(page)).toContainText('Baseline ready.');
+    // 64 MiB less a little: allowed alone, not with the baseline. Made in the page, as Playwright caps buffers at 50 MiB.
+    const choose = (name: string, bytes: number) =>
+      currentInput(page).evaluate(
+        (input: HTMLInputElement, [name, bytes]) => {
+          const data = new DataTransfer();
+          data.items.add(new File([new Uint8Array(bytes)], name, { type: 'application/json' }));
+          input.files = data.files;
+          input.dispatchEvent(new Event('change', { bubbles: true }));
+        },
+        [name, bytes] as const,
+      );
+    await choose('large.json', 64 * 1024 * 1024 - 1024);
+    await expect(page.getByRole('alert')).toContainText('COMBINED_TOO_LARGE');
+    await choose('huge.json', 64 * 1024 * 1024 + 1);
+    await expect(page.getByRole('alert')).toContainText('FILE_TOO_LARGE');
+    await expect(field(page, 'compare-baseline-file')).toContainText('main.json,');
+    await expect(status(page)).toContainText('Baseline ready.');
+  });
+
+  test('Cancel stops a comparison and brings back the one before', async ({ page, context }) => {
+    await page.goto(PAGE, { waitUntil: 'networkidle' });
+    await openCompare(page);
+    const { before, after } = pair();
+    const held = await holdWorkerScripts(context);
+    await baselineInput(page).setInputFiles(json('main.json', before));
+    await currentInput(page).setInputFiles(json('branch.json', after));
+    await expect(status(page)).toHaveText('Comparing locally…');
+    await expect(status(page)).toHaveAttribute('aria-busy', 'true');
+    await page.getByRole('button', { name: 'Cancel', exact: true }).click();
+    await expect(status(page)).toHaveText('Cancelled. Nothing was compared.');
+    await expect(report(page)).toHaveCount(0);
+    await held.release();
+
+    await currentInput(page).setInputFiles(json('branch.json', after));
+    await expect(status(page)).toHaveText('Comparison ready.');
+    const again = await holdWorkerScripts(context);
+    await currentInput(page).setInputFiles(json('other.json', before));
+    await expect(status(page)).toHaveText('Comparing locally…');
+    await page.getByRole('button', { name: 'Cancel', exact: true }).click();
+    await expect(status(page)).toHaveText('Cancelled. The comparison from before is shown again.');
+    await expect(field(page, 'compare-current-file')).toContainText('branch.json,');
+    await expect(field(page, 'compare-columns')).toHaveText('1');
+    await again.release();
+  });
+
+  test('the analyzed manifest starts as the current one; the sample fits 320 px in both themes', async ({ page }) => {
+    await page.goto(PAGE, { waitUntil: 'networkidle' });
+    await manifestInput(page).setInputFiles(json('manifest.json', JSON.parse(MANIFEST.toString())));
+    await expect(field(page, 'status')).toHaveText('Analysis ready.');
+    await openCompare(page);
+    await expect(field(page, 'compare-current-file')).toContainText('manifest.json,');
+    await page.getByRole('button', { name: 'Try a sample', exact: true }).click();
+    await expect(status(page)).toHaveText('Comparison ready.');
+    await page.setViewportSize({ width: 320, height: 720 });
+    for (const theme of ['light', 'dark'] as const) {
+      await page.evaluate((t) => (document.documentElement.dataset.theme = t), theme);
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), theme).toBe(true);
+    }
+  });
+});

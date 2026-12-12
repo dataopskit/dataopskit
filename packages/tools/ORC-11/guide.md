@@ -9,6 +9,16 @@ Open the [built-in example](/tools/dbt-artifact-analyzer/#sample) in a new tab t
 
 5. Under **Data dictionary**, click **CSV** or **Markdown** to save one row per model column (model, column, declared type, description, tests, tags), or **Copy dictionary as Markdown** to paste it into a docs page or ticket.
 
+## Compare two manifests
+
+Use this in a pull request review or a migration, to see what the change does to the project's models, columns, tests and documentation.
+
+1. Build or parse your main branch (`dbt parse` is enough) and keep its `target/manifest.json`. Do the same on your branch. dbt overwrites the file each time, so copy the first one somewhere else.
+2. Click **Compare two manifests**. Put the earlier file under **Baseline manifest** and the later one under **Current manifest**. Each slot is only replaced by a file you give to that slot.
+3. Start with **Changed resources and what depends on them**. Open a count to see the models downstream.
+
+A removed and an added column are listed as two facts. The tool doesn't guess that one was renamed to the other.
+
 ## Worked example
 
 - **Input:** the sample, a synthetic `dbt build` of an invented shop project.
@@ -20,6 +30,9 @@ Open the [built-in example](/tools/dbt-artifact-analyzer/#sample) in a new tab t
 - **The graph draws the 60 nearest resources.** A bigger lineage says how many are left out; the Tree lists them all. A cycle draws as an edge that loops back below the nodes.
 - **Coverage** counts only the root project's models, not installed packages.
 - **Types in the data dictionary** are blank unless the project declares `data_type` in its YAML. dbt records warehouse types in `catalog.json` (from `dbt docs generate`), which this tool doesn't read.
+- **A column that leaves the YAML** may still be in the table. The comparison reads what the project declares, not the warehouse.
+- **A test with new arguments gets a new ID** from dbt, so it shows as removed and added. When the same test is on the same column in both, the note says so, and it isn't counted as lost.
+- **A disabled model** leaves the manifest's models, so it shows as removed, with a note that it was disabled.
 - **catalog.json** also opens with `metadata` and `nodes`; the home page may offer this tool for it, and the tool names the file as a catalog.
 
 ## FAQ

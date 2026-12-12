@@ -271,3 +271,40 @@
 .orc11-coverage-strip:not(:hover, :focus-within) .dok-viz-readout {
   visibility: hidden;
 }
+
+/* #70: Analyze / Compare, and the comparison's two file slots. */
+.orc11-pane {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+  min-width: 0;
+}
+.orc11-pane[hidden] {
+  display: none;
+}
+.orc11-slot {
+  min-width: 0;
+  padding: 12px;
+  border: 1px dashed var(--line);
+  border-radius: 8px;
+}
+.orc11-slot.orc11-drop-active {
+  border-color: var(--focus);
+}
+.orc11-status-ok {
+  color: var(--ink);
+  background: var(--accent-bg);
+  border-color: var(--accent-border);
+}
+/* Names keep a readable width on a phone; the table scrolls in its own box. */
+.orc11-compare .orc11-table td.mono,
+.orc11-compare .orc11-table td:has(.mono) {
+  min-width: 10rem;
+}
+.orc11-downstream summary {
+  cursor: pointer;
+}
+.orc11-downstream summary:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}

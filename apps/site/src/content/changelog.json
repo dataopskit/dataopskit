@@ -16,12 +16,36 @@
     "pullRequests": [114]
   },
   {
+    "id": "dbt-compare-manifests",
+    "published": "2026-12-12T12:00:00Z",
+    "title": "Compare two dbt manifests",
+    "detail": "dbt Artifact Analyzer can now compare an earlier manifest.json with the current one. It lists models, columns and tests that were removed or added, descriptions that were lost, declared types and dependencies that changed, and the models downstream of each change. Both files stay in your browser.",
+    "tools": ["ORC-11"],
+    "pullRequests": [118]
+  },
+  {
+    "id": "file-converter",
+    "published": "2026-12-12T11:00:00Z",
+    "title": "Convert files between CSV, JSON, NDJSON and Parquet",
+    "detail": "The new CSV, JSON and Parquet Converter saves a local file in another format without uploading it. Check the column types first, so identifiers such as ZIP codes stay text, then choose the CSV delimiter and header or the Parquet compression. The page lists what will change for your file, such as nested values becoming text in CSV. It is also a new Convert tab in Data Studio.",
+    "tools": ["DAT-04"],
+    "pullRequests": [115, 117]
+  },
+  {
     "id": "search-by-task",
     "published": "2026-12-12T08:29:00Z",
     "title": "Search finds tools by what you want to do",
     "detail": "Searches such as \"parquet to csv\", \"convert csv\", \"sql join duplicates\", \"csv validator\", \"missing value checker\" and \"create table from csv\" now find the tool that does the job, on the homepage and in the header search. Small words like \"to\" and \"from\" no longer hide a match.",
     "tools": ["DAT-03", "DAT-18", "DAT-19", "DAT-01", "ORC-11", "SQL-07"],
     "pullRequests": [110]
+  },
+  {
+    "id": "tool-link-previews",
+    "published": "2026-12-12T09:19:30Z",
+    "title": "Shared tool links show a sample result",
+    "detail": "Links to Join Checker, CSV File Load Doctor, Data Diff and dbt Artifact Analyzer now have their own preview images. Each one uses a bundled example, so the preview stays the same whatever file you open.",
+    "tools": ["DAT-18", "DAT-19", "DAT-07", "ORC-11"],
+    "pullRequests": [111, 116]
   },
   {
     "id": "header-whats-new",

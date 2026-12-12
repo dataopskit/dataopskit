@@ -209,12 +209,12 @@ const compact = (s: string): string => s.toLowerCase().replace(/[\s-]+/g, '');
 /**
  * How well a tool matches a quick-open query; lower is better, -1 is no match.
  * 0 the exact ID ("sql04", "SQL-04"), 1 an ID prefix ("sql"), 2 a name prefix, 3 a word of the
- * name starts with the query, 4 every term is in the keywords ("unix time"), 5 any other match of
- * every term (category, summary).
+ * name starts with the query, 4 the query as typed is in the keywords ("parquet to csv"), 5 every
+ * term is, in any order ("time unix"), 6 any other match of every term (category, summary).
  */
 export function quickOpenScore(tool: RankableTool, query: string): number {
   const q = normalize(query);
-  if (!q) return 5;
+  if (!q) return 6;
   if (!matchesTool(tool.search, '', [], { query: q, category: '', role: '' })) return -1;
   const id = compact(tool.id);
   const cq = compact(q);
@@ -224,8 +224,9 @@ export function quickOpenScore(tool: RankableTool, query: string): number {
   if (name.startsWith(q)) return 2;
   if (name.split(/[^a-z0-9]+/).some((word) => word && word.startsWith(q))) return 3;
   const keywords = tool.keywords ?? '';
-  if (keywords && queryTerms(q).every((term) => keywords.includes(term))) return 4;
-  return 5;
+  if (keywords.includes(q)) return 4;
+  if (keywords && queryTerms(q).every((term) => keywords.includes(term))) return 5;
+  return 6;
 }
 
 /** Indexes of the tools that match, best first; ties keep registry order. */

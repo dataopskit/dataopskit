@@ -46,6 +46,7 @@ The first build or engine test needs network access to download DuckDB extension
 - **Old page after a rebuild.** Choose **Offline → Remove offline copy** on that origin and reload.
 - **React preamble error in development.** Import `@vitejs/plugin-react/preamble` first in any script that mounts React.
 - **No Chrome installed.** Run `npx playwright install chromium` once, then `PW_USE_BUNDLED=1 npm run check`.
+- **More than one worktree.** Playwright reuses a server that is already on port 8787, which may be another checkout's build. Give each worktree its own port, such as `PW_PORT=8797 npm run check`: the tests then start their own server there and never reuse one.
 - **Cross-browser testing.** After building, run `npx playwright install firefox webkit` and `PW_BROWSERS=all npm run test:e2e:smoke`. Reserve `@smoke` for core journeys that work across all three browsers. If a check relies on a Chromium-only Playwright feature, isolate it in a separate test and use `test.skip(browserName !== 'chromium', 'Explain why this requires Chromium')` there.
 
 ### Adding a tool

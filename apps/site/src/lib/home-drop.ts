@@ -17,6 +17,7 @@ export const IN_PLACE: Readonly<Record<string, Opener>> = {
   'SQL-07': 'studio',
   'SQL-04': 'studio',
   'DAT-12': 'studio',
+  'DAT-04': 'studio',
   'IDN-01': 'jwt',
   'SNF-01': 'metering',
   'ORC-11': 'dbt',

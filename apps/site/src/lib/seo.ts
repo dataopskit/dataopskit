@@ -23,6 +23,7 @@ export const TOOL_TITLES: Readonly<Record<string, string>> = {
   'ORC-03': 'UTC and Timezone Converter with DST offsets',
   'SNF-01': 'Snowflake Warehouse Idle Credits Calculator',
   'DAT-03': 'Parquet, CSV and JSON Viewer: schema, metadata and rows',
+  'DAT-04': 'CSV, JSON and Parquet Converter: Parquet to CSV, CSV to JSON',
   'DAT-01': 'Column Profiler: find missing values in CSV, Parquet and JSON',
   'SQL-07': 'Schema to DDL: CREATE TABLE from CSV, Parquet or JSON',
   'SQL-04': 'Run SQL on CSV, Parquet and JSON files in your browser',

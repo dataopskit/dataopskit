@@ -21,7 +21,7 @@ const catalog = dropCatalog(LIVE_TOOLS);
 const detect = (name: string, bytes: Uint8Array, size?: number) => detectFile(sample(name, bytes, size), catalog);
 const ids = (d: ReturnType<typeof detect>) => (d.kind === 'match' ? d.matches.map((m) => m.id) : []);
 
-const STUDIO = ['DAT-03', 'DAT-01', 'SQL-07', 'SQL-04', 'DAT-12'];
+const STUDIO = ['DAT-03', 'DAT-01', 'SQL-07', 'SQL-04', 'DAT-12', 'DAT-04'];
 
 describe('home drop zone catalog (issue #62)', () => {
   it('lists every live tool that declares detects, and each one opens in place', () => {
