@@ -49,6 +49,90 @@ const ISO_INSTANT_REGEX =
 const WALL_TIME_REGEX = /^(\d{4})-(\d{2})-(\d{2})[T ](\d{2}):(\d{2})(?::(\d{2})(?:\.(\d{1,3}))?)?$/;
 const DAY_MS = 86_400_000;
 
+/**
+ * Abbreviations that are not IANA zone names, with the zones people usually mean (#127). Browsers
+ * accept some of them from an old alias list and pick a zone that may be the wrong one: BST is
+ * Bangladesh there, AST is Alaska. The others are refused by the browser with no hint. Official
+ * short names (UTC, GMT, CET, EET, WET, HST) are not listed, so they still work.
+ */
+const ABBREVIATIONS: Readonly<Record<string, readonly string[]>> = {
+  ACT: ['Australia/Darwin', 'America/Rio_Branco'],
+  ADT: ['America/Halifax'],
+  AEDT: ['Australia/Sydney'],
+  AEST: ['Australia/Sydney', 'Australia/Brisbane'],
+  AET: ['Australia/Sydney', 'Australia/Brisbane'],
+  AGT: ['America/Argentina/Buenos_Aires'],
+  AKDT: ['America/Anchorage'],
+  AKST: ['America/Anchorage'],
+  ART: ['America/Argentina/Buenos_Aires', 'Africa/Cairo'],
+  AST: ['America/Halifax', 'Asia/Riyadh'],
+  AWST: ['Australia/Perth'],
+  BET: ['America/Sao_Paulo'],
+  BRT: ['America/Sao_Paulo'],
+  BST: ['Europe/London', 'Asia/Dhaka'],
+  CAT: ['Africa/Maputo'],
+  CDT: ['America/Chicago'],
+  CEST: ['Europe/Paris', 'Europe/Berlin'],
+  CNT: ['America/St_Johns'],
+  CST: ['America/Chicago', 'Asia/Shanghai'],
+  CTT: ['Asia/Shanghai'],
+  EAT: ['Africa/Nairobi'],
+  ECT: ['America/Guayaquil', 'Europe/Paris'],
+  EDT: ['America/New_York'],
+  EEST: ['Europe/Athens', 'Europe/Helsinki'],
+  HKT: ['Asia/Hong_Kong'],
+  IET: ['America/Indiana/Indianapolis'],
+  IST: ['Asia/Kolkata', 'Europe/Dublin', 'Asia/Jerusalem'],
+  JST: ['Asia/Tokyo'],
+  KST: ['Asia/Seoul'],
+  MDT: ['America/Denver'],
+  MIT: ['Pacific/Apia', 'Pacific/Marquesas'],
+  MSK: ['Europe/Moscow'],
+  NET: ['Asia/Yerevan'],
+  NST: ['America/St_Johns', 'Pacific/Auckland'],
+  NZDT: ['Pacific/Auckland'],
+  NZST: ['Pacific/Auckland'],
+  PDT: ['America/Los_Angeles'],
+  PKT: ['Asia/Karachi'],
+  PLT: ['Asia/Karachi'],
+  PNT: ['America/Phoenix'],
+  PRT: ['America/Puerto_Rico'],
+  PST: ['America/Los_Angeles', 'Asia/Manila'],
+  SGT: ['Asia/Singapore'],
+  SST: ['Pacific/Pago_Pago', 'Pacific/Guadalcanal'],
+  VST: ['Asia/Ho_Chi_Minh'],
+  WEST: ['Europe/Lisbon'],
+};
+
+/** Official names that keep one offset all year, though people often use them for a zone with DST. */
+const FIXED_OFFSET_NAMES: Readonly<Record<string, { offset: string; zone: string }>> = {
+  EST: { offset: '-05:00', zone: 'America/New_York' },
+  MST: { offset: '-07:00', zone: 'America/Denver' },
+};
+
+function abbreviationError(zone: string, path: 'timezone' | 'sourceTimezone'): Diagnostic | null {
+  const name = zone.toUpperCase();
+  if (!Object.hasOwn(ABBREVIATIONS, name)) return null;
+  return {
+    level: 'error',
+    code: 'TIMEZONE_ABBREVIATION',
+    path,
+    message: `"${zone}" is an abbreviation, not an IANA timezone name, and abbreviations can mean different places. Use a full name, such as ${ABBREVIATIONS[name]!.join(' or ')}.`,
+  };
+}
+
+function fixedOffsetWarning(zone: string, path: 'timezone' | 'sourceTimezone'): Diagnostic | null {
+  const name = zone.toUpperCase();
+  if (!Object.hasOwn(FIXED_OFFSET_NAMES, name)) return null;
+  const { offset, zone: full } = FIXED_OFFSET_NAMES[name]!;
+  return {
+    level: 'warning',
+    code: 'FIXED_OFFSET_TIMEZONE',
+    path,
+    message: `${name} stays at ${offset} all year, with no daylight saving time. For local time that changes in summer, use ${full}.`,
+  };
+}
+
 function zoneFormatter(zone: string): Intl.DateTimeFormat {
   return new Intl.DateTimeFormat('en-GB', {
     timeZone: zone,
@@ -300,6 +384,10 @@ export function convertTimezone(
         ],
       };
     }
+    const sourceAbbreviation = abbreviationError(sourceZone, 'sourceTimezone');
+    if (sourceAbbreviation) return { ok: false, diagnostics: [sourceAbbreviation] };
+    const sourceFixed = fixedOffsetWarning(sourceZone, 'sourceTimezone');
+    if (sourceFixed) diagnostics.push(sourceFixed);
     let sourceFormatter: Intl.DateTimeFormat;
     try {
       sourceFormatter = zoneFormatter(sourceZone);
@@ -369,6 +457,11 @@ export function convertTimezone(
       ],
     };
   }
+
+  const abbreviation = abbreviationError(zone, 'timezone');
+  if (abbreviation) return { ok: false, diagnostics: [abbreviation] };
+  const fixed = fixedOffsetWarning(zone, 'timezone');
+  if (fixed) diagnostics.push(fixed);
 
   let formatter: Intl.DateTimeFormat;
   try {

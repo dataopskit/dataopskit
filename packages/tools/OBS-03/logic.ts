@@ -169,13 +169,20 @@ export function calculateSlo(
       );
   }
   const budget = PERCENT - target;
+  // 0.999 is a valid target, but it usually means 99.9% written as a fraction (#135).
+  const fractionHint =
+    target < SCALE
+      ? `The target is a percentage, so this is ${decimal(target, SCALE).text}%. If you meant ${decimal(target * 100n, SCALE).text}%, enter ${decimal(target * 100n, SCALE).text}.`
+      : null;
   const windowMs = days * DAY_MS;
   if (burn !== null && burn * budget > PERCENT * SCALE)
     return error(
       'IMPOSSIBLE_BURN_RATE',
-      'This target and burn rate imply an error rate above 100%. Choose a physically possible rate.',
+      `${fractionHint ? `${fractionHint} ` : ''}This target and burn rate imply an error rate above 100%. Choose a physically possible rate.`,
     );
   const diagnostics: Diagnostic[] = [];
+  if (fractionHint)
+    diagnostics.push({ level: 'warning', code: 'TARGET_BELOW_ONE', message: fractionHint });
   const rules = [
     ['14.4', '2', 'Workbook paging example', 144n, 10n, 2n],
     ['6', '5', 'Workbook paging example', 6n, 1n, 5n],

@@ -1,7 +1,7 @@
 ## Map types between warehouses
 
 1. Choose **From** and **To**: Snowflake, Databricks Delta, BigQuery, PostgreSQL, Teradata or DuckDB. **Swap** reverses them.
-2. Paste types, one per line (`NUMBER(12,2)`), or `column_name TYPE` lines. A whole `CREATE TABLE` works too: constraints, defaults, comments and table clauses are left out.
+2. Paste types, one per line (`NUMBER(12,2)`), or `column_name TYPE` lines. A whole `CREATE TABLE` works too, on one line or many: constraints, defaults, comments and table clauses are left out.
 3. Select **Map types**. Each line gets the target type and a rating, with the reason:
    - **Exact:** every value fits and behaves the same.
    - **Check precision:** some values may not fit, or fractional digits are cut off. Check the data before you load it.

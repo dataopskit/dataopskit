@@ -1,11 +1,11 @@
 [
   {
-    "id": "sql-error-hints",
-    "published": "2026-12-12T22:25:56Z",
-    "title": "SQL Studio explains query errors better",
-    "detail": "Errors now suggest the closest column or function, say which line to look at and name your open files when a table is missing. If you write text in double quotes, the message shows the single quotes SQL needs.",
-    "tools": ["SQL-04"],
-    "pullRequests": [139]
+    "id": "zone-names-and-create-table",
+    "published": "2026-12-12T22:22:21Z",
+    "title": "Clearer time zones and better CREATE TABLE reading",
+    "detail": "The timezone converter now refuses abbreviations such as BST, which it read as Bangladesh time, and suggests full names. The type mapper reads a CREATE TABLE wherever its line breaks fall; before, a column on the first line could be dropped. The SLO calculator asks if 0.999 was meant to be 99.9.",
+    "tools": ["ORC-03", "SQL-13", "OBS-03"],
+    "pullRequests": [138]
   },
   {
     "id": "delta-live-rows",
@@ -54,6 +54,14 @@
     "detail": "See how many extra rows each repeated key contributes and what to check before summing values. Join Checker now ranks keys by extra rows so a large group with just one match cannot hide the cause of an increase.",
     "tools": ["DAT-18"],
     "pullRequests": [114]
+  },
+  {
+    "id": "sql-error-hints",
+    "published": "2026-12-12T22:25:56Z",
+    "title": "SQL Studio explains query errors better",
+    "detail": "Errors now suggest the closest column or function, say which line to look at and name your open files when a table is missing. If you write text in double quotes, the message shows the single quotes SQL needs.",
+    "tools": ["SQL-04"],
+    "pullRequests": [139]
   },
   {
     "id": "dbt-compare-manifests",
