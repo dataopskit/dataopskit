@@ -203,6 +203,8 @@ describe('SNF-01 headers, timestamps, credits, and limits', () => {
     expect(r.ok).toBe(false);
     expect(r.diagnostics[0]?.code).toBe('MISSING_COLUMN');
     expect(r.diagnostics[0]?.message).toContain('WAREHOUSE_ID');
+    // The section is above the message (#136).
+    expect(r.diagnostics[0]?.message).toContain('Use the Snowflake export query at the top of this page.');
     expect(r.diagnostics[0]?.message).toContain(
       'CREDITS_ATTRIBUTED_COMPUTE_QUERIES',
     );

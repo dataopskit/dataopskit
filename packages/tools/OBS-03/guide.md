@@ -1,6 +1,6 @@
 ## Calculate an error budget
 
-1. Enter a percentage strictly between 0 and 100, or select a common-nines preset.
+1. Enter a percentage strictly between 0 and 100, or select a common-nines preset. For 99.9%, enter `99.9`, not `0.999`.
 2. Choose fixed days, or a custom window from 1 to 3650 days.
 3. Optionally enter total events and a current burn-rate multiplier. Select **Calculate budget**.
 4. Read the separate time/event allowances and the projection assumptions. Copy JSON for exact rational values, or copy the summary.

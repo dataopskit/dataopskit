@@ -25,6 +25,8 @@
 ## Common gotchas
 
 - **A wall time needs its zone:** `2026-11-01T01:30:00` without an offset means nothing until you say where it was recorded, so the tool asks for a source timezone. Even then it can be ambiguous at a fall-back, or impossible in a spring-forward gap; both are called out, never guessed silently.
+- **Use full zone names, not abbreviations:** `BST` can mean British Summer Time or Bangladesh, and `CST` can mean Chicago or China. The tool refuses abbreviations like these and suggests full names, such as `Europe/London`. `UTC` and `GMT` work.
+- **`EST` and `MST` never change for summer:** they stay at `-05:00` and `-07:00` all year. For New York or Denver local time, use `America/New_York` or `America/Denver`.
 - **Runtime timezone database:** Offset and DST results depend on the IANA timezone database bundled with your browser or Node runtime. Regions with recently changed DST legislation may differ across older browsers.
 - **Milliseconds vs. seconds:** Fractional seconds up to 3 digits (`.789`) are preserved in `utc`, `localIso`, and `unixSeconds` (as decimal seconds).
 
