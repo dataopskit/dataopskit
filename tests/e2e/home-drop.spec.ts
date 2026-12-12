@@ -59,7 +59,7 @@ test.describe('Home drop zone (issue #62)', () => {
 
     // A CSV dropped anywhere on the page: every Data Studio tool is offered, the viewer first.
     await dropFile(page, 'main', 'PRIVATE_HOME_FILE.csv', Buffer.from(CSV), 'text/csv');
-    await expect(status(page)).toHaveText(/^PRIVATE_HOME_FILE\.csv \(CSV, 53 bytes\): 5 tools can open it here\.$/);
+    await expect(status(page)).toHaveText(/^PRIVATE_HOME_FILE\.csv \(CSV, 53 bytes\): 6 tools can open it here\.$/);
     const buttons = offers(page).getByRole('button');
     await expect(buttons).toHaveText([
       'Open in Parquet, CSV and JSON Viewer',
@@ -67,6 +67,7 @@ test.describe('Home drop zone (issue #62)', () => {
       'Open in Schema to DDL',
       'Open in SQL Studio',
       'Open in Data Quality Rule Generator',
+      'Open in CSV, JSON and Parquet Converter',
     ]);
     await buttons.first().click();
 
@@ -158,7 +159,7 @@ test.describe('Home drop zone (issue #62)', () => {
     // The result is a polite live region, so screen readers announce it without moving focus.
     await expect(status(page)).toHaveAttribute('role', 'status');
     await expect(status(page)).toHaveAttribute('aria-live', 'polite');
-    await expect(status(page)).toContainText('5 tools can open it here.');
+    await expect(status(page)).toContainText('6 tools can open it here.');
     await expect(choose).toBeFocused();
 
     // WebKit's Tab skips buttons unless Option is held, as in Safari.

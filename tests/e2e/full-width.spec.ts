@@ -9,6 +9,7 @@ const WIDE_TOOLS = [
   '/tools/column-profiler/',
   '/tools/data-quality-rule-generator/',
   '/tools/schema-to-ddl/',
+  '/tools/csv-json-parquet-converter/',
   '/tools/data-diff/',
   '/tools/delta-log-explorer/',
   '/tools/dbt-artifact-analyzer/',

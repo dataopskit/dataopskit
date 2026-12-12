@@ -115,6 +115,7 @@ describe('page-built files', () => {
 
   it('maps engine failures to diagnostics', () => {
     expect(exportDiagnostic({ code: 'CANCELLED' }).code).toBe('CANCELLED');
+    expect(exportDiagnostic(new DOMException('aborted', 'AbortError')).code).toBe('CANCELLED');
     expect(exportDiagnostic({ code: 'TIMEOUT' }).code).toBe('TIME_LIMIT');
     expect(exportDiagnostic(Object.assign(new Error('nested HUGEINT'), { code: 'INVALID_ARGUMENT' }))).toMatchObject({
       code: 'EXPORT_UNAVAILABLE',

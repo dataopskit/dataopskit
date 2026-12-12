@@ -139,7 +139,7 @@ describe('quick-open ranking (issue #69)', () => {
     expect(quickOpenScore(rankable[4]!, 'studio')).toBe(3);
     expect(quickOpenScore(rankable[4]!, 'sql stu')).toBe(2);
     expect(quickOpenScore(rankable[5]!, 'cron')).toBe(3);
-    expect(quickOpenScore(rankable[5]!, 'orchestration')).toBe(5);
+    expect(quickOpenScore(rankable[5]!, 'orchestration')).toBe(6);
   });
 
   it('matches category labels and summaries, and drops tools that miss any term', () => {
@@ -257,11 +257,15 @@ describe('search over the live registry (#187)', () => {
     ['unix', 'ORC-04'],
     ['csv', 'DAT-19'],
     // Tasks, in the words people use for them (#103).
-    ['parquet to csv', 'DAT-03'],
-    ['csv to parquet', 'DAT-03'],
-    ['csv to json', 'DAT-03'],
-    ['json to csv', 'DAT-03'],
-    ['convert csv', 'DAT-03'],
+    ['parquet to csv', 'DAT-04'],
+    ['csv to parquet', 'DAT-04'],
+    ['csv to json', 'DAT-04'],
+    ['json to csv', 'DAT-04'],
+    ['json to parquet', 'DAT-04'],
+    ['convert csv', 'DAT-04'],
+    ['convert parquet', 'DAT-04'],
+    ['jsonl', 'DAT-04'],
+    ['parquet viewer', 'DAT-03'],
     ['open parquet', 'DAT-03'],
     ['duplicates', 'DAT-18'],
     ['duplicate rows', 'DAT-18'],
@@ -289,9 +293,15 @@ describe('search over the live registry (#187)', () => {
     expect(home(query).typo).toBe(false);
   });
 
-  it('offers the file viewer beside the time converters for "convert" (#103)', () => {
-    expect(quick('convert').ids).toEqual(expect.arrayContaining(['ORC-03', 'ORC-04', 'DAT-03']));
+  it('offers the file converter beside the time converters for "convert" (#103, #15)', () => {
+    expect(quick('convert').ids).toEqual(expect.arrayContaining(['ORC-03', 'ORC-04', 'DAT-04']));
     expect(homeIds('convert')).toEqual(quick('convert').ids);
+  });
+
+  it('ranks a tool with the phrase itself above one with only its words (#15)', () => {
+    // The viewer has all three words and comes first in the registry; the converter has the phrase.
+    expect(quick('parquet to csv').ids).toEqual(expect.arrayContaining(['DAT-04', 'DAT-03']));
+    expect(quick('parquet to csv').ids[0]).toBe('DAT-04');
   });
 
   it('ignores filler words, unless the query has nothing else (#103)', () => {
