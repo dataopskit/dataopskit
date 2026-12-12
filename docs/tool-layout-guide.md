@@ -33,7 +33,6 @@ the first paint by `header-boot.js`, and cleared with the other local preference
 - Use `.text-input` (`.text-input mono` for code, timestamps and addresses). Turn off
   `autoComplete` and `spellCheck` for code-like input.
 - For tools with an explicit Run action only, clear the old result and message when input changes. For [live results](#live-results), mark retained output as updating or stale and disable copying and sending it.
-  Tools that run as you type (below) instead keep the last valid result, marked as updating.
 
 ## 3. Actions
 

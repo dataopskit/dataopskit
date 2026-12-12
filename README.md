@@ -6,7 +6,7 @@ Browser tools for data and platform engineers. Query local files, compare datase
 
 [![CI](https://github.com/dataopskit/dataopskit/actions/workflows/ci.yml/badge.svg)](https://github.com/dataopskit/dataopskit/actions/workflows/ci.yml) · [MIT license](LICENSE) · No login · No uploads · Works offline after setup
 
-[![DataOpsKit homepage with a sample query, search and the tool catalog](docs/images/homepage.png)](https://dataopskit.com/)
+[![DataOpsKit homepage with a sample query, search and the tool catalog](docs/images/homepage.webp)](https://dataopskit.com/)
 
 ## Try it in 30 seconds
 
@@ -18,7 +18,7 @@ With your own data, you can query up to four CSV, Parquet or JSON files together
 
 ## Privacy and offline use
 
-Processing happens in your browser. Open **DevTools → Network** while running a sample to see which site assets load. The [privacy model](SECURITY.md#privacy-model) explains local transfers, shared links and what the browser remembers.
+Processing happens in your browser. A strict [Content Security Policy](apps/site/worker/security-headers.js) restricts connections to the site’s own origin, and [automated tests](tests/e2e/foundation.spec.ts) check that requests carry no tool input. Open **DevTools → Network** while running a sample to see which site assets load. The [privacy model](SECURITY.md#privacy-model) explains local transfers, shared links and what the browser remembers.
 
 To work offline, choose **Offline → Make available offline**, wait for **Ready**, then disconnect and reload. The offline copy contains the app. Bring your own files when you reopen it.
 
@@ -61,7 +61,7 @@ Open work is in the [issues](https://github.com/dataopskit/dataopskit/issues).
 
 ## Run it locally
 
-Use Node.js 24 with npm, as in CI. The first build downloads pinned DuckDB extensions. You can run the local Cloudflare Worker preview without an account.
+We recommend Node.js 24 with npm to match CI. If you use Node.js 22, use 22.23.4 or newer in that series. The first build downloads pinned DuckDB extensions. You can run the local Cloudflare Worker preview without an account.
 
 ```bash
 git clone https://github.com/dataopskit/dataopskit.git
