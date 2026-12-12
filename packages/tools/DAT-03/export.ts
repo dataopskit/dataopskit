@@ -15,7 +15,7 @@
 import type { QueryEngine } from '@dataopskit/core';
 import { NonFiniteJsonError, type ExportedFile, type ExportFileOptions, type ExportFormat, type ExportQueryOptions } from '@dataopskit/engines';
 import { cellText as valueText, ensureInput, rowsSql, type DataDiagnostic, type ImportedTable } from './logic.ts';
-import { quoteIdent } from './types.ts';
+import { quoteIdent, type TypeNode } from './types.ts';
 
 export type { ExportedFile, ExportFileOptions, ExportFormat } from '@dataopskit/engines';
 
@@ -193,9 +193,9 @@ export async function exportInput(
 
 type Cell = unknown;
 
-function cellText(value: Cell): string {
+function cellText(value: Cell, type?: TypeNode): string {
   // Raw bytes as a BLOB rather than {"0":97,…} (#5); null stays JSON's null, as before.
-  return value === null ? 'null' : valueText(value);
+  return value === null ? 'null' : valueText(value, type);
 }
 
 /**
@@ -268,9 +268,9 @@ export function pageFile(format: Exclude<ExportFormat, 'parquet'>, columns: read
   return { format, bytes: new TextEncoder().encode(text), rows: rows.length, ...FILE_TYPES[format] };
 }
 
-function markdownCell(value: Cell): string {
+function markdownCell(value: Cell, type?: TypeNode): string {
   if (value === null || value === undefined) return '*NULL*';
-  return cellText(value)
+  return cellText(value, type)
     .replaceAll('&', '&amp;')
     .replaceAll('<', '&lt;')
     .replaceAll('>', '&gt;')
@@ -281,12 +281,18 @@ function markdownCell(value: Cell): string {
 /**
  * A GitHub-flavored Markdown table of the first `limit` rows. Pipes, backslashes and emphasis
  * characters are escaped, HTML is written as entities, and line breaks become <br>. SQL NULL is
- * *NULL* in italics; the text "NULL" stays plain and the empty string is an empty cell.
+ * *NULL* in italics; the text "NULL" stays plain and the empty string is an empty cell. `types`
+ * are the columns' types, so numbers inside nested values are written as on screen (#133).
  */
-export function markdownTable(columns: readonly string[], rows: readonly (readonly Cell[])[], limit = MARKDOWN_ROWS): string {
+export function markdownTable(
+  columns: readonly string[],
+  rows: readonly (readonly Cell[])[],
+  limit = MARKDOWN_ROWS,
+  types?: readonly (TypeNode | undefined)[],
+): string {
   const line = (cells: string[]) => `| ${cells.join(' | ')} |`;
   const out = [line(columns.map((c) => markdownCell(c) || ' ')), line(columns.map(() => '---'))];
-  for (const row of rows.slice(0, limit)) out.push(line(columns.map((_, i) => markdownCell(row[i] ?? null))));
+  for (const row of rows.slice(0, limit)) out.push(line(columns.map((_, i) => markdownCell(row[i] ?? null, types?.[i]))));
   return `${out.join('\n')}\n`;
 }
 

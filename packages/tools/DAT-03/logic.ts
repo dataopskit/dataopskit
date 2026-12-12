@@ -16,7 +16,7 @@ import type { Diagnostic, QueryEngine, QueryResult, RegisteredFile } from '@data
 import { DELIMITER_NAMES, type Delimiter } from './csv.ts';
 import type { JsonScan, JsonShape } from './json.ts';
 import { cancelled, scanInProcess, type Scanner, type ScanSource } from './scan.ts';
-import { displayType, duckSql, parseDuckType, quoteIdent, scalar, sqlString, type TypeNode } from './types.ts';
+import { baseName, displayType, duckSql, parseDuckType, quoteIdent, scalar, sqlString, struct, type TypeNode } from './types.ts';
 
 export { DELIMITERS, DELIMITER_NAMES, type Delimiter } from './csv.ts';
 
@@ -388,15 +388,53 @@ export function blobText(bytes: Uint8Array): string {
   return out;
 }
 
+/** Types the engine returns as decimal strings, because a JavaScript number can't hold every value. */
+const EXACT_NUMBER_TYPES: ReadonlySet<string> = new Set(['BIGINT', 'UBIGINT', 'HUGEINT', 'UHUGEINT', 'DECIMAL']);
+const PLAIN_NUMBER = /^-?\d+(\.\d+)?$/;
+
+/**
+ * A nested value as JSON text, written by its column type (#133). The engine returns a nested
+ * BIGINT and a nested VARCHAR "1" as the same string, so only the type can tell them apart: exact
+ * numbers are written as their own digits, unquoted, and never pass through a JavaScript number.
+ */
+function nestedText(value: unknown, type: TypeNode | undefined): string {
+  if (value === null || value === undefined) return 'null';
+  if (isBytes(value)) return JSON.stringify(blobText(value));
+  if (typeof value === 'bigint') return value.toString();
+  if (Array.isArray(value)) {
+    const element = elementType(type);
+    return `[${value.map((item) => nestedText(item, element)).join(',')}]`;
+  }
+  if (typeof value === 'object') {
+    const fields = type?.kind === 'struct' ? new Map(type.fields.map((f) => [f.name, f.type])) : undefined;
+    return `{${Object.entries(value)
+      .map(([name, inner]) => `${JSON.stringify(name)}:${nestedText(inner, fields?.get(name))}`)
+      .join(',')}}`;
+  }
+  if (typeof value === 'string' && type?.kind === 'scalar' && EXACT_NUMBER_TYPES.has(baseName(type)) && PLAIN_NUMBER.test(value)) {
+    return value;
+  }
+  return JSON.stringify(value);
+}
+
+/** The type of each item of a list or array. A MAP arrives as a list of { key, value }. */
+function elementType(type: TypeNode | undefined): TypeNode | undefined {
+  if (type?.kind === 'list' || type?.kind === 'array') return type.element;
+  if (type?.kind === 'map') return struct([{ name: 'key', type: type.key }, { name: 'value', type: type.value }]);
+  return undefined;
+}
+
 /**
  * One result value as text (#5). Raw bytes read as a BLOB (`abc\xAA`), never as
  * `{"0":97,…}`, at the top level or nested in a list or struct; a nested BIGINT that is still a
- * bigint becomes its digits rather than throwing.
+ * bigint becomes its digits rather than throwing. With the column's `type`, numbers inside a list,
+ * struct or map are shown as numbers and only text is quoted (#133).
  */
-export function cellText(value: unknown): string {
+export function cellText(value: unknown, type?: TypeNode): string {
   if (value === null || value === undefined) return 'NULL';
   if (isBytes(value)) return blobText(value);
   if (typeof value === 'object') {
+    if (type) return nestedText(value, type);
     return JSON.stringify(value, (_key, inner: unknown) =>
       isBytes(inner) ? blobText(inner) : typeof inner === 'bigint' ? inner.toString() : inner,
     );

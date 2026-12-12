@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { blobText, cellText, claimedFileText } from './logic.ts';
+import { parseDuckType, tryParseDuckType } from './types.ts';
 
 describe('claimedFileText (#5)', () => {
   const enc = new TextEncoder();
@@ -35,5 +36,40 @@ describe('cellText (#5)', () => {
     expect(cellText(12.5)).toBe('12.5');
     expect(cellText(null)).toBe('NULL');
     expect(cellText({ n: 9007199254740993n })).toBe('{"n":"9007199254740993"}');
+  });
+});
+
+describe('cellText with a column type (#133)', () => {
+  const show = (value: unknown, type: string) => cellText(value, parseDuckType(type));
+
+  it('writes exact numbers inside a value as numbers, with every digit', () => {
+    expect(show({ n: '1' }, 'STRUCT(n BIGINT)')).toBe('{"n":1}');
+    expect(show(['1', '2'], 'BIGINT[]')).toBe('[1,2]');
+    expect(show(['9223372036854775807', '-9007199254740993'], 'BIGINT[2]')).toBe('[9223372036854775807,-9007199254740993]');
+    expect(show(['10000000000000000003'], 'HUGEINT[]')).toBe('[10000000000000000003]');
+    expect(show(['12.50', '-0.05'], 'DECIMAL(10,2)[]')).toBe('[12.50,-0.05]');
+    expect(show({ a: [{ b: '5' }] }, 'STRUCT(a STRUCT(b UBIGINT)[])')).toBe('{"a":[{"b":5}]}');
+    expect(show([{ key: '1', value: 'x' }, { key: '2', value: '7' }], 'MAP(BIGINT, VARCHAR)')).toBe('[{"key":1,"value":"x"},{"key":2,"value":"7"}]');
+  });
+
+  it('keeps quotes on text, even text that looks like a number', () => {
+    expect(show({ n: '1', s: '1' }, 'STRUCT(n BIGINT, s VARCHAR)')).toBe('{"n":1,"s":"1"}');
+    expect(show(['1', 'a"b', ''], 'VARCHAR[]')).toBe('["1","a\\"b",""]');
+    expect(show(['2024-02-29'], 'DATE[]')).toBe('["2024-02-29"]');
+    expect(show({ 'a "b", c': '1' }, 'STRUCT("a ""b"", c" BIGINT)')).toBe('{"a \\"b\\", c":1}');
+  });
+
+  it('keeps NULL, booleans, floats and BLOBs as they were', () => {
+    expect(show([null, 1.5], 'DOUBLE[]')).toBe('[null,1.5]');
+    expect(show({ n: null, b: true }, 'STRUCT(n BIGINT, b BOOLEAN)')).toBe('{"n":null,"b":true}');
+    expect(show({ b: new Uint8Array([1]) }, 'STRUCT(b BLOB)')).toBe('{"b":"\\\\x01"}');
+    expect(show([], 'BIGINT[]')).toBe('[]');
+    expect(show('1', 'BIGINT')).toBe('1');
+    expect(show(null, 'BIGINT[]')).toBe('NULL');
+  });
+
+  it('falls back to the value alone when the type is unknown', () => {
+    expect(tryParseDuckType('STRUCT(')).toBeUndefined();
+    expect(cellText(['1'], tryParseDuckType('STRUCT('))).toBe('["1"]');
   });
 });

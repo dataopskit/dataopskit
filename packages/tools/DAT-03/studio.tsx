@@ -39,6 +39,7 @@ import {
 import { workerScanner } from './scan-client.ts';
 import { combinedLimitDiagnostic, STUDIO_COMBINED_LIMIT } from './budget.ts';
 import { SAMPLE_FILES } from './tool.ts';
+import type { TypeNode } from './types.ts';
 import { FORMAT_LABELS, MARKDOWN_ROWS, markdownTable, type ExportedFile, type ExportFormat, type ExportOutcome } from './export.ts';
 
 export interface IncomingText {
@@ -666,9 +667,10 @@ export function DataStudio({
 
 /**
  * One value as text. React escapes it (never innerHTML). SQL NULL and the empty string are
- * marked so they can't be mistaken for the text "NULL" or for a blank.
+ * marked so they can't be mistaken for the text "NULL" or for a blank. Pass the column's `type`
+ * so numbers inside a list, struct or map show as numbers (#133).
  */
-export function ValueText({ value }: { value: unknown }) {
+export function ValueText({ value, type }: { value: unknown; type?: TypeNode }) {
   if (value === null || value === undefined) {
     return (
       <span className="dv-null" title="SQL NULL">
@@ -690,7 +692,7 @@ export function ValueText({ value }: { value: unknown }) {
       </span>
     );
   }
-  if (typeof value === 'object') return <span className="dv-nested mono">{cellText(value)}</span>;
+  if (typeof value === 'object') return <span className="dv-nested mono">{cellText(value, type)}</span>;
   return <span className="dv-text">{String(value)}</span>;
 }
 
@@ -733,10 +735,13 @@ export function DownloadBar({
   source,
   columns,
   rows,
+  valueTypes,
 }: {
   source: DownloadSource;
   columns: readonly string[];
   rows: readonly (readonly unknown[])[];
+  /** See ResultTable. */
+  valueTypes?: readonly (TypeNode | undefined)[];
 }) {
   const [busy, setBusy] = useState<ExportFormat | null>(null);
   const [message, setMessage] = useState('');
@@ -769,7 +774,7 @@ export function DownloadBar({
   async function copyMarkdown() {
     const shown = Math.min(rows.length, MARKDOWN_ROWS);
     try {
-      await navigator.clipboard.writeText(markdownTable(columns, rows, MARKDOWN_ROWS));
+      await navigator.clipboard.writeText(markdownTable(columns, rows, MARKDOWN_ROWS, valueTypes));
       setDiagnostics([]);
       setMessage(`Copied a Markdown table of ${plural(shown, 'row')}${rows.length > shown ? ` (the first ${shown})` : ''}.`);
     } catch {
@@ -821,12 +826,16 @@ export function formatBytes(n: number): string {
 export function ResultTable({
   columns,
   types,
+  valueTypes,
   rows,
   caption,
   download,
 }: {
   columns: readonly string[];
+  /** The type names shown under the column names. */
   types?: readonly string[];
+  /** The columns' types, for tables that can hold nested values: their numbers then show as numbers (#133). */
+  valueTypes?: readonly (TypeNode | undefined)[];
   rows: readonly (readonly unknown[])[];
   caption: string;
   /** Offers downloads of the full result above the table. */
@@ -834,7 +843,7 @@ export function ResultTable({
 }) {
   return (
     <>
-      {download ? <DownloadBar source={download} columns={columns} rows={rows} /> : null}
+      {download ? <DownloadBar source={download} columns={columns} rows={rows} valueTypes={valueTypes} /> : null}
       <div className="studio-table-wrap" tabIndex={0} role="region" aria-label={caption}>
         <table className="studio-table">
           <caption>{caption}</caption>
@@ -857,7 +866,7 @@ export function ResultTable({
                 <td className="studio-rownum">{r + 1}</td>
                 {columns.map((_, c) => (
                   <td key={c}>
-                    <ValueText value={row[c]} />
+                    <ValueText value={row[c]} type={valueTypes?.[c]} />
                   </td>
                 ))}
               </tr>

@@ -159,6 +159,15 @@ export function parseDuckType(text: string): TypeNode {
   return new TypeParser(text).parse();
 }
 
+/** parseDuckType, or undefined for a name it can't read: the caller then shows values without their type. */
+export function tryParseDuckType(text: string): TypeNode | undefined {
+  try {
+    return parseDuckType(text);
+  } catch {
+    return undefined;
+  }
+}
+
 const SIMPLE_NAME = /^[A-Za-z_][A-Za-z0-9_]*$/;
 
 function displayName(name: string): string {
