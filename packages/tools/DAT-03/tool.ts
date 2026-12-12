@@ -67,11 +67,8 @@ export const dat03Tool: ToolDef<FileInput, ViewerOptions, ViewerOutput> = {
     'parquet viewer',
     'csv viewer',
     'open parquet',
-    'convert csv',
-    'parquet to csv',
-    'csv to json',
-    'json lines',
-    'ndjson',
+    'json viewer',
+    'ndjson viewer',
     'file schema',
     'row groups',
     'parquet metadata',
@@ -88,7 +85,7 @@ export const dat03Tool: ToolDef<FileInput, ViewerOptions, ViewerOutput> = {
   optionsSchema: z.object({ delimiter: z.enum(['auto', ',', ';', '\t']) }).strict(),
   limits: { maxInputBytes: MAX_FILE_BYTES, maxRows: PREVIEW_ROWS, notes: DAT03_LIMITS },
   sample: { input: SAMPLE_FILES.csv(), options: { delimiter: 'auto' }, label: 'Synthetic orders (CSV)' },
-  related: ['DAT-01', 'SQL-07', 'SQL-04'],
+  related: ['DAT-04', 'DAT-01', 'SQL-07', 'SQL-04'],
   async run(input, options, ctx): Promise<ToolResult<ViewerOutput>> {
     if (!ctx.engine) {
       const diagnostic: DataDiagnostic = {
