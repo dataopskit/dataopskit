@@ -38,7 +38,7 @@ test.describe('DAT-18 join checker', () => {
     await expect(kpi(page, 'left')).toHaveText('6');
     await expect(kpi(page, 'right')).toHaveText('5');
     await expect(kpi(page, 'full')).toHaveText('6');
-    await expect(page.getByRole('region', { name: 'Keys that fan out the most' })).toContainText('"PRIVATE_A"');
+    await expect(page.getByRole('region', { name: 'Repeated keys' })).toContainText('"PRIVATE_A"');
     await expect(page.getByRole('region', { name: 'Left keys with no match' })).toContainText('"PRIVATE_ORPHAN"');
 
     expect(page.url()).toBe(new URL(PAGE, baseURL).href);
@@ -58,6 +58,13 @@ test.describe('DAT-18 join checker', () => {
     await expect(kpi(page, 'full')).toHaveText('15');
     await expect(page.locator('[data-kpi="left"] .kpi-sub')).toHaveText('+3 rows vs 10 left records');
     await expect(page.locator('[data-field="many-to-many"]')).toContainText('1 matched key repeats on both sides');
+    const explanation = page.locator('.join-explanation');
+    await expect(explanation).toContainText('10 left records into 13 rows (+3 extra rows, +30%)');
+    await expect(explanation).toContainText('3 records on the left (orders.csv) each match 2 records on the right (customers.csv)');
+    const rows = page.getByRole('region', { name: 'Repeated keys' }).locator('tbody tr');
+    await expect(rows).toHaveCount(2);
+    await expect(rows.nth(0).locator('td:not(.studio-rownum)')).toHaveText(['"C002"', '3', '2', '6', '3']);
+    await expect(rows.nth(1).locator('td:not(.studio-rownum)')).toHaveText(['"C001"', '2', '1', '2', '0']);
     const hygiene = page.getByRole('region', { name: 'Key hygiene' });
     await expect(hygiene).toContainText('Leading or trailing whitespace');
     await expect(hygiene).toContainText('"c003" (left) would match "C003"');
@@ -72,6 +79,32 @@ test.describe('DAT-18 join checker', () => {
     expect(w.consoleErrors).toEqual([]);
   });
 
+  test('explains one-to-many NULL matches on a phone and clears advice when the join stops growing', async ({ page }) => {
+    await page.setViewportSize({ width: 375, height: 667 });
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await page.goto(PAGE, { waitUntil: 'networkidle' });
+    await choose(page, 'left', 'export.csv', Buffer.from('area,id\nEU,\nUS,1\n'));
+    await choose(page, 'right', 'export.csv', Buffer.from('area,id\nEU,\nEU,\nUS,1\n'));
+    await expect(page.locator('.join-side-file').nth(1)).toContainText('3 records', { timeout: 30_000 });
+    await page.getByRole('button', { name: 'Add a key column' }).click();
+    for (const side of ['Left', 'Right']) {
+      await page.getByLabel(`${side} column 1`).selectOption('area');
+      await page.getByLabel(`${side} column 2`).selectOption('id');
+    }
+    await page.getByRole('radio', { name: /NULL matches NULL/ }).check();
+    await page.getByRole('button', { name: 'Check join', exact: true }).press('Enter');
+    const explanation = page.locator('.join-explanation');
+    await expect(explanation).toContainText('"area": "EU", "id": NULL');
+    await expect(explanation).toContainText('1 record on the left (export.csv) matches 2 records on the right (export.csv)');
+    await expect(explanation).toContainText('How can I fix this?');
+    await expect(explanation.locator('p').first()).toBeInViewport({ ratio: 1 });
+    await expect(page.getByRole('heading', { name: 'Local result' })).toBeInViewport();
+    await page.getByRole('radio', { name: /NULL never matches/ }).check();
+    await check(page);
+    await expect(explanation).toContainText('LEFT JOIN keeps all 2 rows. No key adds extra rows.');
+    await expect(explanation).not.toContainText('How can I fix this?');
+  });
+
   test('counts a 4.9-billion-row N:M join without running it, and warns about mixed key types', async ({ page }) => {
     await page.goto(PAGE, { waitUntil: 'networkidle' });
     await choose(page, 'left', 'fanout_nm_left.csv', fixture('fanout_nm_left.csv'));
@@ -80,7 +113,7 @@ test.describe('DAT-18 join checker', () => {
     await check(page);
     await expect(kpi(page, 'inner')).toHaveText('4,900,000,001');
     await expect(kpi(page, 'full')).toHaveText('4,900,000,003');
-    await expect(page.getByRole('region', { name: 'Keys that fan out the most' })).toContainText('4,900,000,000');
+    await expect(page.getByRole('region', { name: 'Repeated keys' })).toContainText('4,900,000,000');
 
     await choose(page, 'left', 'mixed_types_left.csv', fixture('mixed_types_left.csv'));
     await choose(page, 'right', 'mixed_types_right.csv', fixture('mixed_types_right.csv'));
@@ -121,7 +154,7 @@ test.describe('DAT-18 join checker', () => {
     await choose(page, 'right', 'right.csv', Buffer.from(`"${name}",w\n<script>alert(2)</script>,x\n<svg onload=alert(3)>,y\n`));
     await check(page);
     await expect(kpi(page, 'inner')).toHaveText('2');
-    await expect(page.getByRole('region', { name: 'Keys that fan out the most' })).toContainText('<script>alert(2)</script>');
+    await expect(page.getByRole('region', { name: 'Repeated keys' })).toContainText('<script>alert(2)</script>');
     await expect(page.getByRole('region', { name: 'Right keys with no match' })).toContainText('<svg onload=alert(3)>');
     await expect(page.locator('.join-tool img, .join-tool script, .join-tool svg[onload]')).toHaveCount(0);
     await expect(page.locator('.join-side-file').first()).toContainText('<b>left</b>.csv');

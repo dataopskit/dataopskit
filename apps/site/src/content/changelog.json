@@ -1,5 +1,12 @@
 [
   {
+    "id": "join-extra-rows",
+    "published": "2026-12-12T09:09:00Z",
+    "title": "Join Checker explains why a LEFT JOIN adds rows",
+    "detail": "See how many extra rows each repeated key contributes and what to check before summing values. Join Checker now ranks keys by extra rows so a large group with just one match cannot hide the cause of an increase.",
+    "tools": ["DAT-18"]
+  },
+  {
     "id": "search-by-task",
     "published": "2026-12-12T08:29:00Z",
     "title": "Search finds tools by what you want to do",

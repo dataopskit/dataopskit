@@ -14,7 +14,9 @@ import {
   combinedLimitDiagnostic,
   countsSql,
   DEFAULT_OPTIONS,
+  extraLeftRows,
   growth,
+  leftJoinSummary,
   JOIN_COMBINED_LIMIT,
   keyText,
   normalizeSql,
@@ -102,6 +104,7 @@ describe('DAT-18 sample (orders.csv joined to customers.csv)', () => {
     expect(r.sides.left.orphans.map((o) => keyText(o.key))).toEqual(['"c003"', '"C004 "', '"C009"', 'NULL']);
     expect(r.sides.right.duplicates).toMatchObject({ groups: 1, rows: 2 });
     expect(r).toMatchObject({ matchedKeys: 3, fanoutKeys: 2, manyToManyKeys: 1 });
+    expect(r.fanout.map(extraLeftRows)).toEqual([3n, 0n]);
     expect(r.fanout).toEqual([
       { key: ['C002'], left: 3, right: 2, rows: 6n },
       { key: ['C001'], left: 2, right: 1, rows: 2n },
@@ -184,6 +187,20 @@ describe('projected counts match the real join on every fixture (#11)', () => {
     expect(await card('one_to_many_right.csv', 'one_to_many_left.csv', one('customer_id'))).toBe('N:1');
     expect(await card('many_to_many_left.csv', 'many_to_many_right.csv', one('k'))).toBe('N:M');
   });
+});
+
+it('ranks extra LEFT JOIN rows before limiting repeated keys (#112)', async () => {
+  const keys = Array.from({ length: 10 }, (_, i) => 'regular' + i);
+  const left = keys.flatMap((k) => Array(20).fill(k)).concat('C002', 'C002', 'C002');
+  const right = [...keys, 'C002', 'C002'];
+  const file = (values: string[]) => csv('export.csv', ['id', ...values].join('\n'));
+  const r = await check(file(left), file(right), { keys: one('id') });
+  expect(r.sides.left.rows).toBe(203);
+  expect(r.counts.left).toBe(206n);
+  expect(r.fanoutKeys).toBe(11);
+  expect(r.fanout).toHaveLength(10);
+  expect(r.fanout[0]?.key).toEqual(['C002']);
+  expect(r.fanout[1]?.key).toEqual(['regular0']);
 });
 
 describe('an N:M join too large to run', () => {
@@ -325,6 +342,18 @@ describe('options and limits', () => {
     const result = await run({ left: csv('empty.csv', ''), right: SAMPLE_PAIR.right() });
     expect(result.ok).toBe(false);
     expect(result.diagnostics[0]!.message).toMatch(/^Left file: /);
+  });
+
+  it('keeps exact LEFT JOIN counts alongside small, large and zero changes', () => {
+    expect(leftJoinSummary(0n, 0)).toContain('0 rows');
+    expect(leftJoinSummary(10n, 10)).toContain('No key adds extra rows');
+    expect(leftJoinSummary(13n, 10)).toContain('+3 extra rows, +30%');
+    expect(leftJoinSummary(10000003n, 10000000)).toContain('less than 0.1%');
+    expect(leftJoinSummary(1001n, 1000)).toContain('+1 extra row, +0.1%');
+    expect(leftJoinSummary(20n, 10)).toContain('2×');
+    expect(leftJoinSummary(25n, 10)).toContain('2.5×');
+    expect(leftJoinSummary(4900000002n, 70002)).toContain('69,998×');
+    expect(leftJoinSummary(24000000000000000005n, 10)).toContain('23,999,999,999,999,999,995 extra rows');
   });
 
   it('describes cardinality and growth', () => {
