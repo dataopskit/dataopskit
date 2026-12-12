@@ -61,7 +61,7 @@ test.describe('Pre-launch catalog (#124)', () => {
     await page.goto('/tools/parquet-csv-json-viewer/', { waitUntil: 'networkidle' });
     const tabs = page.getByRole('tab');
     await expect(tabs.first()).toBeVisible();
-    expect(await tabs.allInnerTexts()).toEqual(['Preview', 'Profile', 'DDL', 'SQL', 'Rules']);
+    expect(await tabs.allInnerTexts()).toEqual(['Preview', 'Profile', 'DDL', 'SQL', 'Rules', 'Convert']);
     await expect(page.getByRole('tab', { name: 'Preview', exact: true })).toHaveAttribute('data-tool-id', 'DAT-03');
     await expectNoIds(page, '[role="tablist"]', '/tools/parquet-csv-json-viewer/');
     expect(await cspViolations(page)).toEqual([]);

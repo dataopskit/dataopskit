@@ -7,7 +7,7 @@ import { expect, test, type Page } from '@playwright/test';
 import { chooseFile, cspViolations, dropFile, expectCleanNetwork, fixture, watch } from './data-studio.ts';
 import { startOfflineCopy } from './harness/offline.ts';
 
-const PAGES = ['/tools/parquet-csv-json-viewer/', '/tools/column-profiler/', '/tools/schema-to-ddl/', '/tools/data-quality-rule-generator/', '/tools/sql-studio/', '/tools/csv-json-parquet-converter/'];
+const PAGES = ['/tools/parquet-csv-json-viewer/', '/tools/column-profiler/', '/tools/schema-to-ddl/', '/tools/data-quality-rule-generator/', '/tools/csv-json-parquet-converter/', '/tools/sql-studio/'];
 
 const tab = (page: Page, label: string) => page.getByRole('tab', { name: label, exact: true });
 
