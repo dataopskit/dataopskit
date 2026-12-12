@@ -30,6 +30,7 @@ To work offline, choose **Offline → Make available offline**, wait for **Ready
 | ID | Tool | Status |
 |---|---|---|
 | DAT-03 | [Parquet, CSV and JSON viewer](https://dataopskit.com/tools/parquet-csv-json-viewer/) | beta |
+| DAT-05 | [JSON flattener](https://dataopskit.com/tools/json-flattener/) | beta |
 | DAT-04 | [CSV, JSON and Parquet converter](https://dataopskit.com/tools/csv-json-parquet-converter/), with CSV delimiter and Parquet compression options | beta |
 | DAT-01 | [Column profiler](https://dataopskit.com/tools/column-profiler/) | beta |
 | SQL-07 | [Schema → DDL](https://dataopskit.com/tools/schema-to-ddl/) (Snowflake, Databricks Delta, Teradata, PostgreSQL) | beta |

@@ -261,6 +261,7 @@ describe('search over the live registry (#187)', () => {
     ['csv to parquet', 'DAT-04'],
     ['csv to json', 'DAT-04'],
     ['json to csv', 'DAT-04'],
+    ['flatten json', 'DAT-05'],
     ['json to parquet', 'DAT-04'],
     ['convert csv', 'DAT-04'],
     ['convert parquet', 'DAT-04'],
@@ -317,7 +318,7 @@ describe('search over the live registry (#187)', () => {
   });
 
   it('finds nothing for tasks no tool does yet, so the page offers "Suggest a tool" (#103)', () => {
-    for (const query of ['excel', 'xlsx', 'sql formatter', 'flatten json', 'compare two lists']) {
+    for (const query of ['excel', 'xlsx', 'sql formatter', 'compare two lists']) {
       expect(home(query).matches, query).toEqual([]);
     }
   });

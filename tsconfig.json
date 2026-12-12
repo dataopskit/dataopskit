@@ -59,6 +59,8 @@
     "packages/tools/ORC-01/**/*.tsx",
     "packages/tools/ORC-02/**/*.ts",
     "packages/tools/ORC-02/**/*.tsx",
+    "packages/tools/DAT-05/**/*.ts",
+    "packages/tools/DAT-05/**/*.tsx",
     "packages/tools/DAT-02/**/*.ts",
     "packages/tools/DAT-02/**/*.tsx",
     "packages/tools/NET-02/**/*.ts",

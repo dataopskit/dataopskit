@@ -3,6 +3,7 @@ const descriptions: Readonly<Record<string, string>> = {
   'DAT-01': 'Count missing and distinct values and see each column’s distribution.',
   'DAT-02': 'Validate JSON, format or minify it, and sort nested keys.',
   'DAT-03': 'Preview the first rows of a file and inspect its schema and metadata.',
+  'DAT-05': 'Flatten nested JSON or NDJSON into CSV and preview how arrays expand.',
   'DAT-04': 'Convert a file between CSV, JSON, NDJSON and Parquet and check its types.',
   'DAT-07': 'Compare schemas and find added, removed or changed rows by key.',
   'DAT-12': 'Draft dbt tests, SodaCL checks or a Great Expectations suite from a file.',
