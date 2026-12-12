@@ -1,5 +1,14 @@
 import { describe, expect, it } from 'vitest';
-import { isSharedLinkHash, watchSharedLinks, type HashChangeTarget } from './index.ts';
+import { isSampleHash, isSharedLinkHash, SAMPLE_HASH, watchSharedLinks, type HashChangeTarget } from './index.ts';
+
+describe('isSampleHash (#104)', () => {
+  it('matches only the exact sample fragment and keeps it separate from shared state', () => {
+    expect(SAMPLE_HASH).toBe('#sample');
+    expect(isSampleHash('#sample')).toBe(true);
+    for (const other of ['', '#', '#samples', '#Sample', '#sample=1', '#state=e30', '#main-content']) expect(isSampleHash(other), other).toBe(false);
+    expect(isSharedLinkHash(SAMPLE_HASH)).toBe(false);
+  });
+});
 
 function fakeWindow(hash = '') {
   const listeners = new Set<() => void>();
@@ -28,6 +37,7 @@ describe('watchSharedLinks (#172)', () => {
     const seen: string[] = [];
     watchSharedLinks((hash) => seen.push(hash), win);
     win.navigate('#state=one');
+    win.navigate(SAMPLE_HASH);
     win.navigate('#main-content');
     win.navigate('');
     win.navigate('#state=two');
