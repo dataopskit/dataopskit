@@ -1,0 +1,30 @@
+{
+  "DAT-18": {
+    "file": "join-checker.png",
+    "tool": "Join Checker",
+    "lead": "10 orders. 13 rows.",
+    "highlight": "Why did the join grow?",
+    "alt": "Join Checker. 10 orders. 13 rows. Why did the join grow?"
+  },
+  "DAT-19": {
+    "file": "csv-file-load-doctor.png",
+    "tool": "CSV File Load Doctor",
+    "lead": "The header has 5 fields.",
+    "highlight": "One row has 4. Another has 6.",
+    "alt": "CSV File Load Doctor. The header has 5 fields. One row has 4. Another has 6."
+  },
+  "DAT-07": {
+    "file": "data-diff.png",
+    "tool": "Data Diff",
+    "lead": "One order changed by 0.01.",
+    "highlight": "2210.45 → 2210.46",
+    "alt": "Data Diff. One order changed by 0.01. 2210.45 → 2210.46"
+  },
+  "ORC-11": {
+    "file": "dbt-artifact-analyzer.png",
+    "tool": "dbt Artifact Analyzer",
+    "lead": "One model failed.",
+    "highlight": "dbt skipped a model and 2 tests.",
+    "alt": "dbt Artifact Analyzer. One model failed. dbt skipped a model and 2 tests."
+  }
+}

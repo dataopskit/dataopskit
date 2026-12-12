@@ -32,6 +32,14 @@
     "pullRequests": [110]
   },
   {
+    "id": "tool-link-previews",
+    "published": "2026-12-12T09:19:30Z",
+    "title": "Shared tool links show a sample result",
+    "detail": "Links to Join Checker, CSV File Load Doctor, Data Diff and dbt Artifact Analyzer now have their own preview images. Each one uses a bundled example, so the preview stays the same whatever file you open.",
+    "tools": ["DAT-18", "DAT-19", "DAT-07", "ORC-11"],
+    "pullRequests": [111, 116]
+  },
+  {
     "id": "header-whats-new",
     "published": "2026-12-12T10:00:00Z",
     "title": "What’s new in the header, and arrows on links to other sites",
