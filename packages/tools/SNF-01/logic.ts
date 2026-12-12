@@ -328,7 +328,7 @@ function parse(csv: string): ToolResult<Report> {
   if (missingColumns.length > 0) {
     throw new ImportError(
       'MISSING_COLUMN',
-      `Missing ${missingColumns.join(', ')}. Use the Account Usage export query below.`,
+      `Missing ${missingColumns.join(', ')}. Use the Snowflake export query at the top of this page.`,
     );
   }
 

@@ -1,11 +1,11 @@
 [
   {
-    "id": "exact-json-numbers",
-    "published": "2026-12-12T21:46:24Z",
-    "title": "Long numbers in JSON files stay exact, or you are told",
-    "detail": "Whole numbers of up to 38 digits are now read from JSON exactly. Before, IDs past 64 bits were rounded, so Data Diff could miss a change and Join Checker could match two different IDs. Long decimals are still rounded, and a warning now names each column. Data Diff also warns when comparing two number types rounds a value.",
-    "tools": ["DAT-07", "DAT-18", "DAT-04", "DAT-03"],
-    "pullRequests": [125]
+    "id": "zone-names-and-create-table",
+    "published": "2026-12-12T22:22:21Z",
+    "title": "Clearer time zones and better CREATE TABLE reading",
+    "detail": "The timezone converter now refuses abbreviations such as BST, which it read as Bangladesh time, and suggests full names. The type mapper reads a CREATE TABLE wherever its line breaks fall; before, a column on the first line could be dropped. The SLO calculator asks if 0.999 was meant to be 99.9.",
+    "tools": ["ORC-03", "SQL-13", "OBS-03"],
+    "pullRequests": [138]
   },
   {
     "id": "delta-live-rows",
@@ -22,6 +22,14 @@
     "detail": "Guide examples open in a new tab. Data Diff matches whole and decimal groups, counts an empty side as zero for changes and still compares rows if totals overflow.",
     "tools": ["DAT-07", "DAT-18", "DAT-19", "ORC-11"],
     "pullRequests": [122]
+  },
+  {
+    "id": "exact-json-numbers",
+    "published": "2026-12-12T21:46:24Z",
+    "title": "Long numbers in JSON files stay exact, or you are told",
+    "detail": "Whole numbers of up to 38 digits are now read from JSON exactly. Before, IDs past 64 bits were rounded, so Data Diff could miss a change and Join Checker could match two different IDs. Long decimals are still rounded, and a warning now names each column. Data Diff also warns when comparing two number types rounds a value.",
+    "tools": ["DAT-07", "DAT-18", "DAT-04", "DAT-03"],
+    "pullRequests": [125]
   },
   {
     "id": "sample-links",

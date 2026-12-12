@@ -372,6 +372,80 @@ PARTITION BY RANGE (created);`;
     ]);
   });
 
+  describe('a CREATE TABLE maps the same wherever its line breaks fall (#128)', () => {
+    const columns = (types: string, source: Platform = 'postgres') => {
+      const r = mapTypes({ types }, { source, target: 'snowflake' });
+      if (!r.ok) throw new Error(r.diagnostics[0]?.code);
+      return r.output.lines.map((l) => (l.ok ? `${l.column} ${l.sourceType}` : `NOT READ ${l.column}: ${l.error}`));
+    };
+    const two = ['id integer', 'name text'];
+
+    it.each([
+      ['on one line', 'CREATE TABLE a (id integer, name text);'],
+      ['first column after the bracket', 'CREATE TABLE a (id integer,\n  name text);'],
+      ['last column before the bracket', 'CREATE TABLE a (\n  id integer,\n  name text);'],
+      ['leading commas', 'CREATE TABLE a (\n    id integer\n  , name text\n);'],
+      ['two on a line', 'CREATE TABLE a (\n  id integer, name text\n);'],
+      ['bracket on its own line', 'CREATE TABLE a\n(\n  id integer,\n  name text\n)'],
+      ['a type on the next line', 'CREATE TABLE a (id\n  integer NOT\n  NULL, name\n text)'],
+      ['Windows line endings', 'CREATE TABLE a (id integer,\r\n  name text);\r\n'],
+      ['no CREATE TABLE before the bracket', '(id integer,\n name text)'],
+      ['no brackets at all', 'id integer, name text'],
+      ['no closing bracket', 'CREATE TABLE a (id integer,\n name text'],
+      ['a missing comma', 'CREATE TABLE a (\n id integer\n name text\n)'],
+      ['a missing comma after a constraint', 'CREATE TABLE a (\n id integer,\n PRIMARY KEY (id)\n name text\n)'],
+      ['a table that was never closed', 'CREATE TABLE a (\n id integer\nCREATE TABLE b (\n name text\n)'],
+      ['a constraint over two lines', 'CREATE TABLE a (id integer,\n FOREIGN KEY (id)\n  REFERENCES b (id)\n  ON DELETE CASCADE,\n name text)'],
+      ['options after the list', "CREATE TABLE a (id integer, name text) WITH (fillfactor = 70, x = 'b') TABLESPACE t;"],
+      ['options over several lines', 'CREATE TABLE a (id integer, name text) PARTITION BY RANGE (\n  id,\n  name\n);'],
+      ['comments with commas and brackets', "/* a, b ( */\nCREATE TABLE a ( -- key, (main\n id integer, /* old, int ) */ name text -- it's (last,\n)"],
+      ['quotes with commas and brackets', "CREATE TABLE a (id integer DEFAULT (1), name text DEFAULT 'a, (b' NOT NULL)"],
+      ['key constraints', 'CREATE TABLE a (id integer, name text, PRIMARY KEY (id, name), CONSTRAINT u UNIQUE (id, name))'],
+      ['a missing opening bracket', 'CREATE TABLE a\nid integer,\nname text'],
+      ['a table name in quotes', 'CREATE TABLE IF NOT EXISTS "my (odd), name" (id integer, name text)'],
+      ['a temporary table', 'create or replace temporary table a (id integer, name text)'],
+    ])('%s', (_, types) => expect(columns(types)).toEqual(two));
+
+    it('keeps commas inside a type, and comparisons in a CHECK', () => {
+      expect(columns('CREATE TABLE a (amount numeric(12, 2) CHECK (amount < 5), qty int CHECK (qty > 0), tags text[])')).toEqual([
+        'amount numeric(12, 2)',
+        'qty int',
+        'tags text[]',
+      ]);
+      expect(columns('CREATE TABLE a (s STRUCT<id INT64, name STRING>, l ARRAY<STRUCT<\n  x INT64,\n  y NUMERIC(10, 2)\n>>, z DATE)', 'bigquery')).toEqual([
+        's STRUCT<id INT64, name STRING>',
+        'l ARRAY<STRUCT<   x INT64,   y NUMERIC(10, 2) >>',
+        'z DATE',
+      ]);
+      expect(columns('CREATE TABLE a (m MAP<STRING, INT>, n INT) USING delta', 'delta')).toEqual(['m MAP<STRING, INT>', 'n INT']);
+    });
+
+    it('reads Teradata table options before the list', () => {
+      expect(
+        columns('CREATE MULTISET TABLE db.a ,NO FALLBACK ,\n     NO BEFORE JOURNAL,\n     DEFAULT MERGEBLOCKRATIO\n     (\n      id INTEGER NOT NULL,\n      d DATE FORMAT \'YYYY-MM-DD\')\nPRIMARY INDEX ( id );', 'teradata'),
+      ).toEqual(['id INTEGER', 'd DATE']);
+    });
+
+    it('reads every table, and escaped quotes by the rules of the source', () => {
+      expect(columns('CREATE TABLE a (id integer); CREATE TABLE b (name text);\nCREATE TABLE c (d date)')).toEqual([...two, 'd date']);
+      expect(columns("CREATE TABLE a (id INT COMMENT 'it\\'s, (a', name STRING)", 'delta')).toEqual(['id INT', 'name STRING']);
+      expect(columns("CREATE TABLE a (id integer DEFAULT '\\', name text)")).toEqual(two);
+    });
+
+    it('never swallows the columns after a stray quote, and reports what it cannot read', () => {
+      expect(columns("CREATE TABLE a (\n id integer DEFAULT it's,\n name text\n)")).toEqual(two);
+      expect(columns('CREATE TABLE a (id integer, odd TYPEX, name text)')).toEqual(['id integer', 'NOT READ odd: TYPEX is not a PostgreSQL type this tool knows.', 'name text']);
+      const broken = columns('CREATE TABLE a (\n odd TYPEX\n name text\n)');
+      expect(broken).toHaveLength(2);
+      expect(broken[1]).toBe('name text');
+    });
+
+    it('reports the line each column starts on', () => {
+      const r = mapTypes({ types: '-- note\nCREATE TABLE a (id integer,\n\n  name\n  text, odd TYPEX\n)' }, { source: 'postgres', target: 'snowflake' });
+      expect(r.ok && r.output.lines.map((l) => l.line)).toEqual([2, 4, 5]);
+    });
+  });
+
   it('bare types get numbered names in the column list, and bad lines are reported', () => {
     const r = mapTypes({ types: 'INT64\nmystery TYPEX\nSTRING' }, { source: 'bigquery', target: 'postgres' });
     if (!r.ok) throw new Error('failed');
