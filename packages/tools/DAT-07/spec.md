@@ -37,9 +37,9 @@ The page keeps file contents and options out of the URL. Only the exact opening 
 
 ### Optional measure reconciliation (#69)
 
-The page aggregates each file independently before the row comparison. A measure must be numeric in both files. A grouping column is optional and follows the key type matching rules. NULL group values share a group regardless of the row comparison's NULL setting. The overall total and a NULL group remain distinct.
+The page aggregates each file independently before the row comparison. A measure must be numeric in both files. A grouping column is optional and follows the key type matching rules except that mixed exact numeric groups match by numeric value. A failed aggregate reports a diagnostic without preventing the row comparison. NULL group values share a group regardless of the row comparison's NULL setting. The overall total and a NULL group remain distinct.
 
-Integer sums use HUGEINT, decimals use DECIMAL at the larger scale, and only floating-point measures use DOUBLE. Sums and right-minus-left differences leave DuckDB as text. Absent groups count as zero in a difference. An existing group with only NULL measures has no sum and an unknown difference. The preview sorts by absolute difference, with unknown differences last. Overall totals use all rows independently of the preview limit and row tolerances.
+Integer sums use HUGEINT, decimals use DECIMAL at the larger scale, and only floating-point measures use DOUBLE. Sums and right-minus-left differences leave DuckDB as text. Empty files and absent groups count as zero in a difference. An existing group with only NULL measures has no sum and an unknown difference. The preview sorts by absolute difference, with unknown differences last. Overall totals use all rows independently of the preview limit and row tolerances.
 
 ### Keys
 

@@ -1,6 +1,6 @@
 ## How to use
 
-Open the [built-in example](/tools/dbt-artifact-analyzer/#sample) in a new tab to see the result without choosing a file.
+Open the <a href="/tools/dbt-artifact-analyzer/#sample" target="_blank" rel="noopener noreferrer">built-in example</a> in a new tab to see the result without choosing a file.
 
 1. Run `dbt build` (or `run`, `test`, `seed`, `snapshot`). dbt writes `manifest.json` and `run_results.json` to `target/`.
 2. Drop both files on the page, or choose them. Each file is routed by its `dbt_schema_version`, so the order doesn't matter. `run_results.json` is optional.

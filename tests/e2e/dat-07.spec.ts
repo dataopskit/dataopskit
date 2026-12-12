@@ -14,6 +14,18 @@ async function choose(page: Page, side: 'left' | 'right', name: string, buffer: 
 }
 
 test.describe('DAT-07 data diff', () => {
+  test('measure overflow still allows a row comparison', async ({ page }) => {
+    await page.goto(PAGE, { waitUntil: 'networkidle' });
+    const rows = [1, 2, 3].map((id) => id + ',' + '9'.repeat(36) + '.99\n');
+    const file = Buffer.from('id,amount\n' + rows.join(''));
+    await choose(page, 'left', 'before.csv', file);
+    await choose(page, 'right', 'after.csv', file);
+    await page.getByLabel('Numeric measure', { exact: true }).selectOption('amount');
+    await page.getByRole('button', { name: 'Compare', exact: true }).click();
+    await expect(kpi(page, 'unchanged')).toHaveText('3');
+    await expect(page.getByText(/Measure totals unavailable/)).toBeVisible();
+  });
+
   test('compares two chosen files; nothing leaves the page and no URL holds input', async ({ page, context, request, baseURL }) => {
     const w = await watch(page, context);
     await page.goto(PAGE, { waitUntil: 'networkidle' });
