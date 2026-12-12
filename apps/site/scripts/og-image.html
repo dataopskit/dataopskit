@@ -1,5 +1,5 @@
 <!doctype html>
-<!-- Source of public/og/default.png. Render with: node scripts/render-og-image.mjs
+<!-- Template for public/og/. Render with: node scripts/render-og-image.mjs
      Colors and fonts follow src/styles/global.css and public/favicon.svg. -->
 <html lang="en">
 <head>
@@ -52,6 +52,15 @@
     border-radius: 999px; padding: 10px 22px; font-size: 24px; font-weight: 600;
   }
   .url { position: absolute; right: 80px; top: 92px; font-size: 26px; color: #8f98a3; }
+  .tool {
+    position: relative;
+    margin: 54px 0 0;
+    font-size: 30px;
+    font-weight: 600;
+    color: #b8c4d1;
+  }
+  .tool + h1 { max-width: none; margin-top: 18px; font-size: 62px; line-height: 1.17; }
+  .tool + h1 em { display: block; }
 </style>
 </head>
 <body>

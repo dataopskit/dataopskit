@@ -1,4 +1,4 @@
-/** Static PNG in public/og/, paired with the text describing that image. */
+/** Crawlers fetch a static PNG from public/og/. Neither it nor its alt text contains visitor input. */
 export interface PreviewImage {
   file: string;
   alt: string;
