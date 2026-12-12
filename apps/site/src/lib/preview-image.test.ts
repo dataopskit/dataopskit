@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+import previews from '../content/preview-images.json' with { type: 'json' };
 import { describe, expect, it } from 'vitest';
 import { previewMetadata } from './preview-image.ts';
 
@@ -26,4 +28,14 @@ describe('link preview metadata (#105)', () => {
     }
     expect(() => previewMetadata(site, { file: 'example.png', alt: ' ' })).toThrow();
   });
+});
+
+it('ships each named preview as a 1200 × 630 PNG', () => {
+  const files = Object.values(previews).map((image) => image.file);
+  expect(new Set(files).size).toBe(files.length);
+  for (const file of ['default.png', ...files]) {
+    const png = readFileSync(new URL(`../../public/og/${file}`, import.meta.url));
+    expect(png.subarray(0, 8).toString('hex'), file).toBe('89504e470d0a1a0a');
+    expect([png.readUInt32BE(16), png.readUInt32BE(20)], file).toEqual([1200, 630]);
+  }
 });

@@ -4,6 +4,7 @@ import { renderToString } from 'react-dom/server';
 import { dat18Tool } from '@dataopskit/tool-dat-18';
 import { Dat18ToolUi } from '@dataopskit/tool-dat-18/ui';
 import { Content as GuideContent } from '../../../../../packages/tools/DAT-18/guide.md';
+import previews from '../../content/preview-images.json';
 import ToolLayout from '../../layouts/ToolLayout.astro';
 import '../../styles/data-studio.css';
 import '../../styles/dat-18.css';
@@ -11,7 +12,7 @@ import '../../styles/dat-18.css';
 // Build-time SSR of the empty page (no input); hydrated by an external script.
 const initialHtml = renderToString(createElement(Dat18ToolUi));
 ---
-<ToolLayout tool={dat18Tool}>
+<ToolLayout previewImage={previews['DAT-18']} tool={dat18Tool}>
   <div id="dat-18-root" slot="tool" set:html={initialHtml} />
   <GuideContent slot="guide" />
 </ToolLayout>
