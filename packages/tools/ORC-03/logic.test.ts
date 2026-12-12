@@ -129,6 +129,53 @@ describe('ORC-03 wall time in a source timezone (#4)', () => {
     expect(res.output.utc).toBe('2026-07-04T12:00:00.000Z');
   });
 
+  it('refuses abbreviations in both zone fields and suggests full names (#127)', () => {
+    const source = run('2026-07-01 09:00', { timezone: 'UTC', sourceTimezone: 'BST' });
+    expect(source.ok).toBe(false);
+    expect(source.diagnostics).toMatchObject([{ code: 'TIMEZONE_ABBREVIATION', path: 'sourceTimezone' }]);
+    expect(source.diagnostics[0]?.message).toContain('Europe/London or Asia/Dhaka');
+    const destination = run('2026-07-01T08:00:00Z', { timezone: ' bst ' });
+    expect(destination.diagnostics).toMatchObject([{ code: 'TIMEZONE_ABBREVIATION', path: 'timezone' }]);
+    // An explicit instant ignores the source timezone, so an abbreviation there does no harm.
+    expect(codes('2026-07-01T08:00:00Z', { timezone: 'UTC', sourceTimezone: 'BST' })).toEqual([]);
+  });
+
+  it('refuses every three-letter alias the runtime accepts that is not an official IANA name', () => {
+    // Official three-letter names in the IANA database (tzdata "backward" and "etcetera").
+    const official = new Set(['CET', 'EET', 'EST', 'GMT', 'HST', 'MET', 'MST', 'PRC', 'ROC', 'ROK', 'UCT', 'UTC', 'WET']);
+    const letters = [...'ABCDEFGHIJKLMNOPQRSTUVWXYZ'];
+    const accepted = letters.flatMap((a) => letters.flatMap((b) => letters.map((c) => a + b + c))).filter((zone) => {
+      try {
+        new Intl.DateTimeFormat('en', { timeZone: zone });
+        return true;
+      } catch {
+        return false;
+      }
+    });
+    expect(accepted).toContain('UTC');
+    for (const zone of accepted) {
+      expect(run('2026-07-01T08:00:00Z', { timezone: zone }).ok, zone).toBe(official.has(zone));
+    }
+  });
+
+  it('suggests only zones that work', () => {
+    for (const zone of ['ACT', 'AEST', 'AST', 'CEST', 'CST', 'ECT', 'EDT', 'IST', 'MIT', 'PDT', 'PST', 'SST', 'VST']) {
+      const message = run('2026-07-01T08:00:00Z', { timezone: zone }).diagnostics[0]?.message ?? '';
+      const suggested = message.match(/[A-Z][A-Za-z]+(?:\/[A-Z][A-Za-z_]+)+/g) ?? [];
+      expect(suggested.length, zone).toBeGreaterThan(0);
+      for (const name of suggested) expect(ok('2026-07-01T08:00:00Z', { timezone: name }).output.timezone).toBe(name);
+    }
+  });
+
+  it('keeps UTC and GMT, and warns that EST and MST have no daylight saving time', () => {
+    for (const zone of ['UTC', 'GMT', 'CET']) expect(codes('2026-07-01T08:00:00Z', { timezone: zone })).toEqual([]);
+    const est = ok('2026-07-01T08:00:00Z', { timezone: 'EST' });
+    expect(est.output.offset).toBe('-05:00');
+    expect(est.diagnostics).toMatchObject([{ level: 'warning', code: 'FIXED_OFFSET_TIMEZONE', path: 'timezone' }]);
+    expect(est.diagnostics[0]?.message).toContain('America/New_York');
+    expect(codes('2026-07-01 08:00', { timezone: 'UTC', sourceTimezone: 'MST' })).toEqual(['FIXED_OFFSET_TIMEZONE']);
+  });
+
   it('validates the calendar of a wall time', () => {
     expect(codes('2026-02-30 12:00', { timezone: 'UTC', sourceTimezone: 'UTC' })).toEqual(['INVALID_DATE_OR_OFFSET']);
     expect(codes('2026-07-04 24:00', { timezone: 'UTC', sourceTimezone: 'UTC' })).toEqual(['INVALID_DATE_OR_OFFSET']);

@@ -97,6 +97,12 @@ test.describe('ORC-03 UTC & Timezone Converter — privacy, DST, and offline che
     await convertBtn.click();
     await expect(page.getByRole('alert')).toContainText('INVALID_TIMEZONE');
 
+    // 5. An abbreviation the browser would read as Bangladesh time is refused (#127)
+    await zoneInput.fill('BST');
+    await convertBtn.click();
+    await expect(page.getByRole('alert')).toContainText('TIMEZONE_ABBREVIATION');
+    await expect(page.getByRole('alert')).toContainText('Europe/London or Asia/Dhaka');
+
     const cspViolations = await page.evaluate(
       () => (window as unknown as { __cspViolations?: string[] }).__cspViolations ?? [],
     );

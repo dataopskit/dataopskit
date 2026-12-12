@@ -392,8 +392,8 @@ export function Sql13ToolUi() {
                   </tr>
                 </thead>
                 <tbody>
-                  {output.lines.map((l) => (
-                    <tr key={l.line} data-line={l.line} data-rating={l.rating ?? 'error'}>
+                  {output.lines.map((l, index) => (
+                    <tr key={index} data-line={l.line} data-rating={l.rating ?? 'error'}>
                       <th scope="row" className="mono">
                         {l.column ?? `Line ${l.line}`}
                       </th>
