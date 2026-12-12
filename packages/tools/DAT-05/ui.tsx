@@ -7,6 +7,11 @@ import workerUrl from './worker.ts?worker&url';
 
 const defaults: Options = { ...dat05Tool.sample.options, arrays: 'keep' };
 
+function dimensions(table: Table) {
+  const label = (n: number, unit: string) => n.toLocaleString('en-US') + ' ' + unit + (n === 1 ? '' : 's');
+  return label(table.count, 'row') + ' × ' + label(table.headers.length, 'column');
+}
+
 function display(cell: Cell | null) {
   if (!cell) return '—';
   const label = cell.kind === 'string' ? JSON.stringify(cell.text) : cell.text;
@@ -116,7 +121,7 @@ export function Dat05ToolUi() {
       stop.current = () => {};
       setBusy(false);
       setOutput(data.output);
-      setMessage(data.output.count + ' rows. ' + (countOnly ? 'Select Flatten to build the table.' : 'CSV ready.'));
+      setMessage(dimensions(data.output) + '. ' + (countOnly ? 'Select Flatten to build the table.' : 'CSV ready.'));
     };
     worker.postMessage({ text: input, options: settings, countOnly });
   }
@@ -174,6 +179,7 @@ export function Dat05ToolUi() {
       {select('separator', 'Path separator', [['.', 'Dot (.)'], ['_', 'Underscore (_)'], ['/', 'Slash (/)']])}
       {select('collisions', 'Column name collisions', [['suffix', 'Add a suffix'], ['first', 'Keep first path'], ['error', 'Report an error']])}
       {select('depth', 'Maximum depth', Array.from({ length: 32 }, (_, i) => [i + 1, String(i + 1)]))}
+      {counted && <p><strong>{dimensions(output)}</strong></p>}
       <div className="button-row">
         <button className="btn btn-primary" type="submit" disabled={busy}>{counted ? 'Flatten' : 'Count rows'}</button>
         <button className="btn" type="button" onClick={() => run(true)}>Try a sample</button>
@@ -191,12 +197,12 @@ export function Dat05ToolUi() {
         <p className="field-hint">{include ? 'Anyone with this link can read the input. Never include secrets.' : 'Only settings are shared.'}</p>
       </div>
     </form>
-    <section className="tool-panel result-panel" aria-label="Flattened JSON result">
+    <section aria-busy={busy} className="tool-panel result-panel" aria-label="Flattened JSON result">
       <h2 className="panel-title">Local result</h2>
       {!busy && !output && !error && <p className="muted-copy">Paste or open JSON, then count rows before building the table.</p>}
       {error && <div className="diagnostic-list" role="alert"><p className="diagnostic diagnostic-error"><strong>FLATTEN</strong> — {error}</p></div>}
       {output && <>
-        <p><strong>{output.count} rows × {output.headers.length} columns</strong></p>
+        {output.csv && <p><strong>{dimensions(output)}</strong></p>}
         {output.collisions > 0 && <p className="result-note">Conflicting paths {options.collisions === 'first' ? 'dropped' : 'renamed'}: {output.collisions}</p>}
         {output.csv && <>
           <div className="button-row">

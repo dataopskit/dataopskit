@@ -15,7 +15,7 @@ test('DAT-05 counts local NDJSON, exports CSV and clears stale results @smoke', 
   await expect(editor).toHaveValue(text);
   await page.getByLabel('Nested arrays').selectOption('explode');
   await page.getByRole('button', { name: 'Count rows' }).click();
-  await expect(page.getByText('3 rows × 2 columns')).toBeVisible();
+  await expect(page.locator('form').getByText('3 rows × 2 columns')).toBeVisible();
   await expect(page.getByRole('button', { name: 'Download CSV' })).toHaveCount(0);
   await page.getByRole('button', { name: 'Flatten', exact: true }).click();
   const rows = page.getByRole('region', { name: 'Flattened rows' });
@@ -54,4 +54,24 @@ test('DAT-05 copies CSV and shares input only on request, without running it', a
   await expect(editor).toHaveValue(input);
   await expect(page.getByRole('button', { name: 'Copy CSV' })).toHaveCount(0);
   await expect(page.getByLabel('Include input in link')).not.toBeChecked();
+});
+
+test('DAT-05 shows the kept row count near Flatten and identifies broken documents at phone width', async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 667 });
+  await page.goto(path, { waitUntil: 'networkidle' });
+  const editor = page.getByLabel('JSON or NDJSON', { exact: true });
+  await editor.fill('{"a.b":1,"a":{"b":[1,2,3]}}');
+  await page.getByLabel('Nested arrays').selectOption('explode');
+  await page.getByLabel('Column name collisions').selectOption('first');
+  const count = page.getByRole('button', { name: 'Count rows' });
+  await count.click();
+  const flatten = page.getByRole('button', { name: 'Flatten', exact: true });
+  await expect(page.locator('form').getByText('1 row × 1 column')).toBeInViewport();
+  await expect(flatten).toBeInViewport();
+  await flatten.click();
+  await expect(page.locator('.studio-table tbody tr')).toHaveCount(1);
+  await editor.fill('{\n  "a": 1,\n  "b": 2\n  "c": 3\n}');
+  await count.click();
+  await expect(page.getByRole('alert')).toContainText('Invalid JSON');
+  await expect(page.getByRole('alert')).not.toContainText('line 1');
 });

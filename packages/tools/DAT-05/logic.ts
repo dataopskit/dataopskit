@@ -38,7 +38,16 @@ function records(text: string): Value[] {
   let lines = false;
   try {
     JSON.parse(text);
-  } catch {
+  } catch (failure) {
+    // Only switch formats if the file starts with a complete record.
+    const first = text.split(/\r\n?|\n/).find((line) => line.trim());
+    try {
+      JSON.parse(first!);
+    } catch {
+      const location = failure instanceof Error && /\bline\s+(\d+)\s+column\s+(\d+)/i.exec(failure.message);
+      if (location) throw Error('Invalid JSON at line ' + location[1] + ', column ' + location[2] + '.');
+      throw Error('Invalid JSON.');
+    }
     lines = true;
   }
   let tokens = 0;
@@ -85,6 +94,7 @@ function cell(value: Value): Cell {
 // Alternatives add rows. Independent fields multiply them. This plan has
 // one leaf per input value and never allocates the Cartesian product.
 type Plan =
+  | { kind: 'dropped'; count: 1 }
   | { kind: 'field'; column: number; value: Cell; count: number }
   | { kind: 'product' | 'choices'; parts: Plan[]; count: number };
 
@@ -113,22 +123,29 @@ function buildPlan(values: Value[], options: Options) {
     paths.set(id, headers.length);
     return headers.push(name) - 1;
   }
+  // Discarded subtrees contribute one empty combination. Keep each
+  // top-level record, even if all its fields drop.
+  const dropped: Plan = { kind: 'dropped', count: 1 };
   function plan(value: Value, path: string[], depth: number): Plan {
     if (depth < options.depth && value && typeof value === 'object' && !(value instanceof Numeric)) {
       const array = Array.isArray(value);
       if (array && value.length && options.arrays === 'explode') {
-        return choices(value.map((item) => plan(item, path, depth + 1)));
+        const parts = value.map((item) => plan(item, path, depth + 1));
+        return parts.every((part) => part.kind === 'dropped') ? dropped : choices(parts);
       }
       if (!array || options.arrays === 'index') {
         const entries = Object.entries(value);
         if (entries.length) {
-          const parts = entries.map(([key, item]) => plan(item, [...path, key], depth + 1));
+          const parts = entries.map(([key, item]) => plan(item, [...path, key], depth + 1))
+            .filter((part) => part.kind !== 'dropped');
+          if (!parts.length) return dropped;
           const count = parts.reduce((n, p) => n * p.count, 1);
           return { kind: 'product', parts, count };
         }
       }
     }
-    return { kind: 'field', column: column(path), value: cell(value), count: 1 };
+    const index = column(path);
+    return index < 0 ? dropped : { kind: 'field', column: index, value: cell(value), count: 1 };
   }
   function choices(parts: Plan[]): Plan {
     return { kind: 'choices', parts, count: parts.reduce((n, p) => n + p.count, 0) };
@@ -145,10 +162,12 @@ function buildPlan(values: Value[], options: Options) {
 // Write one combination at a time into a reusable row. Iterate siblings
 // without deep recursion even when many paths are discarded by keep-first.
 function* combinations(plan: Plan, row: (Cell | null)[]): Generator<void> {
-  if (plan.kind === 'field') {
-    if (plan.column >= 0) row[plan.column] = plan.value;
+  if (plan.kind === 'dropped') {
     yield;
-    if (plan.column >= 0) row[plan.column] = null;
+  } else if (plan.kind === 'field') {
+    row[plan.column] = plan.value;
+    yield;
+    row[plan.column] = null;
   } else if (plan.kind === 'choices') {
     for (const part of plan.parts) yield* combinations(part, row);
   } else {
@@ -178,7 +197,7 @@ export function flatten(text: string, options: Options, countOnly = false): Tool
       let bytes = encoder.encode(lines[0]).length + 2;
       const row = Array<Cell | null>(headers.length).fill(null);
       for (const _ of combinations(root, row)) {
-        const line = row.map((v) => !v || v.kind === 'null' ? '' : csvField(v.text)).join(',');
+        const line = row.map((v) => !v || v.kind === 'null' ? '' : csvField(v.text)).join(',') || '""';
         bytes += encoder.encode(line).length + 2;
         if (bytes > 8 * 1024 * 1024) throw Error('CSV exceeds 8 MiB. Keep arrays as JSON or use fewer records.');
         lines.push(line);

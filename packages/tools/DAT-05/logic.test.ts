@@ -47,6 +47,27 @@ describe('DAT-05', () => {
     expect(table('{"__proto__":2,"constructor":3}').csv).toContain('2,3');
   });
 
+  it('does not multiply rows for discarded paths, including whole nested branches', () => {
+    const first = { collisions: 'first' } as const;
+    const input = '{"a.b":1,"a":{"b":[1,2,3]}}';
+    expect(table(input, first, true).count).toBe(1);
+    expect(table(input, first).csv).toBe('a.b\r\n1\r\n');
+    expect(table(input).count).toBe(3);
+    const nested = '{"a.b.c":1,"a":[{"b":{"c":[1,2]}},{"b":{"c":3}}],"keep":[4,5]}';
+    expect(table(nested, first).csv).toBe('a.b.c,keep\r\n1,4\r\n1,5\r\n');
+    expect(table('[{"a.b":1},{"a":{"b":[2,3]}},{"a":{"b":[4]}}]', first).count).toBe(3);
+  });
+
+  it('reports the document error unless a complete first record suggests NDJSON', () => {
+    const broken = '{\n  "a": 1,\n  "b": 2\n  "c": 3\n}';
+    expect(() => table(broken)).toThrow(/^Invalid JSON( at line 4, column 3)?\.$/);
+    expect(() => table('\n{"a":1}\n\n{"b":}')).toThrow(/NDJSON.*line 4/);
+  });
+
+  it('quotes empty single-column fields so records survive CSV readers', () => {
+    expect(table('[null,"",1]').csv).toBe('value\r\n""\r\n""\r\n1\r\n');
+  });
+
   it('unions NDJSON columns and distinguishes missing cells', () => {
     const result = table(fixture('events.ndjson'));
     expect(result.csv).toBe('id,a,b\r\n1,x,\r\n2,,false\r\n');

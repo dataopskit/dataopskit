@@ -13,7 +13,7 @@ For `{"a.b":1,"a":{"b":2}}`, a dot gives both values the same name. Suffix makes
 
 ## Gotchas
 
-- Exploding two sibling arrays of sizes 2 and 3 creates six combinations. An order total would repeat six times. Empty nested arrays and objects stay as JSON so the parent row survives.
+- Exploding two sibling arrays of sizes 2 and 3 creates six combinations. An order total would repeat six times. Empty nested arrays and objects stay as JSON so the parent row survives. If one record has an empty `items` array and another has objects with `sku`, you get both `items` (for `[]`) and `items.sku`.
 - Keep first chooses one path for the whole table. Later conflicting paths are dropped even on records where the first path is missing. Use suffix to keep both.
 - Strings appear in quotes in the preview. A dash means the path is missing. CSV cannot preserve those distinctions.
 
