@@ -33,8 +33,18 @@ function normalize(s: string): string {
   return s.trim().toLowerCase().replace(/\s+/g, ' ');
 }
 
+/** Small words people type between the ones that matter: "parquet to csv", "create table from csv". */
+const FILLER_WORDS: ReadonlySet<string> = new Set(['a', 'an', 'and', 'for', 'from', 'in', 'into', 'my', 'of', 'on', 'the', 'to', 'with']);
+
+/** The words of a query a tool must match: filler words are left out unless the query has nothing else. */
+function queryTerms(query: string): string[] {
+  const all = normalize(query).split(' ').filter(Boolean);
+  const terms = all.filter((term) => !FILLER_WORDS.has(term));
+  return terms.length ? terms : all;
+}
+
 /**
- * True when every whitespace-separated query term appears in the tool's search text,
+ * True when every query term (filler words aside) appears in the tool's search text,
  * and the tool matches the selected category and role chips.
  * IDs also match without the hyphen ("snf01" finds SNF-01).
  */
@@ -47,18 +57,16 @@ export function matchesTool(
 ): boolean {
   if (state.category && category !== state.category) return false;
   if (state.role && !roles.includes(state.role)) return false;
-  const q = normalize(state.query);
-  if (!q) return true;
+  const terms = queryTerms(state.query);
+  if (!terms.length) return true;
   const compact = text.replace(/-/g, '');
   const list = typos ? words(text) : [];
-  return q
-    .split(' ')
-    .every(
-      (term) =>
-        text.includes(term) ||
-        compact.includes(term.replace(/-/g, '')) ||
-        (typos && term.length >= TYPO_MIN_LENGTH && termDistance(term, list, 1) <= 1),
-    );
+  return terms.every(
+    (term) =>
+      text.includes(term) ||
+      compact.includes(term.replace(/-/g, '')) ||
+      (typos && term.length >= TYPO_MIN_LENGTH && termDistance(term, list, 1) <= 1),
+  );
 }
 
 /** Indexes of matching tools, in registry order. */
@@ -110,7 +118,7 @@ export function suggestTools(items: readonly SearchItem[], query: string, limit 
     const found = items.flatMap((item, i) => (matchesTool(item.search, '', [], all, typos) ? [i] : []));
     if (found.length) return found.slice(0, limit);
   }
-  const terms = normalize(query).split(' ').filter(Boolean);
+  const terms = queryTerms(query);
   return items
     .map((item, i) => {
       const list = words(item.search);
@@ -216,7 +224,7 @@ export function quickOpenScore(tool: RankableTool, query: string): number {
   if (name.startsWith(q)) return 2;
   if (name.split(/[^a-z0-9]+/).some((word) => word && word.startsWith(q))) return 3;
   const keywords = tool.keywords ?? '';
-  if (keywords && q.split(' ').every((term) => keywords.includes(term))) return 4;
+  if (keywords && queryTerms(q).every((term) => keywords.includes(term))) return 4;
   return 5;
 }
 

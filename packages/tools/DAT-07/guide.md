@@ -41,4 +41,4 @@
 
 **Does it work offline?** Yes, once you have clicked **Make available offline** in the header and it says **Ready**.
 
-**Related tools:** [Parquet, CSV and JSON Viewer](/tools/parquet-csv-json-viewer/) shows a file's schema and rows. [Column Profiler](/tools/column-profiler/) profiles one file. [SQL Studio](/tools/sql-studio/) queries one file with SQL.
+**Related tools:** [Parquet, CSV and JSON Viewer](/tools/parquet-csv-json-viewer/) shows a file's schema and rows. [Column Profiler](/tools/column-profiler/) profiles one file. [SQL Studio](/tools/sql-studio/) queries up to four files with SQL.

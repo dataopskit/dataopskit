@@ -1,5 +1,13 @@
 [
   {
+    "id": "search-by-task",
+    "published": "2026-12-12T08:29:00Z",
+    "title": "Search finds tools by what you want to do",
+    "detail": "Searches such as \"parquet to csv\", \"convert csv\", \"sql join duplicates\", \"csv validator\", \"missing value checker\" and \"create table from csv\" now find the tool that does the job, on the homepage and in the header search. Small words like \"to\" and \"from\" no longer hide a match.",
+    "tools": ["DAT-03", "DAT-18", "DAT-19", "DAT-01", "ORC-11", "SQL-07"],
+    "pullRequests": [110]
+  },
+  {
     "id": "header-whats-new",
     "published": "2026-12-12T10:00:00Z",
     "title": "What’s new in the header, and arrows on links to other sites",

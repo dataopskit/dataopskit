@@ -32,7 +32,7 @@ export const sql07Tool: ToolDef<DdlInput, DdlOptions, DdlOutput> = {
   slug: 'schema-to-ddl',
   name: 'Schema to DDL',
   summary: 'Turn the schema of a local Parquet, CSV or JSON file into an editable CREATE TABLE for Snowflake, Databricks Delta, Teradata or PostgreSQL.',
-  keywords: ['create table', 'ddl generator', 'schema inference', 'table definition', 'postgres', 'teradata', 'delta'],
+  keywords: ['create table from csv', 'ddl generator', 'schema inference', 'table definition', 'postgres', 'teradata', 'delta'],
   category: 'sql',
   roles: ['D', 'P'],
   inputs: ['File'],

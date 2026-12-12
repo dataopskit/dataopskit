@@ -43,4 +43,4 @@ Data Diff compares one record with one record, so a repeated key stops it. Join 
 **Does it work offline?**
 Yes, once you have clicked **Make available offline** in the header and it says **Ready**.
 
-**Related tools:** [Data Diff](/tools/data-diff/) compares two files row by row on a unique key. [Column Profiler](/tools/column-profiler/) profiles one file's columns. [SQL Studio](/tools/sql-studio/) runs your own query on one file.
+**Related tools:** [Data Diff](/tools/data-diff/) compares two files row by row on a unique key. [Column Profiler](/tools/column-profiler/) profiles one file's columns. [SQL Studio](/tools/sql-studio/) runs your own query, including a join, on up to four files.

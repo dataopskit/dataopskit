@@ -32,7 +32,7 @@ To work offline, choose **Offline → Make available offline**, wait for **Ready
 | DAT-03 | [Parquet, CSV and JSON viewer](https://dataopskit.com/tools/parquet-csv-json-viewer/) | beta |
 | DAT-01 | [Column profiler](https://dataopskit.com/tools/column-profiler/) | beta |
 | SQL-07 | [Schema → DDL](https://dataopskit.com/tools/schema-to-ddl/) (Snowflake, Databricks Delta, Teradata, PostgreSQL) | beta |
-| SQL-04 | [SQL Studio](https://dataopskit.com/tools/sql-studio/): one read-only query at a time on your file | beta |
+| SQL-04 | [SQL Studio](https://dataopskit.com/tools/sql-studio/): one read-only query at a time on up to four files | beta |
 | DAT-12 | [Data quality rule generator](https://dataopskit.com/tools/data-quality-rule-generator/) (dbt tests, SodaCL, Great Expectations) | beta |
 | DAT-07 | [Data diff and reconciliation](https://dataopskit.com/tools/data-diff/) (CSV, Parquet, JSON) | beta |
 | DAT-18 | [Join checker](https://dataopskit.com/tools/join-checker/) (CSV, Parquet, JSON) | beta |
