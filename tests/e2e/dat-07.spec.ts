@@ -91,6 +91,41 @@ test.describe('DAT-07 data diff', () => {
     expect(w.consoleErrors).toEqual([]);
   });
 
+  test('reconciles duplicate keys by group without sending data or losing the row warning @smoke', async ({ page, context, request, baseURL }) => {
+    const network = await watch(page, context);
+    await page.setViewportSize({ width: 320, height: 700 });
+    await page.goto(PAGE, { waitUntil: 'networkidle' });
+    network.inputStarted();
+    const header = 'id,region,PRIVATE_AMOUNT\n';
+    const left = '1,EMEA,1000\n1,AMER,9000\n2,old,0\n3,unknown,\n4,<img src=PRIVATE_GROUP>,0\n';
+    const right = '1,EMEA,9000\n1,AMER,1000\n3,unknown,0\n4,<img src=PRIVATE_GROUP>,0\n';
+    await choose(page, 'left', 'before.csv', Buffer.from(header + left));
+    await choose(page, 'right', 'after.csv', Buffer.from(header + right));
+    const measure = page.getByLabel('Numeric measure', { exact: true });
+    await expect(measure).toBeVisible({ timeout: 30_000 });
+    await measure.selectOption('PRIVATE_AMOUNT');
+    await page.getByLabel('Group by', { exact: true }).selectOption('region');
+    await page.getByRole('button', { name: 'Compare', exact: true }).press('Enter');
+    await expect(page.getByRole('alert')).toContainText('DUPLICATE_KEYS');
+    await expect(page.getByRole('link', { name: 'Join Checker', exact: true }).first()).toHaveAttribute('href', '/tools/join-checker/');
+    const overall = page.getByRole('region', { name: 'Overall totals' });
+    await expect(overall.locator('tbody td:not(.studio-rownum)')).toHaveText(['10000', '10000', '0', '4', '4', '5', '4']);
+    const groups = page.getByRole('region', { name: 'Group totals' });
+    await expect(groups.getByRole('row').filter({ hasText: 'AMER' })).toContainText('-8000');
+    await expect(groups.getByRole('row').filter({ hasText: 'EMEA' })).toContainText('+8000');
+    await expect(groups.getByRole('row').filter({ hasText: 'old' })).toContainText('Absent');
+    await expect(groups.getByRole('row').filter({ hasText: 'unknown' })).toContainText('All NULL');
+    await expect(groups).toContainText('<img src=PRIVATE_GROUP>');
+    await expect(groups.locator('img')).toHaveCount(0);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    await measure.selectOption('');
+    await expect(overall).toHaveCount(0);
+    await expect(groups).toHaveCount(0);
+    await expectCleanNetwork(request, baseURL, network, ['PRIVATE_AMOUNT', 'PRIVATE_GROUP', 'before.csv', 'after.csv']);
+    expect(await cspViolations(page)).toEqual([]);
+    expect(network.consoleErrors).toEqual([]);
+  });
+
   test('refuses duplicate keys and a key missing on one side', async ({ page }) => {
     await page.goto(PAGE, { waitUntil: 'networkidle' });
     await choose(page, 'left', 'dup_left.csv', fixture('duplicate_keys_left.csv'));

@@ -273,7 +273,7 @@ export function duplicateDiagnostic(found: readonly DuplicateKeys[], keys: reado
   const named = keys.map((k) => `"${k}"`).join(', ');
   return error(
     'DUPLICATE_KEYS',
-    `The key ${keys.length === 1 ? 'column' : 'columns'} ${named} ${keys.length === 1 ? "doesn't" : "don't"} identify one record: ${parts.join(', and ')}. Nothing was compared, because a join on a repeated key would multiply rows. Add key columns until each key is unique, or remove the duplicates first. Join Checker shows what a join on these keys would return.`,
+    `The key ${keys.length === 1 ? 'column' : 'columns'} ${named} ${keys.length === 1 ? "doesn't" : "don't"} identify one record: ${parts.join(', and ')}. The row comparison stopped because a join on a repeated key would multiply rows. Add key columns until each key is unique, or remove the duplicates first. Join Checker shows what a join on these keys would return.`,
   );
 }
 
@@ -542,6 +542,86 @@ export async function runDiff(engine: QueryEngine, left: ImportedTable, right: I
   const removed = await previewOneSide(engine, plan, 'left', left.columns.map((c) => c.name), DIFF_PREVIEW_ROWS, signal);
   const added = await previewOneSide(engine, plan, 'right', right.columns.map((c) => c.name), DIFF_PREVIEW_ROWS, signal);
   return { ok: true, plan, result: { schema, options: { ...options, keys: [...options.keys] }, summary, changed, removed, added, diagnostics: notes } };
+}
+
+// ---------------------------------------------------------------------------
+// Optional measure reconciliation (#69). Aggregate before joining so repeated keys are safe.
+
+export interface MeasureChoice {
+  measure: string;
+  group: string;
+}
+
+export interface MeasureSide {
+  rows: number;
+  nonNull: number;
+  sum: string | null;
+}
+
+export interface MeasureRow {
+  group: string | null;
+  left: MeasureSide | null;
+  right: MeasureSide | null;
+  delta: string | null;
+}
+
+export interface MeasureResult extends MeasureChoice {
+  approximate: boolean;
+  overall: MeasureRow;
+  groups: MeasureRow[];
+  truncated: boolean;
+}
+
+export async function reconcileMeasure(
+  engine: QueryEngine,
+  left: ImportedTable,
+  right: ImportedTable,
+  choice: MeasureChoice,
+  signal?: AbortSignal,
+): Promise<MeasureResult> {
+  const common = compareSchemas(left, right).common;
+  const measure = common.find((c) => c.name === choice.measure && c.numeric);
+  const group = common.find((c) => c.name === choice.group);
+  if (!measure || (choice.group && !group)) throw new Error('Choose a numeric measure and optional group present in both files.');
+
+  const approximate = measure.comparison === 'double' || /^(FLOAT|REAL|DOUBLE)/.test(measure.left);
+  const type = approximate ? 'DOUBLE' : measure.scale ? `DECIMAL(38,${measure.scale})` : 'HUGEINT';
+  function aggregate(table: ImportedTable, alias: 'l' | 'r', column: string): string {
+    const value = `CAST(${alias}.${quoteIdent(column)} AS ${type})`;
+    const dimension = group ? keyExpr(group, alias) : 'NULL';
+    // GROUPING distinguishes the overall row from the group whose value is NULL.
+    return `SELECT ${group ? 'k, GROUPING(k)' : 'NULL AS k, 1'} AS overall,
+        count(*) AS n, count(v) AS filled, sum(v) AS amount
+      FROM (SELECT ${dimension} AS k, ${value} AS v FROM ${rowsSql(table)} AS ${alias}) AS src
+      ${group ? 'GROUP BY GROUPING SETS ((), (k))' : ''}`;
+  }
+
+  // An absent group contributes zero. An existing all-NULL group has an unknown delta.
+  const sql = `WITH before_totals AS (${aggregate(left, 'l', measure.name)}),
+      after_totals AS (${aggregate(right, 'r', rightName(measure))}),
+      differences AS (
+        SELECT coalesce(b.overall, a.overall) AS overall, CAST(coalesce(b.k, a.k) AS VARCHAR) AS label,
+          b.n AS bn, b.filled AS bf, b.amount AS bv,
+          a.n AS an, a.filled AS af, a.amount AS av,
+          (CASE WHEN a.n IS NULL THEN CAST(0 AS ${type}) ELSE a.amount END) -
+          (CASE WHEN b.n IS NULL THEN CAST(0 AS ${type}) ELSE b.amount END) AS delta
+        FROM before_totals b FULL OUTER JOIN after_totals a
+          ON b.overall = a.overall AND b.k IS NOT DISTINCT FROM a.k
+      )
+    SELECT label, bn, bf, CAST(bv AS VARCHAR) AS before_sum, an, af, CAST(av AS VARCHAR) AS after_sum,
+      CAST(delta AS VARCHAR) AS change_text
+    FROM differences
+    ORDER BY overall DESC, abs(delta) DESC NULLS LAST, label NULLS LAST
+    LIMIT ${DIFF_PREVIEW_ROWS + 2}`;
+  const result = await engine.query(sql, { signal, maxRows: DIFF_PREVIEW_ROWS + 2, timeoutMs: DIFF_TIMEOUT_MS });
+  const text = (v: unknown) => v == null ? null : String(v);
+  const rows = result.rows.map((r): MeasureRow => ({
+    group: text(r.label),
+    left: r.bn == null ? null : { rows: Number(r.bn), nonNull: Number(r.bf), sum: text(r.before_sum) },
+    right: r.an == null ? null : { rows: Number(r.an), nonNull: Number(r.af), sum: text(r.after_sum) },
+    delta: text(r.change_text),
+  }));
+  return { ...choice, approximate, overall: rows[0]!, groups: rows.slice(1, DIFF_PREVIEW_ROWS + 1), truncated: rows.length > DIFF_PREVIEW_ROWS + 1 };
 }
 
 // ---------------------------------------------------------------------------

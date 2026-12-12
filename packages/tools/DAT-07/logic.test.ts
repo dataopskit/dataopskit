@@ -15,6 +15,7 @@ import {
   parseTolerance,
   planDiff,
   prepareSide,
+  reconcileMeasure,
   runDiff,
   suggestKeys,
   uniqueNames,
@@ -57,6 +58,79 @@ async function diff(left: { name: string; bytes: Uint8Array }, right: { name: st
 }
 
 const run = (input: DiffInput, options: DiffOptions = SAMPLE_OPTIONS) => executeTool(dat07Tool, input, options, { engine });
+
+describe('measure reconciliation (#69)', () => {
+  async function totals(a: string, b: string, group = 'region') {
+    const files = await load(csv('a.csv', 'region,amount\n' + a), csv('b.csv', 'region,amount\n' + b));
+    return reconcileMeasure(engine, files.left, files.right, { measure: 'amount', group });
+  }
+
+  it('isolates an 8,000 increase with unchanged row counts and repeated keys', async () => {
+    const steady = 'AMER,80\n'.repeat(900);
+    const r = await totals(steady + 'EMEA,80\n'.repeat(100), steady + 'EMEA,160\n'.repeat(100));
+    expect(r.overall).toMatchObject({
+      left: { rows: 1000, nonNull: 1000, sum: '80000' },
+      right: { rows: 1000, nonNull: 1000, sum: '88000' },
+      delta: '8000',
+    });
+    expect(r.groups.map((g) => [g.group, g.delta])).toEqual([['EMEA', '8000'], ['AMER', '0']]);
+  });
+
+  it('shows offsetting changes even when the overall delta is zero', async () => {
+    const r = await totals('EMEA,1000\nAMER,9000\n', 'EMEA,9000\nAMER,1000\n');
+    expect(r.overall.delta).toBe('0');
+    expect(r.groups.map((g) => g.delta)).toEqual(['-8000', '8000']);
+  });
+
+  it('separates absent groups, all-NULL measures, zero sums and a NULL group', async () => {
+    const r = await totals('gone,42\nempty,\nzero,-5\nzero,5\n,3\n', 'new,10\nempty,4\nzero,0\n,4\n');
+    expect(r.groups).toMatchObject([
+      { group: 'gone', right: null, delta: '-42' },
+      { group: 'new', left: null, delta: '10' },
+      { group: null, delta: '1' },
+      { group: 'zero', left: { rows: 2, nonNull: 2, sum: '0' }, delta: '0' },
+      { group: 'empty', left: { rows: 1, nonNull: 0, sum: null }, delta: null },
+    ]);
+  });
+
+  it('keeps integer and decimal sums beyond 2^53 exact without grouping', async () => {
+    const r = await totals('A,9007199254740993\nA,1\n', 'A,9007199254740994.01\n', '');
+    expect(r.approximate).toBe(false);
+    expect(r.groups).toEqual([]);
+    expect(r.overall.left?.sum).toBe('9007199254740994.00');
+    expect(r.overall.right?.sum).toBe('9007199254740994.01');
+    expect(r.overall.delta).toBe('0.01');
+  });
+
+  it('quotes column names, follows case-only matches, and handles integer sums past 2^53', async () => {
+    const files = await load(csv('a.csv', 'select,"a""b"\nX,9007199254740993\nX,10\n'), csv('b.csv', 'SELECT,"A""B"\nX,9007199254740992\n'));
+    const r = await reconcileMeasure(engine, files.left, files.right, { measure: 'a"b', group: 'select' });
+    expect(r.overall.left?.sum).toBe('9007199254741003');
+    expect(r.groups[0]).toMatchObject({ group: 'X', delta: '-11' });
+    await expect(reconcileMeasure(engine, files.left, files.right, { measure: 'select', group: '' })).rejects.toThrow('numeric measure');
+  });
+
+  it('keeps the sample row-level changes separate from the full measure total', async () => {
+    const files = await load(SAMPLE_PAIR.left(), SAMPLE_PAIR.right());
+    const r = await reconcileMeasure(engine, files.left, files.right, { measure: 'amount', group: 'customer' });
+    expect(r.overall.delta).toBe('142.00');
+    expect(r.groups.slice(0, 3).map((g) => g.delta)).toEqual(['99.99', '42.00', '0.01']);
+  });
+
+  it('marks a floating-point comparison as approximate', async () => {
+    const r = await totals('A,1e2\n', 'A,90\n');
+    expect(r.approximate).toBe(true);
+    expect(r.overall.delta).toBe('-10.0');
+  });
+
+  it('bounds the preview after sorting while retaining every group in the total', async () => {
+    const r = await totals('A,0\n', Array.from({ length: 60 }, (_, i) => `r${i},${i}\n`).join(''));
+    expect(r.truncated).toBe(true);
+    expect(r.groups).toHaveLength(50);
+    expect(r.groups[0]?.delta).toBe('59');
+    expect(r.overall.delta).toBe('1770');
+  });
+});
 
 describe('DAT-07 sample (orders_before.csv vs orders_after.csv)', () => {
   it('finds the added, removed, changed and null-difference rows', async () => {

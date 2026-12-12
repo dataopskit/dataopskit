@@ -35,6 +35,12 @@ The page keeps file contents and options out of the URL. Only the exact opening 
 
 ## Comparison rules
 
+### Optional measure reconciliation (#69)
+
+The page aggregates each file independently before the row comparison. A measure must be numeric in both files. A grouping column is optional and follows the key type matching rules. NULL group values share a group regardless of the row comparison's NULL setting. The overall total and a NULL group remain distinct.
+
+Integer sums use HUGEINT, decimals use DECIMAL at the larger scale, and only floating-point measures use DOUBLE. Sums and right-minus-left differences leave DuckDB as text. Absent groups count as zero in a difference. An existing group with only NULL measures has no sum and an unknown difference. The preview sorts by absolute difference, with unknown differences last. Overall totals use all rows independently of the preview limit and row tolerances.
+
 ### Keys
 
 - One to 8 key columns, each in both files. A key that only one file has is refused with `KEY_MISSING`, which says which file has it.
@@ -130,7 +136,8 @@ In memory, the tables take about 1.33× the CSV bytes. 256 MiB is two-thirds of 
 
 ## Limits
 
-- Compares two files by up to 8 key columns. Keys must be unique on each side: a repeated key stops the comparison rather than multiply rows.
+- Compares two files by up to 8 key columns. Keys must be unique on each side: a repeated key stops the row comparison to avoid multiplying rows.
+- Measure totals include all records, even for repeated keys. Up to 50 groups are shown by absolute change. Floating-point measures use approximate DOUBLE arithmetic. Downloads include row differences only.
 - Each file follows Data Studio's limits (Parquet up to 512 MiB, CSV and JSON up to 256 MiB), and the two together may hold up to 256 MiB of data: CSV and JSON by file size, Parquet by its data uncompressed. Both files and the comparison share the engine's 1 GB of memory, so a larger pair is refused before it is compared.
 - Shows the first 50 changed, removed and added rows. Downloads hold every differing row as CSV, JSON, NDJSON or Parquet, up to 1,000,000 rows; JSON and NDJSON refuse NaN and Infinity. Files are built in this browser and never uploaded.
 - Absolute tolerance is exact for integer and DECIMAL columns; relative tolerance, and any FLOAT or DOUBLE column, is compared as DOUBLE. Columns whose types differ are compared as numbers when both are numeric, otherwise as text. Nested values are compared whole.

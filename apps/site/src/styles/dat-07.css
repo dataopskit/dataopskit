@@ -91,3 +91,12 @@
 .diff-result .studio-table-wrap {
   position: relative;
 }
+
+.diff-tool .diff-measure select {
+  width: 100%;
+  min-width: 0;
+}
+
+.diff-tool .diff-result {
+  overflow-wrap: anywhere;
+}
