@@ -20,7 +20,8 @@ Issue #114.
 - The latest `metaData` and `protocol` win. Each `metaData` that changes the columns or partition columns becomes a schema change: added, removed, retyped and nullability-changed column paths. Nested struct fields are flattened to dotted paths; structs inside arrays and maps are not.
 - A commit's time is `commitInfo.inCommitTimestamp`, else `commitInfo.timestamp`. Without either it is unknown (`NO_TIMESTAMP`).
 - A commit whose file actions all have `dataChange: false` is marked as a rearrangement.
-- Records come from `numRecords` in each add's `stats`. The total is shown only when every add has it.
+- Records come from `numRecords` in each add's `stats`. The protocol defines it as the records in the data file, not the valid records of the logical file, so every record count is labelled or documented as physical. The total for the active files is shown only when every one has it. A `numRecords` that isn't a whole number from 0 up counts as missing.
+- Live rows are the physical total minus each active deletion vector's `cardinality`, the rows it removes from its file. They are shown only when every active file has `numRecords` and every active deletion vector has a usable `cardinality`: a whole number from 0 to the file's `numRecords`. Otherwise the physical total is shown alone. Without deletion vectors the two are equal.
 - History warnings:
   - a first version above 0 gives `PARTIAL_HISTORY`;
   - missing versions give `VERSION_GAP`, as ranges;
@@ -32,7 +33,7 @@ Issue #114.
 - Table details: id, name, format, partition columns, created time, properties, current columns and protocol.
 - One row per commit, with active files and bytes after it.
 - Schema changes, and operation counts.
-- File health for the active files: count, total bytes, smallest, median, 90th percentile and largest size, the share under each size line, and fixed size bins from under 1 MiB to 1 GiB and over.
+- File health for the active files: count, total bytes, smallest, median, 90th percentile and largest size, the share under each size line, physical records and live rows when known, and fixed size bins from under 1 MiB to 1 GiB and over.
 
 ## Unverified
 
@@ -41,5 +42,5 @@ Issue #114.
 
 ## Sources
 
-- [Delta transaction protocol](https://github.com/delta-io/delta/blob/master/PROTOCOL.md): Delta Log Entries, Checkpoints, Add File and Remove File, Action Reconciliation, Change Metadata, Protocol Evolution, Commit Provenance Information.
+- [Delta transaction protocol](https://github.com/delta-io/delta/blob/master/PROTOCOL.md): Delta Log Entries, Checkpoints, Add File and Remove File, Deletion Vectors, Per-file Statistics, Action Reconciliation, Change Metadata, Protocol Evolution, Commit Provenance Information.
 - [DeltaOperations.scala](https://github.com/delta-io/delta/blob/master/spark/src/main/scala/org/apache/spark/sql/delta/DeltaOperations.scala): operation names and metrics.

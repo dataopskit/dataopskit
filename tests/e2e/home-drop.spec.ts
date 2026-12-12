@@ -153,7 +153,10 @@ test.describe('Home drop zone (issue #62)', () => {
     const choose = page.getByRole('button', { name: 'Open a file' });
     await choose.focus();
     await expect(choose).toBeFocused();
-    const [chooser] = await Promise.all([page.waitForEvent('filechooser'), page.keyboard.press('Enter')]);
+    // Not page.keyboard.press: waitForEvent doesn't wait until Chrome intercepts file choosers, and on a
+    // slow runner a bare key press can overtake it, so the real picker opens and no event comes. The
+    // locator looks the button up in the page first, which queues behind the interception.
+    const [chooser] = await Promise.all([page.waitForEvent('filechooser'), choose.press('Enter')]);
     await chooser.setFiles({ name: 'PRIVATE_HOME_FILE.csv', mimeType: 'text/csv', buffer: Buffer.from(CSV) });
 
     // The result is a polite live region, so screen readers announce it without moving focus.
