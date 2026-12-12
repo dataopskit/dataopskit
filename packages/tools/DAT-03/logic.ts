@@ -14,7 +14,7 @@
  */
 import type { Diagnostic, QueryEngine, QueryResult, RegisteredFile } from '@dataopskit/core';
 import { DELIMITER_NAMES, type Delimiter } from './csv.ts';
-import type { JsonShape } from './json.ts';
+import type { JsonScan, JsonShape } from './json.ts';
 import { cancelled, scanInProcess, type Scanner, type ScanSource } from './scan.ts';
 import { displayType, duckSql, parseDuckType, quoteIdent, scalar, sqlString, type TypeNode } from './types.ts';
 
@@ -188,7 +188,9 @@ export interface ImportedTable {
    * uncompressed for Parquet (from its footer). DAT-07 limits the sum over two files.
    */
   dataBytes?: number;
-  /** Informational and warning diagnostics: EMPTY_TABLE, HEADER_RENAMED, BLANK_LINES_SKIPPED, TYPE_OVERRIDE. */
+  /** Where DuckDB's JSON reader rounded a number (the PRECISION_LOSS warning). Absent when it didn't. */
+  rounded?: JsonScan['rounded'];
+  /** Informational and warning diagnostics: EMPTY_TABLE, HEADER_RENAMED, BLANK_LINES_SKIPPED, TYPE_OVERRIDE, NUMBER_OUT_OF_RANGE, PRECISION_LOSS. */
   diagnostics: DataDiagnostic[];
 }
 
@@ -703,6 +705,8 @@ export interface PreparedImport {
   /** Inferred (CSV, JSON) columns; empty for Parquet, whose schema the engine reads. */
   columns: Column[];
   expectedRows: number | null;
+  /** See ImportedTable.rounded. */
+  rounded?: JsonScan['rounded'];
   format: FileFormat | null;
   csv: { delimiter: Delimiter } | null;
   json: { shape: JsonShape; multiline: boolean } | null;
@@ -807,13 +811,14 @@ export async function prepareImport(input: InputFile, options: ImportOptions = {
     prepared.json = { shape: found.shape, multiline: found.multiline };
     if (found.outOfRange.length > 0) {
       // Like CSV, never let DuckDB turn 1e400 into NULL or 1e-400 into 0 without a word (issue #145).
-      const list = (kind: 'overflow' | 'underflow') =>
+      const list = (kind: 'overflow' | 'underflow' | 'wide') =>
         found.outOfRange
           .filter((o) => o.kind === kind)
           .map((o) => `"${o.path}" (${o.value})`)
           .join(', ');
       const parts = [
         list('overflow') && `read as text, because a number there is too large for floating point and would become NULL: ${list('overflow')}`,
+        list('wide') && `read as text, because a whole number there has more than 38 digits: ${list('wide')}`,
         list('underflow') && `a number too small for floating point is read as 0 in ${list('underflow')}`,
       ].filter(Boolean);
       notes.push({
@@ -822,9 +827,34 @@ export async function prepareImport(input: InputFile, options: ImportOptions = {
         message: `${parts.join('; ').replace(/^./, (c) => c.toUpperCase())}.`,
       });
     }
+    if (found.rounded.length > 0) {
+      prepared.rounded = found.rounded;
+      notes.push(roundedDiagnostic(found.rounded));
+    }
   }
   return { ok: true, prepared };
 }
+
+const ROUNDED_SHOWN = 3;
+
+/**
+ * Says which columns hold a number DuckDB's JSON reader rounds. It rounds a long decimal while it
+ * reads the file, so no column type can keep it: the only way is to quote it in the file itself.
+ */
+function roundedDiagnostic(rounded: JsonScan['rounded']): DataDiagnostic {
+  const shown = rounded.slice(0, ROUNDED_SHOWN).map((r) => `"${r.path}" (${r.value} is read as ${plainNumber(Number(r.value))})`);
+  const more = rounded.length - shown.length;
+  return {
+    level: 'warning',
+    code: 'PRECISION_LOSS',
+    message: `Some numbers have more digits than floating point keeps, so they were rounded when the file was read: ${shown.join(', ')}${
+      more > 0 ? `, and ${more.toLocaleString('en-US')} more ${more === 1 ? 'column or field' : 'columns or fields'}` : ''
+    }. Different numbers can look equal. To keep every digit, write these values in quotes in the JSON file.`,
+  };
+}
+
+/** A finite double as JavaScript prints it, but whole numbers in full: 10000000000000000000, not 1e19. */
+const plainNumber = (value: number): string => (Number.isInteger(value) && Math.abs(value) < 1e38 ? BigInt(value).toString() : String(value));
 
 /**
  * Imports one file into the relation "input", following spec.md. Pass `prepared` (from
@@ -915,7 +945,7 @@ export async function importFile(
     }
     return {
       ok: true,
-      table: { file, format: format!, columns, declared: kind === 'Parquet', source, ordinal, rowCount, diagnostics: notes, dataBytes, ...named },
+      table: { file, format: format!, columns, declared: kind === 'Parquet', source, ordinal, rowCount, diagnostics: notes, dataBytes, ...(prepared.rounded ? { rounded: prepared.rounded } : {}), ...named },
     };
   } catch (failure) {
     await releaseTable(engine, { file, ...named } as ImportedTable);

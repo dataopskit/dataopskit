@@ -363,3 +363,27 @@ describe('options and limits', () => {
     expect(growth(9n, 10, 'left')).toBe('−1 row vs 10 left records');
   });
 });
+
+describe('JSON keys with more digits than a double keeps', () => {
+  const json = (name: string, values: string) => ({ name, bytes: enc.encode(values) });
+
+  it('does not match two different whole numbers past 64 bits', async () => {
+    const report = await check(json('l.json', '[{"k":10000000000000000003},{"k":7}]'), json('r.json', '[{"k":10000000000000000002},{"k":7}]'), { keys: one('k') });
+    expect(report.counts).toEqual({ inner: 1n, left: 2n, right: 2n, full: 3n });
+    expect(report.sides.left.orphans).toEqual([{ key: ['10000000000000000003'], count: 1 }]);
+    expect(report.sides.right.orphans).toEqual([{ key: ['10000000000000000002'], count: 1 }]);
+    expect(report.diagnostics).toEqual([]);
+  });
+
+  it('matches them exactly with a file whose keys all fit 64 bits', async () => {
+    const report = await check(json('l.json', '[{"k":10000000000000000003},{"k":7}]'), json('r.json', '[{"k":5},{"k":7}]'), { keys: one('k') });
+    expect(report.counts).toMatchObject({ inner: 1n, full: 3n });
+    expect(report.diagnostics).toEqual([]);
+  });
+
+  it('carries the warning for the side whose keys were rounded', async () => {
+    const t = await load(json('l.json', '[{"k":9007199254740993},{"k":1.25}]'), json('r.json', '[{"k":9007199254740992},{"k":1.25}]'));
+    expect(t.left.diagnostics).toMatchObject([{ level: 'warning', code: 'PRECISION_LOSS' }]);
+    expect(t.right.diagnostics).toEqual([]);
+  });
+});

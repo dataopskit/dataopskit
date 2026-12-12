@@ -301,3 +301,22 @@ describe('data dictionary export (#13)', () => {
     ]);
   });
 });
+
+describe('whole numbers past 64 bits, from JSON', () => {
+  it('profiles them with exact statistics', async () => {
+    const result = await profile('ids.json', enc.encode('[{"v":10000000000000000003},{"v":10000000000000000005},{"v":10000000000000000007}]'));
+    expect(result.ok && result.output.columns.v).toMatchObject({
+      distinct: 3,
+      min: '10000000000000000003',
+      max: '10000000000000000007',
+      mean: '10000000000000000005',
+      median: '10000000000000000005',
+    });
+    expect(result.diagnostics).toEqual([]);
+  });
+
+  it('keeps the import warning when a number was rounded', async () => {
+    const result = await profile('lossy.json', enc.encode('[{"v":1234567890123456.78},{"v":1.5}]'));
+    expect(result.diagnostics).toMatchObject([{ level: 'warning', code: 'PRECISION_LOSS' }]);
+  });
+});

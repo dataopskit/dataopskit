@@ -1,5 +1,13 @@
 [
   {
+    "id": "exact-json-numbers",
+    "published": "2026-12-12T21:46:24Z",
+    "title": "Long numbers in JSON files stay exact, or you are told",
+    "detail": "Whole numbers of up to 38 digits are now read from JSON exactly. Before, IDs past 64 bits were rounded, so Data Diff could miss a change and Join Checker could match two different IDs. Long decimals are still rounded, and a warning now names each column. Data Diff also warns when comparing two number types rounds a value.",
+    "tools": ["DAT-07", "DAT-18", "DAT-04", "DAT-03"],
+    "pullRequests": []
+  },
+  {
     "id": "guide-tabs-and-totals",
     "published": "2026-12-12T20:01:12Z",
     "title": "Open examples separately and keep row comparisons available",

@@ -120,6 +120,39 @@ describe('converting files with the real engine', () => {
     expect(text((await convert(back, { format: 'csv' })).bytes)).toBe(source);
   });
 
+  it('keeps whole numbers past 64 bits from JSON exact in every format', async () => {
+    const nines = '9'.repeat(38);
+    const source = `[{"id":10000000000000000003},{"id":-${nines}},{"id":null}]`;
+    const table = await open('ids.json', bytes(source));
+    expect(types(table)).toEqual({ id: 'HUGEINT' });
+    expect(conversionNotes(table, set({ format: 'parquet' })).join('\n')).toContain('"id" is written as DECIMAL(38,0), which keeps every digit');
+    const back = await open('ids.parquet', (await convert(table, { format: 'parquet' })).bytes);
+    expect(types(back)).toEqual({ id: 'DECIMAL(38,0)' });
+    for (const from of [table, back]) {
+      expect(text((await convert(from, { format: 'csv' })).bytes)).toBe(`id\n10000000000000000003\n-${nines}\n\n`);
+      expect(text((await convert(from, { format: 'ndjson' })).bytes)).toBe(`{"id":10000000000000000003}\n{"id":-${nines}}\n{"id":null}\n`);
+    }
+  });
+
+  it('refuses Parquet for such a number inside a list or object, rather than round it', async () => {
+    const table = await open('nested.json', bytes('[{"s":{"id":10000000000000000003}}]'));
+    const outcome = await convertTable(engine, table, set({ format: 'parquet' }));
+    expect(outcome.ok).toBe(false);
+    expect(!outcome.ok && outcome.diagnostics[0]!.message).toContain('which Parquet would round');
+    expect(text((await convert(table, { format: 'ndjson' })).bytes)).toBe('{"s":{"id":10000000000000000003}}\n');
+  });
+
+  it('says first, for every format, which columns hold numbers that were rounded', async () => {
+    const table = await open('lossy.json', bytes('[{"id":9007199254740993,"amount":1.234567890123456789,"n":1},{"id":1.25,"amount":3.11,"n":2}]'));
+    for (const format of ['csv', 'json', 'ndjson', 'parquet'] as const) {
+      expect(conversionNotes(table, set({ format }))[0], format).toMatch(/^Some numbers in "id" and "amount" were rounded when the JSON file was read/);
+    }
+    // What the note is about.
+    expect(text((await convert(table, { format: 'csv' })).bytes)).toBe('id,amount,n\n9007199254740992.0,1.2345678901234567,1\n1.25,3.11,2\n');
+    const clean = await open('clean.json', bytes('[{"amount":129.9}]'));
+    expect(conversionNotes(clean, set({ format: 'csv' })).join('\n')).not.toContain('rounded');
+  });
+
   it('writes the type the user picked, not the inferred one', async () => {
     const picked = await open('a.csv', bytes('code,n\n7,1\n8,2\n'), { code: 'VARCHAR' });
     expect(text((await convert(picked, { format: 'ndjson' })).bytes)).toBe('{"code":"7","n":1}\n{"code":"8","n":2}\n');
