@@ -11,6 +11,15 @@ const useSystemChrome = process.env.PW_USE_BUNDLED !== '1';
 // themselves elsewhere.
 const allBrowsers = process.env.PW_BROWSERS === 'all';
 
+// PW_PORT=8797 runs the tests on their own port, against a server started for this run. The default
+// port reuses a server that is already up, which is handy with one checkout; with two worktrees it
+// can silently test the other one's build. Any free port works.
+const ownPort = process.env.PW_PORT;
+if (ownPort !== undefined && !(/^\d+$/.test(ownPort) && Number(ownPort) >= 1024 && Number(ownPort) <= 65535)) {
+  throw new Error(`PW_PORT must be a port number from 1024 to 65535, not "${ownPort}".`);
+}
+const origin = `http://127.0.0.1:${ownPort ?? 8787}`;
+
 export default defineConfig({
   testDir: './tests/e2e',
   timeout: 45_000,
@@ -18,7 +27,7 @@ export default defineConfig({
   retries: process.env.CI ? 1 : 0,
   reporter: [['list']],
   use: {
-    baseURL: 'http://127.0.0.1:8787',
+    baseURL: origin,
     headless: true,
   },
   projects: [
@@ -34,9 +43,11 @@ export default defineConfig({
       : []),
   ],
   webServer: {
-    command: 'npm --workspace @dataopskit/site run preview',
-    url: 'http://127.0.0.1:8787/',
-    reuseExistingServer: !process.env.CI,
+    command: ownPort
+      ? `npm --workspace @dataopskit/site exec -- wrangler dev --port ${ownPort} --ip 127.0.0.1 --no-show-interactive-dev-session`
+      : 'npm --workspace @dataopskit/site run preview',
+    url: `${origin}/`,
+    reuseExistingServer: !process.env.CI && !ownPort,
     timeout: 60_000,
     stdout: 'pipe',
     stderr: 'pipe',
