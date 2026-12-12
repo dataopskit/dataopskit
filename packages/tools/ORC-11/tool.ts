@@ -53,7 +53,7 @@ export const orc11Tool: ToolDef<Orc11Input, Orc11Options, Orc11Output> = {
   name: 'dbt Artifact Analyzer',
   summary:
     'Open dbt manifest.json and run_results.json to see failed models and tests, the slowest models, test and documentation coverage, and lineage.',
-  keywords: ['dbt', 'manifest.json', 'run_results.json', 'dbt test failures', 'lineage', 'dbt docs', 'model timing'],
+  keywords: ['dbt', 'dbt manifest viewer', 'manifest.json', 'run_results.json', 'dbt test failures', 'dbt lineage', 'dbt docs', 'model timing'],
   category: 'orchestration',
   roles: ['D', 'A', 'P'],
   inputs: ['File', 'JSON'],

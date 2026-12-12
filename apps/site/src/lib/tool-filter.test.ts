@@ -256,6 +256,26 @@ describe('search over the live registry (#187)', () => {
     ['json', 'DAT-02'],
     ['unix', 'ORC-04'],
     ['csv', 'DAT-19'],
+    // Tasks, in the words people use for them (#103).
+    ['parquet to csv', 'DAT-03'],
+    ['csv to parquet', 'DAT-03'],
+    ['csv to json', 'DAT-03'],
+    ['json to csv', 'DAT-03'],
+    ['convert csv', 'DAT-03'],
+    ['open parquet', 'DAT-03'],
+    ['duplicates', 'DAT-18'],
+    ['duplicate rows', 'DAT-18'],
+    ['duplicate keys', 'DAT-18'],
+    ['find duplicates', 'DAT-18'],
+    ['sql join duplicates', 'DAT-18'],
+    ['csv validator', 'DAT-19'],
+    ['validate csv', 'DAT-19'],
+    ['csv encoding checker', 'DAT-19'],
+    ['missing values', 'DAT-01'],
+    ['missing value checker', 'DAT-01'],
+    ['csv analyzer', 'DAT-01'],
+    ['dbt manifest viewer', 'ORC-11'],
+    ['create table from csv', 'SQL-07'],
   ];
 
   it.each(queries)('quick-open puts the right tool first for "%s"', (query, id) => {
@@ -267,6 +287,27 @@ describe('search over the live registry (#187)', () => {
   it.each(queries)('the home filter shows the right tool for "%s"', (query, id) => {
     expect(homeIds(query)).toContain(id);
     expect(home(query).typo).toBe(false);
+  });
+
+  it('offers the file viewer beside the time converters for "convert" (#103)', () => {
+    expect(quick('convert').ids).toEqual(expect.arrayContaining(['ORC-03', 'ORC-04', 'DAT-03']));
+    expect(homeIds('convert')).toEqual(quick('convert').ids);
+  });
+
+  it('ignores filler words, unless the query has nothing else (#103)', () => {
+    expect(quick('query my csv with sql').ids).toEqual(quick('query csv sql').ids);
+    expect(quick('query my csv with sql').ids[0]).toBe('SQL-04');
+    // A tool's own name still ranks by its full text, filler word included.
+    expect(quick('schema to ddl').ids[0]).toBe('SQL-07');
+    // "to" alone is still a search, not an empty one.
+    expect(homeIds('to').length).toBeGreaterThan(0);
+    expect(homeIds('to').length).toBeLessThan(live.length);
+  });
+
+  it('finds nothing for tasks no tool does yet, so the page offers "Suggest a tool" (#103)', () => {
+    for (const query of ['excel', 'xlsx', 'sql formatter', 'flatten json', 'compare two lists']) {
+      expect(home(query).matches, query).toEqual([]);
+    }
   });
 
   it('gives every live tool lower-case, unique keywords', () => {

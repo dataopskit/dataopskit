@@ -19,7 +19,7 @@ export const dat01Tool: ToolDef<FileInput, ViewerOptions, ProfileOutput> = {
   slug: 'column-profiler',
   name: 'Column Profiler',
   summary: 'Count missing, empty and distinct values, and see top values, min, max, mean, median and standard deviation for every column of a local file.',
-  keywords: ['data profiling', 'column stats', 'null count', 'distinct values', 'summary statistics', 'eda'],
+  keywords: ['data profiling', 'column stats', 'null count', 'missing value checker', 'distinct values', 'csv analyzer', 'summary statistics', 'eda'],
   category: 'data',
   roles: ['D', 'A'],
   inputs: ['File'],

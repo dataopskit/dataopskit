@@ -29,7 +29,7 @@ export const sql04Tool: ToolDef<QueryInput, ViewerOptions, QueryOutput> = {
   id: 'SQL-04',
   slug: 'sql-studio',
   name: 'SQL Studio',
-  summary: 'Run one read-only SQL query at a time on a local Parquet, CSV or JSON file with DuckDB in your browser.',
+  summary: 'Run read-only SQL on up to 4 local Parquet, CSV or JSON files together, one query at a time, with DuckDB in your browser.',
   keywords: ['duckdb', 'sql query', 'query csv', 'query parquet', 'sql editor', 'sql playground', 'select'],
   category: 'sql',
   roles: ['D', 'A', 'P'],
