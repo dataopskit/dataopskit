@@ -3,12 +3,12 @@
  *
  * - Each file is read only in this browser: DAT-03's checks run first (the CSV/JSON scan in a
  *   worker), then the locked engine imports it as "left" or "right". The engine starts on the
- *   first file, never on page load.
- * - Nothing is kept in the URL (shareInput "never"), so opening a shared link never runs anything.
+ *   first file, including the bundled example for #sample.
+ * - Only the exact #sample fragment starts the example. No file data goes into a URL.
  * - Values are rendered with React text only (ValueText); never innerHTML.
  */
 import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from 'react';
-import type { QueryEngine } from '@dataopskit/core';
+import { isSampleHash, type QueryEngine } from '@dataopskit/core';
 import {
   engineDiagnostic,
   ensureInput,
@@ -282,9 +282,18 @@ export function Dat07ToolUi({ createEngine = defaultEngine }: { createEngine?: E
     const l = SAMPLE_PAIR.left();
     const r = SAMPLE_PAIR.right();
     setOptions(SAMPLE_OPTIONS);
-    const [lt, rt] = await Promise.all([loadSide('left', l, r.bytes.byteLength), loadSide('right', r, l.bytes.byteLength)]);
-    if (lt && rt) await compare(lt, rt, SAMPLE_OPTIONS);
+    const pair = Promise.all([loadSide('left', l, r.bytes.byteLength), loadSide('right', r, l.bytes.byteLength)]);
+    // A user can replace the first table while the second one is still loading.
+    const sampleRun = runSeq.current;
+    const [lt, rt] = await pair;
+    if (sampleRun === runSeq.current && lt && rt) await compare(lt, rt, SAMPLE_OPTIONS);
   }
+
+  useEffect(() => {
+    // Opening only. A later file, Clear or hash change must never replay the sample.
+    if (runSeq.current === 0 && isSampleHash(location.hash)) void trySample();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   function closeAll() {
     clearResult();
@@ -335,7 +344,7 @@ export function Dat07ToolUi({ createEngine = defaultEngine }: { createEngine?: E
                   {SIDE_LABELS[side].title}
                 </h2>
                 <p className="field-hint">{SIDE_LABELS[side].hint}</p>
-                <button type="button" className="btn" disabled={state.busy} onClick={() => fileInputs.current[side]?.click()}>
+                <button type="button" className="btn" onClick={() => fileInputs.current[side]?.click()}>
                   {state.name ? `Choose another ${side} file` : `Choose the ${side} file`}
                 </button>
                 <input

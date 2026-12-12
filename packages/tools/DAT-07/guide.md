@@ -1,5 +1,7 @@
 ## How to use
 
+Open the [built-in example](/tools/data-diff/#sample) in a new tab to see the result without choosing a file.
+
 1. Click **Choose the left file** and pick the older dataset: a Parquet, CSV or JSON file. Then click **Choose the right file** and pick the newer one. To see how it works first, click **Try a sample**.
 2. Read the **Schema** section. It lists columns only in the left file (removed), only in the right file (added), and columns whose type changed.
 3. Tick the **Key columns** that identify the same record in both files, such as `order_id`, or `region` plus `id`. Choose whether **NULL matches NULL**. Optionally, set an **absolute** or **relative tolerance** for numbers.

@@ -1,5 +1,7 @@
 ## How to use
 
+Open the [built-in example](/tools/join-checker/#sample) in a new tab to see the result without choosing a file.
+
 1. Click **Choose the left file** and pick the table before `JOIN`, such as orders. Then click **Choose the right file** and pick the table after it, such as customers. Each can be Parquet, CSV or JSON. To see how it works first, click **Try a sample**.
 2. Under **Join keys**, pick the **Left column** and the **Right column** it equals: `orders.customer_id = customers.customer_id`. The names don't have to match. For a composite key, click **Add a key column**.
 3. Choose how NULL keys match. **NULL never matches (SQL =)** is what an ordinary `JOIN … ON a = b` does. **NULL matches NULL** is `IS NOT DISTINCT FROM`.

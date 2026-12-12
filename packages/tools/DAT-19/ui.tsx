@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
-import type { Diagnostic, ToolResult } from '@dataopskit/core';
+import { isSampleHash, type Diagnostic, type ToolResult } from '@dataopskit/core';
 import { trustedWorker } from '@dataopskit/core/trusted-types';
 import {
   DEFAULT_OPTIONS,
@@ -464,6 +464,7 @@ export function Dat19ToolUi({ initialFile }: { initialFile?: File }) {
 
   useEffect(() => {
     if (initialFile) void open(initialFile);
+    else if (generation.current === 0 && isSampleHash(location.hash)) trySample();
     // Runs once, on mount.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);

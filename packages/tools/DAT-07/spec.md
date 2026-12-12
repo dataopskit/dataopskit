@@ -31,7 +31,7 @@ Backward compatible; Data Studio doesn't pass the new option and sees no change.
 3. **Options.** The key columns are chosen from the columns both files have. The suggested key is the first column named like `id`, `*_id`, `key` or `*_key`, else the first common column. Then the NULL rule, and the tolerances.
 4. **Compare** (`runDiff`): `checkOptions`, then duplicate keys, then one summary query and three bounded previews.
 
-The page keeps nothing in the URL. A shared link opens the empty page and never runs anything. **Try a sample** loads both sample files and compares them at once (#126).
+The page keeps file contents and options out of the URL. Only the exact opening fragment `#sample` starts the bundled example (#104). **Try a sample** loads both sample files and compares them at once (#126).
 
 ## Comparison rules
 
