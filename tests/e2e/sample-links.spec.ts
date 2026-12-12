@@ -9,6 +9,17 @@ const examples = [
 ] as const;
 
 for (const [slug, region, example, clear] of examples) {
+  test(`${slug} guide opens the example in a separate tab`, async ({ page }) => {
+    await page.goto(`/tools/${slug}/`);
+    const link = page.getByRole('link', { name: 'built-in example' });
+    await expect(link).toHaveAttribute('target', '_blank', { timeout: 1500 });
+    const opened = page.waitForEvent('popup');
+    await link.click();
+    const tab = await opened;
+    await expect(tab.getByRole('region', { name: region, exact: true })).toContainText(example, { timeout: 30_000 });
+    await expect(page).toHaveURL(`/tools/${slug}/`);
+  });
+
   test(`${slug} opens its bundled sample once at 375 px @smoke`, async ({ page, context, request, baseURL }) => {
     const network = await watch(page, context);
     await page.setViewportSize({ width: 375, height: 667 });

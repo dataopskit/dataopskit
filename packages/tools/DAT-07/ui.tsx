@@ -262,7 +262,17 @@ export function Dat07ToolUi({ createEngine = defaultEngine }: { createEngine?: E
         await ensureInput(ready, l, controller.signal);
         await ensureInput(ready, r, controller.signal);
         // Totals use the original files. Publish them even when the row diff refuses a key.
-        const measures = selected?.measure ? await reconcileMeasure(ready, l, r, selected, controller.signal) : null;
+        let measures: MeasureResult | null = null;
+        const measureErrors: DataDiagnostic[] = [];
+        if (selected?.measure) {
+          try {
+            measures = await reconcileMeasure(ready, l, r, selected, controller.signal);
+          } catch (failure) {
+            if (controller.signal.aborted) return;
+            const error = engineDiagnostic(failure, 'Aggregation');
+            measureErrors.push({ ...error, message: 'Measure totals unavailable. ' + error.message });
+          }
+        }
         if (id !== runSeq.current) return;
         setTotals(measures);
         const outcome = await runDiff(ready, l, r, opts, controller.signal);
@@ -270,13 +280,13 @@ export function Dat07ToolUi({ createEngine = defaultEngine }: { createEngine?: E
         setRunning(false);
         runAbort.current = null;
         if (!outcome.ok) {
-          setDiagnostics(outcome.diagnostics);
+          setDiagnostics([...measureErrors, ...outcome.diagnostics]);
           setStatus(measures ? 'Measure totals ready. Rows could not be compared.' : 'Nothing was compared.');
           return;
         }
         const s = outcome.result.summary;
         setResult({ result: outcome.result, plan: outcome.plan, left: l, right: r });
-        setDiagnostics(outcome.result.diagnostics);
+        setDiagnostics([...measureErrors, ...outcome.result.diagnostics]);
         setStatus(
           `Compared: ${plural(s.changed, 'changed row')}, ${plural(s.removed, 'removed row')}, ${plural(s.added, 'added row')}, ${plural(s.unchanged, 'unchanged row')}.`,
         );

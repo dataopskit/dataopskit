@@ -1,6 +1,6 @@
 ## How to use
 
-Open the [built-in example](/tools/join-checker/#sample) in a new tab to see the result without choosing a file.
+Open the <a href="/tools/join-checker/#sample" target="_blank" rel="noopener noreferrer">built-in example</a> in a new tab to see the result without choosing a file.
 
 1. Click **Choose the left file** and pick the table before `JOIN`, such as orders. Then click **Choose the right file** and pick the table after it, such as customers. Each can be Parquet, CSV or JSON. To see how it works first, click **Try a sample**.
 2. Under **Join keys**, pick the **Left column** and the **Right column** it equals: `orders.customer_id = customers.customer_id`. The names don't have to match. For a composite key, click **Add a key column**.

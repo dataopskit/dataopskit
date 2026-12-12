@@ -65,6 +65,20 @@ describe('measure reconciliation (#69)', () => {
     return reconcileMeasure(engine, files.left, files.right, { measure: 'amount', group });
   }
 
+  it('matches whole and decimal groups at the same exact value', async () => {
+    const result = await totals('1,5\n10,7\n', '1.00,6\n10.00,9\n');
+    expect(result.groups.map((g) => g.delta)).toEqual(['2', '1']);
+  });
+
+  it('counts empty typed files as zero for the overall change', async () => {
+    const { left, right } = await load(csv('a.csv', 'id,amount\n1,7\n'), csv('b.csv', 'id,amount\n1,9\n'));
+    const compare = () => reconcileMeasure(engine, left, right, { measure: 'amount', group: 'id' });
+    await engine.query('DELETE FROM "__dok_rows_left"');
+    expect((await compare()).overall.delta).toBe('9');
+    await engine.query('DELETE FROM "__dok_rows_right"');
+    expect((await compare()).overall.delta).toBe('0');
+  });
+
   it('isolates an 8,000 increase with unchanged row counts and repeated keys', async () => {
     const steady = 'AMER,80\n'.repeat(900);
     const r = await totals(steady + 'EMEA,80\n'.repeat(100), steady + 'EMEA,160\n'.repeat(100));

@@ -588,7 +588,12 @@ export async function reconcileMeasure(
   const type = approximate ? 'DOUBLE' : measure.scale ? `DECIMAL(38,${measure.scale})` : 'HUGEINT';
   function aggregate(table: ImportedTable, alias: 'l' | 'r', column: string): string {
     const value = `CAST(${alias}.${quoteIdent(column)} AS ${type})`;
-    const dimension = group ? keyExpr(group, alias) : 'NULL';
+    let dimension = group ? keyExpr(group, alias) : 'NULL';
+    if (group?.comparison === 'exact' && group.scale > 0) {
+      // Normalize only fractional zeros. Text retains integers too wide for a shared decimal scale.
+      const key = `CAST(${dimension} AS VARCHAR)`;
+      dimension = `CASE WHEN contains(${key}, '.') THEN rtrim(rtrim(${key}, '0'), '.') ELSE ${key} END`;
+    }
     // GROUPING distinguishes the overall row from the group whose value is NULL.
     return `SELECT ${group ? 'k, GROUPING(k)' : 'NULL AS k, 1'} AS overall,
         count(*) AS n, count(v) AS filled, sum(v) AS amount
@@ -596,15 +601,15 @@ export async function reconcileMeasure(
       ${group ? 'GROUP BY GROUPING SETS ((), (k))' : ''}`;
   }
 
-  // An absent group contributes zero. An existing all-NULL group has an unknown delta.
+  // An absent group or empty file contributes zero. An existing all-NULL group has an unknown delta.
   const sql = `WITH before_totals AS (${aggregate(left, 'l', measure.name)}),
       after_totals AS (${aggregate(right, 'r', rightName(measure))}),
       differences AS (
         SELECT coalesce(b.overall, a.overall) AS overall, CAST(coalesce(b.k, a.k) AS VARCHAR) AS label,
           b.n AS bn, b.filled AS bf, b.amount AS bv,
           a.n AS an, a.filled AS af, a.amount AS av,
-          (CASE WHEN a.n IS NULL THEN CAST(0 AS ${type}) ELSE a.amount END) -
-          (CASE WHEN b.n IS NULL THEN CAST(0 AS ${type}) ELSE b.amount END) AS delta
+          (CASE WHEN coalesce(a.n, 0) = 0 THEN CAST(0 AS ${type}) ELSE a.amount END) -
+          (CASE WHEN coalesce(b.n, 0) = 0 THEN CAST(0 AS ${type}) ELSE b.amount END) AS delta
         FROM before_totals b FULL OUTER JOIN after_totals a
           ON b.overall = a.overall AND b.k IS NOT DISTINCT FROM a.k
       )

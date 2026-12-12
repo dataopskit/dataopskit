@@ -1,6 +1,6 @@
 ## How to use
 
-Open the [built-in example](/tools/data-diff/#sample) in a new tab to see the result without choosing a file.
+Open the <a href="/tools/data-diff/#sample" target="_blank" rel="noopener noreferrer">built-in example</a> in a new tab to see the result without choosing a file.
 
 1. Click **Choose the left file** and pick the older dataset: a Parquet, CSV or JSON file. Then click **Choose the right file** and pick the newer one. To see how it works first, click **Try a sample**.
 2. Read the **Schema** section. It lists columns only in the left file (removed), only in the right file (added), and columns whose type changed.
