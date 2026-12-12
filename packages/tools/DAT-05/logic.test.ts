@@ -1,0 +1,67 @@
+import { readFileSync } from 'node:fs';
+import { describe, expect, it } from 'vitest';
+import { flatten, type Options } from './logic.ts';
+import { dat05Tool } from './tool.ts';
+
+const fixture = (name: string) => readFileSync(new URL('./fixtures/' + name, import.meta.url), 'utf8');
+const defaults = dat05Tool.sample.options;
+function table(text: string, options: Partial<Options> = {}, countOnly = false) {
+  const result = flatten(text, { ...defaults, ...options }, countOnly);
+  if (!result.ok) throw Error(result.diagnostics[0]?.message);
+  return result.output;
+}
+
+describe('DAT-05', () => {
+  it('counts the sample before producing CSV', () => {
+    const { text } = dat05Tool.sample.input;
+    const plan = table(text, {}, true);
+    expect(plan.count).toBe(3);
+    expect(plan.preview).toEqual([]);
+    expect(plan.csv).toBeUndefined();
+    expect(table(text).csv).toBe('order,buyer.name,items.sku\r\n101,Ana,A\r\n101,Ana,B\r\n102,Ben,C\r\n');
+    expect(table(text, { arrays: 'index' }).headers).toContain('items.0.sku');
+    expect(table(text, { arrays: 'keep' }).count).toBe(2);
+  });
+
+  it('adds alternatives, multiplies siblings and clears missing cells', () => {
+    const text = '{"a":[{"v":[1,2]},{"w":3}],"b":[4,5]}';
+    expect(table(text, {}, true).count).toBe(6);
+    expect(table(text).csv).toBe('a.v,a.w,b\r\n1,,4\r\n1,,5\r\n2,,4\r\n2,,5\r\n,3,4\r\n,3,5\r\n');
+  });
+
+  it('preserves types, containers, exact numbers and string escapes', () => {
+    expect(table(fixture('mixed.json')).preview.map(([v]) => v?.kind)).toEqual(['number','string','boolean','string','null','string']);
+    expect(table(fixture('empty.json')).csv).toContain('{},[]');
+    expect(table(fixture('deep.json'), { depth: 2 }).preview[0]?.[0]?.text).toBe('{"c":{"d":{"e":9007199254740993}}}');
+    expect(table('{"id":9007199254740993,"d":1.00,"e":1e400}').csv).toContain('9007199254740993,1.00,1e400');
+    expect(table(JSON.stringify({ 'a,b': 'x"2\ny' })).csv).toBe('"a,b"\r\n"x""2\ny"\r\n');
+  });
+
+  it('handles collisions and unsafe object property names without overwriting', () => {
+    const text = fixture('collision.json');
+    expect(table(text).headers).toEqual(['a.b','a.b_2','a.b_2_2']);
+    expect(table(text, { collisions: 'first' }).headers).toEqual(['a.b','a.b_2']);
+    expect(table(text, { separator: '/' }).headers).toContain('a/b');
+    expect(table(text, { separator: '_' }).headers).toContain('a_b');
+    expect(flatten(text, { ...defaults, collisions: 'error' }).ok).toBe(false);
+    expect(table('{"__proto__":2,"constructor":3}').csv).toContain('2,3');
+  });
+
+  it('unions NDJSON columns and distinguishes missing cells', () => {
+    const result = table(fixture('events.ndjson'));
+    expect(result.csv).toBe('id,a,b\r\n1,x,\r\n2,,false\r\n');
+    expect(result.preview[0]?.[2]).toBeNull();
+    expect(table('[1,2,3]').count).toBe(3);
+  });
+
+  it('rejects bad input and excessive expansion before allocating rows', () => {
+    for (const input of [fixture('bad.json'), '', '[]', '[1,]', 'true\nbad', '['.repeat(129) + ']'.repeat(129)]) {
+      expect(flatten(input, defaults).ok).toBe(false);
+    }
+    const items = Array(250).fill(0);
+    expect(() => table(JSON.stringify({ a: items, b: items }), {}, true)).toThrow(/62500 rows/);
+    expect(() => table(JSON.stringify({ items }), { arrays: 'index' })).toThrow(/200 columns/);
+    expect(() => table(JSON.stringify({ a: items, b: 'x'.repeat(40000) }))).toThrow(/8 MiB/);
+    expect(table(JSON.stringify(items)).preview).toHaveLength(25);
+  });
+});

@@ -27,6 +27,7 @@ export const tools: Record<string, Sample> = {
   'hash-uuid-workbench': { output: '[data-field="sha256-hex"]' },
   'ipv4-address-classifier': { output: '[data-field="address"]' },
   'ipv4-cidr-calculator': { output: '[data-field="network"]' },
+  'json-flattener': { output: '[aria-label="Flattened rows"]' },
   'json-formatter': { output: '[data-field="Root type"]' },
   'join-checker': { output: '[aria-label="Repeated keys"]', scrolls: true },
   'jwt-inspector': { output: '[data-field="claims"]' },

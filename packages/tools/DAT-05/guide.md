@@ -1,0 +1,26 @@
+## How to use
+
+1. Paste JSON or open a UTF-8 file. A top-level array is a list of records. NDJSON has one record per nonblank line.
+2. Choose how to handle nested arrays and how to join key names. Depth 1 opens the record and keeps nested values as JSON.
+3. Select **Count rows**. Check the size before choosing **Flatten**. If there are too many rows, keep arrays as JSON or index them into columns.
+4. Review the first rows, then copy or download the full CSV.
+
+## Worked examples
+
+The sample has two orders. Order 101 has two items and order 102 has one. Explode produces three rows with columns `order`, `buyer.name` and `items.sku`. Index produces two rows with separate `items.0.sku` and `items.1.sku` columns.
+
+For `{"a.b":1,"a":{"b":2}}`, a dot gives both values the same name. Suffix makes `a.b` and `a.b_2`. A slash gives `a.b` and `a/b`.
+
+## Gotchas
+
+- Exploding two sibling arrays of sizes 2 and 3 creates six combinations. An order total would repeat six times. Empty nested arrays and objects stay as JSON so the parent row survives.
+- Keep first chooses one path for the whole table. Later conflicting paths are dropped even on records where the first path is missing. Use suffix to keep both.
+- Strings appear in quotes in the preview. A dash means the path is missing. CSV cannot preserve those distinctions.
+
+## FAQ
+
+**Can I use JSON Lines?**
+Yes. Open a JSONL or NDJSON file or paste the lines. Different records can contribute different columns.
+
+**Which JSON tool should I use?**
+Use [JSON Formatter](/tools/json-formatter/) to check syntax or indent one document, [Data Studio](/tools/parquet-csv-json-viewer/) to inspect rows and types with DuckDB, or the [file converter](/tools/csv-json-parquet-converter/) to change formats without choosing how to flatten keys.

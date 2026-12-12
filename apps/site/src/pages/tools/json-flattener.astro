@@ -1,0 +1,18 @@
+---
+import { createElement } from 'react';
+import { renderToString } from 'react-dom/server';
+import { dat05Tool } from '@dataopskit/tool-dat-05';
+import { Dat05ToolUi } from '@dataopskit/tool-dat-05/ui';
+import { Content as GuideContent } from '../../../../../packages/tools/DAT-05/guide.md';
+import ToolLayout from '../../layouts/ToolLayout.astro';
+
+import '../../styles/data-studio.css';
+
+const initialHtml = renderToString(createElement(Dat05ToolUi));
+---
+<ToolLayout fullWidth tool={dat05Tool}>
+  <div id="dat-05-root" slot="tool" set:html={initialHtml} />
+  <GuideContent slot="guide" />
+</ToolLayout>
+
+<script src="../../scripts/mount-dat-05.ts"></script>

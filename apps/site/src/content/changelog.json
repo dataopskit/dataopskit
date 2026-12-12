@@ -8,6 +8,13 @@
     "pullRequests": [109, 119]
   },
   {
+    "id": "json-flattener",
+    "published": "2026-12-12T20:09:16Z",
+    "title": "Flatten nested JSON into CSV",
+    "detail": "Count rows before expanding arrays, choose how to resolve duplicate column names and download a flat table from JSON or NDJSON.",
+    "tools": ["DAT-05"]
+  },
+  {
     "id": "data-diff-measures",
     "published": "2026-12-12T09:46:23Z",
     "title": "Compare totals by group in Data Diff",
