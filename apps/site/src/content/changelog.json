@@ -5,7 +5,7 @@
     "title": "Compare two dbt manifests",
     "detail": "dbt Artifact Analyzer can now compare an earlier manifest.json with the current one. It lists models, columns and tests that were removed or added, descriptions that were lost, declared types and dependencies that changed, and the models downstream of each change. Both files stay in your browser.",
     "tools": ["ORC-11"],
-    "pullRequests": []
+    "pullRequests": [118]
   },
   {
     "id": "search-by-task",
