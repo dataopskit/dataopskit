@@ -11,15 +11,16 @@
 import type { QueryEngine, QueryOptions, QueryResult, RegisteredFile } from '@dataopskit/core';
 import { EngineError, firstLine } from './errors.ts';
 import {
+  EXPORT_FORMATS,
   assertFiniteJson,
   copyStatement,
   describeStatement,
-  EXPORT_FORMATS,
   exportPath,
   exportSpec,
   parquetSelect,
   type ExportedFile,
   type ExportFormat,
+  type ExportQueryOptions,
 } from './export.ts';
 import { userFilePath } from './files.ts';
 import {
@@ -213,10 +214,11 @@ export class DuckDBEngine implements QueryEngine {
    * Writes the full result of `select` as a CSV, JSON, NDJSON or Parquet file inside the locked
    * engine and returns its bytes (issue #58). The file goes to a generated path under /user/, the
    * only directory the lockdown allows, and is dropped once read. The caller passes one SELECT it
-   * has already checked; the COPY around it, the path and the options are fixed (export.ts).
+   * has already checked; the COPY around it and the path are fixed, and `file` picks the CSV
+   * delimiter and header or the Parquet codec from closed lists (export.ts).
    * Same queue, time limit and cancel as query().
    */
-  exportQuery(select: string, format: ExportFormat, opts: Omit<QueryOptions, 'maxRows'> = {}): Promise<ExportedFile> {
+  exportQuery(select: string, format: ExportFormat, opts: ExportQueryOptions = {}): Promise<ExportedFile> {
     let timeoutMs: number;
     let path: string;
     try {
@@ -226,7 +228,7 @@ export class DuckDBEngine implements QueryEngine {
       }
       timeoutMs = checkInteger('timeoutMs', opts.timeoutMs ?? this.defaultTimeoutMs, 1, MAX_TIMEOUT_MS);
       path = exportPath(this.exportSequence + 1, format);
-      copyStatement(select, path, format); // validates before anything is queued
+      copyStatement(select, path, format, opts.file); // validates before anything is queued
       this.exportSequence += 1;
     } catch (error) {
       return Promise.reject(
@@ -234,6 +236,7 @@ export class DuckDBEngine implements QueryEngine {
       );
     }
     const { signal } = opts;
+    const file = { ...opts.file }; // as validated: a later change by the caller has no effect
     const { mime, extension } = exportSpec(format);
     return this.enqueue(async () => {
       const { bytes, rows } = await this.interruptible(async (instance) => {
@@ -249,7 +252,7 @@ export class DuckDBEngine implements QueryEngine {
             throw new EngineError('INVALID_ARGUMENT', firstLine(error), { cause: error });
           }
         }
-        return instance.copyOut(copyStatement(written, path, format), path);
+        return instance.copyOut(copyStatement(written, path, format, file), path);
       }, timeoutMs, signal);
       try {
         assertFiniteJson(format, bytes);

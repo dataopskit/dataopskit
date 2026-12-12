@@ -8,7 +8,19 @@ export {
   type EngineState,
 } from './duckdb/engine.ts';
 export { EngineError, type EngineErrorCode } from './duckdb/errors.ts';
-export { EXPORT_FORMATS, exportSpec, NonFiniteJsonError, type ExportedFile, type ExportFormat } from './duckdb/export.ts';
+export {
+  EXPORT_COMPRESSIONS,
+  EXPORT_DELIMITERS,
+  EXPORT_FORMATS,
+  exportSpec,
+  NonFiniteJsonError,
+  type ExportCompression,
+  type ExportDelimiter,
+  type ExportedFile,
+  type ExportFileOptions,
+  type ExportFormat,
+  type ExportQueryOptions,
+} from './duckdb/export.ts';
 export { DEFAULT_MEMORY_LIMIT, USER_DIR, startupStatements } from './duckdb/lockdown.ts';
 export {
   DUCKDB_EXTENSIONS,
