@@ -13,11 +13,11 @@
  * than cut short: a file never silently holds part of a result.
  */
 import type { QueryEngine } from '@dataopskit/core';
-import { NonFiniteJsonError, type ExportedFile, type ExportFormat } from '@dataopskit/engines';
+import { NonFiniteJsonError, type ExportedFile, type ExportFileOptions, type ExportFormat, type ExportQueryOptions } from '@dataopskit/engines';
 import { cellText as valueText, ensureInput, rowsSql, type DataDiagnostic, type ImportedTable } from './logic.ts';
 import { quoteIdent } from './types.ts';
 
-export type { ExportedFile, ExportFormat } from '@dataopskit/engines';
+export type { ExportedFile, ExportFileOptions, ExportFormat } from '@dataopskit/engines';
 
 /** The most rows one download may hold. */
 export const EXPORT_ROW_CAP = 1_000_000;
@@ -45,7 +45,7 @@ const FILE_TYPES: Readonly<Record<ExportFormat, { mime: string; extension: strin
 
 /** The engine as Data Studio sees it: exportQuery exists on the DuckDB engines (browser and Node). */
 export type ExportEngine = QueryEngine & {
-  exportQuery?(select: string, format: ExportFormat, opts?: { timeoutMs?: number; signal?: AbortSignal }): Promise<ExportedFile>;
+  exportQuery?(select: string, format: ExportFormat, opts?: ExportQueryOptions): Promise<ExportedFile>;
 };
 
 export type ExportOutcome = { ok: true; file: ExportedFile } | { ok: false; diagnostics: DataDiagnostic[] };
@@ -62,7 +62,8 @@ export function exportDiagnostic(e: unknown): DataDiagnostic {
   const code = (e as { code?: unknown } | null)?.code;
   const message = (e instanceof Error ? e.message : String(e)).split('\n')[0]!.trim();
   const error = (c: string, m: string): DataDiagnostic => ({ level: 'error', code: c, message: m });
-  if (code === 'CANCELLED') return error('CANCELLED', 'The download was cancelled. Nothing was saved.');
+  // ensureInput throws the signal's own AbortError when the cancel lands before the engine is asked.
+  if (code === 'CANCELLED' || (e as { name?: unknown } | null)?.name === 'AbortError') return error('CANCELLED', 'The download was cancelled. Nothing was saved.');
   if (code === 'TIMEOUT') {
     return error('TIME_LIMIT', `Writing the file took more than ${EXPORT_TIME_LIMIT_MS / 1000} seconds and was stopped. Nothing was saved.`);
   }
@@ -151,12 +152,12 @@ export async function exportChecked(
   engine: ExportEngine,
   capped: string,
   format: ExportFormat,
-  options: { signal?: AbortSignal; cap?: number } = {},
+  options: { signal?: AbortSignal; cap?: number; file?: ExportFileOptions } = {},
 ): Promise<ExportOutcome> {
   const cap = options.cap ?? EXPORT_ROW_CAP;
   if (!engine.exportQuery) return fail('EXPORT_UNAVAILABLE', 'This engine cannot write files.');
   try {
-    const file = await engine.exportQuery(capped, format, { timeoutMs: EXPORT_TIME_LIMIT_MS, signal: options.signal });
+    const file = await engine.exportQuery(capped, format, { timeoutMs: EXPORT_TIME_LIMIT_MS, signal: options.signal, file: options.file });
     if (file.rows > cap) return fail('EXPORT_LIMIT', overCapMessage(cap));
     return { ok: true, file };
   } catch (e) {
@@ -170,12 +171,12 @@ export function inputSelect(table: Pick<ImportedTable, 'ordinal' | 'relation'>):
   return `SELECT * EXCLUDE (${ord}) FROM ${rowsSql(table)} ORDER BY ${ord}`;
 }
 
-/** Every record of the imported file, in file order: the Preview's download (a format converter). */
+/** Every record of the imported file, in file order: the Preview's download and the Convert tab (DAT-04). */
 export async function exportInput(
   engine: ExportEngine,
   table: ImportedTable,
   format: ExportFormat,
-  options: { signal?: AbortSignal; cap?: number } = {},
+  options: { signal?: AbortSignal; cap?: number; file?: ExportFileOptions } = {},
 ): Promise<ExportOutcome> {
   const cap = options.cap ?? EXPORT_ROW_CAP;
   if (table.rowCount > cap) return fail('EXPORT_LIMIT', overCapMessage(cap));

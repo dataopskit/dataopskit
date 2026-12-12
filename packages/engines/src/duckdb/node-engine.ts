@@ -21,16 +21,18 @@ import { readPins, vendorExtension, extensionServedPath } from '../../scripts/du
 import { batchRows, schemaColumns } from './arrow.ts';
 import { EngineError, firstLine } from './errors.ts';
 import {
+  EXPORT_FORMATS,
   assertFiniteJson,
   copiedRows,
+  copyOptions,
   copyStatement,
   describeStatement,
-  EXPORT_FORMATS,
   exportPath,
   exportSpec,
   parquetSelect,
   type ExportedFile,
   type ExportFormat,
+  type ExportQueryOptions,
 } from './export.ts';
 import { userFilePath } from './files.ts';
 import { DEFAULT_MEMORY_LIMIT, LOCK_CHECK_SQL, lockProblems, startupStatements, type LockCheckRow, type StartupConfig } from './lockdown.ts';
@@ -194,9 +196,14 @@ export class NodeDuckDBEngine implements QueryEngine {
   }
 
   /** The browser engine's exportQuery, in Node: COPY into an in-memory buffer under /user/, then read it back. */
-  async exportQuery(select: string, format: ExportFormat, opts: Omit<QueryOptions, 'maxRows'> = {}): Promise<ExportedFile> {
+  async exportQuery(select: string, format: ExportFormat, opts: ExportQueryOptions = {}): Promise<ExportedFile> {
     if (!EXPORT_FORMATS.includes(format)) throw new EngineError('INVALID_ARGUMENT', `Unknown export format: ${String(format)}`);
     if (typeof select !== 'string' || select.trim() === '') throw new EngineError('INVALID_ARGUMENT', 'The export needs a SELECT.');
+    try {
+      copyOptions(format, opts.file);
+    } catch (error) {
+      throw new EngineError('INVALID_ARGUMENT', firstLine(error), { cause: error });
+    }
     if (opts.signal?.aborted) throw new EngineError('CANCELLED', 'Query cancelled.');
     await this.ready();
     this.exportSequence += 1;
@@ -213,7 +220,7 @@ export class NodeDuckDBEngine implements QueryEngine {
         throw new EngineError('INVALID_ARGUMENT', firstLine(error), { cause: error });
       }
     }
-    const statement = copyStatement(written, path, format);
+    const statement = copyStatement(written, path, format, opts.file);
     const db = this.db!;
     db.registerFileBuffer(path, new Uint8Array(0));
     let bytes: Uint8Array;

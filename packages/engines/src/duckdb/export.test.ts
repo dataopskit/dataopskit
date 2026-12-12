@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { DuckDBEngine } from './engine.ts';
-import { copiedRows, copyStatement, exportPath, exportSpec, isExportPath, nonFiniteJsonColumn, parquetSelect } from './export.ts';
+import { copiedRows, copyStatement, EXPORT_COMPRESSIONS, EXPORT_DELIMITERS, exportPath, exportSpec, isExportPath, nonFiniteJsonColumn, parquetSelect } from './export.ts';
 import { NodeDuckDBEngine } from './node-engine.ts';
 import { isGeneratedUserPath } from './files.ts';
 
@@ -12,6 +12,31 @@ describe('export statement (pure)', () => {
     );
     expect(copyStatement('SELECT 1', '/user/export-2.ndjson', 'ndjson')).toContain('(FORMAT json, ARRAY false, USE_TMP_FILE false)');
     expect(exportSpec('json')).toMatchObject({ extension: 'json', mime: 'application/json' });
+  });
+
+  it('writes the same statements as before when no file option is given (#15)', () => {
+    const tail = (format: 'csv' | 'json' | 'ndjson' | 'parquet', file = {}) => copyStatement('Q', `/user/export-1.${format}`, format, file).split(' (').at(-1);
+    expect(tail('csv')).toBe(`FORMAT csv, HEADER true, DELIMITER ',', QUOTE '"', ESCAPE '"', USE_TMP_FILE false)`);
+    expect(tail('json')).toBe('FORMAT json, ARRAY true, USE_TMP_FILE false)');
+    expect(tail('ndjson')).toBe('FORMAT json, ARRAY false, USE_TMP_FILE false)');
+    expect(tail('parquet')).toBe('FORMAT parquet, COMPRESSION snappy, USE_TMP_FILE false)');
+    expect(tail('csv', { delimiter: undefined, header: undefined, compression: undefined })).toBe(tail('csv'));
+    expect(tail('csv', { delimiter: '\t', header: false })).toBe(`FORMAT csv, HEADER false, DELIMITER '\t', QUOTE '"', ESCAPE '"', USE_TMP_FILE false)`);
+    expect(tail('parquet', { compression: 'zstd' })).toBe('FORMAT parquet, COMPRESSION zstd, USE_TMP_FILE false)');
+  });
+
+  it('refuses a file option it does not know, or that belongs to another format', () => {
+    const csv = (file: unknown) => () => copyStatement('Q', '/user/export-1.csv', 'csv', file as never);
+    const parquet = (file: unknown) => () => copyStatement('Q', '/user/export-1.parquet', 'parquet', file as never);
+    expect(csv({ delimiter: "', FORMAT parquet --" })).toThrow(/Unknown CSV delimiter/);
+    expect(csv({ delimiter: 'toString' })).toThrow(/Unknown CSV delimiter/);
+    expect(csv({ header: 'true, FORCE_QUOTE *' })).toThrow(/true or false/);
+    expect(csv({ overwrite: true })).toThrow(/Unknown export option/);
+    expect(csv({ compression: 'zstd' })).toThrow(/does not apply to csv/);
+    expect(parquet({ compression: 'zstd, ROW_GROUP_SIZE 1' })).toThrow(/Unknown Parquet compression/);
+    expect(parquet({ compression: '__proto__' })).toThrow(/Unknown Parquet compression/);
+    expect(parquet({ delimiter: ';' })).toThrow(/does not apply to parquet/);
+    expect(() => copyStatement('Q', '/user/export-1.json', 'json', { header: false })).toThrow(/does not apply to json/);
   });
 
   it('never writes outside /user/export-n and never over a registered file', () => {
@@ -76,6 +101,8 @@ describe('DuckDBEngine.exportQuery (fake worker)', () => {
     await expect(engine.exportQuery('SELECT 1', 'xlsx' as never)).rejects.toMatchObject({ code: 'INVALID_ARGUMENT' });
     await expect(engine.exportQuery('  ', 'csv')).rejects.toMatchObject({ code: 'INVALID_ARGUMENT' });
     await expect(engine.exportQuery('SELECT 1', 'csv', { timeoutMs: 0 })).rejects.toMatchObject({ code: 'INVALID_ARGUMENT' });
+    await expect(engine.exportQuery('SELECT 1', 'csv', { file: { delimiter: '~' as never } })).rejects.toMatchObject({ code: 'INVALID_ARGUMENT' });
+    await expect(engine.exportQuery('SELECT 1', 'ndjson', { file: { header: false } })).rejects.toMatchObject({ code: 'INVALID_ARGUMENT' });
   });
 });
 
@@ -159,6 +186,35 @@ describe('NodeDuckDBEngine.exportQuery: the locked engine writes under /user/ on
       { d: null, b: null, e: 'x,"y"\nz' },
       { d: '1.50', b: big, e: null },
     ]);
+  });
+
+  it('CSV: each delimiter, with and without a header, quotes only what that delimiter needs (#15)', async () => {
+    const select = `SELECT 'a,b' AS c, 'a;b' AS s, 'a' || chr(9) || 'b' AS t, 'a|b' AS p, '' AS e, NULL AS n`;
+    const fields: Record<string, string[]> = {
+      ',': ['"a,b"', 'a;b', 'a\tb', 'a|b', '""', ''],
+      ';': ['a,b', '"a;b"', 'a\tb', 'a|b', '""', ''],
+      '\t': ['a,b', 'a;b', '"a\tb"', 'a|b', '""', ''],
+      '|': ['a,b', 'a;b', 'a\tb', '"a|b"', '""', ''],
+    };
+    expect(Object.keys(fields)).toEqual(EXPORT_DELIMITERS);
+    for (const delimiter of EXPORT_DELIMITERS) {
+      const row = `${fields[delimiter]!.join(delimiter)}\n`;
+      expect(text((await engine.exportQuery(select, 'csv', { file: { delimiter } })).bytes)).toBe(`${['c', 's', 't', 'p', 'e', 'n'].join(delimiter)}\n${row}`);
+      expect(text((await engine.exportQuery(select, 'csv', { file: { delimiter, header: false } })).bytes)).toBe(row);
+    }
+    await expect(engine.exportQuery(select, 'csv', { file: { compression: 'zstd' } })).rejects.toMatchObject({ code: 'INVALID_ARGUMENT' });
+  });
+
+  it('Parquet: each codec is the one in the file, and the rows read back the same (#15)', async () => {
+    const select = "SELECT i, 'customer ' || (i % 50) AS s, (i * 1.5)::DECIMAL(12,2) AS d FROM range(5000) t(i)";
+    for (const compression of EXPORT_COMPRESSIONS) {
+      const file = await engine.exportQuery(select, 'parquet', { file: { compression } });
+      const back = await engine.registerFile(`${compression}.parquet`, file.bytes);
+      const codecs = await engine.query(`SELECT DISTINCT compression AS c FROM parquet_metadata('${back.path}')`);
+      expect(codecs.rows).toEqual([{ c: compression.toUpperCase() }]);
+      const diff = await engine.query(`SELECT count(*) AS n FROM ((${select}) EXCEPT ALL SELECT * FROM read_parquet('${back.path}'))`);
+      expect([file.rows, Number(diff.rows[0]!.n)]).toEqual([5000, 0]);
+    }
   });
 
   it('Parquet refuses a HUGEINT it cannot keep exact, instead of rounding it', async () => {
