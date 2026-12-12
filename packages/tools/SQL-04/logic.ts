@@ -67,8 +67,46 @@ function engineMessage(e: unknown): string {
   return firstLine(message.replace(/^(?:EngineError: )?/, ''));
 }
 
-/** Maps a failed Run to the spec's diagnostics. */
-export function queryDiagnostic(e: unknown): DataDiagnostic {
+const sentence = (text: string) => (/[.!?]$/.test(text) ? text : `${text}.`);
+
+/**
+ * The part of DuckDB's message after its first line that helps fix the query (#130): the closest
+ * columns or function, and the line number when the query has several. The engine keeps the full
+ * message as the error's cause.
+ */
+function errorHints(e: unknown, sql: string, tables: readonly string[]): string[] {
+  const cause = (e as { cause?: unknown }).cause;
+  const [first = '', ...rest] = (cause instanceof Error ? cause.message : '').split('\n').map((l) => l.trim());
+  const at = rest.findIndex((l) => /^LINE \d+:/.test(l));
+  const body = at < 0 ? rest : rest.slice(0, at);
+  const hints: string[] = [];
+  if (/^Catalog Error: Table with name .* does not exist/.test(first)) {
+    // DuckDB's own suggestion here is often one of its internal tables.
+    hints.push(`${tables.length > 1 ? 'Your files are' : 'Your file is'} ${tables.map((t) => `"${t}"`).join(', ')}.`);
+  } else {
+    const missing = /^Binder Error: Referenced column "([^"']+)" not found/.exec(first)?.[1];
+    if (missing && sql.includes(`"${missing}"`)) hints.push(`If "${missing}" is text, not a column, use single quotes: '${missing}'.`);
+    for (const line of body) {
+      const columns = /^Candidate bindings:[\s:]*(\S.*)$/.exec(line)?.[1];
+      if (columns) hints.push(`Closest columns: ${sentence(columns)}`);
+      else if (/^(?:Did you mean|Either add it) /.test(line)) hints.push(sentence(line));
+    }
+  }
+  const line = at < 0 ? undefined : /^LINE (\d+):/.exec(rest[at]!)?.[1];
+  if (line && sql.trim().includes('\n')) hints.push(`See line ${line} of the query.`);
+  return hints;
+}
+
+/** " See line 2 of the query." for a syntax error at a byte offset, or nothing for a one-line query. */
+function syntaxErrorLine(sql: string, position: string | undefined): string {
+  const offset = Number(position);
+  if (!position || !Number.isInteger(offset) || offset < 0 || !sql.trim().includes('\n')) return '';
+  const before = new TextDecoder().decode(new TextEncoder().encode(sql).subarray(0, offset));
+  return ` See line ${before.split('\n').length} of the query.`;
+}
+
+/** Maps a failed Run to the spec's diagnostics. With the query that ran, adds DuckDB's hints. */
+export function queryDiagnostic(e: unknown, ran?: { sql: string; tables: readonly string[] }): DataDiagnostic {
   const code = (e as { code?: string }).code;
   const message = engineMessage(e);
   if (code === 'CANCELLED') return error('CANCELLED', 'The query was cancelled. No result is shown; the next Run starts fresh.');
@@ -81,7 +119,10 @@ export function queryDiagnostic(e: unknown): DataDiagnostic {
   if (/^Permission Error/i.test(message)) {
     return error('ACCESS_DENIED', `Only the file you opened can be read. Network reads and other paths are disabled. (${message})`);
   }
-  if (code === 'QUERY_FAILED' || code === undefined) return error('QUERY_ERROR', message);
+  if (code === 'QUERY_FAILED' || code === undefined) {
+    const hints = ran ? errorHints(e, ran.sql, ran.tables) : [];
+    return error('QUERY_ERROR', hints.length ? [sentence(message), ...hints].join(' ') : message);
+  }
   return error('ENGINE_ERROR', `The local engine stopped: ${message}`);
 }
 
@@ -182,6 +223,7 @@ interface Serialized {
   error?: boolean;
   error_type?: string;
   error_message?: string;
+  position?: string;
   statements?: unknown[];
 }
 
@@ -202,7 +244,11 @@ export async function checkStatement(engine: QueryEngine, sql: string, signal?: 
     return error('STATEMENT_BLOCKED', 'The statement could not be checked, so it was not run.');
   }
   if (parsed.error) {
-    if (parsed.error_type === 'parser') return error('QUERY_ERROR', `Syntax error: ${firstLine(parsed.error_message ?? 'the query could not be parsed.')}`);
+    if (parsed.error_type === 'parser') {
+      const message = firstLine(parsed.error_message ?? 'the query could not be parsed.');
+      const where = syntaxErrorLine(sql, parsed.position);
+      return error('QUERY_ERROR', `Syntax error: ${where ? sentence(message) : message}${where}`);
+    }
     const keyword = firstKeyword(sql);
     if (keyword === 'PIVOT' || keyword === 'UNPIVOT') {
       return error(
@@ -284,7 +330,8 @@ export async function runQuery(
     }
     return { ok: true, output: { schema: result.columns.map((c, i) => [c.name, types[i]!]), rows }, diagnostics };
   } catch (e) {
-    return { ok: false, diagnostics: [queryDiagnostic(e)] };
+    const tables = ['input', ...extras.map((t) => (t.relation ?? '').replace(/^"|"$/g, '').replace(/""/g, '"')).filter(Boolean)];
+    return { ok: false, diagnostics: [queryDiagnostic(e, { sql, tables })] };
   }
 }
 

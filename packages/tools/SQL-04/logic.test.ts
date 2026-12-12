@@ -281,6 +281,34 @@ describe('SQL-04 runs', () => {
     expect(outcome.diagnostics[0]?.message).toContain('nope');
   });
 
+  it('keeps the hints DuckDB gives after its first line, and says which line (#130)', async () => {
+    const csv = await importFile(engine, { name: 'orders.csv', bytes: enc.encode('region,amount\nEU,1.5\n') });
+    if (!csv.ok) throw new Error('import failed');
+    const message = async (sql: string) => {
+      const outcome = await runQuery(engine, csv.table, sql);
+      expect(outcome.ok, sql).toBe(false);
+      expect(outcome.diagnostics[0]?.code, sql).toBe('QUERY_ERROR');
+      return outcome.diagnostics[0]!.message;
+    };
+    expect(await message('SELECT regoin FROM input')).toBe('Binder Error: Referenced column "regoin" not found in FROM clause! Closest columns: "region", "amount".');
+    expect(await message('SELECT DATEADD(1, current_date)')).toContain('does not exist! Did you mean "date_add"?');
+    expect(await message('SELECT region, sum(amount) FROM input')).toContain('Either add it to the GROUP BY list');
+    // DuckDB suggests an internal table here; the file's own name is what helps.
+    const table_ = await message('SELECT * FROM orders');
+    expect(table_).toContain('Table with name orders does not exist! Your file is "input".');
+    expect(table_).not.toContain('pg_');
+    // Double quotes name a column, so "EU" is not text.
+    expect(await message('SELECT region\nFROM input\nWHERE region = "EU"')).toMatch(/If "EU" is text, not a column, use single quotes: 'EU'\. .*See line 3 of the query\.$/);
+    // Not the long list of overloads, and no caret art.
+    const overloads = await message('SELECT\n  sum(region) FROM input');
+    expect(overloads).toBe("Binder Error: No function matches the given name and argument types 'sum(VARCHAR)'. You might need to add explicit type casts. See line 2 of the query.");
+  });
+
+  it('names the line of a syntax error in a query with several lines, counting past non-ASCII text', async () => {
+    expect((await checkStatement(engine, 'SELECT TOP 10 * FROM input'))?.message).toBe('Syntax error: syntax error at or near "10"');
+    expect((await checkStatement(engine, "SELECT 'né', '日本'\nFROM input\nWHRE x = 1 AND"))?.message).toMatch(/^Syntax error: .* See line 3 of the query\.$/);
+  });
+
   it('shows exactly 1,000 rows without a warning when that is all there is', async () => {
     const outcome = await runQuery(engine, table, `SELECT * FROM range(${MAX_ROWS})`);
     expect(outcome.ok && outcome.output.rows.length).toBe(MAX_ROWS);
