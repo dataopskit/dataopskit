@@ -76,8 +76,12 @@ export function buildSampleLog(): LogFile[] {
   const live: FileRef[] = [];
   let fileNo = 0;
 
-  const add = (date: string, size: number, version: number, dataChange = true, deletionVector?: object, path?: string): unknown => {
-    const records = Math.round(size / 180);
+  const add = (
+    date: string,
+    size: number,
+    version: number,
+    { dataChange = true, records = Math.round(size / 180), deletionVector, path }: { dataChange?: boolean; records?: number; deletionVector?: object; path?: string } = {},
+  ): unknown => {
     const ref: FileRef = { path: path ?? `event_date=${date}/part-${String(fileNo++).padStart(5, '0')}-c000.snappy.parquet`, size, records, date };
     live.push(ref);
     return {
@@ -131,7 +135,9 @@ export function buildSampleLog(): LogFile[] {
     for (const date of days) {
       const old = live.filter((f) => f.date === date);
       for (const ref of old) actions.push(remove(ref, 18, false));
-      actions.push(add(date, old.reduce((sum, f) => sum + f.size, 0), 18, false));
+      const size = old.reduce((sum, f) => sum + f.size, 0);
+      const records = old.reduce((sum, f) => sum + f.records, 0);
+      actions.push(add(date, size, 18, { dataChange: false, records }));
     }
     commits.push(actions);
   }
@@ -149,7 +155,11 @@ export function buildSampleLog(): LogFile[] {
     commits.push([
       commitInfo(21, 'DELETE', { operationParameters: { predicate: '["(user_id = \'test-user\')"]' } }),
       remove(target, 21, true),
-      add(target.date, target.size, 21, true, { storageType: 'u', pathOrInlineDv: 'ab^-aqEH.-t@S}K{vb[*k^', offset: 1, sizeInBytes: 36, cardinality: 3 }, target.path),
+      add(target.date, target.size, 21, {
+        records: target.records,
+        deletionVector: { storageType: 'u', pathOrInlineDv: 'ab^-aqEH.-t@S}K{vb[*k^', offset: 1, sizeInBytes: 36, cardinality: 3 },
+        path: target.path,
+      }),
     ]);
   }
   // v22–v23: VACUUM records only commitInfo.

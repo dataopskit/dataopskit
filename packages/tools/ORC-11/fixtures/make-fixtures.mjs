@@ -395,7 +395,8 @@ const manifest = {
 };
 
 // Run results: `dbt build`. int_customer_lifetime errors, so dim_customers and its tests are skipped.
-let clock = Date.parse('2026-11-30T06:07:01.000Z');
+const RUN_START = Date.parse('2026-11-30T06:07:01.000Z');
+let clock = RUN_START;
 const iso = (ms) => new Date(ms).toISOString().replace('Z', '000Z');
 let thread = 0;
 function result(id, status, seconds, { message = null, failures = null, rows = null } = {}) {
@@ -461,7 +462,8 @@ const results = [
 const runResults = {
   metadata: metadata(RUN_RESULTS_V6),
   results,
-  elapsed_time: 291.57,
+  // The steps above run one after another, so the run takes at least as long as all of them.
+  elapsed_time: (clock - RUN_START) / 1000,
   args: { which: 'build', threads: 4, target: 'prod', select: [], exclude: [], full_refresh: false },
 };
 
