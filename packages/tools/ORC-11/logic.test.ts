@@ -242,7 +242,7 @@ describe('timing', () => {
   const timing = sample.output.run!.timing;
 
   it('summarizes the run', () => {
-    expect(timing.elapsed).toBe(291.57);
+    expect(timing.elapsed).toBe(334.15);
     expect(timing.threads).toBe(4);
     expect(timing.total).toBeCloseTo(333.11, 2);
     expect(timing.byType.map((t) => [t.type, t.count])).toEqual([
@@ -279,6 +279,13 @@ describe('timing', () => {
       ['rpt_weekly_sales', 12.4],
     ]);
     expect(timing.criticalPath!.seconds).toBeCloseTo(299.22, 2);
+  });
+
+  it('has a sample run no shorter than its critical path or its own step times', () => {
+    expect(timing.elapsed!).toBeGreaterThanOrEqual(timing.criticalPath!.seconds);
+    const steps = (JSON.parse(RUN) as { results: Array<{ timing: Array<{ started_at: string; completed_at: string }> }> }).results.flatMap((r) => r.timing);
+    const span = Math.max(...steps.map((s) => Date.parse(s.completed_at))) - Math.min(...steps.map((s) => Date.parse(s.started_at)));
+    expect(timing.elapsed!).toBeGreaterThanOrEqual(span / 1000);
   });
 
   it('formats durations', () => {

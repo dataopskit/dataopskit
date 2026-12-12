@@ -63,6 +63,7 @@ test('the sample replays 24 commits: history, schema change, protocol and small 
   const r = report(page);
   await expect(r.locator('[data-field="versions"]')).toHaveText('0–23');
   await expect(r.locator('[data-field="activeFiles"]')).toHaveText('35');
+  await expect(r.locator('[data-field="activeRecords"]')).toHaveText('2,035,408 physical records, 2,035,405 live rows');
   await expect(r.locator('[data-field="smallShare"]')).toHaveText('89%');
   await expect(r.locator('[data-field="protocol"]')).toHaveText('3 / 7');
   await expect(r.locator('[data-field="features"]')).toContainText('deletionVectors');
