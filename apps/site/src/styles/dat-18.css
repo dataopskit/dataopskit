@@ -68,6 +68,11 @@
   display: block;
 }
 
+.join-tool .join-explanation {
+  overflow-wrap: anywhere;
+}
+
+.join-tool .join-explanation h3,
 .join-tool .join-result > h3 {
   margin: 0.5rem 0 0;
   font-size: 1em;

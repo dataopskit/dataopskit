@@ -66,7 +66,7 @@ const MiB = 1024 * 1024;
 export const JOIN_COMBINED_LIMIT = 256 * MiB;
 /** The most key columns one check may use. */
 export const MAX_KEYS = 8;
-/** Keys listed in "Keys that fan out the most". */
+/** Keys listed in "Repeated keys". */
 export const TOP_FANOUT = 10;
 /** Unmatched keys listed per side. */
 export const ORPHAN_EXAMPLES = 10;
@@ -309,7 +309,7 @@ export interface FanoutKey {
   key: KeyValue;
   left: number;
   right: number;
-  /** left × right: the rows this key adds to every join type. */
+  /** left × right: all joined rows for this matched key. */
   rows: bigint;
 }
 
@@ -332,11 +332,11 @@ export interface JoinReport {
   sides: Record<Side, SideReport>;
   /** Keys present on both sides. */
   matchedKeys: number;
-  /** Matched keys held by more than one record on either side: each adds rows. */
+  /** Matched keys held by more than one record on either side. */
   fanoutKeys: number;
   /** Matched keys repeated on both sides: the many-to-many part. */
   manyToManyKeys: number;
-  /** The matched keys that add the most rows, most first. */
+  /** Repeated matched keys ranked by extra LEFT JOIN rows, then first left occurrence. */
   fanout: FanoutKey[];
   /** Checks that found unmatched keys that would match more loosely. Empty when none did. */
   hygiene: HygieneFinding[];
@@ -400,8 +400,9 @@ export async function checkJoin(engine: QueryEngine, left: ImportedTable, right:
       };
     }
 
+    // Each matched left record already contributes one row. Rank the surplus before LIMIT.
     const fan = await q(
-      `SELECT [${ks.map((k) => asText(`l${k}`)).join(', ')}] AS key, ln, rn, ${asText(PRODUCT)} AS out FROM ${WORK_TABLES.pairs} WHERE ${MATCHED} AND (ln > 1 OR rn > 1) ORDER BY ${PRODUCT} DESC, lf LIMIT ${TOP_FANOUT}`,
+      `SELECT [${ks.map((k) => asText(`l${k}`)).join(', ')}] AS key, ln, rn, ${asText(PRODUCT)} AS out FROM ${WORK_TABLES.pairs} WHERE ${MATCHED} AND (ln > 1 OR rn > 1) ORDER BY ${PRODUCT} - ln DESC, lf LIMIT ${TOP_FANOUT}`,
       TOP_FANOUT,
     );
     const fanout = fan.rows.map((row) => ({ key: keyValue(row.key), left: toNumber(row.ln), right: toNumber(row.rn), rows: toBigInt(row.out) }));
@@ -473,6 +474,24 @@ export function growth(rows: bigint, base: number, side: Side): string {
   const delta = rows - BigInt(base);
   if (delta === 0n) return `same as the ${plural(base, `${side} record`)}`;
   return `${delta > 0n ? '+' : '−'}${plural(delta > 0n ? delta : -delta, 'row')} vs ${plural(base, `${side} record`)}`;
+}
+
+export function extraLeftRows(key: FanoutKey): bigint {
+  return key.rows - BigInt(key.left);
+}
+
+/** Keep exact counts alongside a rounded comparison. Only matched right repeats can grow a LEFT JOIN. */
+export function leftJoinSummary(rows: bigint, base: number): string {
+  const input = BigInt(base);
+  const extra = rows - input;
+  if (input === 0n) return 'LEFT JOIN returns 0 rows because the left file is empty.';
+  if (extra === 0n) return `LEFT JOIN keeps all ${plural(base, 'row')}. No key adds extra rows.`;
+  const decimal = (n: number) => n.toLocaleString('en-US', { maximumFractionDigits: 1 });
+  let scale: string;
+  if (rows >= 2n * input) scale = `${decimal(Number(rows) / base)}× the original count`;
+  else if (extra * 1000n < input) scale = 'less than 0.1% more';
+  else scale = `+${decimal(Number(extra) * 100 / base)}%`;
+  return `LEFT JOIN turns ${plural(base, 'left record')} into ${plural(rows, 'row')} (+${plural(extra, 'extra row')}, ${scale}).`;
 }
 
 /** The keys as text, for a sentence. */

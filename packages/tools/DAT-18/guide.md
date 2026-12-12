@@ -3,7 +3,7 @@
 1. Click **Choose the left file** and pick the table before `JOIN`, such as orders. Then click **Choose the right file** and pick the table after it, such as customers. Each can be Parquet, CSV or JSON. To see how it works first, click **Try a sample**.
 2. Under **Join keys**, pick the **Left column** and the **Right column** it equals: `orders.customer_id = customers.customer_id`. The names don't have to match. For a composite key, click **Add a key column**.
 3. Choose how NULL keys match. **NULL never matches (SQL =)** is what an ordinary `JOIN … ON a = b` does. **NULL matches NULL** is `IS NOT DISTINCT FROM`.
-4. Click **Check join**. The result shows the cardinality and how many rows `INNER`, `LEFT`, `RIGHT` and `FULL OUTER` joins would return, then each side's keys, the keys that fan out the most, the keys with no match and the key hygiene checks.
+4. Click **Check join**. **Local result** first explains how many rows a LEFT JOIN would add. It also shows the cardinality and how many rows `INNER`, `LEFT`, `RIGHT` and `FULL OUTER` joins would return, then each side's keys, repeated matched keys ranked by extra LEFT JOIN rows, the keys with no match and the key hygiene checks.
 
 The join itself never runs. Each file's keys are grouped and counted, and every row count is the sum of left records × right records per key, plus the unmatched records. So a join that would return billions of rows is counted in about the time it takes to group the keys.
 
@@ -11,7 +11,7 @@ The join itself never runs. Each file's keys are grouped and counted, and every 
 
 **The sample orders and customers.** Joined on `customer_id`, with NULL never matching:
 
-- **Cardinality N:M.** Orders repeat customers, as expected, but customer `C002` appears twice in customers: an old row from `2026-01-01` and a new one from `2026-09-15`. Its 3 orders become 3 × 2 = 6 joined rows.
+- **Cardinality N:M.** Orders repeat customers, as expected, but customer `C002` appears twice in customers: an old row from `2026-01-01` and a new one from `2026-09-15`. Each of its 3 orders matches both records, giving 6 rows instead of 3. In **Repeated keys**, C002 adds 3 rows. C001 has 2 orders but only one customer record, so it adds 0.
 - **INNER JOIN 9 rows**, **LEFT JOIN 13** (+3 over the 10 orders), **RIGHT JOIN 11** and **FULL OUTER JOIN 15**.
 - **Unmatched keys.** On the left, `c003`, `"C004 "`, `C009` and one NULL. On the right, `C004` and `C005`.
 - **Key hygiene.** `"C004 "` would match `C004` without its trailing space, and `c003` would match `C003` ignoring case. Only `C009` is truly missing.
@@ -19,6 +19,12 @@ The join itself never runs. Each file's keys are grouped and counted, and every 
 **A join too big to run.** Two files of 70,000 rows each, nearly all with `account_id = 1`. Join Checker reports **N:M** and an INNER JOIN of **4,900,000,001 rows** in well under a second. Run as a `SELECT`, that join would need tens of gigabytes. Counts are exact past 2^53, where JavaScript numbers start to round.
 
 **Mixed key types.** Join a BIGINT `id` (`1`, `2`) to a DECIMAL `id` (`1.00`, `2.50`), and a `KEY_TYPE_MISMATCH` note explains that keys of different types are matched as text, so `1` and `1.00` don't match here. Cast both columns to one type in the files, and check again.
+
+## Why did my LEFT JOIN grow?
+
+Each left record already contributes one row, even without a match. Each additional match on the right adds another row. The overall increase covers every key, even when **Repeated keys** shows only the top 10.
+
+A larger result can be intentional, for example when joining orders to items. If you expected one row per order, summing the order amounts could count some twice. Check for a missing key column or decide which version of each record should match. Applying `DISTINCT` can hide the cause and discard legitimate rows.
 
 ## Gotchas
 

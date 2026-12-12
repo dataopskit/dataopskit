@@ -27,7 +27,9 @@ import {
   CARDINALITY_TEXT,
   checkJoin,
   DEFAULT_OPTIONS,
+  extraLeftRows,
   growth,
+  leftJoinSummary,
   HYGIENE_CHECKS,
   HYGIENE_LABELS,
   importSide,
@@ -37,7 +39,6 @@ import {
   ORPHAN_EXAMPLES,
   prepareSide,
   suggestKeyChoices,
-  TOP_FANOUT,
   type JoinOptions,
   type JoinReport,
   type KeyChoice,
@@ -91,6 +92,20 @@ export function Dat18ToolUi({ createEngine = defaultEngine }: { createEngine?: E
   const { percent: enginePercent, onProgress: onEngineProgress, clear: clearEngineProgress } = useEngineProgress(setStatus);
   const [diagnostics, setDiagnostics] = useState<DataDiagnostic[]>([]);
   const [report, setReport] = useState<JoinReport | null>(null);
+
+  const resultRef = useRef<HTMLElement>(null);
+  useEffect(() => {
+    const panel = resultRef.current;
+    if (!report || !panel) return;
+    // Leave focus alone, especially if the user has moved on during the check.
+    const active = document.activeElement;
+    if (active && active !== document.body && !active.matches('.join-tool [data-check-action]')) return;
+    const { top } = panel.getBoundingClientRect();
+    // Account for the sticky header and show at least the first few lines, as in SQL Studio.
+    if (top >= 72 && top + 160 <= window.innerHeight) return;
+    const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    panel.scrollIntoView({ block: 'start', behavior: reduced ? 'auto' : 'smooth' });
+  }, [report]);
 
   // The engine closes with the page, even mid-boot (#5).
   const adoptEngine = useEngineOwner(() => {
@@ -239,10 +254,9 @@ export function Dat18ToolUi({ createEngine = defaultEngine }: { createEngine?: E
           setStatus('Nothing was checked.');
           return;
         }
-        const c = outcome.report.counts;
         setReport(outcome.report);
         setDiagnostics(outcome.report.diagnostics);
-        setStatus(`Checked: ${outcome.report.cardinality}. INNER JOIN ${plural(c.inner, 'row')}, LEFT JOIN ${plural(c.left, 'row')}, FULL OUTER JOIN ${plural(c.full, 'row')}.`);
+        setStatus('Join checked. See Local result.');
       }).catch((failure: unknown) => {
         if (id !== runSeq.current) return;
         setRunning(false);
@@ -294,7 +308,7 @@ export function Dat18ToolUi({ createEngine = defaultEngine }: { createEngine?: E
           <strong>Choose two Parquet, CSV or JSON files</strong> and the keys you would join them on. They stay in this browser.
         </p>
         <div className="button-row">
-          <button type="button" className="btn btn-primary" onClick={() => void trySample()} disabled={anyBusy}>
+          <button type="button" className="btn btn-primary" data-check-action onClick={() => void trySample()} disabled={anyBusy}>
             Try a sample
           </button>
           {sides.left.name || sides.right.name ? (
@@ -427,7 +441,7 @@ export function Dat18ToolUi({ createEngine = defaultEngine }: { createEngine?: E
             </label>
           </fieldset>
           <div className="button-row">
-            <button type="submit" className="btn btn-primary" disabled={anyBusy}>
+            <button type="submit" data-check-action className="btn btn-primary" disabled={anyBusy}>
               {running ? 'Checking…' : 'Check join'}
             </button>
             {running ? (
@@ -439,11 +453,41 @@ export function Dat18ToolUi({ createEngine = defaultEngine }: { createEngine?: E
         </form>
       ) : null}
 
-      <section className="tool-panel result-panel join-result" aria-label="Join check result">
+      <section ref={resultRef} className="tool-panel result-panel join-result" aria-label="Join check result">
         <h2 className="panel-title">Local result</h2>
+        {report && <LeftJoinExplanation report={report} left={sides.left.name} right={sides.right.name} />}
         <DiagnosticList diagnostics={diagnostics} />
         {report ? <JoinReportView report={report} /> : <p className="muted-copy">Choose two files and the keys, then select Check join. The join itself never runs.</p>}
       </section>
+    </div>
+  );
+}
+
+function LeftJoinExplanation({ report, left, right }: { report: JoinReport; left: string; right: string }) {
+  const top = report.fanout[0];
+  const base = report.sides.left.rows;
+  return (
+    <div className="join-explanation">
+      <p><strong>{leftJoinSummary(report.counts.left, base)}</strong></p>
+      {top && extraLeftRows(top) > 0n && (
+        <>
+          <p>
+            For <span className="mono">{report.keys.map((k, i) => `${JSON.stringify(k.name)}: ${keyText([top.key[i]!])}`).join(', ')}</span>,{' '}
+            {plural(top.left, 'record')} on the left ({left}) {top.left === 1 ? 'matches' : 'each match'} {plural(top.right, 'record')} on the right ({right}).
+            {' '}That produces {plural(top.rows, 'row')} for this key, adding {count(extraLeftRows(top))} to the total.
+          </p>
+          <p>
+            If you expected one row per left record, check the repeated keys before summing a left column.
+            Each extra match counts that record’s value again.
+          </p>
+          <h3>How can I fix this?</h3>
+          <ul>
+            <li>Check whether the join needs another key column.</li>
+            <li>If the right file contains several versions, decide which version should match.</li>
+            <li>Avoid hiding unexpected matches with <code>DISTINCT</code>. It can also remove valid rows.</li>
+          </ul>
+        </>
+      )}
     </div>
   );
 }
@@ -488,26 +532,26 @@ function JoinReportView({ report }: { report: JoinReport }) {
       {report.manyToManyKeys > 0 ? (
         <p className="result-note" data-field="many-to-many">
           {plural(report.manyToManyKeys, 'matched key')} {report.manyToManyKeys === 1 ? 'repeats' : 'repeat'} on both sides, so each copy on the left pairs with each copy on
-          the right. If one side should hold one record per key, deduplicate it or add key columns before you join.
+          the right.
         </p>
       ) : null}
 
       <h3>Per side</h3>
       <ResultTable caption="Keys per side" columns={['Measure', 'Left', 'Right']} rows={measures.map(([m, l, r]) => [m, count(l), count(r)])} />
 
-      <h3>Keys that fan out the most</h3>
+      <h3>Repeated keys</h3>
       {report.fanout.length === 0 ? (
         <p className="muted-copy">No matched key repeats on either side: every matched record pairs with exactly one record.</p>
       ) : (
         <>
           <p className="muted-copy">
-            {plural(report.fanoutKeys, 'matched key')} {report.fanoutKeys === 1 ? 'holds' : 'hold'} more than one record on a side.
-            {report.fanoutKeys > report.fanout.length ? ` The ${TOP_FANOUT} that add the most rows:` : ''}
+            Showing {count(report.fanout.length)} of {plural(report.fanoutKeys, 'matched key')} that repeat on either side,
+            ranked by extra LEFT JOIN rows.
           </p>
           <ResultTable
-            caption="Keys that fan out the most"
-            columns={['Key', 'Left records', 'Right records', 'Joined rows']}
-            rows={report.fanout.map((f) => [keyText(f.key), count(f.left), count(f.right), count(f.rows)])}
+            caption="Repeated keys"
+            columns={['Key', 'Left records', 'Right records', 'Joined rows', 'Extra LEFT JOIN rows']}
+            rows={report.fanout.map((f) => [keyText(f.key), count(f.left), count(f.right), count(f.rows), count(extraLeftRows(f))])}
           />
         </>
       )}
