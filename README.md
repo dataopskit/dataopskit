@@ -6,15 +6,26 @@ Browser tools for data and platform engineers. Query local files, compare datase
 
 [![CI](https://github.com/dataopskit/dataopskit/actions/workflows/ci.yml/badge.svg)](https://github.com/dataopskit/dataopskit/actions/workflows/ci.yml) · [MIT license](LICENSE) · No login · No uploads · Works offline after setup
 
-[![Snowflake sample report showing 428.5 idle credits and a daily breakdown by coverage](apps/site/public/screens/snowflake-idle-credits-light.webp)](https://dataopskit.com/tools/snowflake-warehouse-idle-credits/)
+[![DataOpsKit homepage with a sample query, search and the tool catalog](docs/images/homepage.webp)](https://dataopskit.com/)
 
-## Your data stays on your machine
+## Try it in 30 seconds
 
-Tool pages load only the site's own files. A strict Content Security Policy blocks requests to other origins, and automated tests check that no request carries anything you typed or opened. You can check this yourself: open DevTools → Network and use a tool. You'll see the site's own files and nothing else. Once a page is saved for offline use, it works with Wi-Fi off. [SECURITY.md](SECURITY.md) describes the full privacy model.
+1. [Open SQL Studio with sample data](https://dataopskit.com/tools/sql-studio/#sample). The sample loads a file and fills the editor.
+2. Review the query and click **Run**. Opening the link alone never runs the SQL.
+3. Choose **Chart** to plot the result or **Profile** to inspect the source columns.
+
+With your own data, you can query up to four CSV, Parquet or JSON files together (256 MiB total), draft data quality checks or [check a join for duplicate keys](https://dataopskit.com/tools/join-checker/).
+
+## Privacy and offline use
+
+Processing happens in your browser. A strict [Content Security Policy](apps/site/worker/security-headers.js) restricts connections to the site’s own origin, and [automated tests](tests/e2e/foundation.spec.ts) check that requests carry no tool input. Open **DevTools → Network** while running a sample to see which site assets load. The [privacy model](SECURITY.md#privacy-model) explains local transfers, shared links and what the browser remembers.
+
+To work offline, choose **Offline → Make available offline**, wait for **Ready**, then disconnect and reload. The offline copy contains the app. Bring your own files when you reopen it.
 
 ## Tools
 
-**Data Studio lite.** Open a local CSV, Parquet or JSON file once, then preview, profile, model, query and test it in the same tab, with DuckDB-WASM running in your browser.
+<details>
+<summary>Browse all tools and their release status</summary>
 
 | ID | Tool | Status |
 |---|---|---|
@@ -23,29 +34,9 @@ Tool pages load only the site's own files. A strict Content Security Policy bloc
 | SQL-07 | [Schema → DDL](https://dataopskit.com/tools/schema-to-ddl/) (Snowflake, Databricks Delta, Teradata, PostgreSQL) | beta |
 | SQL-04 | [SQL Studio](https://dataopskit.com/tools/sql-studio/): one read-only query at a time on your file | beta |
 | DAT-12 | [Data quality rule generator](https://dataopskit.com/tools/data-quality-rule-generator/) (dbt tests, SodaCL, Great Expectations) | beta |
-
-**Data diff.** Compare two local files by key: schema changes, added, removed and changed rows, with NULL rules and numeric tolerance. Same DuckDB-WASM engine and import checks as Data Studio.
-
-| ID | Tool | Status |
-|---|---|---|
 | DAT-07 | [Data diff and reconciliation](https://dataopskit.com/tools/data-diff/) (CSV, Parquet, JSON) | beta |
-
-**Join checker.** Before you join two local files: the cardinality, the exact row count of each join type (never by running the join), unmatched and NULL keys, the keys that fan out, and key hygiene.
-
-| ID | Tool | Status |
-|---|---|---|
 | DAT-18 | [Join checker](https://dataopskit.com/tools/join-checker/) (CSV, Parquet, JSON) | beta |
-
-**File load doctor.** Find out why a CSV file won't load: encoding, delimiter, quoting, ragged records and mojibake. Repair only what you choose, and download clean UTF-8.
-
-| ID | Tool | Status |
-|---|---|---|
 | DAT-19 | [CSV file load doctor](https://dataopskit.com/tools/csv-file-load-doctor/) (UTF-8, UTF-16, Windows-1252; ragged records; mojibake) | beta |
-
-**Analyzers and utilities.**
-
-| ID | Tool | Status |
-|---|---|---|
 | SNF-01 | [Snowflake warehouse idle-credit report](https://dataopskit.com/tools/snowflake-warehouse-idle-credits/) (bring your own `WAREHOUSE_METERING_HISTORY` export) | beta |
 | ORC-01 | [Scheduler-aware cron lab](https://dataopskit.com/tools/scheduler-cron-lab/) (Unix, Quartz, Airflow, Snowflake Tasks) | beta |
 | ORC-02 | [Airflow `logical_date` and data-interval explainer](https://dataopskit.com/tools/airflow-logical-date-explainer/) | beta |
@@ -64,13 +55,17 @@ Tool pages load only the site's own files. A strict Content Security Policy bloc
 | SQL-13 | [Warehouse data type mapper](https://dataopskit.com/tools/data-type-mapper/) (Snowflake, Databricks, BigQuery, PostgreSQL, Teradata, DuckDB) | beta |
 | SWE-04 | [Hash and UUID workbench](https://dataopskit.com/tools/hash-uuid-workbench/) (SHA-1/256/384/512, UUID v4/v7, ULID) | beta |
 
+</details>
+
 Open work is in the [issues](https://github.com/dataopskit/dataopskit/issues).
 
 ## Run it locally
 
-You need Node.js 22 or later. Build the site and start its local Cloudflare Worker preview. No Cloudflare account is needed.
+We recommend Node.js 24 with npm to match CI. If you use Node.js 22, use 22.23.4 or newer in that series. The first build downloads pinned DuckDB extensions. You can run the local Cloudflare Worker preview without an account.
 
 ```bash
+git clone https://github.com/dataopskit/dataopskit.git
+cd dataopskit
 npm ci
 npm run build
 npm --workspace @dataopskit/site run preview
@@ -84,7 +79,7 @@ Current Chrome, Edge and Firefox, and Safari 16.4 or later. Data Studio and offl
 
 ## Contributing
 
-See [CONTRIBUTING.md](CONTRIBUTING.md) and the [code of conduct](CODE_OF_CONDUCT.md). Report security problems privately, as [SECURITY.md](SECURITY.md) describes.
+Start with the [contributor guide](CONTRIBUTING.md), [architecture overview](docs/architecture.md) and [code of conduct](CODE_OF_CONDUCT.md). Report security problems privately, as [SECURITY.md](SECURITY.md) describes.
 
 ## License
 

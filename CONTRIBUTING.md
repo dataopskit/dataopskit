@@ -9,33 +9,59 @@ Read the [code of conduct](CODE_OF_CONDUCT.md). Report security problems private
 ## Ways to help
 
 - **Suggest a tool.** Check the [open issues](https://github.com/dataopskit/dataopskit/issues) first. If it's new, describe the problem, the input (a file, an export, pasted text) and the output you'd expect.
-- **Share sample data.** Synthetic or fully anonymized exports (dbt artifacts, query history, Spark event logs, billing files) help build test fixtures. Never share real credentials or company data.
+- **Share sample data.** Synthetic exports (dbt artifacts, query history, Spark event logs, billing files) help build test fixtures. Only share data you generated from scratch.
 - **Write code.** Pick an open issue, or ask in a new one before starting a tool that has none.
 
 ## Your first change
 
 1. Find an unclaimed issue or open one to describe your proposal. Claim it by commenting with what you plan to do. If someone is already working on it, coordinate with them first.
-2. Fork the repository, clone your fork and branch from the latest upstream `main`. Use `fix/<issue>-<slug>`, `feat/<ID>-<slug>` or `docs/<topic>`. For example, run `git switch -c fix/82-home-search`.
+2. Fork the repository, clone your fork and branch from the latest upstream `main`. Use `fix/<issue>-<slug>`, `feat/<ID>-<slug>` or `docs/<topic>`.
 3. Make one focused change. Include regression tests for fixes and use synthetic fixtures. For a new tool, agree on the next unused ID in its category with a maintainer. IDs stay with their tools permanently.
 4. Run `npm run check` before pushing to your fork. Open a pull request against `dataopskit/dataopskit:main` and link the issue. A maintainer will review it and the owner merges approved changes.
 
 ## Development setup
 
-You need Node.js 22 or later, and Google Chrome for the end-to-end tests.
+We recommend **Node.js 24** with npm to match CI. The root package declares Node.js `>=22.0.0`, but the [locked Astro version](package-lock.json) requires at least 22.23.4 and npm 9.6.5. Install Chrome for end-to-end tests, or use the Chromium option below. From a new terminal, replace `YOUR-USERNAME` and the example branch name with your own.
 
 ```bash
+git clone https://github.com/YOUR-USERNAME/dataopskit.git
+cd dataopskit
+git remote add upstream https://github.com/dataopskit/dataopskit.git
+git fetch upstream
+git switch -c docs/first-change upstream/main
 npm ci
 ```
 
-- `npm run dev`: the Astro dev server at http://localhost:4321, with hot reload for page and UI work. It skips the Worker security headers and offline build. The DuckDB worker assets are generated only during the build, so use the Worker preview for file imports, SQL and offline checks. Every script that mounts React imports `@vitejs/plugin-react/preamble` first (empty in builds); without it, tool pages throw a React preamble error under `astro dev` (#32). If a dev page shows an old build, an offline copy saved on the same origin is serving it: use the header's offline button to remove it, or DevTools → Application → Clear site data.
-- `npm run build && npm --workspace @dataopskit/site run preview`: the site as deployed, served by the local Cloudflare Worker at http://127.0.0.1:8787. No Cloudflare account needed. It uses its own port, so it never shares one with a dev server left running. If a page shows `@vite/client` in the Network tab, you are on the dev server, not the preview. `lsof -nP -iTCP:4321 -iTCP:8787 -sTCP:LISTEN` shows what is running (`node` is the dev server, `workerd` the preview).
-- `npm run check`: typecheck, unit tests, build and the Playwright tests (headers, network and offline). Run it before you push.
-- `PW_USE_BUNDLED=1 npm run test:e2e`: the Playwright tests on Playwright's own Chromium instead of Chrome. Install it first with `npx playwright install chromium`.
-- `PW_BROWSERS=all npm run test:e2e:smoke`: the tests tagged `@smoke` (about a dozen core journeys) in Chrome, Firefox and WebKit. Install the last two first with `npx playwright install firefox webkit`. Tag a test with `{ tag: '@smoke' }` only if it covers a core journey and passes in all three; skip a Chromium-only Playwright feature with `test.skip(browserName !== 'chromium', 'why')`.
+The first build or engine test needs network access to download DuckDB extensions. The [engine package](packages/engines/README.md) checks SHA-256 hashes and caches the files in `packages/engines/vendor/`. Keep the cache out of Git.
 
-A tool lives in `packages/tools/<ID>/`: `tool.ts` (metadata, including the search `keywords` an engineer might type instead of its name), `logic.ts` (pure logic), `ui.tsx` (the React island), `guide.md`, `fixtures/` and `logic.test.ts`. To add one, also list its package in the root `package.json` workspaces and in `apps/site/package.json`, add it to `apps/site/src/lib/registry.ts`, and give it a page at `apps/site/src/pages/tools/<slug>.astro` and an end-to-end test in `tests/e2e/`. NET-01 is the smallest complete example.
+| Goal | Command | What to expect |
+|---|---|---|
+| Edit pages and UI | `npm run dev` | Astro hot reload at http://localhost:4321 |
+| Test imports, SQL, security headers or offline use | `npm run build && npm --workspace @dataopskit/site run preview` | Local Worker at http://127.0.0.1:8787 without a Cloudflare account |
+| Verify before pushing | `npm run check` | Typecheck, unit tests, build and Playwright, including network and offline checks |
 
-**CI minutes are limited.** CI runs on a free GitHub plan. Run `npm run check` locally first, push when the branch is ready rather than after every commit, and open work in progress as a draft pull request: drafts don't run CI until you mark them ready for review. Changes only to root markdown files or `docs/` don't run CI. Merging to `main` doesn't run it either: it runs once a night on `main`, only if `main` changed since its last passing run. Pull requests run the end-to-end tests in Chrome only; those nightly runs also run the `@smoke` tests in Firefox and WebKit.
+### Local troubleshooting
+
+- **Missing DuckDB files or headers.** Use the Worker preview. The build generates engine assets and the offline manifest. Seeing `@vite/client` in Network means you're on the dev server.
+- **Old page after a rebuild.** Choose **Offline → Remove offline copy** on that origin and reload.
+- **React preamble error in development.** Import `@vitejs/plugin-react/preamble` first in any script that mounts React.
+- **No Chrome installed.** Run `npx playwright install chromium` once, then `PW_USE_BUNDLED=1 npm run check`.
+- **Cross-browser testing.** After building, run `npx playwright install firefox webkit` and `PW_BROWSERS=all npm run test:e2e:smoke`. Reserve `@smoke` for core journeys that work across all three browsers. If a check relies on a Chromium-only Playwright feature, isolate it in a separate test and use `test.skip(browserName !== 'chromium', 'Explain why this requires Chromium')` there.
+
+### Adding a tool
+
+Start with [NET-01](packages/tools/NET-01/) and the [architecture overview](docs/architecture.md).
+
+1. Agree on a permanent ID. In `packages/tools/<ID>/tool.ts`, define the slug, search keywords, limits, sharing policy and status.
+2. Write pure logic in `logic.ts`, add synthetic fixtures and boundary tests in `logic.test.ts`, then build `ui.tsx` and write `guide.md`.
+3. Register the workspace in [package.json](package.json) and its dependency in [apps/site/package.json](apps/site/package.json). Run `npm install` from the root and include the updated lockfile.
+4. Add the tool to the [registry](apps/site/src/lib/registry.ts) and create `apps/site/src/pages/tools/<slug>.astro`. Add a complete sentence ending in a period to [catalog-copy.ts](apps/site/src/lib/catalog-copy.ts) (85 characters maximum).
+5. Register the expected sample result in the [test harness](tests/e2e/harness/tool-samples.ts) and tests in [tests/e2e/](tests/e2e/). Follow the [layout checklist](docs/tool-layout-guide.md).
+6. Link the live tool in the [README](README.md#tools) and add release notes as described below.
+
+### Continuous integration
+
+Run `npm run check` locally and push when ready. Draft PRs and changes confined to root Markdown or `docs/` skip CI. Ready PRs run typecheck, unit tests, the build and Chrome smoke and security checks. The nightly run checks changed `main` revisions with the full Chrome suite and smoke tests in Firefox and WebKit.
 
 ## Rules every change follows
 
@@ -72,7 +98,7 @@ A tool is `stable` only when it has all of the following:
 - Describe the change, how you tested it, how you verified that requests carry no input, known limits and any follow-up work.
 - Keep shared infrastructure changes in their own PR. Wait for that PR to land before rebasing dependent tool changes on `main`.
 - Respond to review feedback on the PR. Flag correctness, security, privacy, factual or release-checklist problems before merge. Small style suggestions can wait for a later change.
-- Code comments and specs often cite issue or pull request numbers (`#55`), decision IDs (`D-016`) or question IDs (`Q-013`). Numbers up to #193 and all D- and Q- IDs come from the project's private pre-launch tracker and planning notes, so they don't match this repository's issues.
+- Code comments and specs often cite issue or pull request numbers (`#55`), decision IDs (`D-016`) or question IDs (`Q-013`). Some older references through #193 point to the private pre-launch tracker. Public issues reuse those numbers. Check the context before linking them and preserve historical references.
 - AI-assisted contributions are welcome. You're responsible for understanding, testing and standing behind every line.
 
 ## License

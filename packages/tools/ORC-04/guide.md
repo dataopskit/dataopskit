@@ -23,7 +23,7 @@ All arithmetic uses integers and the result exposes decimal strings, not JavaScr
 
 Leap seconds, 24:00, expanded years and naive timestamps are unsupported. `-00:00` is refused as an unknown local offset; use Z or +00:00 for known UTC. See the offset convention in [RFC 3339 §4.3](https://www.rfc-editor.org/rfc/rfc3339#section-4.3). This is a bounded timestamp profile, not every ISO 8601 notation. Unix time here uses 86,400-second days without leap-second accounting.
 
-No live clock or timezone database is consulted. Input is not saved to browser storage. Share links omit input by default; opting in makes it visible to anyone with the link, including in browser history and chat logs.
+No live clock or timezone database is consulted. If you choose a paste suggestion that opens this tool, the browser stores the text in this tab until the tool reads it. The tool discards transfers older than 60 seconds. Share links omit input by default; opting in makes it visible to anyone with the link, including in browser history and chat logs.
 
 ## FAQ
 
