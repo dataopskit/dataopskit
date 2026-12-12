@@ -103,3 +103,13 @@ test('the reference matrix filters by any platform spelling and explains flagged
   await page.getByLabel('Search types').fill('boolean');
   await expect(matrix.locator('td[data-platform="teradata"]')).toContainText('BYTEINT');
 });
+
+test('a one-line CREATE TABLE keeps every column (#128)', async ({ page }) => {
+  await page.goto('/tools/data-type-mapper/');
+  await page.getByLabel('Types or a column list').fill('CREATE TABLE a (id integer, name text, odd TYPEX);');
+  await page.getByRole('button', { name: 'Map types' }).click();
+  await expect(page.locator('tr[data-line="1"]')).toHaveCount(3);
+  await expect(page.locator('tr[data-line="1"]').nth(0)).toContainText('id');
+  await expect(page.locator('tr[data-line="1"]').nth(1)).toContainText('name');
+  await expect(page.locator('tr[data-line="1"]').nth(2)).toContainText('TYPEX');
+});

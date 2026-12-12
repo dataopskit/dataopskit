@@ -1057,6 +1057,233 @@ export function parseLine(platform: Platform, raw: string): { column: string | n
   return { column: unquote(m[1]!), quoted: /^["`[]/.test(m[1]!), type: m[2]!, parsed: parseType(platform, m[2]!) };
 }
 
+// Splitting the input into columns (#128). A column ends at a comma outside brackets, quotes and
+// comments, so a CREATE TABLE maps the same wherever its line breaks fall.
+
+interface Entry {
+  line: number;
+  text: string;
+}
+
+const countNewlines = (s: string) => s.split('\n').length - 1;
+
+/** The end of the quoted text or comment that starts at `i`, or null when neither does. */
+function skipAt(text: string, i: number, source: Platform): { end: number; comment: boolean } | null {
+  const c = text[i];
+  if (c === '-' && text[i + 1] === '-') {
+    const end = text.indexOf('\n', i);
+    return { end: end < 0 ? text.length : end, comment: true };
+  }
+  if (c === '/' && text[i + 1] === '*') {
+    const end = text.indexOf('*/', i + 2);
+    return end < 0 ? null : { end: end + 2, comment: true };
+  }
+  if (c !== "'" && c !== '"' && c !== '`') return null;
+  const backslash = c === "'" ? source === 'snowflake' || source === 'bigquery' || source === 'delta' : c === '"' && (source === 'bigquery' || source === 'delta');
+  // A quote counts only when it closes on the same line, so a stray one cannot swallow the columns after it.
+  for (let j = i + 1; j < text.length && text[j] !== '\n'; j++) {
+    if (backslash && text[j] === '\\' && text[j + 1] !== '\n') j++;
+    else if (text[j] === c) {
+      if (text[j + 1] !== c) return { end: j + 1, comment: false };
+      j++;
+    }
+  }
+  return null;
+}
+
+/**
+ * Splits a column list at its top-level commas. Each column is a list of parts, one per line it
+ * spans outside brackets. With `closes`, stops at the bracket or semicolon that ends the list.
+ */
+function splitColumns(text: string, start: number, firstLine: number, source: Platform, closes: boolean): { columns: Entry[][]; end: number; line: number } {
+  const columns: Entry[][] = [];
+  const open: string[] = [];
+  let parts: Entry[] = [];
+  let current = '';
+  let currentLine = firstLine;
+  let line = firstLine;
+  let i = start;
+  const endPart = () => {
+    if (current.trim()) parts.push({ line: currentLine, text: current.trim() });
+    current = '';
+  };
+  const endColumn = () => {
+    endPart();
+    if (parts.length) columns.push(parts);
+    parts = [];
+  };
+  const add = (s: string) => {
+    if (!current.trim() && s.trim()) currentLine = line;
+    current += s;
+  };
+  while (i < text.length) {
+    const skip = skipAt(text, i, source);
+    if (skip) {
+      const s = text.slice(i, skip.end);
+      add(skip.comment ? ' ' : s);
+      line += countNewlines(s);
+      i = skip.end;
+      continue;
+    }
+    const c = text[i]!;
+    i++;
+    if (c === '\n') {
+      if (open.length) add(' ');
+      else endPart();
+      line++;
+      // The list was never closed, and another table starts here.
+      if (closes && !open.length && columnListStart(text, i + /^\s*/.exec(text.slice(i))![0].length, source) >= 0) break;
+      continue;
+    }
+    if (!open.length) {
+      if (c === ',') {
+        endColumn();
+        continue;
+      }
+      if (closes && (c === ')' || c === ';')) {
+        endColumn();
+        return { columns, end: i, line };
+      }
+    }
+    if (c === '(' || c === '[') open.push(c);
+    // Only a type's own angle brackets count: `<` in a CHECK or DEFAULT is a comparison.
+    else if (c === '<' && /\b(?:ARRAY|STRUCT|MAP)\s*$/i.test(current)) open.push(c);
+    else if (c === '>' && open.at(-1) === '<') open.pop();
+    else if (c === ')' && open.includes('(')) open.length = open.lastIndexOf('(');
+    else if (c === ']' && open.includes('[')) open.length = open.lastIndexOf('[');
+    add(c);
+  }
+  endColumn();
+  return { columns, end: i, line };
+}
+
+/**
+ * One entry per column, from the lines it spans. A comma can be missing between two lines that each
+ * read as a column: they stay two columns. Parts that make no type together are reported one by one.
+ */
+function joinParts(parts: Entry[], source: Platform): Entry[] {
+  const out: Entry[] = [];
+  let group: Entry[] = [];
+  const joined = () => group.map((p) => p.text).join(' ');
+  const reads = (text: string) => parseLine(source, text).parsed.ok;
+  const isClause = () => SKIP_LINE.test(joined()) || CLAUSE_LINE.test(joined());
+  const flush = () => {
+    if (group.length > 1 && !isClause() && !reads(joined())) out.push(...group);
+    else if (group.length) out.push({ line: group[0]!.line, text: joined() });
+    group = [];
+  };
+  for (const part of parts) {
+    const own = parseLine(source, part.text);
+    if (group.length && own.parsed.ok && own.column !== null && (isClause() || reads(joined()))) flush();
+    group.push(part);
+  }
+  flush();
+  return out;
+}
+
+const CREATE_TABLE = /CREATE\s+(?:OR\s+REPLACE\s+)?(?:[A-Z]+\s+){0,4}?TABLE\b/iy;
+
+/** Where the column list of the CREATE TABLE at `i` starts, or -1 when there is no such list. */
+function columnListStart(text: string, i: number, source: Platform): number {
+  CREATE_TABLE.lastIndex = i;
+  const match = CREATE_TABLE.exec(text);
+  if (!match) return -1;
+  let header = '';
+  for (let j = i + match[0].length; j < text.length; ) {
+    const skip = skipAt(text, j, source);
+    if (skip) {
+      header += ' x ';
+      j = skip.end;
+      continue;
+    }
+    if (text[j] === ';') return -1;
+    // CREATE TABLE … AS SELECT, LIKE, CLONE and PARTITION OF have no column list here.
+    if (text[j] === '(') {
+      if (/\s(?:AS|LIKE|CLONE|PARTITION\s+OF)\s/i.test(`${header} `)) return -1;
+      // A pasted fragment can lack the opening bracket: then this one belongs to a type, such as NUMERIC(12,2).
+      const inColumn = header.split('\n').slice(1).some((l) => {
+        const own = parseLine(source, l.trim());
+        return own.parsed.ok && own.column !== null;
+      });
+      return inColumn ? -1 : j + 1;
+    }
+    header += text[j]!;
+    j++;
+  }
+  return -1;
+}
+
+/** The columns and types in the input: every CREATE TABLE column list, and any other line as it stands. */
+function readEntries(text: string, source: Platform): Entry[] {
+  const out: Entry[] = [];
+  let i = 0;
+  let line = 1;
+  let first = true;
+  const moveTo = (end: number) => {
+    line += countNewlines(text.slice(i, end));
+    i = end;
+  };
+  /** The end of the line or statement at `from`, past any brackets and quotes it opens. */
+  const statementEnd = (from: number) => {
+    let depth = 0;
+    let j = from;
+    while (j < text.length) {
+      const skip = skipAt(text, j, source);
+      if (skip) {
+        j = skip.end;
+        continue;
+      }
+      const c = text[j]!;
+      if (c === '(') depth++;
+      else if (c === ')') depth = Math.max(0, depth - 1);
+      else if (depth === 0 && (c === '\n' || c === ';')) return j;
+      j++;
+    }
+    return depth === 0 ? j : -1;
+  };
+  while (i < text.length) {
+    const c = text[i]!;
+    if (/\s/.test(c) || c === ';') {
+      moveTo(i + 1);
+      continue;
+    }
+    const skip = skipAt(text, i, source);
+    if (skip?.comment) {
+      moveTo(skip.end);
+      continue;
+    }
+    // A pasted column list can also start at its bracket, without the CREATE TABLE before it.
+    const start = first && c === '(' ? i + 1 : columnListStart(text, i, source);
+    first = false;
+    if (start >= 0) {
+      moveTo(start);
+      const list = splitColumns(text, i, line, source, true);
+      for (const parts of list.columns) out.push(...joinParts(parts, source));
+      const closedByBracket = text[list.end - 1] === ')';
+      i = list.end;
+      line = list.line;
+      // Table options on the same line as the closing bracket are not columns.
+      if (closedByBracket) {
+        const end = statementEnd(i);
+        if (end >= 0) moveTo(end);
+      }
+      continue;
+    }
+    const newline = text.indexOf('\n', i);
+    const lineEnd = newline < 0 ? text.length : newline;
+    const clauseEnd = SKIP_LINE.test(text.slice(i, lineEnd)) ? statementEnd(i) : -1;
+    if (clauseEnd >= 0) {
+      moveTo(clauseEnd);
+      continue;
+    }
+    const raw = text.slice(i, lineEnd);
+    if (CLAUSE_LINE.test(raw)) out.push({ line, text: raw.trim() });
+    else for (const parts of splitColumns(raw, 0, line, source, false).columns) out.push(...parts);
+    moveTo(lineEnd);
+  }
+  return out;
+}
+
 const unquote = (name: string) =>
   name.startsWith('"') ? name.slice(1, -1).replace(/""/g, '"') : name.startsWith('`') || name.startsWith('[') ? name.slice(1, -1) : name;
 
@@ -1103,13 +1330,11 @@ export function mapTypes(input: MapperInput, options: MapperOptions): ToolResult
   if (new TextEncoder().encode(input.types).length > MAX_INPUT_BYTES) {
     return { ok: false, diagnostics: [{ level: 'error', code: 'INPUT_TOO_LARGE', message: `The type list is over ${MAX_INPUT_BYTES / 1024} KiB.` }] };
   }
-  const rawLines = input.types.split(/\r?\n/);
   const lines: MappedLine[] = [];
   const names = new Map<MappedLine, string>();
   let truncated = false;
-  rawLines.forEach((raw, idx) => {
-    const trimmed = raw.trim();
-    if (!trimmed || trimmed.startsWith('--') || SKIP_LINE.test(trimmed)) return;
+  readEntries(input.types.replace(/\r\n?/g, '\n'), source).forEach(({ line: lineNumber, text: trimmed }) => {
+    if (SKIP_LINE.test(trimmed)) return;
     if (lines.length >= MAX_LINES) {
       truncated = true;
       return;
@@ -1118,11 +1343,11 @@ export function mapTypes(input: MapperInput, options: MapperOptions): ToolResult
     if (!type) return;
     if (!parsed.ok) {
       if (CLAUSE_LINE.test(trimmed)) return;
-      lines.push({ line: idx + 1, column, sourceType: type, ok: false, sql: '', rating: null, notes: [], error: parsed.message });
+      lines.push({ line: lineNumber, column, sourceType: type, ok: false, sql: '', rating: null, notes: [], error: parsed.message });
       return;
     }
     const m = mapSpec(parsed.parsed, source, target);
-    const line: MappedLine = { line: idx + 1, column, sourceType: type, ok: true, sql: m.sql, rating: m.rating, notes: m.notes, error: '' };
+    const line: MappedLine = { line: lineNumber, column, sourceType: type, ok: true, sql: m.sql, rating: m.rating, notes: m.notes, error: '' };
     if (column) names.set(line, quoteColumn(column, quoted, target));
     lines.push(line);
   });

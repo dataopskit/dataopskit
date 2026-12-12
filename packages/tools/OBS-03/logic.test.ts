@@ -153,6 +153,17 @@ it('marks impossible reference rows and refuses impossible input rates', () => {
   for (const burnRate of ['-1', '1e2', '1.0000000001', '1000000000001'])
     expect(run({ burnRate }).diagnostics[0]?.code).toBe('INVALID_BURN_RATE');
 });
+it('asks about a target written as a fraction, without refusing it', () => {
+  const r = run({ target: '0.999', burnRate: '' });
+  expect(r.ok && r.output.errorBudgetPercent).toBe('99.001');
+  expect(r.diagnostics[0]).toMatchObject({ level: 'warning', code: 'TARGET_BELOW_ONE' });
+  expect(r.diagnostics[0]?.message).toContain('If you meant 99.9%, enter 99.9.');
+  const refused = run({ target: '0.999', burnRate: '2' });
+  expect(refused.diagnostics.map((d) => d.code)).toEqual(['IMPOSSIBLE_BURN_RATE']);
+  expect(refused.diagnostics[0]?.message).toContain('enter 99.9.');
+  for (const target of ['1', '99.9'])
+    expect(run({ target, burnRate: '' }).diagnostics.map((d) => d.code)).not.toContain('TARGET_BELOW_ONE');
+});
 it('bounds input and validates the tool contract', async () => {
   expect(run({ target: 'x'.repeat(2049) }).diagnostics[0]?.code).toBe(
     'INPUT_LIMIT',
