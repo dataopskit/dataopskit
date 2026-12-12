@@ -1,4 +1,4 @@
-import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import type { Diagnostic, ToolResult } from '@dataopskit/core';
 import { trustedWorker } from '@dataopskit/core/trusted-types';
 import {
@@ -25,6 +25,8 @@ import {
   type RunEntry,
   type RunSummary,
 } from './logic.ts';
+import { CompareUi } from './compare-ui.tsx';
+import { Diagnostics, Kpi, n, Paged, size, type Loaded } from './parts.tsx';
 import { ORC11_SAMPLE_INPUT, orc11Tool } from './tool.ts';
 import { CoverageStrip, LineageGraphView, SlowestChart } from './visuals.tsx';
 // Vite builds the worker and gives its hashed /_astro/ URL; new Worker goes through the Trusted
@@ -33,73 +35,15 @@ import workerUrl from './worker.ts?worker&url';
 import { startAnalyzeJob, type AnalyzeJob, type AnalyzeRequest } from './worker-protocol.ts';
 
 const MIB = 1024 * 1024;
-const PAGE = 50;
 const LIMIT: Record<ArtifactKind, number> = { manifest: MAX_MANIFEST_BYTES, 'run-results': MAX_RUN_RESULTS_BYTES };
 const FILE_LABEL: Record<ArtifactKind, string> = { manifest: 'manifest.json', 'run-results': 'run_results.json' };
-
-interface Loaded {
-  name: string;
-  size: number;
-  text: string;
-}
 
 type Files = Record<ArtifactKind, Loaded | null>;
 
 const EMPTY: Files = { manifest: null, 'run-results': null };
 const SAMPLE_FOCUS = orc11Tool.sample.options.focus;
 
-const n = (v: number) => v.toLocaleString('en-US');
-const size = (bytes: number) => (bytes < 1024 ? `${bytes} B` : bytes < MIB ? `${(bytes / 1024).toFixed(1)} KiB` : `${(bytes / MIB).toFixed(1)} MiB`);
 const lastPart = (id: string) => id.split('.').slice(2).join('.') || id;
-
-function Diagnostics({ items, alert }: { items: Diagnostic[]; alert?: boolean }) {
-  if (!items.length) return null;
-  return (
-    <div className="diagnostic-list" role={alert ? 'alert' : undefined} data-field="diagnostics">
-      {items.map((d, i) => (
-        <p key={`${d.code}-${i}`} className={`diagnostic diagnostic-${d.level}`} data-code={d.code}>
-          <strong className="mono">{d.code}</strong>: {d.message}
-        </p>
-      ))}
-    </div>
-  );
-}
-
-/** A table that shows PAGE rows, then more on request. */
-function Paged<T>({ rows, render, label, head }: { rows: T[]; render: (row: T, i: number) => ReactNode; label: string; head: ReactNode }) {
-  const [shown, setShown] = useState(PAGE);
-  return (
-    <>
-      <div className="orc11-table-wrap" role="region" aria-label={label} tabIndex={0}>
-        <table className="orc11-table">
-          <caption className="visually-hidden">{label}</caption>
-          <thead>{head}</thead>
-          <tbody>{rows.slice(0, shown).map(render)}</tbody>
-        </table>
-      </div>
-      {rows.length > shown && (
-        <div className="button-row">
-          <button type="button" className="btn btn-subtle" onClick={() => setShown(shown + PAGE * 4)}>
-            Show more ({n(rows.length - shown)} not shown)
-          </button>
-        </div>
-      )}
-    </>
-  );
-}
-
-function Kpi({ label, value, sub, field, children }: { label: string; value: ReactNode; sub?: ReactNode; field?: string; children?: ReactNode }) {
-  return (
-    <div className="kpi-card">
-      <p className="kpi-label">{label}</p>
-      <p className="kpi-value" data-field={field}>
-        {value}
-      </p>
-      {sub !== undefined && <p className="kpi-sub">{sub}</p>}
-      {children}
-    </div>
-  );
-}
 
 function StatusTag({ entry }: { entry: Pick<RunEntry, 'status' | 'category'> }) {
   return <span className={`orc11-status orc11-status-${entry.category}`}>{entry.status}</span>;
@@ -650,6 +594,9 @@ export function Orc11ToolUi({ initialFile }: { initialFile?: File }) {
   const [focus, setFocusState] = useState('');
   const [direction, setDirection] = useState<LineageDirection>('both');
   const [depth, setDepth] = useState(DEFAULT_LINEAGE_DEPTH);
+  // #70: the comparison is mounted when first opened, then kept (hidden) so switching back loses nothing.
+  const [mode, setMode] = useState<'analyze' | 'compare'>('analyze');
+  const [compareOpened, setCompareOpened] = useState(false);
   const version = useRef(0);
   const job = useRef<AnalyzeJob | null>(null);
   const committed = useRef<Committed>({ files: EMPTY, result: null });
@@ -859,74 +806,97 @@ export function Orc11ToolUi({ initialFile }: { initialFile?: File }) {
 
   return (
     <div className="orc11" data-tool-id="ORC-11">
-      <section
-        className={`tool-panel orc11-drop${dragging ? ' orc11-drop-active' : ''}`}
-        aria-label="dbt artifacts"
-        onDragEnter={(e) => {
-          e.preventDefault();
-          setDragging(true);
-        }}
-        onDragOver={(e) => {
-          e.preventDefault();
-          if (!dragging) setDragging(true);
-        }}
-        onDragLeave={(e) => {
-          if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setDragging(false);
-        }}
-        onDrop={(e) => {
-          e.preventDefault();
-          setDragging(false);
-          void open(Array.from(e.dataTransfer.files));
-        }}
-      >
-        <h2 className="panel-title">dbt artifacts</h2>
-        <p>
-          <strong>Drop manifest.json and run_results.json here</strong>, or choose them below. dbt writes both to <span className="mono">target/</span>{' '}
-          after <span className="mono">dbt build</span>, <span className="mono">run</span> or <span className="mono">test</span>.
-        </p>
-        <div className="orc11-files">
-          {fileRow('manifest', manifestId, 'manifest.json', `Coverage and lineage. Up to ${MAX_MANIFEST_BYTES / MIB} MiB.`)}
-          {fileRow('run-results', runId, 'run_results.json (optional)', `Failures and timing. Up to ${MAX_RUN_RESULTS_BYTES / MIB} MiB.`)}
+      <div className="button-row orc11-mode" role="group" aria-label="What to do">
+        <button type="button" className="chip" aria-pressed={mode === 'analyze'} onClick={() => setMode('analyze')}>
+          Analyze a build
+        </button>
+        <button
+          type="button"
+          className="chip"
+          aria-pressed={mode === 'compare'}
+          onClick={() => {
+            setMode('compare');
+            setCompareOpened(true);
+          }}
+        >
+          Compare two manifests
+        </button>
+      </div>
+      {compareOpened && (
+        <div className="orc11-pane" hidden={mode !== 'compare'}>
+          <CompareUi analyzed={files.manifest} />
         </div>
-        <div className="button-row">
-          <button type="button" className="btn" onClick={trySample}>
-            Try a sample
-          </button>
-          <button type="button" className="btn" onClick={clear}>
-            Clear
-          </button>
-          {busy && (
-            <button type="button" className="btn" onClick={cancel}>
-              Cancel
+      )}
+      <div className="orc11-pane" hidden={mode !== 'analyze'}>
+        <section
+          className={`tool-panel orc11-drop${dragging ? ' orc11-drop-active' : ''}`}
+          aria-label="dbt artifacts"
+          onDragEnter={(e) => {
+            e.preventDefault();
+            setDragging(true);
+          }}
+          onDragOver={(e) => {
+            e.preventDefault();
+            if (!dragging) setDragging(true);
+          }}
+          onDragLeave={(e) => {
+            if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setDragging(false);
+          }}
+          onDrop={(e) => {
+            e.preventDefault();
+            setDragging(false);
+            void open(Array.from(e.dataTransfer.files));
+          }}
+        >
+          <h2 className="panel-title">dbt artifacts</h2>
+          <p>
+            <strong>Drop manifest.json and run_results.json here</strong>, or choose them below. dbt writes both to <span className="mono">target/</span>{' '}
+            after <span className="mono">dbt build</span>, <span className="mono">run</span> or <span className="mono">test</span>.
+          </p>
+          <div className="orc11-files">
+            {fileRow('manifest', manifestId, 'manifest.json', `Coverage and lineage. Up to ${MAX_MANIFEST_BYTES / MIB} MiB.`)}
+            {fileRow('run-results', runId, 'run_results.json (optional)', `Failures and timing. Up to ${MAX_RUN_RESULTS_BYTES / MIB} MiB.`)}
+          </div>
+          <div className="button-row">
+            <button type="button" className="btn" onClick={trySample}>
+              Try a sample
             </button>
-          )}
-        </div>
-        <p className="toast-status" role="status" aria-live="polite" aria-busy={busy} data-field="status">
-          {status}
-        </p>
-        <Diagnostics items={readErrors} alert />
-      </section>
-
-      {!result && !busy && <p className="muted-copy orc11-empty">Nothing is analyzed yet. The files stay in this tab: nothing is uploaded or stored.</p>}
-
-      {result && !result.ok && (
-        <section className="tool-panel" aria-label="Analysis errors">
-          <Diagnostics items={result.diagnostics} alert />
+            <button type="button" className="btn" onClick={clear}>
+              Clear
+            </button>
+            {busy && (
+              <button type="button" className="btn" onClick={cancel}>
+                Cancel
+              </button>
+            )}
+          </div>
+          <p className="toast-status" role="status" aria-live="polite" aria-busy={busy} data-field="status">
+            {status}
+          </p>
+          <Diagnostics items={readErrors} alert />
         </section>
-      )}
 
-      {result?.ok && output && (
-        <section className="tool-panel result-panel orc11-results" aria-label="dbt analysis">
-          <Diagnostics items={result.diagnostics} />
-          <Summary out={output} />
-          {output.run && <Problems run={output.run} hasLineage={hasLineage} onFocus={setFocus} />}
-          {output.run && <Timing run={output.run} nodes={output.nodes} hasLineage={hasLineage} onFocus={setFocus} />}
-          {output.coverage && <CoverageView cov={output.coverage} onFocus={setFocus} />}
-          {output.nodes.length > 0 && (
-            <Lineage nodes={output.nodes} run={output.run} focus={focus} setFocus={setFocus} typeFocus={setFocusState} direction={direction} setDirection={setDirection} depth={depth} setDepth={setDepth} />
-          )}
-        </section>
-      )}
+        {!result && !busy && <p className="muted-copy orc11-empty">Nothing is analyzed yet. The files stay in this tab: nothing is uploaded or stored.</p>}
+
+        {result && !result.ok && (
+          <section className="tool-panel" aria-label="Analysis errors">
+            <Diagnostics items={result.diagnostics} alert />
+          </section>
+        )}
+
+        {result?.ok && output && (
+          <section className="tool-panel result-panel orc11-results" aria-label="dbt analysis">
+            <Diagnostics items={result.diagnostics} />
+            <Summary out={output} />
+            {output.run && <Problems run={output.run} hasLineage={hasLineage} onFocus={setFocus} />}
+            {output.run && <Timing run={output.run} nodes={output.nodes} hasLineage={hasLineage} onFocus={setFocus} />}
+            {output.coverage && <CoverageView cov={output.coverage} onFocus={setFocus} />}
+            {output.nodes.length > 0 && (
+              <Lineage nodes={output.nodes} run={output.run} focus={focus} setFocus={setFocus} typeFocus={setFocusState} direction={direction} setDirection={setDirection} depth={depth} setDepth={setDepth} />
+            )}
+          </section>
+        )}
+      </div>
     </div>
   );
 }

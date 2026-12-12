@@ -279,6 +279,8 @@ describe('search over the live registry (#187)', () => {
     ['missing value checker', 'DAT-01'],
     ['csv analyzer', 'DAT-01'],
     ['dbt manifest viewer', 'ORC-11'],
+    ['compare dbt manifests', 'ORC-11'],
+    ['dbt manifest diff', 'ORC-11'],
     ['create table from csv', 'SQL-07'],
   ];
 
