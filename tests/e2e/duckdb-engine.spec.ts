@@ -15,7 +15,7 @@ import { build } from 'esbuild';
 import { expect, test, type APIResponse, type BrowserContext, type Page } from '@playwright/test';
 import { startOfflineCopy } from './harness/offline.ts';
 import { classifyRequests, type RecordedRequest } from '../../packages/core/src/netcheck.ts';
-import { DUCKDB_PINS, engineAssetPaths, extensionPath } from '../../packages/engines/src/duckdb/pins.ts';
+import { DUCKDB_PINS, DUCKDB_WORKER_PATH, engineAssetPaths, extensionPath } from '../../packages/engines/src/duckdb/pins.ts';
 import { SECURITY_HEADERS } from '../../apps/site/worker/security-headers.js';
 
 const HARNESS_PATH = '/__e2e__/engine-harness.js';
@@ -58,6 +58,17 @@ async function harnessBundle(): Promise<string> {
       target: 'es2022',
       write: false,
       logLevel: 'warning',
+      // `?worker&url` is Vite's. The harness runs the pinned worker directly; the site's own worker
+      // entry (boot.worker.ts) is covered on real pages, in engine-progress.spec.ts (#129).
+      plugins: [
+        {
+          name: 'worker-url',
+          setup(b) {
+            b.onResolve({ filter: /boot\.worker\.ts\?worker&url$/ }, () => ({ path: 'boot-worker-url', namespace: 'worker-url' }));
+            b.onLoad({ filter: /.*/, namespace: 'worker-url' }, () => ({ contents: `export default ${JSON.stringify(DUCKDB_WORKER_PATH)};` }));
+          },
+        },
+      ],
     });
     harnessJs = result.outputFiles[0]!.text;
   }

@@ -21,6 +21,7 @@ const result = await engine.query(`SELECT * FROM read_csv('${file.path}', delim 
 - **Files** get a generated path under `/user/` (`/user/f1.csv`). The user's file name never reaches a path or SQL; only a lowercase extension is kept, so DuckDB can detect the format. Only `File`, `Blob` and `Uint8Array` are accepted: a `File` is read through `BROWSER_FILEREADER`, read-only (Q-013 rule 4).
 - **Exact values**: BIGINT, UBIGINT, HUGEINT and DECIMAL come back as decimal strings (`"9007199254740993"`, `"12.50"`). `castBigIntToDouble` stays off. TIMESTAMP is ISO 8601 with up to microseconds (`"2024-02-29T12:30:00"`); TIMESTAMPTZ ends in `Z`. See `src/duckdb/arrow.ts` for every type.
 - **Cancel and time limit** are enforced from outside the worker. The busy worker is terminated, and a new one boots and locks down. Only then are the registered files registered again, at the same paths. Errors are always `EngineError` with a `code`: `CANCELLED`, `TIMEOUT`, `QUERY_FAILED`, `ENGINE_FAILED`, `ENGINE_CLOSED` or `INVALID_ARGUMENT`.
+- **A failed download is reported at once** (#129). DuckDB's own worker never reports one. `src/duckdb/boot.worker.ts` watches the WASM load, then runs the pinned worker script, which stays unedited. The engine rejects with `ENGINE_FAILED`, and the next call tries again.
 
 ## Tests in Node
 

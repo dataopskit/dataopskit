@@ -7,6 +7,7 @@
  */
 import { expect, test } from '@playwright/test';
 import { cspViolations, expectCleanNetwork, watch } from './data-studio.ts';
+import { DUCKDB_WASM_PATH, DUCKDB_WORKER_PATH } from '../../packages/engines/src/duckdb/pins.ts';
 
 test.describe('Engine download progress (#188)', () => {
   test('a slow first start names the size and shows a bar, then hides it', async ({
@@ -68,4 +69,34 @@ test.describe('Engine download progress (#188)', () => {
     expect(w.consoleErrors).toEqual([]);
     await expectCleanNetwork(request, baseURL, w, []);
   });
+});
+
+test.describe('A failed engine download (#129)', () => {
+  const failures = [
+    ['the WASM file is missing', DUCKDB_WASM_PATH, 'missing'],
+    ['the WASM download is blocked', DUCKDB_WASM_PATH, 'blocked'],
+    ['the worker script is missing', DUCKDB_WORKER_PATH, 'missing'],
+  ] as const;
+  for (const [name, path, how] of failures) {
+    test(`${name}: the page says so at once, and trying again works`, async ({ page, context }) => {
+      let hits = 0;
+      await context.route(`**${path}`, (route) => {
+        hits += 1;
+        return how === 'blocked' ? route.abort('failed') : route.fulfill({ status: 404, contentType: 'text/html', body: 'Not found' });
+      });
+      await page.goto('/tools/sql-studio/', { waitUntil: 'networkidle' });
+      const load = page.getByRole('button', { name: 'Load sample data', exact: true });
+      await load.click();
+      // Well inside the engine's 60-second start limit.
+      await expect(page.getByText(/The query engine could not be downloaded\. Check your connection, then try again\./).first()).toBeVisible({ timeout: 10_000 });
+      await expect(page.getByRole('progressbar', { name: 'Query engine download' })).toHaveCount(0);
+      expect(hits).toBeGreaterThan(0);
+
+      await context.unroute(`**${path}`);
+      await load.click();
+      await expect(page.locator('.studio-status')).toContainText('orders.csv', { timeout: 30_000 });
+      await expect(page.getByText(/could not be downloaded/)).toHaveCount(0);
+      expect(await cspViolations(page)).toEqual([]);
+    });
+  }
 });

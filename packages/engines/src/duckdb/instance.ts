@@ -11,6 +11,7 @@ import {
 } from '@duckdb/duckdb-wasm';
 import type { QueryResult } from '@dataopskit/core';
 import { trustedWorker } from '@dataopskit/core/trusted-types';
+import bootWorkerUrl from './boot.worker.ts?worker&url';
 import { batchRows, schemaColumns } from './arrow.ts';
 import { EngineError, firstLine } from './errors.ts';
 import { copiedRows } from './export.ts';
@@ -36,8 +37,9 @@ export interface BootConfig {
   /** Download and start progress (#188). Errors it throws are ignored: it can't stop a boot. */
   onProgress?: (progress: EngineProgress) => void;
   /**
-   * Tests may wrap Worker creation; production uses `trustedWorker(url)`, through the Trusted Types
-   * policy (#115). A replacement must do the same, or the enforced CSP blocks it.
+   * Tests may wrap Worker creation; production runs boot.worker.ts, which loads the pinned script
+   * and reports a failed download (#129), through the Trusted Types policy (#115). A replacement
+   * must use the policy too, or the enforced CSP blocks it.
    */
   createWorker?: (url: string) => Worker;
   /**
@@ -76,12 +78,13 @@ function queryFailed(error: unknown): EngineError {
 
 export const bootDuckDB: InstanceFactory = async (config) => {
   const t0 = performance.now();
-  const worker = (config.createWorker ?? ((url) => trustedWorker(url)))(config.workerUrl);
+  const worker = config.createWorker ? config.createWorker(config.workerUrl) : trustedWorker(bootWorkerUrl);
   let rejectCrash: (error: EngineError) => void = () => {};
   const crashed = new Promise<never>((_, reject) => {
     rejectCrash = reject;
   });
   crashed.catch(() => {});
+  let downloading = true;
   // A boot the engine gave up on stops at its next step, and the catch below terminates the worker.
   const stopped = new Promise<never>((_, reject) => {
     const stop = () => reject(new EngineError('ENGINE_FAILED', 'Engine start was stopped.'));
@@ -91,7 +94,11 @@ export const bootDuckDB: InstanceFactory = async (config) => {
   stopped.catch(() => {});
   const onError = (event: ErrorEvent | MessageEvent) => {
     const message = 'message' in event && typeof event.message === 'string' ? event.message : 'worker error';
-    rejectCrash(new EngineError('ENGINE_FAILED', `DuckDB worker stopped: ${message}`));
+    rejectCrash(
+      downloading && !/memory|allocat/i.test(message)
+        ? new EngineError('ENGINE_FAILED', 'The query engine could not be downloaded. Check your connection, then try again.', { cause: event })
+        : new EngineError('ENGINE_FAILED', `DuckDB worker stopped: ${message}`),
+    );
   };
   worker.addEventListener('error', onError);
   worker.addEventListener('messageerror', onError);
@@ -127,6 +134,7 @@ export const bootDuckDB: InstanceFactory = async (config) => {
         config.onProgress ? (p) => report({ phase: 'download', loaded: p.bytesLoaded, total }) : undefined,
       ),
     );
+    downloading = false;
     report({ phase: 'starting' });
     await step(
       db.open({

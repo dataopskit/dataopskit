@@ -260,7 +260,8 @@ test.describe('Home drop zone (issue #62)', () => {
         },
       };
     }
-    const engineWorkers = (page: Page) => page.workers().filter((w) => w.url().includes('/duckdb/')).length;
+    // The engine's worker entry (packages/engines/src/duckdb/boot.worker.ts), which runs the pinned DuckDB script.
+    const engineWorkers = (page: Page) => page.workers().filter((w) => /\/_astro\/boot\.worker-[^/]+\.js$/.test(w.url())).length;
 
     test('Close while mounting leaves nothing mounted and no engine running', async ({ page, browserName }) => {
       test.skip(browserName === 'webkit', 'WebKit renders nothing while the held stylesheet is pending, so Close cannot be clicked.');
