@@ -46,7 +46,12 @@ import {
   importSide,
   JOIN_CHECKER_PATH,
   prepareSide,
+  reconcileMeasure,
   runDiff,
+  type MeasureChoice,
+  type MeasureResult,
+  type MeasureRow,
+  type MeasureSide,
   suggestKeys,
   type Comparison,
   type DiffOptions,
@@ -107,6 +112,8 @@ export function Dat07ToolUi({ createEngine = defaultEngine }: { createEngine?: E
   const sidesRef = useRef(sides);
   sidesRef.current = sides;
   const [options, setOptions] = useState<DiffOptions>(DEFAULT_OPTIONS);
+  const [choice, setChoice] = useState<MeasureChoice>({ measure: '', group: '' });
+  const [totals, setTotals] = useState<MeasureResult | null>(null);
   const [running, setRunning] = useState(false);
   const [status, setStatus] = useState('');
   const { percent: enginePercent, onProgress: onEngineProgress, clear: clearEngineProgress } = useEngineProgress(setStatus);
@@ -154,11 +161,13 @@ export function Dat07ToolUi({ createEngine = defaultEngine }: { createEngine?: E
     runSeq.current += 1;
     setRunning(false);
     setResult(null);
+    setTotals(null);
   }, []);
 
   /** Reads one file into its side. Returns the table, or null when it failed or was superseded. */
   const loadSide = useCallback(
     async (side: Side, input: InputFile, otherBytesHint?: number): Promise<ImportedTable | null> => {
+      setChoice({ measure: '', group: '' });
       const id = ++sideSeq.current[side];
       sideAbort.current[side]?.abort();
       const controller = new AbortController();
@@ -238,7 +247,7 @@ export function Dat07ToolUi({ createEngine = defaultEngine }: { createEngine?: E
   }, [pairKey]);
 
   const compare = useCallback(
-    async (l: ImportedTable, r: ImportedTable, opts: DiffOptions) => {
+    async (l: ImportedTable, r: ImportedTable, opts: DiffOptions, selected?: MeasureChoice) => {
       clearResult();
       const id = runSeq.current;
       const controller = new AbortController();
@@ -252,13 +261,17 @@ export function Dat07ToolUi({ createEngine = defaultEngine }: { createEngine?: E
         // The engine restarts after a cancel: rebuild the two relations if they are gone.
         await ensureInput(ready, l, controller.signal);
         await ensureInput(ready, r, controller.signal);
+        // Totals use the original files. Publish them even when the row diff refuses a key.
+        const measures = selected?.measure ? await reconcileMeasure(ready, l, r, selected, controller.signal) : null;
+        if (id !== runSeq.current) return;
+        setTotals(measures);
         const outcome = await runDiff(ready, l, r, opts, controller.signal);
         if (id !== runSeq.current) return;
         setRunning(false);
         runAbort.current = null;
         if (!outcome.ok) {
           setDiagnostics(outcome.diagnostics);
-          setStatus('Nothing was compared.');
+          setStatus(measures ? 'Measure totals ready. Rows could not be compared.' : 'Nothing was compared.');
           return;
         }
         const s = outcome.result.summary;
@@ -319,7 +332,7 @@ export function Dat07ToolUi({ createEngine = defaultEngine }: { createEngine?: E
   const nullsName = `${ids}-nulls`;
 
   return (
-    <div className="data-studio diff-tool" data-phase={running ? 'comparing' : result ? 'ready' : 'idle'}>
+    <div className="data-studio diff-tool" data-phase={running ? 'comparing' : result || totals ? 'ready' : 'idle'}>
       <div className="studio-dropzone">
         <p className="studio-drop-title">
           <strong>Choose two Parquet, CSV or JSON files</strong> to compare by key. They stay in this browser.
@@ -398,7 +411,7 @@ export function Dat07ToolUi({ createEngine = defaultEngine }: { createEngine?: E
           aria-label="Comparison options"
           onSubmit={(e) => {
             e.preventDefault();
-            if (left && right) void compare(left, right, options);
+            if (left && right) void compare(left, right, options, choice);
           }}
         >
           <fieldset className="diff-keys">
@@ -456,6 +469,44 @@ export function Dat07ToolUi({ createEngine = defaultEngine }: { createEngine?: E
             />
             <p className="field-hint">Numeric columns only. Two numbers match when they differ by at most either tolerance.</p>
           </div>
+          <fieldset className="diff-measure">
+            <legend className="field-label">Measure reconciliation (optional)</legend>
+            <p className="field-hint">Compare sums even when repeated keys block the row comparison.</p>
+            <div className="diff-sides">
+              <div className="field-group">
+                <label className="field-label" htmlFor={`${ids}-measure`}>Numeric measure</label>
+                <select
+                  className="text-input"
+                  id={`${ids}-measure`}
+                  value={choice.measure}
+                  onChange={(e) => {
+                    clearResult();
+                    setChoice({ measure: e.target.value, group: '' });
+                  }}
+                >
+                  <option value="">No measure</option>
+                  {schema.common.filter((c) => c.numeric).map((c) => <option key={c.name} value={c.name}>{c.name}</option>)}
+                </select>
+              </div>
+              {choice.measure && (
+                <div className="field-group">
+                  <label className="field-label" htmlFor={`${ids}-group`}>Group by</label>
+                  <select
+                    className="text-input"
+                    id={`${ids}-group`}
+                    value={choice.group}
+                    onChange={(e) => {
+                      clearResult();
+                      setChoice({ ...choice, group: e.target.value });
+                    }}
+                  >
+                    <option value="">Overall only</option>
+                    {schema.common.map((c) => <option key={c.name} value={c.name}>{c.name}</option>)}
+                  </select>
+                </div>
+              )}
+            </div>
+          </fieldset>
           <div className="button-row">
             <button type="submit" className="btn btn-primary" disabled={anyBusy || !left || !right}>
               {running ? 'Comparing…' : 'Compare'}
@@ -476,8 +527,52 @@ export function Dat07ToolUi({ createEngine = defaultEngine }: { createEngine?: E
         </p>
       ) : null}
 
+      {totals && <MeasureView result={totals} />}
       {result ? <DiffResultView key={runSeq.current} view={result} engine={engine} /> : null}
     </div>
+  );
+}
+
+function MeasureView({ result }: { result: MeasureResult }) {
+  const { overall, groups, group, measure } = result;
+  const sum = (side: MeasureSide | null) => {
+    if (!side) return 'Absent';
+    return side.rows === 0 ? 'Empty file' : side.sum ?? 'All NULL';
+  };
+  const cells = (row: MeasureRow) => {
+    const delta = row.delta;
+    const signed = delta === null ? 'Unknown' : /^\d/.test(delta) && !/^0(?:\.0+)?$/.test(delta) ? '+' + delta : delta;
+    return [
+      sum(row.left), sum(row.right), signed,
+      count(row.left?.nonNull ?? 0), count(row.right?.nonNull ?? 0),
+      count(row.left?.rows ?? 0), count(row.right?.rows ?? 0),
+    ];
+  };
+  const columns = ['Left sum', 'Right sum', 'Change', 'Left non-NULL', 'Right non-NULL', 'Left rows', 'Right rows'];
+  return (
+    <section className="diff-result" aria-label="Measure results">
+      <h2>Measure reconciliation</h2>
+      <p>
+        Sum of <strong>{measure}</strong>. Change is right minus left, before row tolerances.
+        {result.approximate && ' At least one file uses floating point, so DOUBLE totals and changes are approximate.'}
+      </p>
+      <ResultTable caption="Overall totals" columns={columns} rows={[cells(overall)]} />
+      {group && (
+        <>
+          <h3>By {group}</h3>
+          <p className="muted-copy">
+            {result.truncated ? `Showing the first ${DIFF_PREVIEW_ROWS} groups by absolute change. ` : 'Largest absolute changes first. '}
+            Opposite changes can cancel out in the overall total. Absent groups contribute zero.
+            All-NULL measures have an unknown change. NULL group keys are grouped together.
+          </p>
+          <ResultTable
+            caption="Group totals"
+            columns={['Group', ...columns]}
+            rows={groups.map((r) => [r.group === null ? 'NULL' : JSON.stringify(r.group), ...cells(r)])}
+          />
+        </>
+      )}
+    </section>
   );
 }
 

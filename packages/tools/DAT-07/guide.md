@@ -8,6 +8,17 @@ Open the [built-in example](/tools/data-diff/#sample) in a new tab to see the re
 4. Click **Compare**. The result shows the changed, removed, added and unchanged rows, and how many rows changed in each column. A strip shows the share of keys in each group, and a bar chart ranks the columns by the share of matched rows that differ: one tall bar points at one broken column, many bars at wider drift. Then come the first 50 of each kind, with `left → right` in every cell that differs.
 5. To get every differing row, not just the first 50, click **CSV**, **JSON**, **NDJSON** or **Parquet**. Each row has `diff_status`, the keys, `changed_columns`, and each column's left and right values.
 
+## Compare totals by group
+
+Under **Measure reconciliation**, choose a numeric column present in both files and optionally a group such as region. Click **Compare**. Data Diff sums each file independently, even if duplicate keys prevent a row comparison. The change is the right sum minus the left sum. Tolerances apply only to the row comparison.
+
+With the sample, choose **amount**, group by **customer** and compare. The overall change is +142.00. The two added orders account for +42.00 and +99.99, and one existing order changed by +0.01. Check the groups even when the overall change is zero, since increases and decreases can cancel out.
+
+- **Absent** means the group has no records on that side. It contributes zero to the change.
+- **All NULL** means records exist but none has a measure value. The change is unknown.
+- A numeric zero means at least one number contributed. Compare non-NULL counts with row counts to spot missing measures.
+- The preview shows at most 50 groups. Overall sums include all rows. Downloads contain only row differences.
+
 ## Examples
 
 **The sample orders.** Keyed on `order_id`:
@@ -26,7 +37,7 @@ Open the [built-in example](/tools/data-diff/#sample) in a new tab to see the re
 
 ## Gotchas
 
-- **Keys must be unique.** If a key value appears twice in either file, nothing is compared: a join would pair every copy with every match and multiply rows. The message shows the repeated keys. Add a key column, or remove the duplicates first. To see what a join on those keys would do, use [Join Checker](/tools/join-checker/).
+- **Keys must be unique.** If a key value appears twice in either file, only the row comparison stops: a join would pair every copy with every match and multiply rows. The message shows the repeated keys. Add a key column, or remove the duplicates first. To see what a join on those keys would do, use [Join Checker](/tools/join-checker/).
 - **NULL rules apply to keys too.** With **NULL never matches**, a record whose key holds a NULL can't match anything. It shows as removed on the left and added on the right.
 - **Different types are compared carefully.** Integer against DECIMAL is exact. FLOAT or DOUBLE against any number is compared as DOUBLE. Text against a number, or a date against a timestamp, is compared as text, so `2026-11-02` and `2026-11-02 00:00:00` differ. The result lists the columns compared this way.
 - **CSV DECIMAL precision follows the data.** A CSV column holding up to `999.99` is read as DECIMAL(5,2), and one holding `1000.00` as DECIMAL(6,2). The schema section lists that as a type change; the values are still compared exactly.
@@ -39,7 +50,7 @@ Open the [built-in example](/tools/data-diff/#sample) in a new tab to see the re
 
 **Why are columns matched by name, not position?** Exports often reorder columns. Names that differ only in case, like `ID` and `id`, are matched, because SQL engines treat them as one column.
 
-**Can I compare without a key?** Not in this release. Without a key there is no reliable way to tell a changed row from a removed one plus an added one.
+**Can I compare without a key?** You can compare measure totals without a unique key. A row comparison still needs a unique key to distinguish changed records from removed and added records.
 
 **Does it work offline?** Yes, once you have clicked **Make available offline** in the header and it says **Ready**.
 
