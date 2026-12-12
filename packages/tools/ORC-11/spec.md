@@ -17,7 +17,24 @@ Issue #112.
 - **Data dictionary (#14):** one row per root-project model column, as CSV or Markdown: `model`, `column`, `type`, `description`, `tests`, `tags`. `type` is the column's `data_type` in the manifest, which is only what the project declares ([dbt: data_type](https://docs.getdbt.com/reference/resource-properties/data-types)); warehouse types are in `catalog.json` ([dbt: catalog.json](https://docs.getdbt.com/reference/artifacts/catalog-json)), which this tool doesn't read, so an undeclared type is blank. `tests` are the generic test names (`test_metadata.name`) or a singular test's own name, sorted, without repeats; `tags` are the column's tags. A model with no columns gets one row with only its name. The manifest has no data, so there are no null or distinct counts (that's DAT-01).
 - **Lineage:** from `depends_on.nodes`, tests left out. Up to 10 levels and 500 rows per tree; each resource is expanded once at its shortest distance, repeats and cycles are marked. A cycle in the manifest is reported as `CYCLE`.
 
+## Comparison (#70)
+
+**Compare two manifests** has its own page mode, with a Baseline and a Current slot. A file only ever replaces the one in its own slot. The two together may be 64 MiB. The worker parses each into a compact summary before it reads the next.
+
+- **Matching:** resources and tests by `unique_id`; columns by exact name, then ignoring case and quotes.
+- **Resources:** added and removed, for everything but tests. One that the other manifest lists under `disabled` says so.
+- **Columns:** added and removed, on resources in both manifests, as separate facts. Never a guessed rename.
+- **Declared types:** only where both manifests declare a `data_type` and the two differ after ignoring case and spaces. `int` and `integer` count as different.
+- **Tests:** added and removed. dbt puts a hash of a generic test's arguments in its ID, so a test whose arguments changed is a removal and an addition. A removed and an added test with the same name on the same column are paired one to one and marked **other arguments**. Those, and tests whose resource was removed, are not counted as lost.
+- **Descriptions:** a resource or column description that was there and is now empty.
+- **Dependencies:** `depends_on.nodes` added and removed.
+- **Downstream:** for each resource that was removed, or lost a column, test or description, or changed a type or dependency: the models that read from it directly or through others, nearest first. Removals come first in the list, then changed columns, types and dependencies, then lost tests, then lost descriptions. A removed resource uses the baseline's graph and counts only models still in the current manifest. The count is exact, 100 names are listed, and counting stops after 50,000,000 visited resources with `DOWNSTREAM_NOT_COUNTED`.
+- **Warnings:** `DIFFERENT_PROJECTS`, `BASELINE_IS_NEWER` (by `generated_at`).
+- **Not compared:** SQL, configuration, test severity, macros, and warehouse types.
+
 ## Unverified
+
+- That a generic test's ID changes with its arguments is from the IDs dbt writes, not from a documented promise.
 
 - The status list beyond `success` and `pass` (error, fail, warn, skipped, runtime error, no-op, partial success) is from dbt's source code, not its docs.
 - The manifest version for dbt Fusion is not documented.
