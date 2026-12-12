@@ -4,7 +4,8 @@
     "published": "2026-12-12T20:01:12Z",
     "title": "Open examples separately and keep row comparisons available",
     "detail": "Guide examples open in a new tab. Data Diff matches whole and decimal groups, counts an empty side as zero for changes and still compares rows if totals overflow.",
-    "tools": ["DAT-07", "DAT-18", "DAT-19", "ORC-11"]
+    "tools": ["DAT-07", "DAT-18", "DAT-19", "ORC-11"],
+    "pullRequests": [122]
   },
   {
     "id": "sample-links",
