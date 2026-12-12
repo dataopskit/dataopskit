@@ -1,4 +1,4 @@
-/* Data Studio lite: shared by every Data Studio tool page (DAT-03, DAT-01, SQL-07, SQL-04, DAT-12). */
+/* Data Studio lite: shared by every Data Studio tool page (DAT-03, DAT-01, SQL-07, SQL-04, DAT-12, DAT-04). */
 .data-studio {
   display: flex;
   flex-direction: column;
@@ -287,6 +287,32 @@
   line-height: 1.5;
   white-space: pre;
   resize: vertical;
+}
+
+/* DAT-04 Convert */
+.convert-options {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 14px;
+}
+.convert-options .field-label {
+  margin: 0;
+}
+.convert-options .text-input {
+  width: auto;
+  max-width: 100%;
+}
+.studio-convert > .panel-title:not(:first-child) {
+  margin-top: 18px;
+}
+.convert-notes {
+  margin: 0 0 14px;
+  padding-left: 1.2em;
+  overflow-wrap: anywhere;
+}
+.convert-notes li + li {
+  margin-top: 4px;
 }
 
 /* SQL-04 SQL */

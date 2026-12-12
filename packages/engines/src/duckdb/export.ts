@@ -8,31 +8,90 @@
  *   with a Permission Error.
  * - The path, format and options come from this module only. The caller passes one SELECT it
  *   has already checked; it is wrapped as `COPY (\n<select>\n) TO '<path>' (<options>)`.
+ * - A caller may choose a CSV delimiter and header and a Parquet codec (#15), each from a closed
+ *   list that maps to fixed SQL here. Anything else is refused, so no caller text reaches COPY.
  * - The engine registers an empty in-memory buffer at the path first, so DuckDB writes into
  *   memory (USE_TMP_FILE false: no temporary file next to it), then copies the bytes out and
  *   drops the buffer.
  */
+import type { QueryOptions } from '@dataopskit/core';
 import { USER_DIR, sqlString } from './lockdown.ts';
 
 export type ExportFormat = 'csv' | 'json' | 'ndjson' | 'parquet';
 
 export const EXPORT_FORMATS: readonly ExportFormat[] = ['csv', 'json', 'ndjson', 'parquet'];
 
+/** CSV delimiters an export can write, as the SQL literal for each. */
+const DELIMITER_SQL = { ',': `','`, ';': `';'`, '\t': `'\t'`, '|': `'|'` } as const;
+/** Parquet codecs an export can write, as DuckDB names them. */
+const COMPRESSION_SQL = { snappy: 'snappy', zstd: 'zstd', gzip: 'gzip', uncompressed: 'uncompressed' } as const;
+
+export type ExportDelimiter = keyof typeof DELIMITER_SQL;
+export type ExportCompression = keyof typeof COMPRESSION_SQL;
+
+export const EXPORT_DELIMITERS = Object.keys(DELIMITER_SQL) as readonly ExportDelimiter[];
+export const EXPORT_COMPRESSIONS = Object.keys(COMPRESSION_SQL) as readonly ExportCompression[];
+
+/** How the file is written (#15). Left out, each keeps its default. */
+export interface ExportFileOptions {
+  /** CSV only. Default: a comma. */
+  delimiter?: ExportDelimiter | undefined;
+  /** CSV only. Default: true. */
+  header?: boolean | undefined;
+  /** Parquet only. Default: snappy. */
+  compression?: ExportCompression | undefined;
+}
+
+/** exportQuery's options: a query's time limit and signal, and how the file is written. */
+export type ExportQueryOptions = Omit<QueryOptions, 'maxRows'> & { file?: ExportFileOptions | undefined };
+
 interface FormatSpec {
   extension: string;
   mime: string;
-  /** COPY options, fixed here. */
-  options: string;
 }
 
 const SPECS: Record<ExportFormat, FormatSpec> = {
-  // RFC 4180: comma, double quotes doubled, a header row. DuckDB writes NULL as an unquoted
-  // empty field and the empty string as "", so the two stay distinct.
-  csv: { extension: 'csv', mime: 'text/csv', options: `FORMAT csv, HEADER true, DELIMITER ',', QUOTE '"', ESCAPE '"'` },
-  json: { extension: 'json', mime: 'application/json', options: 'FORMAT json, ARRAY true' },
-  ndjson: { extension: 'ndjson', mime: 'application/x-ndjson', options: 'FORMAT json, ARRAY false' },
-  parquet: { extension: 'parquet', mime: 'application/vnd.apache.parquet', options: 'FORMAT parquet, COMPRESSION snappy' },
+  csv: { extension: 'csv', mime: 'text/csv' },
+  json: { extension: 'json', mime: 'application/json' },
+  ndjson: { extension: 'ndjson', mime: 'application/x-ndjson' },
+  parquet: { extension: 'parquet', mime: 'application/vnd.apache.parquet' },
 };
+
+/** The formats each file option applies to. */
+const OPTION_FORMAT: Readonly<Record<keyof ExportFileOptions, ExportFormat>> = {
+  delimiter: 'csv',
+  header: 'csv',
+  compression: 'parquet',
+};
+
+const own = <T extends object>(map: T, key: unknown): key is keyof T => typeof key === 'string' && Object.prototype.hasOwnProperty.call(map, key);
+
+/**
+ * COPY options for a format. Throws for an unknown option or value, and for an option of another
+ * format, rather than write a file that ignores what was asked.
+ */
+export function copyOptions(format: ExportFormat, file: ExportFileOptions = {}): string {
+  exportSpec(format);
+  for (const [name, value] of Object.entries(file)) {
+    if (value === undefined) continue;
+    if (!own(OPTION_FORMAT, name)) throw new Error(`Unknown export option: ${name}`);
+    if (OPTION_FORMAT[name] !== format) throw new Error(`The export option "${name}" does not apply to ${format}.`);
+  }
+  if (format === 'json') return 'FORMAT json, ARRAY true';
+  if (format === 'ndjson') return 'FORMAT json, ARRAY false';
+  if (format === 'parquet') {
+    const compression = file.compression ?? 'snappy';
+    if (!own(COMPRESSION_SQL, compression)) throw new Error(`Unknown Parquet compression: ${String(compression)}`);
+    return `FORMAT parquet, COMPRESSION ${COMPRESSION_SQL[compression]}`;
+  }
+  // RFC 4180 apart from the delimiter: double quotes doubled, a header row. DuckDB writes NULL as
+  // an unquoted empty field and the empty string as "", so the two stay distinct.
+  const delimiter = file.delimiter ?? ',';
+  const header = file.header ?? true;
+  if (!own(DELIMITER_SQL, delimiter)) throw new Error(`Unknown CSV delimiter: ${JSON.stringify(delimiter)}`);
+  if (typeof header !== 'boolean') throw new Error('The CSV header option must be true or false.');
+  return `FORMAT csv, HEADER ${header ? 'true' : 'false'}, DELIMITER ${DELIMITER_SQL[delimiter]}, QUOTE '"', ESCAPE '"'`;
+}
 
 export function exportSpec(format: ExportFormat): Readonly<FormatSpec> {
   if (!Object.prototype.hasOwnProperty.call(SPECS, format)) throw new Error(`Unknown export format: ${String(format)}`);
@@ -55,10 +114,10 @@ export function isExportPath(path: string): boolean {
  * The one statement an export runs. The SELECT goes on its own lines, so a trailing line comment
  * in it cannot swallow the closing parenthesis.
  */
-export function copyStatement(select: string, path: string, format: ExportFormat): string {
+export function copyStatement(select: string, path: string, format: ExportFormat, file: ExportFileOptions = {}): string {
   if (typeof select !== 'string' || select.trim() === '') throw new Error('The export needs a SELECT.');
   if (!isExportPath(path)) throw new Error(`Not an export path: ${path}`);
-  return `COPY (\n${select}\n) TO ${sqlString(path)} (${exportSpec(format).options}, USE_TMP_FILE false)`;
+  return `COPY (\n${select}\n) TO ${sqlString(path)} (${copyOptions(format, file)}, USE_TMP_FILE false)`;
 }
 
 const HUGE = /^U?HUGEINT$/;

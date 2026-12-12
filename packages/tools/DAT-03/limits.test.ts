@@ -31,6 +31,7 @@ import { DAT01_LIMITS } from '../DAT-01/tool.ts';
 import { SQL07_LIMITS } from '../SQL-07/tool.ts';
 import { SQL04_LIMITS } from '../SQL-04/tool.ts';
 import { DAT12_LIMITS } from '../DAT-12/tool.ts';
+import { DAT04_LIMITS } from '../DAT-04/tool.ts';
 
 const MiB = 1024 * 1024;
 const enc = new TextEncoder();
@@ -106,7 +107,7 @@ describe('the caps (issue #57)', () => {
   });
 
   it('states the limits in every Data Studio tool, and each spec quotes them verbatim', () => {
-    const tools = { 'DAT-03': DAT03_LIMITS, 'DAT-01': DAT01_LIMITS, 'SQL-07': SQL07_LIMITS, 'SQL-04': SQL04_LIMITS, 'DAT-12': DAT12_LIMITS };
+    const tools = { 'DAT-03': DAT03_LIMITS, 'DAT-01': DAT01_LIMITS, 'SQL-07': SQL07_LIMITS, 'SQL-04': SQL04_LIMITS, 'DAT-12': DAT12_LIMITS, 'DAT-04': DAT04_LIMITS };
     for (const [id, notes] of Object.entries(tools)) {
       expect(notes.some((note) => note.includes(STUDIO_SIZE_LIMITS)), id).toBe(true);
       const spec = readFileSync(new URL(`../${id}/spec.md`, import.meta.url), 'utf8');

@@ -312,7 +312,7 @@ export function parseArtifact(text: string, expected: ArtifactKind): { value: Js
   return { value: parsed, version: id.version, diagnostics };
 }
 
-interface Resource {
+export interface Resource {
   id: string;
   name: string;
   type: string;
@@ -329,7 +329,7 @@ interface Resource {
 }
 
 const MANIFEST_SECTIONS = ['nodes', 'sources', 'exposures', 'metrics', 'semantic_models', 'saved_queries', 'unit_tests'] as const;
-const NOT_IN_LINEAGE = new Set(['test', 'unit_test']);
+export const NOT_IN_LINEAGE = new Set(['test', 'unit_test']);
 const TIMED_IN_PATH = new Set(['model', 'seed', 'snapshot']);
 
 function displayName(entry: Json, id: string): string {
@@ -348,7 +348,8 @@ function readColumns(v: unknown): ColumnInfo[] {
   }));
 }
 
-function readResources(manifest: Json, diagnostics: Diagnostic[]): Map<string, Resource> | null {
+/** Every resource the manifest lists, by unique_id, or null (with a diagnostic) when there are too many. */
+export function readResources(manifest: Json, diagnostics: Diagnostic[]): Map<string, Resource> | null {
   let total = 0;
   for (const section of MANIFEST_SECTIONS) {
     const s = manifest[section];
@@ -391,14 +392,14 @@ function readResources(manifest: Json, diagnostics: Diagnostic[]): Map<string, R
 }
 
 const TYPE_ORDER = ['source', 'seed', 'snapshot', 'model', 'analysis', 'exposure', 'semantic_model', 'metric', 'saved_query'];
-const typeRank = (t: string) => {
+export const typeRank = (t: string) => {
   const i = TYPE_ORDER.indexOf(t);
   return i === -1 ? TYPE_ORDER.length : i;
 };
 const byName = (a: { name: string; id: string }, b: { name: string; id: string }) =>
   a.name < b.name ? -1 : a.name > b.name ? 1 : a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
 
-function buildGraph(resources: Map<string, Resource>, diagnostics: Diagnostic[]): GraphNode[] {
+export function buildGraph(resources: Map<string, Resource>, diagnostics: Diagnostic[]): GraphNode[] {
   const list = [...resources.values()]
     .filter((r) => !NOT_IN_LINEAGE.has(r.type))
     .sort((a, b) => typeRank(a.type) - typeRank(b.type) || byName(a, b));
@@ -459,7 +460,7 @@ function topoOrder(nodes: GraphNode[]): { order: number[]; cyclic: number[] } {
 }
 
 /** Shortest distance from `start` along parents (up) or children (down), any depth. */
-function distances(nodes: GraphNode[], start: number, direction: 'up' | 'down'): Map<number, number> {
+export function distances(nodes: GraphNode[], start: number, direction: 'up' | 'down'): Map<number, number> {
   const dist = new Map<number, number>([[start, 0]]);
   const queue = [start];
   for (let q = 0; q < queue.length; q += 1) {
@@ -787,7 +788,8 @@ function readRun(
   };
 }
 
-const columnKey = (name: string) => name.trim().replace(/^["`[]|["`\]]$/g, '').toLowerCase();
+/** A column name without quotes or case, as coverage and the comparison match it. */
+export const columnKey = (name: string) => name.trim().replace(/^["`[]|["`\]]$/g, '').toLowerCase();
 
 function readCoverage(resources: Map<string, Resource>, project: string): Coverage {
   const inScope = (r: Resource) => !project || r.package === project;

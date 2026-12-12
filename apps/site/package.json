@@ -20,6 +20,7 @@
     "@dataopskit/ui": "*",
     "@dataopskit/tool-dat-01": "*",
     "@dataopskit/tool-dat-03": "*",
+    "@dataopskit/tool-dat-04": "*",
     "@dataopskit/tool-dat-07": "*",
     "@dataopskit/tool-dat-12": "*",
     "@dataopskit/tool-idn-01": "*",

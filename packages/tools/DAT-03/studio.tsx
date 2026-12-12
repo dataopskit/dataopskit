@@ -811,7 +811,8 @@ export function DownloadBar({
   );
 }
 
-function formatBytes(n: number): string {
+/** "1.2 KiB": the size of a saved file. */
+export function formatBytes(n: number): string {
   if (n < 1024) return plural(n, 'byte');
   if (n < 1024 * 1024) return `${(n / 1024).toFixed(1)} KiB`;
   return `${(n / 1024 / 1024).toFixed(1)} MiB`;

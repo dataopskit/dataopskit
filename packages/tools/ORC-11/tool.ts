@@ -13,6 +13,7 @@ import {
   type Orc11Options,
   type Orc11Output,
 } from './logic.ts';
+import { MAX_COMPARE_BYTES } from './compare.ts';
 import sampleManifest from './fixtures/sample/manifest.json';
 import sampleRunResults from './fixtures/sample/run_results.json';
 
@@ -52,8 +53,8 @@ export const orc11Tool: ToolDef<Orc11Input, Orc11Options, Orc11Output> = {
   slug: 'dbt-artifact-analyzer',
   name: 'dbt Artifact Analyzer',
   summary:
-    'Open dbt manifest.json and run_results.json to see failed models and tests, the slowest models, test and documentation coverage, and lineage.',
-  keywords: ['dbt', 'dbt manifest viewer', 'manifest.json', 'run_results.json', 'dbt test failures', 'dbt lineage', 'dbt docs', 'model timing'],
+    'Open dbt manifest.json and run_results.json to see failed models and tests, the slowest models, test and documentation coverage, and lineage. Compare two manifests to see what a change removed.',
+  keywords: ['dbt', 'dbt manifest viewer', 'manifest.json', 'run_results.json', 'dbt test failures', 'dbt lineage', 'dbt docs', 'model timing', 'dbt manifest diff'],
   category: 'orchestration',
   roles: ['D', 'A', 'P'],
   inputs: ['File', 'JSON'],
@@ -73,6 +74,7 @@ export const orc11Tool: ToolDef<Orc11Input, Orc11Options, Orc11Output> = {
       'A static snapshot of the files you open: no live warehouse metadata, query history or row counts beyond what dbt recorded. SQL and Jinja in the artifacts are never run.',
       `Coverage counts the root project's models and generic, singular and unit tests. Lineage follows depends_on, up to ${MAX_LINEAGE_DEPTH} levels and ${MAX_LINEAGE_ENTRIES} rows per tree, and leaves tests out.`,
       'The data dictionary lists declared column types only: warehouse types live in catalog.json, which is not read.',
+      `The comparison reads two manifests of up to ${MAX_COMPARE_BYTES / MIB} MiB together. It compares what the project declares: resources, YAML columns and types, tests, descriptions and dependencies. It does not compare SQL, configuration or test severity, and it never guesses that something was renamed.`,
       'The critical path adds execution times along dependencies. dbt runs on several threads, so it is a lower bound for the run, not a schedule.',
     ],
   },
