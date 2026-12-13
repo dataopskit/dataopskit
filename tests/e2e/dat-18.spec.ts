@@ -105,10 +105,14 @@ test.describe('DAT-18 join checker', () => {
     await choose(page, 'right', 'export.csv', Buffer.from('area,id\nEU,\nEU,\nUS,1\n'));
     await expect(page.locator('.join-side-file').nth(1)).toContainText('3 records', { timeout: 30_000 });
     await page.getByRole('button', { name: 'Add a key column' }).click();
+    const hint = page.getByText('Choose both columns for key 2 to check the join.');
+    await expect(hint).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Check join', exact: true })).toBeDisabled();
     for (const side of ['Left', 'Right']) {
       await page.getByLabel(`${side} column 1`).selectOption('area');
       await page.getByLabel(`${side} column 2`).selectOption('id');
     }
+    await expect(hint).toBeHidden();
     await page.getByRole('radio', { name: /NULL matches NULL/ }).check();
     await page.getByRole('button', { name: 'Check join', exact: true }).press('Enter');
     const explanation = page.locator('.join-explanation');

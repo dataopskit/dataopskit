@@ -307,7 +307,8 @@ export function Dat18ToolUi({ createEngine = defaultEngine }: { createEngine?: E
   };
   const suggestion = left && right ? suggestKeyChoices(left, right)[0] : undefined;
   const keys = options.keys.length ? options.keys : [{ left: '', right: '' }];
-  const complete = keys.every((k) => k.left && k.right);
+  const missingKey = keys.findIndex((k) => !k.left || !k.right);
+  const complete = missingKey === -1;
   const setKey = (i: number, patch: Partial<KeyChoice>) => setOption({ keys: keys.map((k, j) => (j === i ? { ...k, ...patch } : k)) });
 
   const anyBusy = sides.left.busy || sides.right.busy || running;
@@ -397,7 +398,9 @@ export function Dat18ToolUi({ createEngine = defaultEngine }: { createEngine?: E
           <fieldset className="join-keys">
             <legend className="field-label">Join keys</legend>
             <p className="field-hint">Each key is a column of the left file equal to a column of the right file: ON left.a = right.b AND …</p>
-            {!suggestion && !complete ? (
+            {!complete && (keys.length > 1 || suggestion) ? (
+              <p className="field-hint" role="status">Choose both columns for key {missingKey + 1} to check the join.</p>
+            ) : !suggestion && !complete ? (
               <p className="field-hint">These files have no matching column names. Choose the two columns that represent the same information.</p>
             ) : suggestion && keys[0]?.left === suggestion.left && keys[0]?.right === suggestion.right ? (
               <p className="field-hint">Suggested key: <strong>{suggestion.left}</strong>. Check that it means the same thing in both files.</p>

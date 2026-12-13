@@ -133,6 +133,15 @@ describe('DAT-18 sample (orders.csv joined to customers.csv)', () => {
     expect(result.ok && result.output.options.keys).toEqual(one('customer_id'));
   });
 
+  it('returns NO_KEY without explicit keys or shared column names', async () => {
+    const result = await run(
+      { left: csv('orders.csv', 'order_id\n1\n2\n'), right: csv('categories.csv', 'category_id\n1\n2\n') },
+      DEFAULT_OPTIONS,
+    );
+    expect(result.ok).toBe(false);
+    expect(result.diagnostics.map((d) => d.code)).toEqual(['NO_KEY']);
+  });
+
   it('drops its work tables and releases both files', async () => {
     await run({ left: SAMPLE_PAIR.left(), right: SAMPLE_PAIR.right() });
     for (const t of Object.values(WORK_TABLES)) await expect(engine.query(`SELECT * FROM ${t}`)).rejects.toThrow();
