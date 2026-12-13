@@ -133,6 +133,64 @@ test('SQL-12 works out the format of an example date, shows every reading and st
   expect(await page.evaluate(() => Object.values(localStorage).join(''))).not.toContain('2026');
 });
 
+test('SQL-12 example dates and their errors fit a 320 px screen in both themes', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 800 });
+  await page.goto(PATH, { waitUntil: 'networkidle' });
+  const fits = async (what: string) =>
+    expect(
+      await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth),
+      what,
+    ).toBe(true);
+  const source = page.getByLabel('Source dialect');
+  const run = page.getByRole('button', { name: 'Translate format', exact: true });
+  const fieldError = page.locator('[data-field="field-error"]');
+  const longWord = 'x'.repeat(70);
+  for (const theme of ['light', 'dark']) {
+    if ((await page.locator('html').getAttribute('data-theme')) !== theme)
+      await page.getByRole('button', { name: theme === 'dark' ? 'Dark theme' : 'Light theme', exact: true }).click();
+    await expect(page.locator('html')).toHaveAttribute('data-theme', theme);
+
+    // A date under a dialect: the live error under the field, then the alert with its button.
+    await source.selectOption('snowflake');
+    const format = page.getByLabel('Date format string', { exact: true });
+    await format.fill('2026-12-12');
+    await expect(fieldError).toContainText('LOOKS_LIKE_A_DATE');
+    // The switch sits under the field's error, beside the input.
+    await expect(page.getByRole('button', { name: 'Use An example date', exact: true })).toHaveCount(1);
+    await fits(`${theme}: live LOOKS_LIKE_A_DATE`);
+    await run.click();
+    await expect(page.getByRole('alert')).toContainText('LOOKS_LIKE_A_DATE');
+    await fits(`${theme}: LOOKS_LIKE_A_DATE alert`);
+    await page.getByRole('alert').getByRole('button', { name: 'Use An example date', exact: true }).click();
+    await expect(source).toHaveValue('example');
+    const input = page.getByLabel('Example date or time', { exact: true });
+
+    // An ambiguous example: the readings picker, then a chosen reading with its table.
+    await input.fill('03/04/2026 15:04');
+    await run.click();
+    const readings = page.locator('[data-field="readings"]');
+    await expect(readings.getByRole('radio')).toHaveCount(2);
+    await fits(`${theme}: readings picker`);
+    await readings.getByLabel('Day, month, year: 3 April 2026, 15:04').check();
+    await expect(pattern(page, 'java')).toHaveText('dd/MM/yyyy HH:mm');
+    await expect(page.getByRole('table')).toBeVisible();
+    await fits(`${theme}: chosen reading`);
+
+    // Errors that quote a long run of letters or digits, live and after a run (#148).
+    for (const [text, code] of [
+      [`2026-12-12 ${longWord}`, 'UNREADABLE_PART'],
+      [`2026-12-${'1'.repeat(70)}`, 'NOT_A_DATE'],
+    ] as const) {
+      await input.fill(text);
+      await expect(fieldError).toContainText(code);
+      await fits(`${theme}: live ${code}`);
+      await run.click();
+      await expect(page.getByRole('alert')).toContainText(code);
+      await fits(`${theme}: ${code} alert`);
+    }
+  }
+});
+
 test('SQL-12 copies a pattern and shares input only after opt-in, without auto-run', async ({
   page,
   context,
