@@ -10,6 +10,7 @@ import {
   freshDdlDraft,
   generateDdl,
   nextDdlDraft,
+  tableNameFor,
   TARGETS,
   type DdlNaming,
   type Target,
@@ -106,6 +107,17 @@ describe('SQL-07 identifiers', () => {
     expect(defaultTableName('.csv')).toBe('input');
     expect(defaultTableName('a'.repeat(70) + '.csv')).toHaveLength(63);
     expect(sqlOf(await ddl('orders.csv', enc.encode('id\n1\n'), 'snowflake'))).toMatch(/^CREATE TABLE orders /);
+  });
+
+  it('keeps a typed table name for the file name it was typed for, even a blank one, and not for another (#147)', () => {
+    const custom = { fileName: 'orders.csv', name: 'my_table' };
+    expect(tableNameFor('orders.csv')).toBe('orders');
+    // A new delimiter or column type imports the same file again under the same name: it stays.
+    expect(tableNameFor('orders.csv', custom)).toBe('my_table');
+    expect(tableNameFor('orders.csv', { fileName: 'orders.csv', name: '' })).toBe('');
+    // Another file starts from its own default, by the one naming rule.
+    expect(tableNameFor('customers.csv', custom)).toBe('customers');
+    for (const file of ['2026 monthly.sales.csv', '.csv', 'exports/orders.parquet']) expect(tableNameFor(file, custom)).toBe(defaultTableName(file));
   });
 
   it('keeps an explicit table name in private input when using the tool contract', async () => {
@@ -267,40 +279,53 @@ describe('SQL-07 hand-edited DDL (#5)', () => {
   const delta = 'CREATE TABLE t (a DECIMAL) USING DELTA;';
 
   it('an unedited editor follows every change', () => {
-    const draft = freshDdlDraft(snow, 'snowflake', 1);
-    expect(nextDdlDraft(draft, snowRenamed, 'snowflake', 1)).toEqual(freshDdlDraft(snowRenamed, 'snowflake', 1));
-    expect(nextDdlDraft(draft, delta, 'delta', 1)).toEqual(freshDdlDraft(delta, 'delta', 1));
-    expect(nextDdlDraft(null, snow, 'snowflake', 1)).toEqual(freshDdlDraft(snow, 'snowflake', 1));
+    const draft = freshDdlDraft(snow, 'snowflake', 'orders.csv');
+    expect(nextDdlDraft(draft, snowRenamed, 'snowflake', 'orders.csv')).toEqual(freshDdlDraft(snowRenamed, 'snowflake', 'orders.csv'));
+    expect(nextDdlDraft(draft, delta, 'delta', 'orders.csv')).toEqual(freshDdlDraft(delta, 'delta', 'orders.csv'));
+    expect(nextDdlDraft(null, snow, 'snowflake', 'orders.csv')).toEqual(freshDdlDraft(snow, 'snowflake', 'orders.csv'));
     expect(ddlEditsKept(draft, snowRenamed, 'snowflake')).toBeNull();
   });
 
   it('a settings change keeps hand edits and warns', () => {
-    const edited = { ...freshDdlDraft(snow, 'snowflake', 1), text: snow + ' -- mine' };
-    expect(nextDdlDraft(edited, snowRenamed, 'snowflake', 1)).toBe(edited);
+    const edited = { ...freshDdlDraft(snow, 'snowflake', 'orders.csv'), text: snow + ' -- mine' };
+    expect(nextDdlDraft(edited, snowRenamed, 'snowflake', 'orders.csv')).toBe(edited);
     expect(ddlEditsKept(edited, snow, 'snowflake')).toBeNull(); // nothing changed yet
     const renamed = ddlEditsKept(edited, snowRenamed, 'snowflake');
     expect(renamed).toMatchObject({ level: 'warning', code: 'DDL_EDITS_KEPT' });
     expect(renamed!.message).toContain('your edits to the earlier DDL');
-    expect(nextDdlDraft(edited, delta, 'delta', 1)).toBe(edited);
+    expect(nextDdlDraft(edited, delta, 'delta', 'orders.csv')).toBe(edited);
     expect(ddlEditsKept(edited, delta, 'delta')!.message).toContain('generated Databricks Delta DDL changed');
     expect(ddlEditsKept(edited, delta, 'delta')!.message).toContain('your edits to the Snowflake DDL');
     // Back to the settings the edits were made under: no warning, edits still there.
-    expect(nextDdlDraft(edited, snow, 'snowflake', 1)).toBe(edited);
+    expect(nextDdlDraft(edited, snow, 'snowflake', 'orders.csv')).toBe(edited);
     expect(ddlEditsKept(edited, snow, 'snowflake')).toBeNull();
   });
 
   it('keeps edits when the new target cannot be generated at all', () => {
-    const edited = { ...freshDdlDraft(snow, 'snowflake', 1), text: 'mine' };
-    expect(nextDdlDraft(edited, '', 'teradata', 1)).toBe(edited);
+    const edited = { ...freshDdlDraft(snow, 'snowflake', 'orders.csv'), text: 'mine' };
+    expect(nextDdlDraft(edited, '', 'teradata', 'orders.csv')).toBe(edited);
   });
 
-  it('a new file starts afresh, edits or not', () => {
-    const edited = { ...freshDdlDraft(snow, 'snowflake', 1), text: 'mine' };
-    expect(nextDdlDraft(edited, delta, 'delta', 2)).toEqual(freshDdlDraft(delta, 'delta', 2));
+  it('a file with another name starts afresh, edits or not', () => {
+    const edited = { ...freshDdlDraft(snow, 'snowflake', 'orders.csv'), text: 'mine' };
+    expect(nextDdlDraft(edited, delta, 'delta', 'customers.csv')).toEqual(freshDdlDraft(delta, 'delta', 'customers.csv'));
+  });
+
+  it('keeps hand edits through a new import of the same file, and warns once its DDL changes (#147)', () => {
+    const edited = { ...freshDdlDraft(snow, 'snowflake', 'orders.csv'), text: 'mine' };
+    // While a new delimiter or column type is imported, nothing is generated yet.
+    expect(nextDdlDraft(edited, '', 'snowflake', 'orders.csv')).toBe(edited);
+    const reimported = 'CREATE TABLE T (a VARCHAR);';
+    expect(nextDdlDraft(edited, reimported, 'snowflake', 'orders.csv')).toBe(edited);
+    expect(ddlEditsKept(edited, reimported, 'snowflake')!.message).toContain('The settings or the columns changed');
+    expect(ddlEditsKept(edited, reimported, 'snowflake')!.message).toContain('your edits to the earlier DDL');
+    // The same file opened again with the same columns: the edits still fit, so no warning.
+    expect(nextDdlDraft(edited, snow, 'snowflake', 'orders.csv')).toBe(edited);
+    expect(ddlEditsKept(edited, snow, 'snowflake')).toBeNull();
   });
 
   it('text edited back to the generated DDL counts as unedited', () => {
-    const back = { ...freshDdlDraft(snow, 'snowflake', 1), text: snow };
-    expect(nextDdlDraft(back, snowRenamed, 'snowflake', 1).text).toBe(snowRenamed);
+    const back = { ...freshDdlDraft(snow, 'snowflake', 'orders.csv'), text: snow };
+    expect(nextDdlDraft(back, snowRenamed, 'snowflake', 'orders.csv').text).toBe(snowRenamed);
   });
 });

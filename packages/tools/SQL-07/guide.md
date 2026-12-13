@@ -2,7 +2,7 @@
 
 1. Drop a Parquet, CSV or JSON file anywhere on this page, or click **Choose a file**. To see how it works first, click **Try a Parquet sample**.
 2. Pick a **Target**, then review the **Table name** and identifier quoting.
-3. Read the notes above the DDL, edit the statement in place if you need to, and click **Copy DDL**.
+3. Read the notes above the DDL, edit the statement in place if you need to, and click **Copy DDL**. Your edits stay while the same file is open. If a later change alters the generated DDL, a note says so and **Replace with the new DDL** swaps your edits for it.
 4. Switch to **Preview** or **Profile** to check the data behind each type.
 
 ## Examples
@@ -13,7 +13,7 @@
 
 **Nested values.** A `LIST<VARCHAR>` column becomes `ARRAY<STRING>` in Delta, `VARIANT` in Snowflake, `JSONB` in PostgreSQL and JSON text in Teradata.
 
-**Name the destination.** For `orders.csv`, the table name starts as `orders`. The field accepts a single table name. Snowflake and Teradata start with **Unquoted identifiers when valid** enabled. Reserved words, Unicode and names with spaces are quoted. Snowflake folds unquoted names to uppercase and preserves mixed-case names with quotes. Turn the option off for quoted spelling throughout the statement.
+**Name the destination.** For `orders.csv`, the table name starts as `orders`. The field accepts a single table name. A name you type stays while the same file is open, including when you change the delimiter or a column type; a file with another name starts from its own. Snowflake and Teradata start with **Unquoted identifiers when valid** enabled. Reserved words, Unicode and names with spaces are quoted. Snowflake folds unquoted names to uppercase and preserves mixed-case names with quotes. Turn the option off for quoted spelling throughout the statement.
 
 ## Gotchas
 
