@@ -1,7 +1,7 @@
 ## How to use
 
 1. Choose a task: **Hash**, **Generate IDs** or **Inspect an ID**.
-2. To hash, paste text or choose a local file. To check a download, paste the published hash into **Expected hash**.
+2. To hash, paste text or choose a local file. To check a download, paste the published hash into **Expected hash**, before or after hashing. The match updates as you type, without hashing the file again.
 3. To generate, pick UUID v7, UUID v4 or ULID, how many (up to 1,000), the letter case and hyphens. Copy them all with the copy icon.
 4. To inspect, paste one UUID or ULID to see its version, variant and the time inside it, in UTC.
 

@@ -202,6 +202,15 @@ export async function hashText(text: string, expected: string, digest: DigestFn)
   return hashBytes(bytes, expected, digest, 'text');
 }
 
+/**
+ * The same hashes, compared with another expected hash (#154). It reads only the digests already
+ * computed, so editing the expected hash after a run never hashes the text or file again, and the
+ * comparison always belongs to the expected hash given here, never to the one the run started with.
+ */
+export function withExpected(out: HashOutput, expected: string): HashOutput {
+  return { ...out, comparison: compareHash(expected, out.digests) };
+}
+
 const HEX_LENGTH: Readonly<Record<number, Algorithm>> = { 40: 'SHA-1', 64: 'SHA-256', 96: 'SHA-384', 128: 'SHA-512' };
 const PREFIX = /^(?:sha-?(?:1|256|384|512))[:=-]/i;
 
