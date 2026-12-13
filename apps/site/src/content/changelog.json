@@ -13,7 +13,7 @@
     "title": "Open two dbt manifests together",
     "detail": "Choose or drop two manifests in Analyze to compare them. Check which file is the baseline and use Swap to reverse the order.",
     "tools": ["ORC-11"],
-    "pullRequests": []
+    "pullRequests": [156]
   },
   {
     "id": "delta-live-rows",
