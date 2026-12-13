@@ -16,6 +16,14 @@
     "pullRequests": [138]
   },
   {
+    "id": "compare-dbt-pair",
+    "published": "2026-12-13T02:19:22Z",
+    "title": "Open two dbt manifests together",
+    "detail": "Choose or drop two manifests in Analyze to compare them. Check which file is the baseline and use Swap to reverse the order.",
+    "tools": ["ORC-11"],
+    "pullRequests": [156]
+  },
+  {
     "id": "delta-live-rows",
     "published": "2026-12-12T21:41:30Z",
     "title": "Tell live rows from physical records in a Delta log",

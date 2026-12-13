@@ -50,6 +50,66 @@ function privateArtifacts() {
   return { manifest, run };
 }
 
+test('two dropped manifests open Compare in drop order and can be swapped', async ({ page, context, request, baseURL }) => {
+  const w = await watch(page, context);
+  await page.goto(PAGE, { waitUntil: 'networkidle' });
+  w.inputStarted();
+  await page.locator('[aria-label="dbt artifacts"]').evaluate((el, text) => {
+    const dt = new DataTransfer();
+    for (const name of ['z.json', 'a.json']) dt.items.add(new File([text], name, { type: 'application/json' }));
+    el.dispatchEvent(new DragEvent('drop', { dataTransfer: dt, bubbles: true, cancelable: true }));
+  }, JSON.stringify(privateArtifacts().manifest));
+  await expect(field(page, 'compare-baseline-file')).toContainText('z.json');
+  await expect(field(page, 'compare-current-file')).toContainText('a.json');
+  await expect(page.getByText('Comparison ready.', { exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Swap', exact: true }).click();
+  await expect(field(page, 'compare-baseline-file')).toContainText('a.json');
+  await expect(field(page, 'compare-current-file')).toContainText('z.json');
+  await expectCleanNetwork(request, baseURL, w, [PRIVATE_PROJECT, PRIVATE_HOST]);
+});
+
+test('selecting a manifest and run results still analyzes, then two manifests compare', async ({ page }) => {
+  await page.goto(PAGE, { waitUntil: 'networkidle' });
+  const before = json('before.json', JSON.parse(MANIFEST.toString()));
+  await manifestInput(page).setInputFiles([json('results.json', JSON.parse(RUN.toString())), before]);
+  await expect(page.getByText('Analysis ready.', { exact: true })).toBeVisible();
+  await expect(field(page, 'run-results-file')).toContainText('results.json');
+  await manifestInput(page).setInputFiles([before, json('after.json', JSON.parse(MANIFEST.toString()))]);
+  await expect(field(page, 'compare-baseline-file')).toContainText('before.json');
+  await expect(field(page, 'compare-current-file')).toContainText('after.json');
+  await expect(page.getByText('Comparison ready.', { exact: true })).toBeVisible();
+});
+
+for (const [large, small] of [[33, 33], [40, 30]] as const) {
+  test(`oversize manifests (${large} + ${small} MiB) are refused without full reads`, async ({ page }) => {
+    await page.goto(PAGE, { waitUntil: 'networkidle' });
+    const reads = await page.locator('[aria-label="dbt artifacts"]').evaluateHandle((el, { text, sizes }) => {
+      const dt = new DataTransfer();
+      const calls: string[] = [];
+      for (const [index, mib] of sizes.entries()) {
+        const f = new File([text], index === 0 ? 'before.json' : 'after.json');
+        Object.defineProperty(f, 'size', { value: mib * 1024 * 1024 });
+        const slice = f.slice.bind(f);
+        f.slice = (start, end) => {
+          calls.push(`${f.name} ${start}-${end}`);
+          return slice(start, end);
+        };
+        f.text = async () => {
+          calls.push(f.name);
+          return text;
+        };
+        dt.items.add(f);
+      }
+      el.dispatchEvent(new DragEvent('drop', { dataTransfer: dt, bubbles: true, cancelable: true }));
+      return calls;
+    }, { text: MANIFEST.toString(), sizes: [large, small] });
+    // Inspect the calls after the async header read and the final decision.
+    await expect(page.getByRole('alert')).toContainText('64 MiB');
+    expect(await reads.jsonValue()).toEqual(small <= 32 ? ['after.json 0-16384'] : []);
+    await reads.dispose();
+  });
+}
+
 test.describe('ORC-11 dbt artifact analyzer', () => {
   test('analyzes both artifacts and the edge cases; markup stays text; no CSP violation; nothing leaves the page', async ({
     page,
