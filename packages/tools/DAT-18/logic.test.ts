@@ -386,4 +386,22 @@ describe('JSON keys with more digits than a double keeps', () => {
     expect(t.left.diagnostics).toMatchObject([{ level: 'warning', code: 'PRECISION_LOSS' }]);
     expect(t.right.diagnostics).toEqual([]);
   });
+
+  // The guide's "Long numeric keys in JSON can be rounded" describes these three cases.
+  it('matches different keys once both sides round them to the same number', async () => {
+    const report = await check(json('l.json', '[{"k":9007199254740993},{"k":1.25}]'), json('r.json', '[{"k":9007199254740992},{"k":1.5}]'), { keys: one('k') });
+    expect(report.counts).toEqual({ inner: 1n, left: 2n, right: 2n, full: 3n });
+  });
+
+  it('misses an equal key when only one side rounds it', async () => {
+    const report = await check(json('l.json', '[{"k":9007199254740993},{"k":1.25}]'), json('r.json', '[{"k":9007199254740993},{"k":7}]'), { keys: one('k') });
+    expect(report.counts.inner).toBe(0n);
+    expect(report.diagnostics.map((d) => d.code)).toEqual(['KEY_TYPE_MISMATCH']);
+  });
+
+  it('keeps every digit of keys written in quotes', async () => {
+    const report = await check(json('l.json', '[{"k":"9007199254740993"},{"k":"1.25"}]'), json('r.json', '[{"k":"9007199254740992"},{"k":"1.5"}]'), { keys: one('k') });
+    expect(report.counts.inner).toBe(0n);
+    expect(report.sides.left.orphans.map((o) => o.key)).toContainEqual(['9007199254740993']);
+  });
 });
