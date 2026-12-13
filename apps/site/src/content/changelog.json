@@ -69,7 +69,7 @@
     "title": "Warnings for CSV files without a header or with pipes",
     "detail": "Data Studio, Data Diff and Join Checker now warn when a CSV's first row looks like data, because it is read as the column names. A pipe-separated file that opens as one column now links to CSV File Load Doctor, which can save it with commas.",
     "tools": ["DAT-03", "DAT-07", "DAT-18"],
-    "pullRequests": []
+    "pullRequests": [145]
   },
   {
     "id": "sql-error-hints",
