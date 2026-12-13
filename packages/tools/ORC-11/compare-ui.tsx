@@ -290,10 +290,13 @@ interface Committed {
 }
 
 /**
- * Compare with an earlier manifest (#70). Each file has its own slot and is only ever replaced by a file
- * given to that slot. `analyzed` is the manifest the analyzer has open: it starts as the current one.
+ * Compare with an earlier manifest (#70). A pair from Analyze replaces both slots. `analyzed` is the manifest the analyzer has open: it starts as the current one.
  */
-export function CompareUi({ analyzed }: { analyzed: Loaded | null }) {
+export function CompareUi({ analyzed, pair, onLoaded }: {
+  analyzed: Loaded | null;
+  pair: Record<CompareSlot, Loaded> | null;
+  onLoaded: () => void;
+}) {
   const ids: Record<CompareSlot, string> = { baseline: useId(), current: useId() };
   const start: Slots = { baseline: null, current: analyzed };
   const [files, setFiles] = useState<Slots>(start);
@@ -420,6 +423,16 @@ export function CompareUi({ analyzed }: { analyzed: Loaded | null }) {
     setErrors(NO_ERRORS);
   }
 
+  // A pair from Analyze replaces both slots, including any reads still in flight.
+  // Release the parent's copy so Clear and later edits don't retain the input.
+  useEffect(() => {
+    if (!pair) return;
+    reset();
+    settle(pair);
+    onLoaded();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pair]);
+
   function trySample() {
     reset();
     const sample = compareSample();
@@ -456,7 +469,7 @@ export function CompareUi({ analyzed }: { analyzed: Loaded | null }) {
       <section className="tool-panel" aria-label="Manifests to compare">
         <h2 className="panel-title">Compare with an earlier manifest</h2>
         <p>
-          See what a change does to your dbt project: models, columns, tests and descriptions that went or came, changed dependencies, and the models downstream. Each file has its own place, and both stay in this tab.
+          See what a change does to your dbt project: models, columns, tests and descriptions that went or came, changed dependencies, and the models downstream. Check that Baseline is the earlier file. Use Swap if the order is reversed. Both files stay in this tab.
         </p>
         <div className="orc11-files">
           {SLOTS.map((slot) => {

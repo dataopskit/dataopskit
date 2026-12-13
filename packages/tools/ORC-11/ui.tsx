@@ -25,6 +25,7 @@ import {
   type RunEntry,
   type RunSummary,
 } from './logic.ts';
+import { MAX_COMPARE_BYTES } from './compare.ts';
 import { CompareUi } from './compare-ui.tsx';
 import { Diagnostics, Kpi, n, Paged, size, type Loaded } from './parts.tsx';
 import { ORC11_SAMPLE_INPUT, orc11Tool } from './tool.ts';
@@ -596,6 +597,7 @@ export function Orc11ToolUi({ initialFile }: { initialFile?: File }) {
   const [depth, setDepth] = useState(DEFAULT_LINEAGE_DEPTH);
   // #70: the comparison is mounted when first opened, then kept (hidden) so switching back loses nothing.
   const [mode, setMode] = useState<'analyze' | 'compare'>('analyze');
+  const [pair, setPair] = useState<{ baseline: Loaded; current: Loaded } | null>(null);
   const [compareOpened, setCompareOpened] = useState(false);
   const version = useRef(0);
   const job = useRef<AnalyzeJob | null>(null);
@@ -681,6 +683,29 @@ export function Orc11ToolUi({ initialFile }: { initialFile?: File }) {
     const token = version.current;
     setBusy(true);
     setStatus('Reading…');
+    const [first, second] = list;
+    // A manifest and run results have separate budgets. Above the comparison
+    // limit, only a file small enough for run results needs a metadata probe.
+    if (first && second && first.size + second.size > MAX_COMPARE_BYTES) {
+      const smaller = first.size <= second.size ? first : second;
+      let mixed = false;
+      if (smaller.size <= MAX_RUN_RESULTS_BYTES) {
+        try {
+          mixed = artifactKindOf(await smaller.slice(0, 16384).text()) === 'run-results';
+        } catch {
+          // Without a readable header we cannot safely allow the larger budget.
+        }
+        if (token !== version.current) return;
+      }
+      if (!mixed) {
+        restore();
+        setBusy(false);
+        setStatus('');
+        setReadErrors([{ level: 'error', code: 'COMBINED_TOO_LARGE', message: 'Two manifests can total up to 64 MiB. For a manifest and run results, try choosing each separately.' }]);
+        return;
+      }
+    }
+    let baseline: Loaded | null = null;
     for (const file of list.slice(0, 2)) {
       const limit = Math.max(LIMIT.manifest, LIMIT['run-results']);
       if (file.size > limit) {
@@ -696,12 +721,25 @@ export function Orc11ToolUi({ initialFile }: { initialFile?: File }) {
       }
       if (token !== version.current) return;
       // Route by content when it says which artifact it is; otherwise trust the input it came from.
-      const kind = artifactKindOf(text) ?? slot ?? 'manifest';
+      const detected = artifactKindOf(text);
+      const kind = detected ?? slot ?? 'manifest';
       if (file.size > LIMIT[kind]) {
         errors.push({ level: 'error', code: 'FILE_TOO_LARGE', message: `${file.name} is ${size(file.size)}; ${FILE_LABEL[kind]} is read up to ${size(LIMIT[kind])}.` });
         continue;
       }
       next[kind] = { name: file.name, size: file.size, text };
+      if (detected === 'manifest' && list.length === 2) {
+        if (baseline) {
+          restore();
+          setBusy(false);
+          setStatus('');
+          setPair({ baseline, current: next[kind] });
+          setCompareOpened(true);
+          setMode('compare');
+          return;
+        }
+        baseline = next[kind];
+      }
       added += 1;
     }
     if (token !== version.current) return;
@@ -783,6 +821,7 @@ export function Orc11ToolUi({ initialFile }: { initialFile?: File }) {
           id={inputId}
           className="orc11-file"
           type="file"
+          multiple
           accept=".json,application/json"
           aria-describedby={`${inputId}-hint`}
           onChange={(e) => {
@@ -825,7 +864,7 @@ export function Orc11ToolUi({ initialFile }: { initialFile?: File }) {
       </div>
       {compareOpened && (
         <div className="orc11-pane" hidden={mode !== 'compare'}>
-          <CompareUi analyzed={files.manifest} />
+          <CompareUi analyzed={files.manifest} pair={pair} onLoaded={() => setPair(null)} />
         </div>
       )}
       <div className="orc11-pane" hidden={mode !== 'analyze'}>
@@ -854,6 +893,7 @@ export function Orc11ToolUi({ initialFile }: { initialFile?: File }) {
             <strong>Drop manifest.json and run_results.json here</strong>, or choose them below. dbt writes both to <span className="mono">target/</span>{' '}
             after <span className="mono">dbt build</span>, <span className="mono">run</span> or <span className="mono">test</span>.
           </p>
+          <p>Choose or drop two manifests together to compare them. Check which is the baseline and use Swap if needed.</p>
           <div className="orc11-files">
             {fileRow('manifest', manifestId, 'manifest.json', `Coverage and lineage. Up to ${MAX_MANIFEST_BYTES / MIB} MiB.`)}
             {fileRow('run-results', runId, 'run_results.json (optional)', `Failures and timing. Up to ${MAX_RUN_RESULTS_BYTES / MIB} MiB.`)}

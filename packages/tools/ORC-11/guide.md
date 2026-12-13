@@ -14,7 +14,7 @@ Open the <a href="/tools/dbt-artifact-analyzer/#sample" target="_blank" rel="noo
 Use this in a pull request review or a migration, to see what the change does to the project's models, columns, tests and documentation.
 
 1. Build or parse your main branch (`dbt parse` is enough) and keep its `target/manifest.json`. Do the same on your branch. dbt overwrites the file each time, so copy the first one somewhere else.
-2. Click **Compare two manifests**. Put the earlier file under **Baseline manifest** and the later one under **Current manifest**. Each slot is only replaced by a file you give to that slot.
+2. Click **Compare two manifests**. Put the earlier file under **Baseline manifest** and the later one under **Current manifest**. Or choose or drop both manifests together in Analyze (64 MiB total). The first file becomes Baseline. Check the order and use **Swap** if needed.
 3. Start with **Changed resources and what depends on them**. Open a count to see the models downstream.
 
 A removed and an added column are listed as two facts. The tool doesn't guess that one was renamed to the other.
