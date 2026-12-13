@@ -4,12 +4,14 @@
  *
  * A click passes the paste to the tool's page through the sessionStorage hand-off, which the tool
  * reads once and deletes, and never through the URL. A tool whose input is never stored (IDN-01)
- * opens in place on Home, or is offered elsewhere as a plain link without the paste. Nothing runs:
+ * opens in place on Home, or is offered elsewhere as a plain link without the paste. Nested JSON or
+ * NDJSON is also offered to the JSON Flattener on Home only, in place (#153). Nothing runs:
  * the tool fills its form and says so, and the user runs it (#42).
  */
 import { detectPaste, PASTE_SOURCE, type PasteCandidate } from '@dataopskit/core/detect-text';
 import { sendHandoff, sessionStore } from '@dataopskit/core/handoff';
-import { pasteStatus, type PasteTool } from '../lib/paste-offers.ts';
+import { FLATTENER_ID } from '../lib/home-drop.ts';
+import { pasteStatus, withFlattener, type PasteTool } from '../lib/paste-offers.ts';
 
 export interface PasteOffers {
   /** For the status line: what the paste looks like and what to do next. */
@@ -72,8 +74,10 @@ function offerItem(tool: PasteTool, candidate: PasteCandidate, actions: PasteAct
  * Candidates for tools that aren't in `tools` (not live, or not reading pastes yet) are dropped.
  */
 export function offersFor(text: string, tools: ReadonlyMap<string, PasteTool>, actions: PasteActions): PasteOffers | null {
-  const detection = detectPaste(text);
+  let detection = detectPaste(text);
   if (detection.kind === 'empty') return null;
+  // Only where it can open in place: the Flattener's paste is never passed between pages.
+  if (actions.openInPlace) detection = withFlattener(detection, text, tools.get(FLATTENER_ID));
   const items: HTMLLIElement[] = [];
   let tooLarge = 0;
   if (detection.kind === 'match') {

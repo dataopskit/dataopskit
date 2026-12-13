@@ -27,7 +27,12 @@ function download(csv: string) {
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
-export function Dat05ToolUi() {
+/**
+ * `initialFile` opens on mount, filled in and not run: the home page hands over a dropped JSON or
+ * NDJSON file, or a paste wrapped in a File that never leaves the page (#153). There the page's
+ * hash is the home page's, so it is not read as a shared link.
+ */
+export function Dat05ToolUi({ initialFile }: { initialFile?: File }) {
   const id = useId();
   const [text, setText] = useState('');
   const [options, setOptions] = useState(defaults);
@@ -61,8 +66,12 @@ export function Dat05ToolUi() {
       if (decoded.options) setOptions(decoded.options);
       if (decoded.input || decoded.options) setMessage('Loaded from link. Select Count rows to start.');
     }
-    restore(location.hash);
-    const unsubscribe = watchSharedLinks(restore);
+    let unsubscribe = () => {};
+    if (initialFile) void open(initialFile);
+    else {
+      restore(location.hash);
+      unsubscribe = watchSharedLinks(restore);
+    }
     return () => {
       unsubscribe();
       revision.current++;
@@ -77,7 +86,10 @@ export function Dat05ToolUi() {
     setBusy(true);
     try {
       const bytes = await file.arrayBuffer();
-      if (current === revision.current) setText(new TextDecoder('utf-8', { fatal: true }).decode(bytes));
+      if (current === revision.current) {
+        setText(new TextDecoder('utf-8', { fatal: true }).decode(bytes));
+        setMessage('Loaded ' + file.name + '. Select Count rows to start.');
+      }
     } catch {
       if (current === revision.current) setError('Could not read this file as UTF-8.');
     } finally {

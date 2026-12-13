@@ -7,9 +7,10 @@ import type { DetectableTool, ToolDef } from '@dataopskit/core';
 /**
  * How a tool opens on the home page. "studio" mounts Data Studio at that tool's panel;
  * "jwt" mounts IDN-01 with the file's text; "metering" mounts SNF-01 with the file; "dbt" mounts
- * ORC-11 with the manifest or run results; "doctor" mounts DAT-19 with a CSV no tool could open.
+ * ORC-11 with the manifest or run results; "doctor" mounts DAT-19 with a CSV no tool could open;
+ * "flatten" mounts DAT-05 with nested JSON or NDJSON, from a file or a paste.
  */
-export type Opener = 'studio' | 'jwt' | 'metering' | 'dbt' | 'doctor';
+export type Opener = 'studio' | 'jwt' | 'metering' | 'dbt' | 'doctor' | 'flatten';
 
 export const IN_PLACE: Readonly<Record<string, Opener>> = {
   'DAT-03': 'studio',
@@ -72,6 +73,84 @@ export function doctorTool(tools: readonly ToolDef<any, any, any>[]): DropTool |
 export function offersDiagnosis(fileName: string): boolean {
   const name = fileName.trim().toLowerCase();
   return DIAGNOSE_EXTENSIONS.some((ext) => name.endsWith(ext));
+}
+
+/** JSON Flattener: offered for JSON or NDJSON whose records nest, dropped or pasted (#153). */
+export const FLATTENER_ID = 'DAT-05';
+const FLATTEN_EXTENSIONS: readonly string[] = ['.json', '.ndjson', '.jsonl'];
+
+/**
+ * The JSON Flattener, when it is live, as the drop zone offers it. Like the Doctor it declares no
+ * `detects`: the home page offers it by name, when a JSON file's records nest (#153).
+ */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+export function flattenerTool(tools: readonly ToolDef<any, any, any>[]): DropTool | null {
+  const t = tools.find((tool) => tool.id === FLATTENER_ID);
+  if (!t) return null;
+  return {
+    id: t.id,
+    name: t.name,
+    slug: t.slug,
+    opener: 'flatten',
+    detects: [],
+    ...(t.limits.maxInputBytes !== undefined ? { maxInputBytes: t.limits.maxInputBytes } : {}),
+  };
+}
+
+const JSON_SPACE = new Set([' ', '\t', '\n', '\r']);
+
+/**
+ * True when JSON text has records that nest: an object or array, not empty, inside a record. A
+ * top-level array's items are its records; otherwise the document, or each NDJSON line, is one.
+ * Reads only structure and skips strings, so it works on a file's first bytes cut off anywhere.
+ * It does not check that the text is valid JSON: the Flattener says where it breaks.
+ */
+export function looksNested(text: string): boolean {
+  let i = text.charCodeAt(0) === 0xfeff ? 1 : 0;
+  while (JSON_SPACE.has(text[i]!)) i += 1;
+  const first = text[i];
+  if (first !== '{' && first !== '[') return false;
+  // Containers open around a record: the top-level array, if there is one.
+  const outside = first === '[' ? 1 : 0;
+  let depth = 0;
+  for (; i < text.length; i += 1) {
+    const ch = text[i];
+    if (ch === '"') {
+      i += 1;
+      while (i < text.length && text[i] !== '"') i += text[i] === '\\' ? 2 : 1;
+    } else if (ch === '{' || ch === '[') {
+      if (depth > outside) {
+        let j = i + 1;
+        while (JSON_SPACE.has(text[j]!)) j += 1;
+        // An empty {} or [] holds nothing to flatten. Cut off right after it opens: not known yet.
+        if (j < text.length && text[j] !== (ch === '{' ? '}' : ']')) return true;
+      }
+      depth += 1;
+    } else if (ch === '}' || ch === ']') {
+      depth -= 1;
+      if (depth < 0) return false;
+    }
+  }
+  return false;
+}
+
+/**
+ * True when the drop zone should offer the JSON Flattener for a file: a .json, .ndjson or .jsonl
+ * name, within the tool's input limit, whose first bytes are UTF-8 with records that nest. Flat
+ * records stay with Data Studio, and a larger file is never offered to the Flattener.
+ */
+export function offersFlattener(tool: DropTool, file: { name: string; size: number }, head: Uint8Array): boolean {
+  if (tool.maxInputBytes !== undefined && file.size > tool.maxInputBytes) return false;
+  const name = file.name.trim().toLowerCase();
+  if (!FLATTEN_EXTENSIONS.some((ext) => name.endsWith(ext))) return false;
+  let text: string;
+  try {
+    // stream: true tolerates a character cut in half at the end of the sample.
+    text = new TextDecoder('utf-8', { fatal: true }).decode(head, { stream: true });
+  } catch {
+    return false;
+  }
+  return looksNested(text);
 }
 
 /** "2.1 KiB", "30.0 MiB": file sizes for the drop zone's messages. */
