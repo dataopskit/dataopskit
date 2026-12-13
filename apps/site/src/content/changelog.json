@@ -104,6 +104,14 @@
     "pullRequests": [110]
   },
   {
+    "id": "search-fewer-guesses",
+    "published": "2026-12-13T00:05:19Z",
+    "title": "Search stops guessing at unrelated tools",
+    "detail": "Searching \"excel\" no longer suggests the cron and Airflow tools: no tool here opens a workbook. \"merge files\" now finds SQL Studio, which combines up to four files with a UNION or JOIN you write. \"primary key\" finds the Data Quality Rule Generator, which marks columns that could be one.",
+    "tools": ["SQL-04", "DAT-12"],
+    "pullRequests": [142]
+  },
+  {
     "id": "tool-link-previews",
     "published": "2026-12-12T09:19:30Z",
     "title": "Shared tool links show a sample result",
