@@ -34,7 +34,7 @@ test.describe('DAT-12 data quality rule generator', () => {
     await expect(output(page)).toHaveValue(/ {8}tests:\n {10}- not_null/);
 
     await page.getByRole('radio', { name: 'SodaCL' }).check();
-    await expect(output(page)).toHaveValue(/checks for input:\n {2}- missing_count\("PRIVATE_ID"\) = 0/);
+    await expect(output(page)).toHaveValue(/checks for "PRIVATE_SENTINEL":\n {2}- missing_count\("PRIVATE_ID"\) = 0/);
     await expect(output(page)).toHaveValue(/min\(qty\) >= 5\n {2}- max\(qty\) <= 7/);
 
     await page.getByRole('radio', { name: 'Great Expectations' }).check();
@@ -48,6 +48,57 @@ test.describe('DAT-12 data quality rule generator', () => {
     expect(await cspViolations(page)).toEqual([]);
     expect(w.consoleErrors).toEqual([]);
     await expectCleanNetwork(request, baseURL, w, ['PRIVATE_SENTINEL', 'PRIVATE_ID', 'PRIVATE_STATUS', 'PRIVATE_OPEN', 'PRIVATE_SHUT']);
+  });
+
+  test('names the rules after the file, as Schema to DDL does, and keeps a typed name for that file (#134)', async ({ page }) => {
+    const name = page.locator('.rules-options input.text-input').first();
+    await page.goto(PAGE, { waitUntil: 'networkidle' });
+    await chooseFile(page, 'orders.csv', Buffer.from('id,status\n1,open\n2,shut\n3,open\n'), 'text/csv');
+    await expect(page.getByLabel('Model name')).toHaveValue('orders');
+    await expect(output(page)).toHaveValue(/models:\n {2}- name: orders\n/);
+    await page.getByRole('radio', { name: 'SodaCL' }).check();
+    await expect(page.getByLabel('Dataset name')).toHaveValue('orders');
+    await expect(output(page)).toHaveValue(/checks for orders:\n/);
+    await page.getByRole('radio', { name: 'Great Expectations' }).check();
+    await expect(page.getByLabel('Suite name')).toHaveValue('orders');
+    await expect(output(page)).toHaveValue(/"name": "orders_suite"/);
+    await tab(page, 'DDL').click();
+    await expect(page.getByLabel('Table name')).toHaveValue('orders');
+    await tab(page, 'Rules').click();
+
+    // A cleared field stays empty and says why; it does not snap back to the default.
+    await name.fill('');
+    await expect(name).toHaveValue('');
+    await expect(page.locator('.studio-rules').getByRole('alert')).toContainText('Enter a model or table name.');
+    await name.fill('stg_orders');
+    await page.getByRole('radio', { name: 'dbt', exact: true }).check();
+    await expect(output(page)).toHaveValue(/models:\n {2}- name: stg_orders\n/);
+
+    // A new delimiter or column type imports the same file again: the typed name stays.
+    await page.getByLabel('Delimiter').selectOption(';');
+    await expect(page.locator('.studio-status')).toContainText('orders.csv: 3 records, 1 column.');
+    await expect(output(page)).toHaveValue(/models:\n {2}- name: stg_orders\n/);
+    await page.getByLabel('Delimiter').selectOption(',');
+    await expect(page.locator('.studio-status')).toContainText('orders.csv: 3 records, 2 columns.');
+    await tab(page, 'Preview').click();
+    await page.getByLabel('Type of id').selectOption('VARCHAR');
+    await expect(page.locator('.studio-status')).toContainText('orders.csv: 3 records, 2 columns.');
+    await tab(page, 'Rules').click();
+    await expect(name).toHaveValue('stg_orders');
+    await expect(output(page)).toHaveValue(/models:\n {2}- name: stg_orders\n/);
+
+    // Another file starts from its own name.
+    await chooseFile(page, 'customers.csv', Buffer.from('id\n1\n2\n'), 'text/csv');
+    await expect(name).toHaveValue('customers');
+    await expect(output(page)).toHaveValue(/models:\n {2}- name: customers\n/);
+
+    // A long file name makes a long suite file name, which wraps on a phone.
+    await chooseFile(page, 'daily customer order line items export from warehouse.csv', Buffer.from('id\n1\n2\n'), 'text/csv');
+    await expect(name).toHaveValue('daily_customer_order_line_items_export_from_warehouse');
+    await page.setViewportSize({ width: 320, height: 800 });
+    await page.getByRole('radio', { name: 'Great Expectations' }).check();
+    await expect(page.locator('.studio-rules .result-header')).toContainText('from_warehouse_suite.json');
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   });
 
   test('DAT-03 → DAT-01 → DAT-12: one file flows through without re-uploading', async ({ page }) => {

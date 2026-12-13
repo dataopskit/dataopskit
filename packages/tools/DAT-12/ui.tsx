@@ -15,6 +15,8 @@ import {
   MAX_ACCEPTED_VALUES,
   MIN_ACCEPTED_VALUES,
   nameProblem,
+  ruleName,
+  type CustomName,
   type DbtSyntax,
   type Format,
   type Rule,
@@ -37,7 +39,7 @@ export function RulesPanel(props: StudioPanelProps) {
   const collected = useOncePerImport(props, (engine, t) => collectRuleFacts(engine, t));
   const [format, setFormat] = useState<Format>('dbt');
   const [dbtSyntax, setDbtSyntax] = useState<DbtSyntax>('arguments');
-  const [name, setName] = useState('input');
+  const [customName, setCustomName] = useState<CustomName>();
   const [limitText, setLimitText] = useState(String(DEFAULT_ACCEPTED_VALUES));
   const [chosen, setChosen] = useState<Record<string, boolean>>({});
   const [copyMessage, setCopyMessage] = useState('');
@@ -59,6 +61,8 @@ export function RulesPanel(props: StudioPanelProps) {
   if (collected.error) return <DiagnosticList diagnostics={[engineDiagnostic(collected.error, 'Profiling the file for rules')]} />;
   if (!collected.value) return <p className="muted-copy">Profiling all {table.rowCount.toLocaleString('en-US')} records for rules…</p>;
 
+  const fileName = table.file.name;
+  const name = ruleName(fileName, customName);
   const limitNumber = Number(limitText);
   const limitValid = Number.isInteger(limitNumber) && limitNumber >= MIN_ACCEPTED_VALUES && limitNumber <= MAX_ACCEPTED_VALUES;
   const { rules, skipped } = inferRules(collected.value.facts, { maxAcceptedValues: limitValid ? limitNumber : DEFAULT_ACCEPTED_VALUES });
@@ -93,7 +97,7 @@ export function RulesPanel(props: StudioPanelProps) {
           <label htmlFor={nameId} className="field-label">
             {format === 'dbt' ? 'Model name' : format === 'sodacl' ? 'Dataset name' : 'Suite name'}
           </label>
-          <input id={nameId} className="text-input mono" value={name} maxLength={200} spellCheck={false} onChange={(e) => setName(e.target.value)} />
+          <input id={nameId} className="text-input mono" value={name} maxLength={200} spellCheck={false} onChange={(e) => setCustomName({ fileName, name: e.target.value })} />
         </div>
         <div className="field-group">
           <label htmlFor={limitId} className="field-label">

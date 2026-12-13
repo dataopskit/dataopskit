@@ -88,6 +88,14 @@
     "pullRequests": [118]
   },
   {
+    "id": "rules-named-after-file",
+    "published": "2026-12-12T23:58:01Z",
+    "title": "Data quality rules are named after your file",
+    "detail": "For orders.csv, the dbt tests, SodaCL checks and Great Expectations suite now start with the name orders, as Schema to DDL does, instead of input. You can still change the name, and it stays when you change the delimiter or a column type.",
+    "tools": ["DAT-12"],
+    "pullRequests": [144]
+  },
+  {
     "id": "file-converter",
     "published": "2026-12-12T11:00:00Z",
     "title": "Convert files between CSV, JSON, NDJSON and Parquet",

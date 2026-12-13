@@ -7,6 +7,7 @@ import { NodeDuckDBEngine } from '@dataopskit/engines/node';
 import { SAMPLE_FILES } from '@dataopskit/tool-dat-03';
 import { importFile } from '@dataopskit/tool-dat-03/logic';
 import type { ColumnProfile } from '@dataopskit/tool-dat-01/logic';
+import { defaultTableName } from '@dataopskit/tool-sql-07/logic';
 import { fixtureBytes } from '../DAT-03/test-support.ts';
 import { dat12Tool, type RuleOptions } from './tool.ts';
 import {
@@ -17,6 +18,7 @@ import {
   jsonString,
   nameProblem,
   plainDecimal,
+  ruleName,
   sodaIdent,
   splitQualifiedName,
   yamlString,
@@ -260,6 +262,46 @@ describe('DAT-12 escaping', () => {
     expect(nameProblem('a\nb')).not.toBeNull();
     expect(nameProblem('a\u0085b')).not.toBeNull();
     expect(nameProblem('a b')).not.toBeNull();
+  });
+});
+
+describe('DAT-12 default name', () => {
+  it('starts from the file name, as Schema to DDL does', () => {
+    expect(ruleName('orders.csv')).toBe('orders');
+    expect(ruleName('2026 monthly.sales.csv')).toBe('_2026_monthly_sales');
+    expect(ruleName('exports/orders.parquet')).toBe('orders');
+    for (const file of ['orders.csv', 'Orders 2026-12.json', '顧客.csv', 'a.b.c.parquet']) expect(ruleName(file)).toBe(defaultTableName(file));
+  });
+
+  it('is always a usable name that reads back intact in every format', () => {
+    for (const file of ['', '.csv', '---.csv', '顧客.csv', ' .csv', 'a\nb.csv', 'a\u0085b.csv', 'yes.csv', 'null.json', '1e3.csv', '_1.csv', 'analytics.orders.csv', `${'a'.repeat(300)}.csv`]) {
+      const name = ruleName(file);
+      expect(nameProblem(name), file).toBeNull();
+      const emit = (format: Format) => emitRules(format, [], { name, dbtSyntax: 'arguments' });
+      for (const parse of [yaml11, yaml12]) {
+        expect(parse(emit('dbt')), file).toMatchObject({ models: [{ name }] });
+        expect(Object.keys(parse(emit('sodacl')) as object), file).toEqual([`checks for ${sodaIdent(name)}`]);
+      }
+      expect((JSON.parse(emit('great_expectations')) as { name: string }).name, file).toBe(`${name}_suite`);
+    }
+    // No usable characters at all: the same fallback as Schema to DDL.
+    for (const file of ['.csv', '---.csv', '顧客.csv']) expect(ruleName(file)).toBe('input');
+  });
+
+  it('keeps a typed name for the file it was typed for, even a blank one, and not for another', () => {
+    const custom = { fileName: 'orders.csv', name: 'stg_orders' };
+    expect(ruleName('orders.csv', custom)).toBe('stg_orders');
+    expect(ruleName('customers.csv', custom)).toBe('customers');
+    expect(ruleName('orders.csv', { fileName: 'orders.csv', name: '' })).toBe('');
+  });
+
+  it('is what run uses when no name is given', async () => {
+    const { name: _, ...unnamed } = OPTIONS;
+    const input = { ...SAMPLE_FILES.csv(), name: 'customer list.csv' };
+    const r = await executeTool(dat12Tool, input, unnamed, { engine });
+    expect(r.ok && r.output.text).toContain('  - name: customer_list\n');
+    const named = await executeTool(dat12Tool, input, { ...OPTIONS, name: 'stg_customers' }, { engine });
+    expect(named.ok && named.output.text).toContain('  - name: stg_customers\n');
   });
 });
 

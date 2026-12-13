@@ -2,7 +2,7 @@
 
 1. Drop a Parquet, CSV or JSON file anywhere on this page, or click **Choose a file**. To see how it works first, click **Try a sample**. A file you already opened on another Data Studio tab is used as is.
 2. Read the **Suggested rules**. Each one says what in the file suggested it. Untick any rule you don't want; numeric ranges start unticked.
-3. Pick a **Format**: dbt, SodaCL or Great Expectations. Set the model, dataset or suite name, and for dbt the version you run.
+3. Pick a **Format**: dbt, SodaCL or Great Expectations. The model, dataset or suite name starts from the file name; change it if your table is called something else. For dbt, pick the version you run.
 4. Click **Copy rules** and paste the text into your project. Review it there like any other change.
 
 ## What it suggests

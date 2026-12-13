@@ -15,6 +15,12 @@ Rules are suggested from observed facts only. Each carries a one-sentence reason
 
 No rules for an all-NULL column or an empty file. Nested columns get not_null only. Date and time ranges are outside this release. Every column that loses a rule for a reason other than "the condition is false" gets a note under **Not suggested**.
 
+## Name
+
+The model, dataset or suite name starts from the file name, by the rule [Schema to DDL](../SQL-07/spec.md) uses for its table name (`defaultTableName`): the extension goes, each run of other characters than letters, digits and `_` becomes `_`, a leading digit gets a `_` before it, and the result is cut to 63 characters. A file name with nothing usable gives `input`. The tool's `run` does the same when no name is given.
+
+The field is editable. A typed name belongs to the file name it was typed for: it stays when a new delimiter or column type imports the same file again, and a file with another name starts from its own. Issue #134.
+
 ## Output
 
 - **dbt:** `version: 2`, `models:`, one column entry per column with rules. `data_tests:` (dbt 1.8+) or `tests:` (before 1.8). With dbt 1.10.5+, test inputs go under `arguments:`. Columns whose names aren't lowercase snake_case get `quote: true`. Range uses `dbt_utils.accepted_range` with `min_value` and `max_value`.

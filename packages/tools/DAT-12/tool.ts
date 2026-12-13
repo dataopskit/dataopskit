@@ -15,6 +15,7 @@ import {
   MAX_ACCEPTED_VALUES,
   MIN_ACCEPTED_VALUES,
   nameProblem,
+  ruleName,
   type DbtSyntax,
   type Format,
   type Rule,
@@ -23,8 +24,8 @@ import {
 
 export interface RuleOptions extends ViewerOptions {
   format: Format;
-  /** Model, dataset or suite base name. */
-  name: string;
+  /** Model, dataset or suite base name. Left out, it comes from the file name (`ruleName`). */
+  name?: string | undefined;
   dbtSyntax: DbtSyntax;
   maxAcceptedValues: number;
 }
@@ -63,7 +64,7 @@ export const dat12Tool: ToolDef<FileInput, RuleOptions, RuleOutput> = {
     .object({
       delimiter: z.enum(['auto', ',', ';', '\t']),
       format: z.enum(FORMATS),
-      name: z.string().max(200),
+      name: z.string().max(200).optional(),
       dbtSyntax: z.enum(DBT_SYNTAXES),
       maxAcceptedValues: z.number().int().min(MIN_ACCEPTED_VALUES).max(MAX_ACCEPTED_VALUES),
     })
@@ -76,7 +77,8 @@ export const dat12Tool: ToolDef<FileInput, RuleOptions, RuleOutput> = {
   },
   related: ['DAT-01', 'DAT-03', 'SQL-07'],
   async run(input, options, ctx): Promise<ToolResult<RuleOutput>> {
-    const problem = nameProblem(options.name);
+    const name = options.name ?? ruleName(input.name);
+    const problem = nameProblem(name);
     if (problem) return { ok: false, diagnostics: [{ level: 'error', code: 'INVALID_NAME', message: problem }] };
     if (!ctx.engine) {
       const diagnostic: DataDiagnostic = {
@@ -93,7 +95,7 @@ export const dat12Tool: ToolDef<FileInput, RuleOptions, RuleOutput> = {
     const text = emitRules(
       options.format,
       rules.filter((r) => r.defaultOn),
-      { name: options.name.trim(), dbtSyntax: options.dbtSyntax },
+      { name: name.trim(), dbtSyntax: options.dbtSyntax },
     );
     return { ok: true, output: { format: options.format, rules, skipped, text }, diagnostics };
   },
