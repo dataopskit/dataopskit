@@ -18,6 +18,37 @@ Translate a date/time **format string** between Snowflake, Spark/Databricks, Jav
 
 Literals are merged before quoting so adjacent quoted runs never form an escaped quote (`'T''Z'`).
 
+## An example date (#150)
+
+**Source dialect** has a seventh choice, **An example date**. The input is then a date or time as text, not a format string. `readExample()` reads it into the same `Field` list a pattern gives, and each reading is translated with the steps above, to all six dialects and the ISO 8601 row.
+
+**Shapes read** (after trimming surrounding white space):
+
+| Shape | Examples | Fields |
+|---|---|---|
+| ISO date and date-time, `T` or space | `2026-12-12`, `2026-12-12T10:30:00.123Z`, `2026-12-12 10:30:00,5+01:00` | fraction of 1–9 digits after `.` or `,`; offset `Z`, `±HH:MM` or `±HHMM` |
+| Numeric date with `/`, `.` or `-` and a 4-digit year | `03/04/2026`, `12.12.2026`, `2026/12/12`, `2026-12`, `12/2026` | year first, day first or month first |
+| Two-digit year in a 3-part date | `12/12/26`, `12-Dec-26`, `Dec 12, 26` | `yy` |
+| Month names, full or 3 letters, upper, lower or title case | `12 Dec 2026`, `December 12, 2026`, `2026-Dec-12`, `December 2026`, `12 Dec` | day-month-year, month-day-year, year-month-day |
+| Leading weekday name | `Sat, 12 Dec 2026 10:30:00 +0000` | must match the date |
+| Time, 24-hour or 12-hour | `10:30`, `9:05:00`, `3:04 PM`, `3 PM`, `03:04pm`, `3:04 p.m.` | AM/PM case and dots kept |
+| Compact | `20261212`, `20261212T103000`, `20261212T1030Z` | fixed width |
+| A year alone | `2026` | `yyyy` |
+
+Rules:
+
+- **Zero padding** follows the digits: `3/4/2026` gives `d/M/yyyy`, `03/4/2026` gives `dd/M/yyyy`. A day, month or hour of 10 or more can't show padding; the tool assumes zeros and says so (`PADDING_ASSUMED`), except in ISO 8601 (`2026-12-12`, `2026-12`) and compact shapes, which always pad.
+- **More than one reading.** Every order that gives a valid date is a reading: `03/04/2026` (day first, month first), `12-12-2026` (both, though they name the same day), `12/12/26` (year, day or month first). The page lists them and shows formats only after the user chooses one; nothing is preselected. Readings that are not a valid date (`13/04/2026` month first, 30 February) are dropped. Two-part numeric dates need a 4-digit year, since `12/03` could be day-month or month-day with no year.
+- **Two-digit years** become a two-digit year token (`yy`, `YY`, `%y`) with `TWO_DIGIT_YEAR`: formatting writes the same two digits, but dialects pick the century differently when reading such text back. The date is taken as 20xx, or 19xx when only that matches a weekday name.
+- **May** is both the full and short name: the tool follows the weekday name's form, else assumes the short form, and says so (`NAME_FORM_ASSUMED`).
+- **A time with no date** gives a time-only format (`TIME_ONLY`).
+- **Epoch numbers** (10 or 13 digits) are refused with `EPOCH_NUMBER`; the page links to the Unix Epoch Converter.
+- **Not recognised.** `UNREADABLE_PART` quotes the first part that can't be read and its position (an unknown word such as `at`, a symbol, text after the time). `NOT_A_DATE` says why no reading is a valid date (`"13" is not a month`, `February 2026 has 28 days`, a weekday that doesn't match). Nothing partial is returned.
+- **Round-trip check.** Each reading is a fixed instant (`makeInstant()` derives day of year and week numbers; offset from the text, else UTC). Every target's sample is rendered for that instant with the target's precision. If it is not exactly the pasted text, the target gets `ROUND_TRIP` and is at least **Check notes**. Reasons include `Z` (only Java/Spark `XXX` print it; the note suggests a quoted `Z`), 9 fraction digits in a 6-digit dialect, upper- or lower-case names in Java, and unpadded fields in BigQuery. A reading that does not print itself back from its own fields is dropped as a reader bug.
+- **Pasted under a dialect.** If the input reads as an example date, a dialect source refuses it with `LOOKS_LIKE_A_DATE` and the page offers **Use An example date**. An epoch number gets `EPOCH_NUMBER`. Format strings never read as dates, because any letters other than month, weekday, `T`, `Z` and AM/PM names make the example unreadable.
+- **Scope.** Formatting only: the page says next to the result that reading text into a date (`TO_DATE`, `strptime`) can follow different rules. Names and AM/PM are English. Not read: ordinal suffixes (`12th`), zone names (`UTC`, `EST`), `±HH` offsets, ISO week and ordinal dates, a year after the time (`Sat Dec 12 10:30:00 2026`), and 12- or 14-digit compact date-times.
+- **Shared links** leave the example out by default, as for format strings (`shareInput: "opt-in"`).
+
 ## Sample instant
 
 Thursday 2024-03-07 15:04:05.123456789 at −05:00 (America/New_York, EST; DST starts 2024-03-10). Derived values (day of year 67, ISO week 10, `%U` 09, `%W` 10, Julian day 2460377) are constants in `SAMPLE`, cross-checked against `Date.UTC` in the tests. No clock is read.
@@ -42,8 +73,8 @@ Fraction precision used for rendering: Snowflake 9, Java 9, Spark 6, Python 6, B
 
 ## Limits
 
-“Formatting only, English names, one fixed sample instant. Patterns that agree on the sample can still differ on other dates; those are flagged.” 2 KiB input.
+“Formatting only, English names, one fixed sample instant. Patterns that agree on the sample can still differ on other dates; those are flagged.” An example date is read in the shapes above only. 2 KiB input.
 
 ## Tests
 
-`logic.test.ts`: 15 real-world fixtures across all six dialects (`fixtures.json`, pattern, status and sample per target); round trips for every fixture and for each documented element of each dialect; quoting in and out per dialect; unknown tokens; unterminated quotes; empty, over-limit (UTF-8 bytes) and at-limit input; each lint; precision, padding, case and Z differences; read-back mismatch; no clock in `logic.ts`. `tests/e2e/sql-12.spec.ts`: translate, token table, invalid input, share without input by default, zero CSP violations and a clean network audit.
+`logic.test.ts`: 15 real-world fixtures across all six dialects (`fixtures.json`, pattern, status and sample per target); round trips for every fixture and for each documented element of each dialect; quoting in and out per dialect; unknown tokens; unterminated quotes; empty, over-limit (UTF-8 bytes) and at-limit input; each lint; precision, padding, case and Z differences; read-back mismatch; no clock in `logic.ts`. Example dates (#150): 12 fixtures with every reading (`fixtures-examples.json`); each shape, padding, ambiguity, two-digit years, weekdays, May, time only, epoch numbers, unreadable parts, the round-trip check, dates pasted under a dialect, and `makeInstant` week numbers across year ends. `tests/e2e/sql-12.spec.ts`: translate, token table, invalid input, share without input by default (format string and example), an example date with two readings, `LOOKS_LIKE_A_DATE` with its switch, `ROUND_TRIP`, the epoch link, zero CSP violations and a clean network audit.

@@ -56,7 +56,8 @@ export interface TranslateInput {
   pattern: string;
 }
 export interface TranslateOptions {
-  from: Dialect;
+  /** A dialect whose format string is pasted, or 'example' for a pasted date (#150). */
+  from: Source;
 }
 
 type Case = 'upper' | 'title' | 'lower';
@@ -104,6 +105,32 @@ export function fieldKey(f: Field): string {
     .join(';');
 }
 
+/** A moment to render fields for: the fixed SAMPLE, or a date read from an example (#150). */
+export interface Instant {
+  year: number;
+  month: number;
+  day: number;
+  hour: number;
+  minute: number;
+  second: number;
+  /** Fraction of a second, 9 digits. */
+  nanos: string;
+  offsetMinutes: number;
+  zoneAbbr: string;
+  zoneName: string;
+  zoneId: string;
+  dayOfYear: number;
+  isoYear: number;
+  isoWeek: number;
+  isoWeekday: number;
+  weekSunday: number;
+  weekMonday: number;
+  weekLocale: number;
+  weekJan1: number;
+  weekOfMonthLocale: number;
+  weekOfMonth: number;
+}
+
 // ---------------------------------------------------------------------------------------------
 // The fixed sample instant: Thursday 2024-03-07 15:04:05.123456789 at -05:00 (America/New_York,
 // EST; DST starts 2024-03-10). Derived values are fixed here and cross-checked in the tests.
@@ -134,10 +161,6 @@ export const SAMPLE = {
 export const SAMPLE_LABEL =
   'Thursday 7 March 2024, 15:04:05.123456789 at UTC−05:00 (America/New_York, EST)';
 
-const EPOCH_SECONDS =
-  Date.UTC(SAMPLE.year, SAMPLE.month - 1, SAMPLE.day, SAMPLE.hour, SAMPLE.minute, SAMPLE.second) /
-    1000 -
-  SAMPLE.offsetMinutes * 60;
 const EPOCH_DAYS = Math.floor(
   Date.UTC(SAMPLE.year, SAMPLE.month - 1, SAMPLE.day) / 86_400_000,
 );
@@ -151,16 +174,84 @@ const pad = (n: number, w: number) => String(n).padStart(w, '0');
 const cased = (s: string, c: Case) =>
   c === 'upper' ? s.toUpperCase() : c === 'lower' ? s.toLowerCase() : s;
 
-function offsetParts() {
-  const m: number = SAMPLE.offsetMinutes;
+const DAY_MS = 86_400_000;
+/** Days since 1970-01-01 for a proleptic Gregorian date. Date.UTC would map years 0–99 to 1900s. */
+function utcDays(year: number, month: number, day: number): number {
+  const d = new Date(0);
+  d.setUTCFullYear(year, month - 1, day);
+  return Math.round(d.getTime() / DAY_MS);
+}
+const yearOfDays = (days: number) => new Date(days * DAY_MS).getUTCFullYear();
+/** Sunday = 0 … Saturday = 6; 1970-01-01 was a Thursday. */
+const weekdaySun0 = (days: number) => (((days + 4) % 7) + 7) % 7;
+export function daysInMonth(year: number, month: number): number {
+  return utcDays(year, month + 1, 1) - utcDays(year, month, 1);
+}
+
+/** Builds an Instant, with every derived week and day number, from its calendar parts. */
+export function makeInstant(p: {
+  year: number;
+  month: number;
+  day: number;
+  hour: number;
+  minute: number;
+  second: number;
+  nanos: string;
+  offsetMinutes: number;
+}): Instant {
+  const days = utcDays(p.year, p.month, p.day);
+  const wd = weekdaySun0(days);
+  const isoWeekday = wd || 7;
+  const jan1 = utcDays(p.year, 1, 1);
+  const dayOfYear = days - jan1 + 1;
+  const thursday = days + (4 - isoWeekday);
+  const isoYear = yearOfDays(thursday);
+  const isoWeek = Math.floor((thursday - utcDays(isoYear, 1, 1)) / 7) + 1;
+  // Java w in en-US: weeks start on Sunday and week 1 is the week that holds 1 January.
+  const weekStart = days - wd;
+  const weekLocale = yearOfDays(weekStart + 6) > p.year ? 1 : Math.floor((dayOfYear - 1 + weekdaySun0(jan1)) / 7) + 1;
+  return {
+    year: p.year,
+    month: p.month,
+    day: p.day,
+    hour: p.hour,
+    minute: p.minute,
+    second: p.second,
+    nanos: p.nanos,
+    offsetMinutes: p.offsetMinutes,
+    zoneAbbr: SAMPLE.zoneAbbr,
+    zoneName: SAMPLE.zoneName,
+    zoneId: SAMPLE.zoneId,
+    dayOfYear,
+    isoYear,
+    isoWeek,
+    isoWeekday,
+    weekSunday: Math.floor((dayOfYear - 1 + 7 - wd) / 7),
+    weekMonday: Math.floor((dayOfYear - 1 + 7 - (isoWeekday - 1)) / 7),
+    weekLocale,
+    weekJan1: Math.floor((dayOfYear - 1) / 7) + 1,
+    weekOfMonthLocale: Math.floor((p.day - 1 + weekdaySun0(utcDays(p.year, p.month, 1))) / 7) + 1,
+    weekOfMonth: Math.floor((p.day - 1) / 7) + 1,
+  };
+}
+
+function epochSeconds(at: Instant): number {
+  return utcDays(at.year, at.month, at.day) * 86_400 + at.hour * 3600 + at.minute * 60 + at.second - at.offsetMinutes * 60;
+}
+
+function offsetParts(at: Instant) {
+  const m: number = at.offsetMinutes;
   const sign = m < 0 ? '-' : '+';
   const a = Math.abs(m);
   return { sign, hh: pad(Math.floor(a / 60), 2), mm: pad(a % 60, 2), zero: m === 0, h: Math.floor(a / 60), mins: a % 60 };
 }
 
-/** Render one field for the sample. `precision` is the dialect's fractional-second precision. */
-export function renderField(f: Field, precision = 9): string {
-  const s = SAMPLE;
+/**
+ * Render one field for an instant, by default the fixed sample. `precision` is the dialect's
+ * fractional-second precision.
+ */
+export function renderField(f: Field, precision = 9, at: Instant = SAMPLE): string {
+  const s = at;
   switch (f.k) {
     case 'year': {
       const y = f.basis === 'cal' ? s.year : s.isoYear;
@@ -216,7 +307,7 @@ export function renderField(f: Field, precision = 9): string {
       return f.c === 'lower' ? d.toLowerCase() : d;
     }
     case 'offset': {
-      const o = offsetParts();
+      const o = offsetParts(s);
       if (f.z && o.zero && f.style !== 'minute') return 'Z';
       switch (f.style) {
         case 'colon':
@@ -235,7 +326,7 @@ export function renderField(f: Field, precision = 9): string {
       return '';
     }
     case 'gmt': {
-      const o = offsetParts();
+      const o = offsetParts(s);
       if (o.zero) return 'GMT';
       return f.full ? `GMT${o.sign}${o.hh}:${o.mm}` : `GMT${o.sign}${o.h}${o.mins ? ':' + o.mm : ''}`;
     }
@@ -244,7 +335,7 @@ export function renderField(f: Field, precision = 9): string {
     case 'era':
       return 'AD';
     case 'epoch':
-      return String(EPOCH_SECONDS);
+      return String(epochSeconds(s));
     case 'ordinal':
       return 'TH'; // replaced by renderSequence, which knows the preceding number
     case 'other':
@@ -1539,16 +1630,21 @@ export interface TargetResult {
   diagnostics: Diagnostic[];
 }
 export interface TranslateOutput {
-  from: Dialect;
+  from: Source;
   sampleLabel: string;
   sourceSample: string;
   tokens: TokenRow[];
   targets: TargetResult[];
+  /**
+   * An example date: every reading of it (#150). With one reading, `tokens` and `targets` are
+   * that reading's; with several they are empty until the user chooses one.
+   */
+  readings?: ExampleReading[];
 }
 
 type Item = { field: Field } | { lit: string };
 
-function renderSequence(items: Item[], precision: number): string {
+function renderSequence(items: Item[], precision: number, at: Instant = SAMPLE): string {
   let out = '';
   let lastNumber: number | null = null;
   for (const it of items) {
@@ -1561,7 +1657,7 @@ function renderSequence(items: Item[], precision: number): string {
       out += it.field.c === 'upper' ? suffix.toUpperCase() : suffix;
       continue;
     }
-    const text = renderField(it.field, precision);
+    const text = renderField(it.field, precision, at);
     out += text;
     lastNumber = /^\s*\d+$/.test(text) ? Number(text) : null;
   }
@@ -1620,14 +1716,23 @@ function lints(dialect: Dialect, tokens: SrcToken[]): Diagnostic[] {
   return out;
 }
 
-function translateTo(target: TargetDialect, from: Dialect, tokens: SrcToken[], rows: TokenRow[]): TargetResult {
+/** What the source tokens were read from: a dialect's pattern, or an example date (#150). */
+interface SourceCtx {
+  /** Names the source in notes: "Snowflake", or "the example". */
+  label: string;
+  precision: number;
+  at: Instant;
+}
+
+function translateTo(target: TargetDialect, src: SourceCtx, tokens: SrcToken[], rows: TokenRow[]): TargetResult {
   const label = DIALECT_LABELS[target];
   const diagnostics: Diagnostic[] = [];
   const items: Item[] = [];
   let incomplete = false;
   let lossy = false;
-  const srcPrec = PRECISION[from];
+  const srcPrec = src.precision;
   const tgtPrec = PRECISION[target];
+  const at = src.at;
   const set = (idx: number, e: Equivalent) => {
     rows[idx]!.equivalents[target] = e;
   };
@@ -1659,9 +1764,9 @@ function translateTo(target: TargetDialect, from: Dialect, tokens: SrcToken[], r
       const seq: Item[] = [{ field: { k: 'second', w: 2 } }, { lit: '.' }, { field: frac }];
       const notes: string[] = [];
       if (t.field.w !== 2) notes.push(`${t.raw} has no leading zero; ${code} pads seconds to 2 digits.`);
-      const before = renderSequence([{ field: t.field }, { lit: '.' }, { field: frac }], srcPrec);
-      const after = renderSequence(seq, tgtPrec);
-      if (before !== after) notes.push(`Sample: ${JSON.stringify(before)} in ${DIALECT_LABELS[from]}, ${JSON.stringify(after)} in BigQuery${frac.n > 6 ? ' (microsecond precision)' : ''}.`);
+      const before = renderSequence([{ field: t.field }, { lit: '.' }, { field: frac }], srcPrec, at);
+      const after = renderSequence(seq, tgtPrec, at);
+      if (before !== after) notes.push(`Sample: ${JSON.stringify(before)} in ${src.label}, ${JSON.stringify(after)} in BigQuery${frac.n > 6 ? ' (microsecond precision)' : ''}.`);
       if (notes.length) {
         lossy = true;
         diagnostics.push(diag('warning', frac.n > 6 ? 'FRACTION_PRECISION' : 'OUTPUT_DIFFERS', `${t.raw}…${tokens[idx + 2]!.raw} → ${code}: ${notes.join(' ')}`, target));
@@ -1692,13 +1797,13 @@ function translateTo(target: TargetDialect, from: Dialect, tokens: SrcToken[], r
     // A warning note already explains the difference. An info note explains a key difference
     // (e.g. year padding before 1000), but a different sample output is still reported.
     if (!e.note || e.note.level === 'info') {
-      const a = renderField(t.field, srcPrec);
-      const b = renderField(as, tgtPrec);
+      const a = renderField(t.field, srcPrec, at);
+      const b = renderField(as, tgtPrec, at);
       const sameKey = fieldKey(as) === fieldKey(t.field);
       if (a !== b || (!sameKey && !e.note)) {
         status = 'lossy';
         const msg = a !== b
-          ? `${t.raw} prints ${JSON.stringify(a)} in ${DIALECT_LABELS[from]}; ${e.code} prints ${JSON.stringify(b)} in ${label}.${t.field.k === 'fraction' ? ` ${label} holds ${tgtPrec} fraction digits.` : ''}`
+          ? `${t.raw} prints ${JSON.stringify(a)} in ${src.label}; ${e.code} prints ${JSON.stringify(b)} in ${label}.${t.field.k === 'fraction' ? ` ${label} holds ${tgtPrec} fraction digits.` : ''}`
           : `Not identical: ${describeField(t.field).toLowerCase()} becomes ${describeField(as).toLowerCase()}. Same on the sample, different on other dates.`;
         reason = msg;
         diagnostics.push(diag('warning', t.field.k === 'fraction' ? 'FRACTION_PRECISION' : 'OUTPUT_DIFFERS', `${t.raw} → ${e.code}: ${msg}`, target));
@@ -1742,10 +1847,581 @@ function translateTo(target: TargetDialect, from: Dialect, tokens: SrcToken[], r
     dialect: target,
     label,
     pattern,
-    sample: renderSequence(items, tgtPrec),
+    sample: renderSequence(items, tgtPrec, at),
     status: incomplete ? 'incomplete' : lossy ? 'lossy' : 'exact',
     diagnostics,
   };
+}
+
+// ---------------------------------------------------------------------------------------------
+// An example date (#150): read a pasted date or time into the same Field list a pattern gives,
+// then translate it like any pattern. Every target is checked by formatting the date it was read
+// as: the result must give back the pasted text exactly.
+// ---------------------------------------------------------------------------------------------
+
+/** The source choice that reads a pasted date or time instead of a format string. */
+export const EXAMPLE = 'example' as const;
+export type Source = Dialect | typeof EXAMPLE;
+export const SOURCES: readonly Source[] = [...DIALECTS, EXAMPLE];
+export const SOURCE_LABELS: Record<Source, string> = {
+  snowflake: DIALECT_LABELS.snowflake,
+  spark: DIALECT_LABELS.spark,
+  java: DIALECT_LABELS.java,
+  python: DIALECT_LABELS.python,
+  bigquery: DIALECT_LABELS.bigquery,
+  postgresql: DIALECT_LABELS.postgresql,
+  example: 'An example date',
+};
+/** Where an epoch number is converted instead. */
+export const EPOCH_TOOL_PATH = '/tools/unix-epoch-converter/';
+
+/** One way to read an example: its fields, the moment they name and notes on what was assumed. */
+export interface ExampleReading {
+  /** The order of the date parts, such as "Day, month, year"; empty without a date. */
+  order: string;
+  /** The date as read, such as "Saturday 12 December 2026, 10:30:00 UTC". */
+  date: string;
+  tokens: TokenRow[];
+  targets: TargetResult[];
+  diagnostics: Diagnostic[];
+}
+
+type Piece = { kind: 'num' | 'word' | 'sep'; text: string; at: number };
+type Tok = { raw: string; field?: Field; literal?: string };
+type Fail = { fail: Diagnostic };
+type NameMatch = { index: number; full: boolean; short: boolean; c: Case };
+
+const AMPM_RE = /^(?:AM|PM|am|pm|A\.M\.|P\.M\.|a\.m\.|p\.m\.)$/;
+const ROLE_NAMES = { Y: 'year', M: 'month', D: 'day' } as const;
+type Role = keyof typeof ROLE_NAMES;
+
+function lexExample(text: string): { pieces: Piece[] } | Fail {
+  const pieces: Piece[] = [];
+  let i = 0;
+  while (i < text.length) {
+    const rest = text.slice(i);
+    const m = /^\d+/.exec(rest) ?? /^[AaPp]\.[Mm]\./.exec(rest) ?? /^[A-Za-z]+/.exec(rest) ?? /^\s+/.exec(rest) ?? /^[-/.,:+]/.exec(rest);
+    if (!m) {
+      const ch = String.fromCodePoint(rest.codePointAt(0)!);
+      return { fail: unreadable(ch, i, 'is not part of a date or time the tool reads') };
+    }
+    const t = m[0];
+    pieces.push({ kind: /^\d/.test(t) ? 'num' : /^[A-Za-z]/.test(t) ? 'word' : 'sep', text: t, at: i });
+    i += t.length;
+  }
+  return { pieces };
+}
+
+function unreadable(part: string, at: number, why: string): Diagnostic {
+  return diag('error', 'UNREADABLE_PART', `Could not read ${JSON.stringify(part)} at character ${at + 1}: it ${why}. No format was produced.`);
+}
+
+function nameCase(w: string): Case | null {
+  if (w.length > 1 && w === w.toUpperCase()) return 'upper';
+  if (w === w.toLowerCase()) return 'lower';
+  if (w[0] === w[0]!.toUpperCase() && w.slice(1) === w.slice(1).toLowerCase()) return 'title';
+  return null;
+}
+
+/** A full or three-letter English month or weekday name, in upper, lower or title case. */
+function matchName(w: string, names: readonly string[]): NameMatch | null {
+  const c = nameCase(w);
+  if (!c || w.length < 3) return null;
+  const lw = w.toLowerCase();
+  const index = names.findIndex((n) => n.toLowerCase() === lw || n.slice(0, 3).toLowerCase() === lw);
+  if (index < 0) return null;
+  return { index, full: names[index]!.toLowerCase() === lw, short: lw.length === 3, c };
+}
+
+/** A two-digit number of 10 or more can't show whether the format pads with zeros. */
+const widthOf = (t: string): 1 | 2 => (t.length === 1 ? 1 : 2);
+const padUnknown = (t: string) => t.length === 2 && t[0] !== '0';
+
+interface TimeRead {
+  toks: Tok[];
+  hour: number;
+  minute: number;
+  second: number;
+  nanos: string;
+  offset: number | null;
+  z: boolean;
+  pads: string[];
+}
+
+/** Reads a time of day from `ps`, which must hold nothing else. */
+function readTime(ps: Piece[], compact: boolean): TimeRead | Fail {
+  const toks: Tok[] = [];
+  const pads: string[] = [];
+  const bad = (why: string): Fail => ({ fail: diag('error', 'NOT_A_DATE', `${why} No format was produced.`) });
+  const first = ps[0]!;
+  let k = 1;
+  let hourText: string;
+  let minute = 0;
+  let second = 0;
+  let nanos = '000000000';
+  let hasSecond = false;
+  let hasMinute = false;
+  const hourTok: Tok = { raw: '' };
+  if (compact) {
+    const t = first.text;
+    hourText = t.slice(0, 2);
+    hourTok.raw = hourText;
+    hourTok.field = { k: 'hour', clock: '24', w: 2 };
+    toks.push(hourTok, { raw: t.slice(2, 4), field: { k: 'minute', w: 2 } });
+    minute = Number(t.slice(2, 4));
+    hasMinute = true;
+    if (t.length === 6) {
+      toks.push({ raw: t.slice(4, 6), field: { k: 'second', w: 2 } });
+      second = Number(t.slice(4, 6));
+      hasSecond = true;
+    }
+  } else {
+    hourText = first.text;
+    hourTok.raw = hourText;
+    hourTok.field = { k: 'hour', clock: '24', w: widthOf(hourText) };
+    toks.push(hourTok);
+    if (ps[k]?.text === ':' && ps[k + 1]?.kind === 'num') {
+      const m = ps[k + 1]!.text;
+      if (m.length > 2) return { fail: unreadable(m, ps[k + 1]!.at, 'is too long for minutes') };
+      toks.push({ raw: ':', literal: ':' }, { raw: m, field: { k: 'minute', w: widthOf(m) } });
+      minute = Number(m);
+      hasMinute = true;
+      k += 2;
+      if (ps[k]?.text === ':' && ps[k + 1]?.kind === 'num') {
+        const s = ps[k + 1]!.text;
+        if (s.length > 2) return { fail: unreadable(s, ps[k + 1]!.at, 'is too long for seconds') };
+        toks.push({ raw: ':', literal: ':' }, { raw: s, field: { k: 'second', w: widthOf(s) } });
+        second = Number(s);
+        hasSecond = true;
+        k += 2;
+      }
+    }
+  }
+  if (hasSecond && (ps[k]?.text === '.' || ps[k]?.text === ',') && ps[k + 1]?.kind === 'num') {
+    const f = ps[k + 1]!.text;
+    if (f.length > 9) return { fail: unreadable(f, ps[k + 1]!.at, 'has more than 9 fraction digits, the most any dialect prints') };
+    toks.push({ raw: ps[k]!.text, literal: ps[k]!.text }, { raw: f, field: { k: 'fraction', n: f.length } });
+    nanos = f.padEnd(9, '0');
+    k += 2;
+  }
+  // AM/PM, with or without a space before it.
+  let pm: boolean | null = null;
+  let j = k;
+  if (ps[j]?.kind === 'sep' && /^\s+$/.test(ps[j]!.text)) j++;
+  if (!compact && ps[j]?.kind === 'word' && AMPM_RE.test(ps[j]!.text)) {
+    const w = ps[j]!.text;
+    if (j > k) toks.push({ raw: ps[k]!.text, literal: ps[k]!.text });
+    toks.push({ raw: w, field: { k: 'ampm', c: w === w.toUpperCase() ? 'upper' : 'lower', dots: w.includes('.') } });
+    pm = /^p/i.test(w);
+    k = j + 1;
+  }
+  if (!hasMinute && pm === null) return { fail: unreadable(hourText, first.at, 'is a number without minutes or AM/PM') };
+  // UTC offset: Z, ±HH:MM or ±HHMM, with or without a space before it.
+  let offset: number | null = null;
+  let z = false;
+  j = k;
+  if (ps[j]?.kind === 'sep' && /^\s+$/.test(ps[j]!.text) && ps[j + 1]) j++;
+  const sign = ps[j]?.text;
+  if (ps[j]?.kind === 'word' && sign === 'Z') {
+    if (j > k) toks.push({ raw: ps[k]!.text, literal: ps[k]!.text });
+    toks.push({ raw: 'Z', field: { k: 'offset', style: compact ? 'nocolon' : 'colon', z: true } });
+    offset = 0;
+    z = true;
+    k = j + 1;
+  } else if ((sign === '+' || sign === '-') && ps[j + 1]?.kind === 'num') {
+    const a = ps[j + 1]!.text;
+    let hh: string | undefined;
+    let mm: string | undefined;
+    let raw = '';
+    let style: 'colon' | 'nocolon' = 'nocolon';
+    if (a.length === 4) {
+      hh = a.slice(0, 2);
+      mm = a.slice(2);
+      raw = sign + a;
+    } else if (a.length === 2 && ps[j + 2]?.text === ':' && ps[j + 3]?.kind === 'num' && ps[j + 3]!.text.length === 2) {
+      hh = a;
+      mm = ps[j + 3]!.text;
+      raw = `${sign}${a}:${mm}`;
+      style = 'colon';
+    }
+    if (hh === undefined || mm === undefined) return { fail: unreadable(text(ps, j), ps[j]!.at, 'is not a UTC offset the tool reads (Z, ±HH:MM or ±HHMM)') };
+    if (Number(hh) > 18 || Number(mm) > 59) return bad(`${JSON.stringify(raw)} is not a valid UTC offset (at most ±18:00).`);
+    if (j > k) toks.push({ raw: ps[k]!.text, literal: ps[k]!.text });
+    toks.push({ raw, field: { k: 'offset', style, z: false } });
+    offset = (sign === '-' ? -1 : 1) * (Number(hh) * 60 + Number(mm));
+    k = j + (style === 'colon' ? 4 : 2);
+  }
+  if (k < ps.length) k = firstVisible(ps, k);
+  if (k < ps.length) return { fail: unreadable(text(ps, k), ps[k]!.at, 'comes after the time, and the tool reads only an AM/PM marker or a UTC offset there') };
+  // Values.
+  const h = Number(hourText);
+  if (pm !== null) {
+    if (h < 1 || h > 12) return bad(`${JSON.stringify(hourText)} is not an hour on a 12-hour clock (1–12).`);
+    hourTok.field = { k: 'hour', clock: '12', w: compact ? 2 : widthOf(hourText) };
+  } else if (h > 23) return bad(`${JSON.stringify(hourText)} is not an hour (0–23).`);
+  if (minute > 59) return bad(`${JSON.stringify(pad(minute, 2))} is not a minute (0–59).`);
+  if (second > 59) return bad(`${JSON.stringify(pad(second, 2))} is not a second (0–59).`);
+  if (!compact && padUnknown(hourText)) pads.push('hour');
+  const hour = pm === null ? h : (h % 12) + (pm ? 12 : 0);
+  return { toks, hour, minute, second, nanos, offset, z, pads };
+}
+
+/** The text of `ps` from piece `k` on. */
+const text = (ps: Piece[], k: number) => ps.slice(k).map((p) => p.text).join('');
+/** The first piece from `k` that is not white space, so an error quotes what can't be read. */
+const firstVisible = (ps: Piece[], k: number) => (ps[k]?.kind === 'sep' && /^\s+$/.test(ps[k]!.text) && ps[k + 1] ? k + 1 : k);
+
+interface DateRead {
+  roles: Role[];
+  toks: Tok[];
+  year?: number;
+  yy?: number;
+  month?: number;
+  day?: number;
+  weekday?: { iso: number; raw: string };
+  pads: string[];
+  notes: Diagnostic[];
+  /** An ISO 8601 or compact date, whose time is zero-padded too. */
+  iso?: boolean;
+}
+type Reason = { kind: 'shape' | 'value'; text: string };
+
+/** Every order of a date part the tool reads, with the parts in each slot. */
+function readDate(ps: Piece[]): { readings: DateRead[] } | Fail {
+  const lead: Tok[] = [];
+  let k = 0;
+  let weekday: { iso: number; raw: string; field: Field } | undefined;
+  const w0 = ps[0]?.kind === 'word' ? matchName(ps[0].text, WEEKDAYS) : null;
+  if (w0) {
+    weekday = { iso: w0.index + 1, raw: ps[0]!.text, field: { k: 'weekdayName', full: w0.full, c: w0.c, pad: false } };
+    lead.push({ raw: ps[0]!.text, field: weekday.field });
+    k = 1;
+  }
+  // Slots: literal separators and date parts in the order they were written.
+  type Comp = { text: string; at: number; name?: NameMatch };
+  const comps: Comp[] = [];
+  type Slot = { lit: string } | { comp: number };
+  const slots: Slot[] = [];
+  for (; k < ps.length; k++) {
+    const p = ps[k]!;
+    if (p.kind === 'sep') slots.push({ lit: p.text });
+    else if (p.kind === 'num') {
+      comps.push({ text: p.text, at: p.at });
+      slots.push({ comp: comps.length - 1 });
+    } else {
+      const name = matchName(p.text, MONTHS);
+      if (!name) return { fail: unreadable(p.text, p.at, matchName(p.text, WEEKDAYS) ? 'is a weekday name, which the tool reads only at the start' : 'is not an English month or weekday name') };
+      comps.push({ text: p.text, at: p.at, name });
+      slots.push({ comp: comps.length - 1 });
+    }
+  }
+  if (!comps.length) return { fail: diag('error', 'NOT_A_DATE', 'A weekday name alone is not a date. No format was produced.') };
+  // A compact 20261212 splits into three parts with nothing between them.
+  const kinds = comps.map((c) => (c.name ? 'N' : 'n')).join('');
+  let layouts: Array<{ roles: Role[]; parts: Comp[]; slots: Slot[] }>;
+  if (kinds === 'n' && comps[0]!.text.length === 8) {
+    const t = comps[0]!.text;
+    const at = comps[0]!.at;
+    const split = (a: number, b: number): Comp[] => [
+      { text: t.slice(0, a), at },
+      { text: t.slice(a, b), at: at + a },
+      { text: t.slice(b), at: at + b },
+    ];
+    const three = slots.flatMap((s): Slot[] => ('comp' in s ? [{ comp: 0 }, { comp: 1 }, { comp: 2 }] : [s]));
+    layouts = [
+      { roles: ['Y', 'M', 'D'], parts: split(4, 6), slots: three },
+      { roles: ['D', 'M', 'Y'], parts: split(2, 4), slots: three },
+      { roles: ['M', 'D', 'Y'], parts: split(2, 4), slots: three },
+    ];
+  } else {
+    const orders: Record<string, string[]> = {
+      nnn: ['YMD', 'DMY', 'MDY'],
+      Nnn: ['MDY'],
+      nNn: ['DMY', 'YMD'],
+      nn: ['YM', 'MY'],
+      Nn: ['MY', 'MD'],
+      nN: ['DM', 'YM'],
+      n: ['Y'],
+    };
+    const list = orders[kinds];
+    if (!list) {
+      const firstName = comps.filter((c) => c.name);
+      const why = firstName.length > 1
+        ? `it has ${firstName.length} month names`
+        : `it has ${comps.length} parts in an order the tool does not read; it reads a day, month and year (or two of them) in a common order`;
+      return { fail: diag('error', 'NOT_A_DATE', `Could not read the date ${JSON.stringify(text(ps, w0 ? 1 : 0).trim())}: ${why}. No format was produced.`) };
+    }
+    layouts = list.map((o) => ({ roles: o.split('') as Role[], parts: comps, slots }));
+  }
+  const readings: DateRead[] = [];
+  const reasons: Reason[][] = [];
+  for (const L of layouts) {
+    const why: Reason[] = [];
+    const r: DateRead = { roles: L.roles, toks: [...lead], pads: [], notes: [] };
+    const fields: Field[] = [];
+    L.roles.forEach((role, i) => {
+      const c = L.parts[i]!;
+      const q = JSON.stringify(c.text);
+      if (role === 'Y') {
+        if (c.name) why.push({ kind: 'shape', text: `${q} is not a year` });
+        else if (c.text.length === 4) {
+          r.year = Number(c.text);
+          fields.push({ k: 'year', w: 4, basis: 'cal' });
+        } else if (c.text.length === 2 && L.roles.length === 3) {
+          r.yy = Number(c.text);
+          fields.push({ k: 'year', w: 2, basis: 'cal' });
+        } else if (kinds === 'n' && c.text.length !== 4)
+          why.push({ kind: 'shape', text: `${q} is a run of ${c.text.length} digit${c.text.length === 1 ? '' : 's'}; the tool reads 4 (a year) or 8 (such as 20261212)` });
+        else why.push({ kind: 'shape', text: `${q} is not a year (${L.roles.length === 3 ? '4 or 2 digits' : '4 digits'})` });
+      } else if (role === 'M') {
+        if (c.name) {
+          r.month = c.name.index + 1;
+          // "May" is both the full and the short name: follow the weekday, else assume short.
+          const both = c.name.full && c.name.short;
+          const full = both ? weekday?.field.k === 'weekdayName' && weekday.field.full : c.name.full;
+          if (both)
+            r.notes.push(diag('info', 'NAME_FORM_ASSUMED', `${q} is both the full and the short month name, so the tool assumes the ${full ? 'full' : 'short'} form${weekday ? ', like the weekday' : ''}. A date in another month would tell them apart.`));
+          fields.push({ k: 'monthName', full, c: c.name.c, pad: false });
+        } else if (c.text.length > 2) why.push({ kind: 'shape', text: `${q} is not a month (1–12)` });
+        else if (Number(c.text) < 1 || Number(c.text) > 12) why.push({ kind: 'value', text: `${q} is not a month (1–12)` });
+        else {
+          r.month = Number(c.text);
+          if (padUnknown(c.text)) r.pads.push('month');
+          fields.push({ k: 'month', w: widthOf(c.text) });
+        }
+      } else {
+        if (c.name || c.text.length > 2) why.push({ kind: 'shape', text: `${q} is not a day of the month (1–31)` });
+        else if (Number(c.text) < 1 || Number(c.text) > 31) why.push({ kind: 'value', text: `${q} is not a day of the month (1–31)` });
+        else {
+          r.day = Number(c.text);
+          if (padUnknown(c.text)) r.pads.push('day');
+          fields.push({ k: 'day', w: widthOf(c.text) });
+        }
+      }
+    });
+    if (!why.length && r.day !== undefined && r.month !== undefined) {
+      const y = r.year ?? (r.yy !== undefined ? 2000 + r.yy : 2024);
+      const max = daysInMonth(y, r.month);
+      if (r.day > max) {
+        const when = r.year !== undefined ? `${MONTHS[r.month - 1]} ${r.year}` : r.yy !== undefined ? `${MONTHS[r.month - 1]} ’${pad(r.yy, 2)}` : MONTHS[r.month - 1];
+        why.push({ kind: 'value', text: `${when} has ${max} days, so ${JSON.stringify(L.parts[L.roles.indexOf('D')]!.text)} is not a day of it` });
+      }
+    }
+    if (weekday && (r.day === undefined || (r.year === undefined && r.yy === undefined)))
+      why.push({ kind: 'shape', text: `a weekday name needs a day, month and year to check it against` });
+    if (why.length) {
+      reasons.push(why);
+      continue;
+    }
+    let fi = 0;
+    for (const s of L.slots) {
+      if ('lit' in s) r.toks.push({ raw: s.lit, literal: s.lit });
+      else r.toks.push({ raw: L.parts[s.comp]!.text, field: fields[fi++]! });
+    }
+    if (weekday) r.weekday = { iso: weekday.iso, raw: weekday.raw };
+    // A compact date is fixed-width, and ISO 8601 (2026-12-12) always pads: nothing is assumed.
+    const iso = ['YMD', 'YM'].includes(L.roles.join('')) && r.year !== undefined && L.slots.every((x) => !('lit' in x) || x.lit === '-');
+    if (L.parts !== comps || iso) r.pads = [];
+    r.iso = iso || L.parts !== comps;
+    readings.push(r);
+  }
+  if (!readings.length) {
+    // Report why the closest orders failed: wrong values beat parts of the wrong length.
+    const valueOnly = reasons.filter((rs) => rs.every((x) => x.kind === 'value'));
+    const pick = (valueOnly.length ? valueOnly : reasons).flat().map((x) => x.text);
+    const unique = [...new Set(pick)];
+    return { fail: diag('error', 'NOT_A_DATE', `No reading of the date is valid: ${unique.join('; ')}. No format was produced.`) };
+  }
+  return { readings };
+}
+
+interface RawReading {
+  order: string;
+  date: string;
+  tokens: SrcToken[];
+  at: Instant;
+  notes: Diagnostic[];
+}
+
+function mergeLiterals(toks: Tok[]): SrcToken[] {
+  const out: SrcToken[] = [];
+  for (const t of toks) {
+    if (t.field) out.push({ raw: t.raw, field: t.field });
+    else if (t.literal) pushLiteral(out, t.literal);
+  }
+  return out;
+}
+
+/** Reads an example date or time into every valid reading, or says which part it could not read. */
+export function readExample(input: string): { readings: RawReading[] } | (Fail & { epoch?: boolean }) {
+  const t = input.trim();
+  if (/^\d{10}$/.test(t) || /^\d{13}$/.test(t))
+    return {
+      epoch: true,
+      fail: diag('error', 'EPOCH_NUMBER', `${t} looks like a Unix epoch number in ${t.length === 10 ? 'seconds' : 'milliseconds'}, not a date written as text, so it has no format string. Convert it with the Unix Epoch Converter.`),
+    };
+  const lexed = lexExample(t);
+  if ('fail' in lexed) return lexed;
+  const ps = lexed.pieces;
+  // The time starts at the first hour: a number before ":" or AM/PM, or after a compact date's T.
+  let ts = -1;
+  let compact = false;
+  for (let k = 0; k < ps.length; k++) {
+    const p = ps[k]!;
+    if (p.kind === 'word' && p.text === 'T' && ps[k - 1]?.kind === 'num' && ps[k - 1]!.text.length === 8 && ps[k + 1]?.kind === 'num' && [4, 6].includes(ps[k + 1]!.text.length)) {
+      ts = k + 1;
+      compact = true;
+      break;
+    }
+    if (p.kind !== 'num' || p.text.length > 2 || ps[k - 1]?.text === ':') continue;
+    const next = ps[k + 1];
+    const after = next?.kind === 'sep' && /^\s+$/.test(next.text) ? ps[k + 2] : next;
+    if (next?.text === ':' || (after?.kind === 'word' && AMPM_RE.test(after.text))) {
+      ts = k;
+      break;
+    }
+  }
+  const dateEnd = ts < 0 ? ps.length : ts;
+  // Separators and one T between the date and the time are literal text.
+  let cut = dateEnd;
+  if (ts >= 0) {
+    while (cut > 0 && ps[cut - 1]!.kind === 'sep') cut--;
+    if (cut > 0 && ps[cut - 1]!.text === 'T') {
+      cut--;
+      while (cut > 0 && ps[cut - 1]!.kind === 'sep') cut--;
+    }
+  }
+  const between: Tok[] = ps.slice(cut, dateEnd).map((p) => ({ raw: p.text, literal: p.text }));
+  let dates: DateRead[] = [{ roles: [], toks: [], pads: [], notes: [] }];
+  if (cut > 0) {
+    const d = readDate(ps.slice(0, cut));
+    if ('fail' in d) return d;
+    dates = d.readings;
+  } else if (ts < 0) return { fail: diag('error', 'NOT_A_DATE', 'No date or time found. No format was produced.') };
+  let time: TimeRead | null = null;
+  if (ts >= 0) {
+    const r = readTime(ps.slice(ts), compact);
+    if ('fail' in r) return r;
+    time = r;
+  }
+  const readings: RawReading[] = [];
+  const weekdayReasons: string[] = [];
+  const seen = new Set<string>();
+  for (const d of dates) {
+    const toks = [...d.toks, ...between, ...(time?.toks ?? [])];
+    const tokens = mergeLiterals(toks);
+    // Century of a two-digit year: 20xx, or 19xx when only that matches the weekday.
+    let year = d.year ?? (d.yy !== undefined ? 2000 + d.yy : SAMPLE.year);
+    const month = d.month ?? (d.day !== undefined || d.year !== undefined || d.yy !== undefined ? 1 : SAMPLE.month);
+    const day = d.day ?? (d.month !== undefined || d.year !== undefined ? 1 : SAMPLE.day);
+    const build = (y: number) =>
+      makeInstant({
+        year: y,
+        month,
+        day,
+        hour: time?.hour ?? 0,
+        minute: time?.minute ?? 0,
+        second: time?.second ?? 0,
+        nanos: time?.nanos ?? '000000000',
+        offsetMinutes: time?.offset ?? 0,
+      });
+    let at = build(year);
+    if (d.weekday && at.isoWeekday !== d.weekday.iso) {
+      const alt = d.yy !== undefined ? build(1900 + d.yy) : null;
+      if (alt && alt.isoWeekday === d.weekday.iso) {
+        year = alt.year;
+        at = alt;
+      } else {
+        weekdayReasons.push(`${JSON.stringify(d.weekday.raw)} does not match ${day} ${MONTHS[month - 1]} ${d.yy !== undefined ? `’${pad(d.yy, 2)}` : year}, which is a ${WEEKDAYS[at.isoWeekday - 1]}`);
+        continue;
+      }
+    }
+    // A reading must print the example back exactly; anything else is a bug in this reader.
+    if (renderSequence(sourceItems(tokens), 9, at) !== t) continue;
+    const key = sequenceKey(sourceItems(tokens));
+    if (seen.has(key)) continue;
+    seen.add(key);
+    const notes: Diagnostic[] = [...d.notes];
+    if (d.yy !== undefined)
+      notes.push(diag('info', 'TWO_DIGIT_YEAR', `${JSON.stringify(pad(d.yy, 2))} is a two-digit year. The formats write it back as ${pad(d.yy, 2)}, but when text like this is read into a date, each dialect picks the century in its own way. Prefer a four-digit year.`));
+    const pads = [...d.pads, ...(d.iso ? [] : time?.pads ?? [])];
+    if (pads.length)
+      notes.push(diag('info', 'PADDING_ASSUMED', `The ${pads.join(' and ')} ${pads.length === 1 ? 'is' : 'are'} 10 or more, so the example can't show whether the format pads with a zero (03 or 3). The tool assumes it does. An example such as 2026-03-04 03:04 would tell.`));
+    if (!d.roles.length) notes.push(diag('info', 'TIME_ONLY', 'No date: the formats cover the time of day only.'));
+    readings.push({ order: describeOrder(d.roles), date: describeInstant(d, at, time), tokens, at, notes });
+  }
+  if (!readings.length)
+    return { fail: diag('error', 'NOT_A_DATE', `No reading of the date is valid: ${[...new Set(weekdayReasons)].join('; ')}. No format was produced.`) };
+  return { readings };
+}
+
+function describeOrder(roles: Role[]): string {
+  if (!roles.length) return '';
+  const s = roles.map((r) => ROLE_NAMES[r]).join(', ');
+  return s[0]!.toUpperCase() + s.slice(1);
+}
+
+function describeInstant(d: DateRead, at: Instant, time: TimeRead | null): string {
+  const parts: string[] = [];
+  const year = d.yy !== undefined ? `’${pad(d.yy, 2)}` : d.year !== undefined ? String(at.year) : '';
+  if (d.roles.length) {
+    const words = [
+      d.weekday ? WEEKDAYS[at.isoWeekday - 1] : '',
+      d.day !== undefined ? String(at.day) : '',
+      d.month !== undefined ? MONTHS[at.month - 1] : '',
+      year,
+    ].filter(Boolean);
+    parts.push(words.join(' '));
+  }
+  if (time) {
+    const frac = time.toks.find((x) => x.field?.k === 'fraction');
+    const hasSecond = time.toks.some((x) => x.field?.k === 'second');
+    let s = `${pad(at.hour, 2)}:${pad(at.minute, 2)}${hasSecond ? `:${pad(at.second, 2)}` : ''}${frac ? `.${frac.raw}` : ''}`;
+    if (time.offset !== null) {
+      const o = time.offset;
+      s += o === 0 ? ' UTC' : ` UTC${o < 0 ? '−' : '+'}${pad(Math.floor(Math.abs(o) / 60), 2)}:${pad(Math.abs(o) % 60, 2)}`;
+    }
+    parts.push(s);
+  }
+  return parts.join(', ');
+}
+
+function tokenRows(tokens: SrcToken[], src: SourceCtx, unknownLabel: string): TokenRow[] {
+  const rows: TokenRow[] = tokens.map((t) => ({
+    raw: t.raw,
+    kind: t.unknown ? 'unknown' : t.field ? 'field' : t.literal ? 'literal' : 'marker',
+    meaning: t.unknown
+      ? `Not a ${unknownLabel} element${t.note ? `. ${t.note}` : ''}`
+      : t.field
+        ? describeField(t.field) + (t.note ? `. ${t.note}` : '')
+        : t.literal
+          ? `Literal text${t.note ? `. ${t.note}` : ''}`
+          : t.note ?? 'Marker',
+    sample: t.field ? (t.field.k === 'ordinal' ? '' : renderField(t.field, src.precision, src.at)) : t.literal ?? '',
+    equivalents: {},
+  }));
+  // Ordinal suffixes depend on the preceding number.
+  for (let k = 0; k < tokens.length; k++)
+    if (tokens[k]!.field?.k === 'ordinal')
+      rows[k]!.sample = renderSequence(sourceItems(tokens.slice(0, k + 1)), src.precision, src.at).slice(renderSequence(sourceItems(tokens.slice(0, k)), src.precision, src.at).length);
+  return rows;
+}
+
+/** Translates one reading of an example, then checks each target prints the example back. */
+function translateReading(r: RawReading, text: string): ExampleReading {
+  const src: SourceCtx = { label: 'the example', precision: 9, at: r.at };
+  const rows = tokenRows(r.tokens, src, 'date');
+  const hasZ = r.tokens.some((t) => t.field?.k === 'offset' && t.field.z);
+  const targets = TARGETS.map((target) => {
+    const res = translateTo(target, src, r.tokens, rows);
+    if (res.sample !== text) {
+      const hint = hasZ && !res.sample.includes('Z') && target !== 'iso8601' ? ' If the values are always UTC, write Z as quoted literal text instead.' : '';
+      res.diagnostics.unshift(diag('warning', 'ROUND_TRIP', `Formatting ${r.date} with ${res.pattern ? JSON.stringify(res.pattern) : 'this'} gives ${JSON.stringify(res.sample)}, not the example ${JSON.stringify(text)}.${hint}`, target));
+      if (res.status === 'exact') res.status = 'lossy';
+    }
+    return res;
+  });
+  return { order: r.order, date: r.date, tokens: rows, targets, diagnostics: r.notes };
 }
 
 function utf8Length(s: string): number {
@@ -1754,35 +2430,47 @@ function utf8Length(s: string): number {
 
 export function translateFormat(input: TranslateInput, options: TranslateOptions): ToolResult<TranslateOutput> {
   const fail = (code: string, message: string): ToolResult<TranslateOutput> => ({ ok: false, diagnostics: [diag('error', code, message)] });
-  if (!DIALECTS.includes(options.from)) return fail('INVALID_OPTIONS', 'Choose a source dialect.');
+  if (!SOURCES.includes(options.from)) return fail('INVALID_OPTIONS', 'Choose a source dialect.');
   const pattern = input.pattern;
   if (pattern.length > MAX_INPUT_BYTES || utf8Length(pattern) > MAX_INPUT_BYTES)
-    return fail('INPUT_LIMIT', 'The format string exceeds 2 KiB of UTF-8 text.');
-  if (!pattern.trim()) return fail('EMPTY_INPUT', 'Enter a date format string, such as YYYY-MM-DD HH24:MI:SS.');
+    return fail('INPUT_LIMIT', `The ${options.from === EXAMPLE ? 'example' : 'format string'} exceeds 2 KiB of UTF-8 text.`);
   const from = options.from;
+  if (from === EXAMPLE) {
+    if (!pattern.trim()) return fail('EMPTY_INPUT', 'Enter an example date or time, such as 2026-12-12 10:30:00.');
+    const ex = readExample(pattern);
+    if ('fail' in ex) return { ok: false, diagnostics: [ex.fail] };
+    const text = pattern.trim();
+    const readings = ex.readings.map((r) => translateReading(r, text));
+    const one = readings.length === 1 ? readings[0]! : null;
+    return {
+      ok: true,
+      diagnostics: one ? one.diagnostics : [],
+      output: {
+        from,
+        sampleLabel: one ? one.date : `${readings.length} readings`,
+        sourceSample: text,
+        tokens: one ? one.tokens : [],
+        targets: one ? one.targets : [],
+        readings,
+      },
+    };
+  }
+  if (!pattern.trim()) return fail('EMPTY_INPUT', 'Enter a date format string, such as YYYY-MM-DD HH24:MI:SS.');
+  // A pasted date is not a format string: say so rather than translating its letters (#150).
+  if (/\d/.test(pattern)) {
+    const ex = readExample(pattern);
+    if ('readings' in ex)
+      return fail('LOOKS_LIKE_A_DATE', `This looks like a date or time, not a ${DIALECT_LABELS[from]} format string. Choose ${SOURCE_LABELS.example} as the source to work out its format.`);
+    if (ex.epoch) return { ok: false, diagnostics: [ex.fail] };
+  }
   const read = tokenize(from, pattern);
   if (read.fatal) return { ok: false, diagnostics: [read.fatal] };
   const tokens = read.tokens;
   if (!tokens.some((t) => t.field || t.unknown))
     return fail('NO_FIELDS', `No ${DIALECT_LABELS[from]} date or time elements found. Check the source dialect.`);
-  const rows: TokenRow[] = tokens.map((t) => ({
-    raw: t.raw,
-    kind: t.unknown ? 'unknown' : t.field ? 'field' : t.literal ? 'literal' : 'marker',
-    meaning: t.unknown
-      ? `Not a ${DIALECT_LABELS[from]} element${t.note ? `. ${t.note}` : ''}`
-      : t.field
-        ? describeField(t.field) + (t.note ? `. ${t.note}` : '')
-        : t.literal
-          ? `Literal text${t.note ? `. ${t.note}` : ''}`
-          : t.note ?? 'Marker',
-    sample: t.field ? (t.field.k === 'ordinal' ? '' : renderField(t.field, PRECISION[from])) : t.literal ?? '',
-    equivalents: {},
-  }));
-  // Ordinal suffixes depend on the preceding number.
-  for (let k = 0; k < tokens.length; k++)
-    if (tokens[k]!.field?.k === 'ordinal')
-      rows[k]!.sample = renderSequence(sourceItems(tokens.slice(0, k + 1)), PRECISION[from]).slice(renderSequence(sourceItems(tokens.slice(0, k)), PRECISION[from]).length);
-  const targets = TARGETS.filter((t) => t !== from).map((t) => translateTo(t, from, tokens, rows));
+  const src: SourceCtx = { label: DIALECT_LABELS[from], precision: PRECISION[from], at: SAMPLE };
+  const rows = tokenRows(tokens, src, DIALECT_LABELS[from]);
+  const targets = TARGETS.filter((t) => t !== from).map((t) => translateTo(t, src, tokens, rows));
   return {
     ok: true,
     diagnostics: [...read.diagnostics, ...lints(from, tokens)],

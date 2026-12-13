@@ -10,10 +10,16 @@ import {
 import { useLiveRun } from '@dataopskit/core/live';
 import { FieldError, LiveStatus, StaleNotice } from '@dataopskit/ui';
 import {
-  DIALECTS,
   DIALECT_LABELS,
-  type Dialect,
+  EPOCH_TOOL_PATH,
+  EXAMPLE,
+  SOURCES,
+  SOURCE_LABELS,
+  type ExampleReading,
+  type Source,
+  type TargetResult,
   type TargetStatus,
+  type TokenRow,
   type TranslateOptions,
   type TranslateOutput,
 } from './logic.ts';
@@ -28,11 +34,41 @@ const STATUS_TEXT: Record<TargetStatus, string> = {
 /** Shows spaces and line breaks in sample output, which matter in padded names. */
 const visible = (s: string) => s.replace(/ /g, '·').replace(/\n/g, '↵').replace(/\t/g, '⇥');
 
+const counts = (targets: TargetResult[]) => {
+  const n = (s: TargetStatus) => targets.filter((t) => t.status === s).length;
+  return `${n('exact')} exact, ${n('lossy')} with notes, ${n('incomplete')} incomplete`;
+};
+
+/**
+ * What to do next for two errors (#150): a date pasted under a dialect can switch to An example
+ * date, and an epoch number goes to the Unix Epoch Converter.
+ */
+function ErrorActions({ problems, onSwitch }: { problems: Diagnostic[]; onSwitch: () => void }) {
+  const codes = new Set(problems.map((p) => p.code));
+  return (
+    <>
+      {codes.has('LOOKS_LIKE_A_DATE') && (
+        <p className="sql12-error-action">
+          <button type="button" className="btn btn-subtle" onClick={onSwitch}>
+            Use {SOURCE_LABELS[EXAMPLE]}
+          </button>
+        </p>
+      )}
+      {codes.has('EPOCH_NUMBER') && (
+        <p className="sql12-error-action">
+          Open the <a href={EPOCH_TOOL_PATH}>Unix Epoch Converter</a>.
+        </p>
+      )}
+    </>
+  );
+}
+
 export function Sql12ToolUi() {
   const patternId = useId(),
     fromId = useId(),
     shareId = useId(),
-    errorId = useId();
+    errorId = useId(),
+    readingName = useId();
   const [pattern, setPattern] = useState(sql12Tool.sample.input.pattern);
   const [options, setOptions] = useState<TranslateOptions>(sql12Tool.sample.options);
   const [result, setResult] = useState<ToolResult<TranslateOutput> | null>(null);
@@ -41,6 +77,11 @@ export function Sql12ToolUi() {
   const [linkError, setLinkError] = useState('');
   /** Errors from a live run, shown under the field while the last valid result stays (#6). */
   const [fieldErrors, setFieldErrors] = useState<Diagnostic[]>([]);
+  /**
+   * The reading of an ambiguous example the user chose, by its order ("Day, month, year"). It
+   * stays while they edit, as long as the new example has a reading in that order (#150).
+   */
+  const [chosenOrder, setChosenOrder] = useState<string | null>(null);
   const runId = useRef(0);
   // Live results (#6): translate once typing pauses. A blank field just clears its errors.
   const live = useLiveRun(() => {
@@ -103,12 +144,22 @@ export function Sql12ToolUi() {
     }
     setFieldErrors([]);
     setResult(r);
-    if (r.ok) {
-      const n = (s: TargetStatus) => r.output.targets.filter((t) => t.status === s).length;
-      setMessage(
-        `Translated from ${DIALECT_LABELS[opt.from]} to ${r.output.targets.length} dialects: ${n('exact')} exact, ${n('lossy')} with notes, ${n('incomplete')} incomplete.`,
-      );
-    } else setMessage('');
+    if (!r.ok) setMessage('');
+    else if (!r.output.readings)
+      setMessage(`Translated from ${SOURCE_LABELS[opt.from]} to ${r.output.targets.length} dialects: ${counts(r.output.targets)}.`);
+    else if (r.output.readings.length === 1)
+      setMessage(`Worked out the format of the example for ${r.output.targets.length} dialects: ${counts(r.output.targets)}.`);
+    else
+      setMessage(`The example can be read ${r.output.readings.length} ways. Choose the one you meant to see its formats.`);
+  }
+  function switchToExample() {
+    const next: TranslateOptions = { from: EXAMPLE };
+    setOptions(next);
+    void translate(pattern, next);
+  }
+  function choose(r: ExampleReading) {
+    setChosenOrder(r.order);
+    setMessage(`Showing the reading ${r.order.toLowerCase()}, ${r.date}: ${counts(r.targets)}.`);
   }
   function run(e: FormEvent) {
     e.preventDefault();
@@ -133,8 +184,21 @@ export function Sql12ToolUi() {
       state.includesInput ? 'Link copied with input.' : 'Link copied without input.',
     );
   }
+  const isExample = options.from === EXAMPLE;
   const output = result?.ok ? result.output : null;
-  const targetDialects = output ? output.targets.map((t) => t.dialect) : [];
+  // An example with several readings shows its formats only once the user chooses one (#150).
+  const readingList = output?.readings;
+  const reading = readingList
+    ? readingList.length === 1
+      ? readingList[0]!
+      : (readingList.find((r) => r.order === chosenOrder) ?? null)
+    : null;
+  const view: { tokens: TokenRow[]; targets: TargetResult[]; diagnostics: Diagnostic[] } | null = !output
+    ? null
+    : readingList
+      ? reading && { tokens: reading.tokens, targets: reading.targets, diagnostics: reading.diagnostics }
+      : { tokens: output.tokens, targets: output.targets, diagnostics: result?.ok ? result.diagnostics : [] };
+  const targetDialects = view ? view.targets.map((t) => t.dialect) : [];
   // A kept result is marked while a change waits to run or the input has errors, and it can't be
   // copied until it matches the input again (#81).
   const stale = fieldErrors.length > 0 && !!output;
@@ -150,18 +214,18 @@ export function Sql12ToolUi() {
             id={fromId}
             className="text-input"
             value={options.from}
-            onChange={(e) => setOptions({ from: e.target.value as Dialect })}
+            onChange={(e) => setOptions({ from: e.target.value as Source })}
           >
-            {DIALECTS.map((d) => (
+            {SOURCES.map((d) => (
               <option key={d} value={d}>
-                {DIALECT_LABELS[d]}
+                {SOURCE_LABELS[d]}
               </option>
             ))}
           </select>
         </div>
         <div className="field-group">
           <label className="field-label" htmlFor={patternId}>
-            Date format string
+            {isExample ? 'Example date or time' : 'Date format string'}
           </label>
           <input
             id={patternId}
@@ -179,10 +243,17 @@ export function Sql12ToolUi() {
             aria-describedby={fieldErrors.length > 0 ? errorId : undefined}
           />
           <p className="field-hint">
-            Examples: YYYY-MM-DD HH24:MI:SS (Snowflake), yyyy-MM-dd&apos;T&apos;HH:mm:ss (Spark), %Y-%m-%d
-            %H:%M:%S (Python).
+            {isExample ? (
+              <>Examples: 2026-12-12, 03/04/2026 15:04, Sat, 12 Dec 2026 10:30:00 +0000, 3:04 PM.</>
+            ) : (
+              <>
+                Examples: YYYY-MM-DD HH24:MI:SS (Snowflake), yyyy-MM-dd&apos;T&apos;HH:mm:ss (Spark), %Y-%m-%d
+                %H:%M:%S (Python). Have a date instead? Choose {SOURCE_LABELS[EXAMPLE]}.
+              </>
+            )}
           </p>
           <FieldError id={errorId} problems={fieldErrors} />
+          <ErrorActions problems={fieldErrors} onSwitch={switchToExample} />
         </div>
         <div className="button-row">
           <button type="submit" className="btn btn-primary">
@@ -208,6 +279,7 @@ export function Sql12ToolUi() {
               setFieldErrors([]);
               setPattern('');
               setResult(null);
+              setChosenOrder(null);
               setMessage('');
               setIncludeInput(false);
             }}
@@ -232,7 +304,7 @@ export function Sql12ToolUi() {
           </div>
           <p className="field-hint">
             {includeInput
-              ? 'Anyone with the link can read the format string, including in history or chat logs.'
+              ? `Anyone with the link can read the ${isExample ? 'example date' : 'format string'}, including in history or chat logs.`
               : 'Links contain the source dialect only by default. Opening a link never runs it.'}
           </p>
         </div>
@@ -248,8 +320,9 @@ export function Sql12ToolUi() {
         </div>
         {!result && (
           <p className="muted-copy">
-            Pick the source dialect and translate. Every result is checked on one fixed timestamp, and
-            tokens without an exact equivalent are flagged, never guessed.
+            Pick the source dialect and translate, or choose {SOURCE_LABELS[EXAMPLE]} to work out the format of a date
+            you have. Every result is checked on a date, and tokens without an exact equivalent are flagged, never
+            guessed.
           </p>
         )}
         {result && !result.ok && (
@@ -259,21 +332,62 @@ export function Sql12ToolUi() {
                 <strong>{d.code}</strong>: {d.message}
               </p>
             ))}
+            <ErrorActions problems={result.diagnostics} onSwitch={switchToExample} />
           </div>
         )}
         <StaleNotice stale={stale} />
-        {output && (
+        {output && readingList && (
           <>
             <div className="kv-item">
-              <h3 className="kpi-label">Sample in {DIALECT_LABELS[output.from]}</h3>
+              <h3 className="kpi-label">Your example</h3>
               <p className="mono sql12-sample" data-field="sourceSample">
                 {visible(output.sourceSample)}
               </p>
-              <p className="field-hint">{output.sampleLabel}. A middle dot (·) marks a space.</p>
+              {reading && (
+                <p className="field-hint" data-field="readAs">
+                  Read as {reading.date}. A middle dot (·) marks a space.
+                </p>
+              )}
             </div>
-            {result?.diagnostics.length ? (
+            <p className="result-note" data-field="writeOnly">
+              These formats write a date as text (TO_CHAR, date_format, strftime). Reading text into a date (TO_DATE,
+              to_timestamp, strptime) can follow different rules, such as lenient widths or the century of a two-digit
+              year.
+            </p>
+            {readingList.length > 1 && (
+              <fieldset className="sql12-readings" data-field="readings">
+                <legend className="field-label">
+                  This example can be read {readingList.length} ways. Choose the one you meant.
+                </legend>
+                {readingList.map((r) => (
+                  <label key={r.order} className="checkbox-row">
+                    <input
+                      type="radio"
+                      name={readingName}
+                      checked={reading === r}
+                      onChange={() => choose(r)}
+                    />{' '}
+                    {r.order}: {r.date}
+                  </label>
+                ))}
+              </fieldset>
+            )}
+          </>
+        )}
+        {output && !readingList && (
+          <div className="kv-item">
+            <h3 className="kpi-label">Sample in {SOURCE_LABELS[output.from]}</h3>
+            <p className="mono sql12-sample" data-field="sourceSample">
+              {visible(output.sourceSample)}
+            </p>
+            <p className="field-hint">{output.sampleLabel}. A middle dot (·) marks a space.</p>
+          </div>
+        )}
+        {output && view && (
+          <>
+            {view.diagnostics.length ? (
               <div className="diagnostic-list" data-field="sourceDiagnostics">
-                {result.diagnostics.map((d, i) => (
+                {view.diagnostics.map((d, i) => (
                   <p key={i} className={`diagnostic diagnostic-${d.level}`}>
                     <strong>{d.code}</strong>: {d.message}
                   </p>
@@ -281,7 +395,7 @@ export function Sql12ToolUi() {
               </div>
             ) : null}
             <ul className="sql12-targets">
-              {output.targets.map((t) => (
+              {view.targets.map((t) => (
                 <li key={t.dialect} className="kv-item sql12-target" data-target={t.dialect}>
                   <div className="sql12-target-head">
                     <h3 className="kpi-label">{t.label}</h3>
@@ -327,8 +441,10 @@ export function Sql12ToolUi() {
             >
               <table className="sql12-table">
                 <caption>
-                  Each token of the {DIALECT_LABELS[output.from]} pattern, its meaning, its sample output and its
-                  equivalent in every other dialect. — means no equivalent; ≈ means the output differs.
+                  {readingList
+                    ? 'Each part of the example, what it was read as, and its equivalent in every dialect.'
+                    : `Each token of the ${SOURCE_LABELS[output.from]} pattern, its meaning, its sample output and its equivalent in every other dialect.`}{' '}
+                  — means no equivalent; ≈ means the output differs.
                 </caption>
                 <thead>
                   <tr>
@@ -343,7 +459,7 @@ export function Sql12ToolUi() {
                   </tr>
                 </thead>
                 <tbody>
-                  {output.tokens.map((row, i) => (
+                  {view.tokens.map((row, i) => (
                     <tr key={i} data-kind={row.kind}>
                       <th scope="row" className="mono">
                         {visible(row.raw)}
