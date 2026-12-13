@@ -93,3 +93,76 @@ describe('bitmaskView (#139)', () => {
     expect(bitmaskView('10.0.0.1', 1.5)).toBeNull();
   });
 });
+
+describe('NET-01 address type (#161)', () => {
+  const type = async (cidr: string) => {
+    const res = await executeTool(net01Tool, { cidr }, {});
+    if (!res.ok) throw new Error(`${cidr} did not calculate`);
+    return res.output.addressType;
+  };
+
+  it('names a block wholly inside one special-purpose range', async () => {
+    expect(await type('10.0.0.0/8')).toMatchObject({ kind: 'special', category: 'private', name: 'Private-Use', matchedCidr: '10.0.0.0/8', rfc: [1918], contains: [], publicAddresses: 0 });
+    expect(await type('10.42.5.17/24')).toMatchObject({ kind: 'special', category: 'private', matchedCidr: '10.0.0.0/8' });
+    expect(await type('192.168.0.0/16')).toMatchObject({ category: 'private', matchedCidr: '192.168.0.0/16' });
+    expect(await type('172.16.0.0/12')).toMatchObject({ category: 'private', matchedCidr: '172.16.0.0/12' });
+    expect(await type('192.0.2.0/24')).toMatchObject({ kind: 'special', category: 'documentation' });
+    expect(await type('127.0.0.1/32')).toMatchObject({ kind: 'special', category: 'loopback' });
+    expect(await type('239.1.2.0/24')).toMatchObject({ kind: 'special', category: 'multicast', matchedCidr: '224.0.0.0/4' });
+  });
+
+  it('keeps CGNAT shared address space apart from RFC 1918 private use', async () => {
+    expect(await type('100.64.0.0/10')).toMatchObject({ kind: 'special', category: 'shared', rfc: [6598] });
+    expect(await type('100.64.0.0/9')).toMatchObject({
+      kind: 'mixed',
+      contains: [{ cidr: '100.64.0.0/10', category: 'shared', addresses: 4_194_304 }],
+      publicAddresses: 4_194_304,
+    });
+  });
+
+  it('calls a block that touches no special-purpose range public', async () => {
+    expect(await type('8.8.8.0/24')).toEqual({ kind: 'public', category: 'public', name: 'Public', matchedCidr: null, rfc: [], contains: [], publicAddresses: 256 });
+    expect(await type('52.94.0.0/16')).toMatchObject({ kind: 'public', publicAddresses: 65_536 });
+  });
+
+  it('splits a block that covers both into its special-purpose ranges and the public rest', async () => {
+    expect(await type('10.0.0.0/7')).toMatchObject({
+      kind: 'mixed',
+      contains: [{ cidr: '10.0.0.0/8', name: 'Private-Use', category: 'private', addresses: 16_777_216 }],
+      publicAddresses: 16_777_216,
+    });
+    // 172.0.0.0/8 holds 172.16.0.0/12 and nothing else special.
+    expect(await type('172.0.0.0/8')).toMatchObject({ kind: 'mixed', contains: [{ cidr: '172.16.0.0/12' }], publicAddresses: 2 ** 24 - 2 ** 20 });
+  });
+
+  it('lists only the outermost ranges inside the block, in address order', async () => {
+    const all = await type('0.0.0.0/0');
+    expect(all.kind).toBe('mixed');
+    const cidrs = all.contains.map((c) => c.cidr);
+    expect(cidrs[0]).toBe('0.0.0.0/8');
+    expect(cidrs).toContain('10.0.0.0/8');
+    expect(cidrs).toContain('192.0.0.0/24');
+    // Nested exceptions are covered by their outer range.
+    expect(cidrs).not.toContain('0.0.0.0/32');
+    expect(cidrs).not.toContain('192.0.0.0/29');
+    expect(cidrs).not.toContain('192.88.99.2/32');
+    const starts = all.contains.map((c) => c.cidr.split('/')[0]!.split('.').reduce((a, o) => a * 256 + Number(o), 0));
+    expect(starts).toEqual([...starts].sort((a, b) => a - b));
+    expect(all.publicAddresses + all.contains.reduce((s, c) => s + c.addresses, 0)).toBe(2 ** 32);
+    // Multicast and reserved together leave nothing public.
+    expect(await type('224.0.0.0/3')).toMatchObject({ kind: 'mixed', publicAddresses: 0, contains: [{ cidr: '224.0.0.0/4' }, { cidr: '240.0.0.0/4' }] });
+  });
+
+  it('names the enclosing range and lists the more specific ones inside it', async () => {
+    const t = await type('192.0.0.0/24');
+    expect(t).toMatchObject({ kind: 'special', category: 'protocol', matchedCidr: '192.0.0.0/24', publicAddresses: 0 });
+    expect(t.contains.map((c) => c.cidr)).toEqual([
+      '192.0.0.0/29',
+      '192.0.0.8/32',
+      '192.0.0.9/32',
+      '192.0.0.10/32',
+      '192.0.0.170/32',
+      '192.0.0.171/32',
+    ]);
+  });
+});

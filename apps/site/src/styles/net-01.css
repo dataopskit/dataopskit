@@ -118,3 +118,15 @@
   font-size: 12px;
   font-weight: 500;
 }
+
+/* Address type (#161): the type, then a plain-weight note under it in the value column. */
+.kv-list > .net01-address-type > dd.net01-type-note {
+  grid-column: -2 / -1;
+  font-size: 13px;
+  font-weight: 400;
+  color: var(--muted);
+}
+.net01-type-list {
+  margin: 4px 0 0;
+  padding-left: 1.2em;
+}
