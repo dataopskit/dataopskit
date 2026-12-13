@@ -305,7 +305,10 @@ export function Dat18ToolUi({ createEngine = defaultEngine }: { createEngine?: E
     setDiagnostics([]);
     setOptions((prev) => ({ ...prev, ...patch }));
   };
-  const setKey = (i: number, patch: Partial<KeyChoice>) => setOption({ keys: options.keys.map((k, j) => (j === i ? { ...k, ...patch } : k)) });
+  const suggestion = left && right ? suggestKeyChoices(left, right)[0] : undefined;
+  const keys = options.keys.length ? options.keys : [{ left: '', right: '' }];
+  const complete = keys.every((k) => k.left && k.right);
+  const setKey = (i: number, patch: Partial<KeyChoice>) => setOption({ keys: keys.map((k, j) => (j === i ? { ...k, ...patch } : k)) });
 
   const anyBusy = sides.left.busy || sides.right.busy || running;
   const nullsName = `${ids}-nulls`;
@@ -388,19 +391,25 @@ export function Dat18ToolUi({ createEngine = defaultEngine }: { createEngine?: E
           aria-label="Join options"
           onSubmit={(e) => {
             e.preventDefault();
-            void runCheck(left, right, options);
+            if (complete && !anyBusy) void runCheck(left, right, options);
           }}
         >
           <fieldset className="join-keys">
             <legend className="field-label">Join keys</legend>
             <p className="field-hint">Each key is a column of the left file equal to a column of the right file: ON left.a = right.b AND …</p>
-            {options.keys.map((k, i) => (
+            {!suggestion && !complete ? (
+              <p className="field-hint">These files have no matching column names. Choose the two columns that represent the same information.</p>
+            ) : suggestion && keys[0]?.left === suggestion.left && keys[0]?.right === suggestion.right ? (
+              <p className="field-hint">Suggested key: <strong>{suggestion.left}</strong>. Check that it means the same thing in both files.</p>
+            ) : null}
+            {keys.map((k, i) => (
               <div key={i} className="join-key-row" data-key-row={i}>
                 <div className="field-group">
                   <label className="field-label" htmlFor={`${ids}-l${i}`}>
                     Left column{options.keys.length > 1 ? ` ${i + 1}` : ''}
                   </label>
                   <select id={`${ids}-l${i}`} className="text-input mono" value={k.left} onChange={(e) => setKey(i, { left: e.target.value })}>
+                    <option value="" disabled>Choose a column</option>
                     {left.columns.map((c) => (
                       <option key={c.name} value={c.name}>
                         {c.name}
@@ -416,6 +425,7 @@ export function Dat18ToolUi({ createEngine = defaultEngine }: { createEngine?: E
                     Right column{options.keys.length > 1 ? ` ${i + 1}` : ''}
                   </label>
                   <select id={`${ids}-r${i}`} className="text-input mono" value={k.right} onChange={(e) => setKey(i, { right: e.target.value })}>
+                    <option value="" disabled>Choose a column</option>
                     {right.columns.map((c) => (
                       <option key={c.name} value={c.name}>
                         {c.name}
@@ -430,11 +440,11 @@ export function Dat18ToolUi({ createEngine = defaultEngine }: { createEngine?: E
                 ) : null}
               </div>
             ))}
-            {options.keys.length < MAX_KEYS ? (
+            {complete && options.keys.length < MAX_KEYS ? (
               <button
                 type="button"
                 className="btn btn-subtle"
-                onClick={() => setOption({ keys: [...options.keys, { left: left.columns[0]?.name ?? '', right: right.columns[0]?.name ?? '' }] })}
+                onClick={() => setOption({ keys: [...options.keys, { left: '', right: '' }] })}
               >
                 Add a key column
               </button>
@@ -450,7 +460,7 @@ export function Dat18ToolUi({ createEngine = defaultEngine }: { createEngine?: E
             </label>
           </fieldset>
           <div className="button-row">
-            <button type="submit" data-check-action className="btn btn-primary" disabled={anyBusy}>
+            <button type="submit" data-check-action className="btn btn-primary" disabled={anyBusy || !complete}>
               {running ? 'Checking…' : 'Check join'}
             </button>
             {running ? (

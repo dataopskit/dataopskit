@@ -323,10 +323,11 @@ describe('options and limits', () => {
     expect(!outcome.ok && outcome.diagnostics.map((d) => d.code)).toEqual(['KEY_MISSING']);
   });
 
-  it('suggests a shared identifier, else the first column of each file', () => {
+  it('suggests only shared names and prefers identifiers', () => {
     const cols = (...names: string[]) => ({ columns: names.map((name) => ({ name, type: scalar('VARCHAR'), required: false })) });
     expect(suggestKeyChoices(cols('name', 'customer_id'), cols('CUSTOMER_ID', 'x'))).toEqual([{ left: 'customer_id', right: 'CUSTOMER_ID' }]);
-    expect(suggestKeyChoices(cols('a', 'b'), cols('c'))).toEqual([{ left: 'a', right: 'c' }]);
+    expect(suggestKeyChoices(cols('a', 'b'), cols('c'))).toEqual([]);
+    expect(suggestKeyChoices(cols('a', 'b'), cols('b'))).toEqual([{ left: 'b', right: 'b' }]);
     expect(suggestKeyChoices(cols(), cols('c'))).toEqual([]);
   });
 
