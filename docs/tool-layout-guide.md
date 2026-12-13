@@ -32,7 +32,7 @@ the first paint by `header-boot.js`, and cleared with the other local preference
 - Put examples and format notes in a `.field-hint` under the input, not in the label.
 - Use `.text-input` (`.text-input mono` for code, timestamps and addresses). Turn off
   `autoComplete` and `spellCheck` for code-like input.
-- For tools with an explicit Run action only, clear the old result and message when input changes. For [live results](#live-results), mark retained output as updating or stale and disable copying and sending it.
+- For tools with an explicit Run action only, clear the old result and message when input changes. A field that only changes how a finished result is read keeps it and updates that part at once, with a polite `role="status"` announcement (SWE-04's **Expected hash**). For [live results](#live-results), mark retained output as updating or stale and disable copying and sending it.
 
 ## 3. Actions
 

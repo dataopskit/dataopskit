@@ -48,6 +48,14 @@
     "pullRequests": [123]
   },
   {
+    "id": "expected-hash-live",
+    "published": "2026-12-13T02:46:56Z",
+    "title": "Paste the expected hash after hashing, without hashing again",
+    "detail": "In the Hash & UUID Workbench, editing Expected hash used to clear the result, so a large file had to be hashed again. Now the hashes stay and the match updates as you type or paste. Changing the text or file still clears them.",
+    "tools": ["SWE-04"],
+    "pullRequests": []
+  },
+  {
     "id": "nested-numbers",
     "published": "2026-12-12T23:58:34Z",
     "title": "Numbers inside lists and objects look like numbers",

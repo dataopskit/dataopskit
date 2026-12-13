@@ -15,6 +15,7 @@ import {
   type Mode,
   type WorkbenchOptions,
   type WorkbenchOutput,
+  withExpected,
 } from './logic.ts';
 import { browserDeps, DEFAULT_OPTIONS, MODE_SAMPLES, swe04Tool } from './tool.ts';
 
@@ -56,6 +57,23 @@ function comparisonValue(c: Comparison): string {
       return 'Can’t compare';
   }
 }
+
+/** What the screen-reader status says after an edit to Expected hash re-reads a finished hash. */
+function comparisonAnnouncement(c: Comparison): string {
+  switch (c.status) {
+    case 'none':
+      return 'Expected hash is empty: not checked.';
+    case 'match':
+      return `Expected hash matches ${c.algorithm}.`;
+    case 'mismatch':
+      return `Expected hash doesn’t match ${c.algorithm}.`;
+    default:
+      return `Can’t compare the expected hash. ${c.message}`;
+  }
+}
+
+/** Waits this long after the last edit to Expected hash before announcing, so typing isn't read out key by key. */
+const ANNOUNCE_DELAY_MS = 300;
 
 function comparisonDetail(c: Comparison): string | null {
   switch (c.status) {
@@ -213,6 +231,9 @@ export function Swe04ToolUi() {
   const [resultFile, setResultFile] = useState('');
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState('');
+  // The polite status for a comparison re-read after an edit to Expected hash (#154).
+  const [announcement, setAnnouncement] = useState('');
+  const announceTimer = useRef<number | undefined>(undefined);
   const fileInput = useRef<HTMLInputElement>(null);
   // Each run takes a number; a result from an older run (or one cleared since) is dropped.
   const runSeq = useRef(0);
@@ -239,11 +260,34 @@ export function Swe04ToolUi() {
     });
   }, []);
 
+  useEffect(() => () => window.clearTimeout(announceTimer.current), []);
+
+  function quiet() {
+    window.clearTimeout(announceTimer.current);
+    setAnnouncement('');
+  }
+
   function reset() {
     runSeq.current += 1;
     setResult(null);
     setBusy(false);
     setMessage('');
+    quiet();
+  }
+
+  /**
+   * Expected hash only changes how a finished hash is read, so the result stays (#154): the
+   * comparison is worked out again from the stored digests at every render, and a run still going
+   * compares with whatever the field holds when it finishes.
+   */
+  function changeExpected(next: string) {
+    setExpected(next);
+    setMessage('');
+    quiet();
+    const hashed = result?.ok && result.output.mode === 'hash' ? result.output.hash : null;
+    if (!hashed) return;
+    // Any later edit, run or reset clears this timer, so it never announces an old value.
+    announceTimer.current = window.setTimeout(() => setAnnouncement(comparisonAnnouncement(withExpected(hashed, next).comparison)), ANNOUNCE_DELAY_MS);
   }
 
   function change(next: Partial<WorkbenchOptions>) {
@@ -258,6 +302,7 @@ export function Swe04ToolUi() {
   async function runNow(opts = currentOptions(), input = { text, expected, id: idText }, src = source, f = file) {
     const seq = ++runSeq.current;
     setMessage('');
+    quiet();
     if (opts.mode === 'hash' && src === 'file') {
       if (!f) {
         setResult({ ok: false, diagnostics: [{ level: 'error', code: 'NO_FILE', message: 'Choose a file to hash.' }] });
@@ -438,12 +483,11 @@ export function Swe04ToolUi() {
                 value={expected}
                 spellCheck={false}
                 autoComplete="off"
-                onChange={(e) => {
-                  setExpected(e.target.value);
-                  reset();
-                }}
+                onChange={(e) => changeExpected(e.target.value)}
               />
-              <p className="field-hint">Hex in any case, with or without spaces; Base64; sha256:…; or a sha256sum line.</p>
+              <p className="field-hint">
+                Hex in any case, with or without spaces; Base64; sha256:…; or a sha256sum line. Checked as you type, without hashing again.
+              </p>
             </div>
           </>
         )}
@@ -567,9 +611,12 @@ export function Swe04ToolUi() {
             ))}
           </div>
         )}
-        {out?.mode === 'hash' && <HashResult out={out.hash} fileName={resultFile} />}
+        {out?.mode === 'hash' && <HashResult out={withExpected(out.hash, expected)} fileName={resultFile} />}
         {out?.mode === 'generate' && <GenerateResult out={out.generate} />}
         {out?.mode === 'inspect' && <InspectResult out={out.inspect} />}
+        <p className="visually-hidden" role="status" data-field="comparisonStatus">
+          {announcement}
+        </p>
         <p className="toast-status" role="status" aria-live="polite">
           {message}
         </p>

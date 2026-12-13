@@ -92,6 +92,125 @@ test('SWE-04 hashes, generates and inspects with zero input-carrying requests', 
   expect(await page.evaluate(() => Object.values(localStorage).join('') + Object.values(sessionStorage).join(''))).not.toContain(SECRET);
 });
 
+// #154: Expected hash only changes how a finished hash is read. Counting Web Crypto digests and file
+// reads (not timing) shows that editing it keeps the result and never hashes again.
+test('SWE-04 compares Expected hash live, without clearing or hashing again', async ({ page }) => {
+  await page.addInitScript(() => {
+    const w = window as unknown as { __digests: number; __reads: number; __gate: Promise<void> | null };
+    w.__digests = 0;
+    w.__reads = 0;
+    w.__gate = null;
+    const digest = SubtleCrypto.prototype.digest;
+    SubtleCrypto.prototype.digest = function (this: SubtleCrypto, ...args: Parameters<SubtleCrypto['digest']>) {
+      w.__digests += 1;
+      return digest.apply(this, args);
+    };
+    // A test can hold a file read open with __gate, to edit the form while a hash is running.
+    const read = Blob.prototype.arrayBuffer;
+    Blob.prototype.arrayBuffer = function (this: Blob) {
+      w.__reads += 1;
+      const bytes = read.call(this);
+      return w.__gate ? w.__gate.then(() => bytes) : bytes;
+    };
+  });
+  await page.goto(PATH, { waitUntil: 'networkidle' });
+  const counts = () => page.evaluate(() => {
+    const w = window as unknown as { __digests: number; __reads: number };
+    return { digests: w.__digests, reads: w.__reads };
+  });
+  const field = (name: string) => page.locator(`[data-field="${name}"]`);
+  const expected = page.getByLabel('Expected hash (optional)', { exact: true });
+  const status = page.getByRole('status').and(field('comparisonStatus'));
+  const run = () => page.getByRole('button', { name: 'Hash locally', exact: true }).click();
+  const fileInput = page.getByLabel('File to hash', { exact: true });
+
+  // Hash a file once, with no expected hash yet.
+  await page.getByRole('radio', { name: 'A local file' }).check();
+  await fileInput.setInputFiles({ name: `${SECRET}.txt`, mimeType: 'text/plain', buffer: Buffer.from('abc') });
+  const before = await counts();
+  await run();
+  await expect(field('sha256-hex')).toHaveText(ABC_SHA256);
+  await expect(field('comparison')).toHaveText('Not checked');
+  const once = await counts();
+  expect(once.digests - before.digests).toBe(4);
+  expect(once.reads - before.reads).toBe(1);
+
+  // Paste the published checksum: a match at once, announced politely, the result kept.
+  await expected.fill(ABC_SHA256);
+  await expect(field('comparison')).toHaveText('Matches SHA-256');
+  await expect(page.getByText('matches expected', { exact: true })).toBeVisible();
+  await expect(status).toHaveText('Expected hash matches SHA-256.');
+
+  // One wrong character: no match, never a leftover "Matches".
+  await expected.fill(ABC_SHA256.slice(0, 63) + 'e');
+  await expect(field('comparison')).toHaveText('No match');
+  await expect(field('comparisonDetail')).toContainText('character 64');
+  await expect(page.getByText('matches expected', { exact: true })).toHaveCount(0);
+  await expect(status).toHaveText('Expected hash doesn’t match SHA-256.');
+
+  // A well-formed hash that matches none of the computed ones, then a length nothing has.
+  await expected.fill('0'.repeat(128));
+  await expect(field('comparison')).toHaveText('No match');
+  await expect(field('comparisonDetail')).toContainText('SHA-512');
+  await expected.fill('900150983cd24fb0d6963f7d28e17f72');
+  await expect(field('comparison')).toHaveText('Can’t compare');
+  await expect(field('comparisonDetail')).toContainText('MD5');
+  await expect(status).toContainText('Can’t compare the expected hash.');
+
+  // Clearing the field: not checked, and no comparison left behind.
+  await expected.fill('');
+  await expect(field('comparison')).toHaveText('Not checked');
+  await expect(field('comparisonDetail')).toHaveCount(0);
+  await expect(status).toHaveText('Expected hash is empty: not checked.');
+
+  // Typed key by key, in a sha256sum line: the status follows the last key.
+  await expected.pressSequentially(`${ABC_SHA256}  abc.txt`);
+  await expect(field('comparison')).toHaveText('Matches SHA-256');
+  await expect(field('comparisonDetail')).toContainText('first word');
+  await expect(status).toHaveText('Expected hash matches SHA-256.');
+
+  // All of that read the stored digests: the file was hashed once.
+  await expect(field('sha256-hex')).toHaveText(ABC_SHA256);
+  expect(await counts()).toEqual(once);
+
+  // Changing the file still clears the result, and the status with it.
+  await fileInput.setInputFiles({ name: 'other.txt', mimeType: 'text/plain', buffer: Buffer.from('abd') });
+  await expect(field('sha256-hex')).toHaveCount(0);
+  await expect(status).toHaveText('');
+
+  // Edited while a hash is running: the run goes on, once, and compares with the new value.
+  await expected.fill(ABC_SHA256);
+  await fileInput.setInputFiles({ name: `${SECRET}.txt`, mimeType: 'text/plain', buffer: Buffer.from('abc') });
+  await page.evaluate(() => {
+    const w = window as unknown as { __gate: Promise<void> | null; __open: () => void };
+    w.__gate = new Promise((resolve) => (w.__open = resolve));
+  });
+  await run();
+  await expect(page.getByText('Reading and hashing the file in this tab…')).toBeVisible();
+  await expected.fill(ABC_SHA256.slice(0, 63) + 'e');
+  await page.evaluate(() => (window as unknown as { __open: () => void }).__open());
+  await expect(field('comparison')).toHaveText('No match');
+  await expect(field('sha256-hex')).toHaveText(ABC_SHA256);
+  const twice = await counts();
+  expect(twice.digests - once.digests).toBe(4);
+  expect(twice.reads - once.reads).toBe(1);
+
+  // Text works the same way, and editing the text clears the result.
+  await page.getByRole('radio', { name: 'Text', exact: true }).check();
+  await page.getByRole('button', { name: 'Try a sample', exact: true }).click();
+  await expect(field('comparison')).toHaveText('Matches SHA-256');
+  const sampled = await counts();
+  await expected.fill('a9993e364706816aba3e25717850c26c9cd0d89d');
+  await expect(field('comparison')).toHaveText('Matches SHA-1');
+  expect(await counts()).toEqual(sampled);
+  await page.getByLabel('Text to hash', { exact: true }).fill(SECRET);
+  await expect(field('sha256-hex')).toHaveCount(0);
+  await expect(field('comparison')).toHaveCount(0);
+
+  expect(await page.evaluate(() => Object.values(localStorage).join('') + Object.values(sessionStorage).join(''))).not.toContain(SECRET);
+  expect(page.url()).not.toContain(ABC_SHA256);
+});
+
 const decodeLink = (url: string) => JSON.parse(Buffer.from(url.split('#state=')[1]!, 'base64url').toString());
 
 test('SWE-04 share links carry settings only, and a link never runs', async ({ page, context, browserName }) => {

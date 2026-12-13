@@ -20,6 +20,7 @@ import {
   type Deps,
   type DigestFn,
   type InspectOutput,
+  withExpected,
 } from './logic.ts';
 import { DEFAULT_OPTIONS, HASH_SAMPLE, INSPECT_SAMPLE_ID, MODE_SAMPLES, swe04Tool } from './tool.ts';
 
@@ -178,6 +179,52 @@ describe('hash: compare with an expected hash', () => {
     expect(md5.status === 'unknown-length' && md5.message).toContain('MD5');
     expect(compareHash('abcdef', d)).toMatchObject({ status: 'unknown-length' });
     expect(compareHash('not a hash!', d)).toMatchObject({ status: 'unreadable' });
+  });
+});
+
+describe('hash: a new expected hash re-reads the stored digests (#154)', () => {
+  /** Node's Web Crypto, counting each digest it computes. */
+  function counting() {
+    const calls: Algorithm[] = [];
+    const fn: DigestFn = (algorithm, data) => {
+      calls.push(algorithm);
+      return digest(algorithm, data);
+    };
+    return { fn, calls };
+  }
+  const ABC_SHA256 = 'ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad';
+
+  it('hashes once, then follows each expected hash without hashing again', async () => {
+    const d = counting();
+    const out = ok(await hashBytes(new TextEncoder().encode('abc'), '', d.fn, 'file'));
+    expect(d.calls).toEqual(ALGORITHMS);
+    expect(out.comparison).toEqual({ status: 'none' });
+
+    expect(withExpected(out, ABC_SHA256).comparison).toMatchObject({ status: 'match', algorithm: 'SHA-256', format: 'hex' });
+    expect(withExpected(out, HASH_SAMPLE.expected).comparison).toMatchObject({ status: 'match', algorithm: 'SHA-256' });
+    expect(withExpected(out, `sha256:${ABC_SHA256.toUpperCase()}`).comparison).toMatchObject({ status: 'match', algorithm: 'SHA-256' });
+    expect(withExpected(out, `${ABC_SHA256}  abc.txt`).comparison).toMatchObject({ status: 'match', algorithm: 'SHA-256' });
+    expect(withExpected(out, 'ungWv48Bz+pBQUDeXa4iI7ADYaOWF3qctBD/YfIAFa0=').comparison).toMatchObject({ status: 'match', format: 'base64' });
+    expect(withExpected(out, ABC_SHA256.slice(0, 63) + 'e').comparison).toMatchObject({ status: 'mismatch', algorithm: 'SHA-256', firstDifference: 64 });
+    expect(withExpected(out, '').comparison).toEqual({ status: 'none' });
+    expect(d.calls).toHaveLength(ALGORITHMS.length);
+  });
+
+  it('keeps the digests and the rest of the result, and leaves the original alone', async () => {
+    const out = ok(await hashText('abc\n', ABC_SHA256, digest));
+    const next = withExpected(out, '');
+    expect(next).toEqual({ ...out, comparison: { status: 'none' } });
+    expect(next.digests).toBe(out.digests);
+    expect(out.comparison).toMatchObject({ status: 'mismatch', algorithm: 'SHA-256' });
+  });
+
+  it('reports a well-formed hash of other data as a mismatch with the algorithm its length names', async () => {
+    const out = ok(await hashText('abc', '', digest));
+    const otherSha512 = ok(await hashText('abd', '', digest)).digests.find((x) => x.algorithm === 'SHA-512')!.hex;
+    expect(withExpected(out, otherSha512).comparison).toMatchObject({ status: 'mismatch', algorithm: 'SHA-512' });
+    expect(withExpected(out, '0'.repeat(40)).comparison).toMatchObject({ status: 'mismatch', algorithm: 'SHA-1', firstDifference: 1 });
+    expect(withExpected(out, '900150983cd24fb0d6963f7d28e17f72').comparison).toMatchObject({ status: 'unknown-length' });
+    expect(withExpected(out, 'not a hash!').comparison).toMatchObject({ status: 'unreadable' });
   });
 });
 
