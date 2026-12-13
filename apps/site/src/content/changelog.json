@@ -16,6 +16,14 @@
     "pullRequests": [124]
   },
   {
+    "id": "diff-nested-numbers",
+    "published": "2026-12-13T02:51:23Z",
+    "title": "Numbers inside lists and objects look like numbers in Data Diff",
+    "detail": "Data Diff showed a change from {\"n\":1} to {\"n\":2} as {\"n\":\"1\"} → {\"n\":\"2\"}. The changed, removed and added rows now put only text in quotes, with every digit of large numbers kept. The Column Profiler's top values match in its CSV, JSON and Markdown downloads, its data dictionary and its top-value bars.",
+    "tools": ["DAT-07", "DAT-01"],
+    "pullRequests": []
+  },
+  {
     "id": "guide-tabs-and-totals",
     "published": "2026-12-12T20:01:12Z",
     "title": "Open examples separately and keep row comparisons available",

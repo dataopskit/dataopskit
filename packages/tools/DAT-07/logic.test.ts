@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { executeTool } from '@dataopskit/core';
 import { NodeDuckDBEngine } from '@dataopskit/engines/node';
-import { importFile, releaseTable, type ImportedTable } from '@dataopskit/tool-dat-03/logic';
+import { cellText, importFile, releaseTable, type ImportedTable } from '@dataopskit/tool-dat-03/logic';
 import { DAT07_LIMITS, dat07Tool, SAMPLE_OPTIONS, SAMPLE_PAIR, type DiffInput } from './tool.ts';
 import {
   checkOptions,
@@ -471,6 +471,47 @@ describe('DAT-07 names and values that look like code', () => {
     expect(outcome.result.changed.before![0]![1]).toBe('<script>alert(1)</script>');
     const file = await exportDiff(engine, outcome.plan, 'csv');
     expect(file.ok && dec.decode(file.file.bytes)).toContain('<script>alert(1)</script>');
+  });
+});
+
+describe('DAT-07 nested values (#146)', () => {
+  const json = (name: string, text: string) => ({ name, bytes: enc.encode(text) });
+  // What the page shows for each cell: ValueText calls cellText with the cell's type.
+  const shown = (values: unknown[] | undefined, types: unknown[] | undefined) =>
+    (values ?? []).map((v, i) => cellText(v, types?.[i] as Parameters<typeof cellText>[1]));
+
+  it('shows numbers inside nested values as numbers, every digit, in the changed, removed and added rows', async () => {
+    const outcome = await diff(
+      json('l.json', '[{"id":1,"m":{"n":1,"s":"a"},"l":[1,9007199254740993]},{"id":2,"m":{"n":5,"s":"5"},"l":[]}]'),
+      json('r.json', '[{"id":1,"m":{"n":2,"s":"a"},"l":[1,9007199254740995]},{"id":3,"m":{"n":7,"s":"7"},"l":[10000000000000000003]}]'),
+      { keys: ['id'] },
+    );
+    if (!outcome.ok) throw new Error(JSON.stringify(outcome.diagnostics));
+    const { changed, removed, added } = outcome.result;
+    expect(changed.columns).toEqual(['id', 'm', 'l']);
+    expect(shown(changed.before![0], changed.beforeTypes)).toEqual(['1', '{"n":1,"s":"a"}', '[1,9007199254740993]']);
+    expect(shown(changed.rows[0], changed.types)).toEqual(['1', '{"n":2,"s":"a"}', '[1,9007199254740995]']);
+    expect(shown(removed.rows[0], removed.types)).toEqual(['2', '{"n":5,"s":"5"}', '[]']);
+    // The right file's l holds a number past 64 bits, so it is LIST<HUGEINT>: still every digit.
+    expect(shown(added.rows[0], added.types)).toEqual(['3', '{"n":7,"s":"7"}', '[10000000000000000003]']);
+  });
+
+  it('writes each side by its own type when a nested column changes type', async () => {
+    const outcome = await diff(json('l.json', '[{"id":1,"m":{"n":1}}]'), json('r.json', '[{"id":1,"m":{"n":"x2"}}]'), { keys: ['id'] });
+    if (!outcome.ok) throw new Error(JSON.stringify(outcome.diagnostics));
+    const { changed } = outcome.result;
+    // Compared as text: STRUCT(n BIGINT) against STRUCT(n VARCHAR).
+    expect(outcome.result.summary.columns[0]!.comparison).toBe('text');
+    expect(shown(changed.before![0], changed.beforeTypes)[1]).toBe('{"n":1}');
+    expect(shown(changed.rows[0], changed.types)[1]).toBe('{"n":"x2"}');
+  });
+
+  it('keeps nested numbers as numbers in the JSON download, which DuckDB writes', async () => {
+    const t = await load(json('l.json', '[{"id":1,"m":{"n":1}}]'), json('r.json', '[{"id":1,"m":{"n":2}}]'));
+    const outcome = await runDiff(engine, t.left, t.right, { ...DEFAULT_OPTIONS, keys: ['id'] });
+    if (!outcome.ok) throw new Error('diff failed');
+    const file = await exportDiff(engine, outcome.plan, 'ndjson');
+    expect(file.ok && dec.decode(file.file.bytes)).toContain('"m (left)":{"n":1},"m (right)":{"n":2}');
   });
 });
 

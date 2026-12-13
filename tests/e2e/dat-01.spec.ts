@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { chooseFile, cspViolations, dropFile, expectCleanNetwork, fixture, watch } from './data-studio.ts';
+import { chooseFile, cspViolations, downloadFrom, dropFile, expectCleanNetwork, fixture, watch } from './data-studio.ts';
 
 const PAGE = '/tools/column-profiler/';
 
@@ -111,6 +111,25 @@ test.describe('DAT-01 column profiler', () => {
     expect(await cspViolations(page)).toEqual([]);
     expect(w.consoleErrors).toEqual([]);
     await expectCleanNetwork(request, baseURL, w, ['PRIVATE_NUM', 'PRIVATE_VALUE', 'PRIVATE_SHAPES']);
+  });
+
+  test('writes numbers inside nested values as numbers in the shapes and the downloads (#146)', async ({ page }) => {
+    await page.goto(PAGE, { waitUntil: 'networkidle' });
+    const json = '[{"id":1,"m":{"n":1,"s":"1"},"l":[9007199254740993]},{"id":2,"m":{"n":1,"s":"1"},"l":[9007199254740993]}]';
+    await chooseFile(page, 'nested.json', Buffer.from(json), 'application/json');
+    await expect(page.getByRole('region', { name: 'Column profile', exact: true })).toContainText('Profile of all 2 records');
+
+    const m = page.locator('.dat01-shape[data-column="m"]');
+    await m.locator('.dat01-top svg').focus();
+    await page.keyboard.press('ArrowRight');
+    await expect(m.locator('.dat01-top .dok-viz-readout')).toHaveText('{"n":1,"s":"1"}: 2 (100%)');
+
+    const profile = await downloadFrom(page, 'JSON');
+    expect(profile.text).toContain('"top_values":[{"value":{"n":1,"s":"1"},"count":2}]');
+    expect(profile.text).toContain('"top_values":[{"value":[9007199254740993],"count":2}]');
+    const dictionary = await downloadFrom(page, 'the data dictionary as CSV');
+    expect(dictionary.text).toContain('m,"STRUCT<n BIGINT, s VARCHAR>",0,1,"[{""n"":1,""s"":""1""}]",""');
+    expect(dictionary.text).toContain('l,LIST<BIGINT>,0,1,[[9007199254740993]],""');
   });
 
   for (const colorScheme of ['light', 'dark'] as const) {

@@ -10,8 +10,8 @@
  */
 import type { QueryEngine } from '@dataopskit/core';
 import { ensureInput, INPUT_SQL, ROWS_SQL, type DataDiagnostic, type ImportedTable } from '@dataopskit/tool-dat-03/logic';
-import { decimalParams, quoteIdent, type TypeNode } from '@dataopskit/tool-dat-03/types';
-import { csvText, markdownTable } from '@dataopskit/tool-dat-03/export';
+import { decimalParams, list, quoteIdent, scalar, struct, type TypeNode } from '@dataopskit/tool-dat-03/types';
+import { csvText, markdownTable, type ValueTypes } from '@dataopskit/tool-dat-03/export';
 
 /** Up to this many rows every count is exact (spec.md). */
 export const EXACT_ROW_LIMIT = 100_000;
@@ -406,13 +406,34 @@ export function dictionaryRows(output: ProfileOutput, columns: ReadonlyArray<{ n
 }
 
 /** The dictionary as CSV, every column. The empty description is written as "" (empty text, not NULL). */
-export function dictionaryCsv(rows: readonly (readonly unknown[])[]): string {
-  return csvText(DICTIONARY_COLUMNS, rows);
+export function dictionaryCsv(rows: readonly (readonly unknown[])[], types?: ValueTypes): string {
+  return csvText(DICTIONARY_COLUMNS, rows, types);
 }
 
 /** The dictionary as a GitHub-flavored Markdown table of every column, escaped as markdownTable does. */
-export function dictionaryMarkdown(rows: readonly (readonly unknown[])[]): string {
-  return markdownTable(DICTIONARY_COLUMNS, rows, rows.length);
+export function dictionaryMarkdown(rows: readonly (readonly unknown[])[], types?: ValueTypes): string {
+  return markdownTable(DICTIONARY_COLUMNS, rows, rows.length, types);
+}
+
+/** The columns that have a profile row, in schema order, as profileRows and dictionaryRows list them. */
+const profiled = <C extends { name: string }>(output: ProfileOutput, columns: readonly C[]) =>
+  columns.filter(({ name }) => Object.prototype.hasOwnProperty.call(output.columns, name));
+
+/**
+ * The types of profileRows' values (#146): top_values holds { value, count } records whose value
+ * has the column's type, so numbers inside a nested value are written as numbers, not as text.
+ */
+export function profileTypes(output: ProfileOutput, columns: ReadonlyArray<{ name: string; type: TypeNode }>): ValueTypes {
+  const top = PROFILE_COLUMNS.indexOf('top_values');
+  const types = profiled(output, columns).map(({ type }) => list(struct([{ name: 'value', type }, { name: 'count', type: scalar('BIGINT') }])));
+  return (row, column) => (column === top ? types[row] : undefined);
+}
+
+/** The types of dictionaryRows' values (#146): sample_values is a list in the column's type. */
+export function dictionaryTypes(output: ProfileOutput, columns: ReadonlyArray<{ name: string; type: TypeNode }>): ValueTypes {
+  const samples = DICTIONARY_COLUMNS.indexOf('sample_values');
+  const types = profiled(output, columns).map(({ type }) => list(type));
+  return (row, column) => (column === samples ? types[row] : undefined);
 }
 
 // ---------------------------------------------------------------------------

@@ -15,6 +15,7 @@ import {
   trimStatementEnd,
 } from './export.ts';
 import { importFile } from './logic.ts';
+import { list, scalar, struct } from './types.ts';
 import { fixtureBytes } from './test-support.ts';
 
 const text = (bytes: Uint8Array) => new TextDecoder().decode(bytes);
@@ -78,6 +79,32 @@ describe('page-built files', () => {
       '',
     ]);
     expect(markdownTable(['x'], [['<img src=x> | *y* \\']])).toContain('| &lt;img src=x&gt; \\| \\*y\\* \\\\ |');
+  });
+
+  it('with types, writes numbers inside nested values as numbers, every digit, and only text in quotes (#146)', () => {
+    // The engine returns a nested BIGINT and a nested VARCHAR "1" alike, as text.
+    const nested = struct([
+      { name: 'n', type: scalar('BIGINT') },
+      { name: 's', type: scalar('VARCHAR') },
+      { name: 'l', type: list(scalar('HUGEINT')) },
+    ]);
+    const cols = ['id', 'm', '__proto__'];
+    const data = [
+      ['1', { n: '1', s: '1', l: ['10000000000000000003'] }, 'x'],
+      ['2', null, null],
+    ];
+    const byColumn = [undefined, nested, undefined];
+    const json = jsonText(cols, data, false, byColumn);
+    expect(json).toContain('{"id":"1","m":{"n":1,"s":"1","l":[10000000000000000003]},"__proto__":"x"}');
+    expect(json).toContain('{"id":"2","m":null,"__proto__":null}');
+    expect(() => JSON.parse(json) as unknown).not.toThrow();
+    expect(jsonText(cols, data, true, byColumn).split('\n')[0]).toBe('{"id":"1","m":{"n":1,"s":"1","l":[10000000000000000003]},"__proto__":"x"}');
+    expect(csvText(cols, data, byColumn)).toBe('id,m,__proto__\n1,"{""n"":1,""s"":""1"",""l"":[10000000000000000003]}",x\n2,,\n');
+    expect(markdownTable(cols, data, 5, byColumn)).toContain('| 1 | {"n":1,"s":"1","l":[10000000000000000003]} | x |');
+    // A type per cell, when each row comes from a different column.
+    const perCell = (row: number, column: number) => (column === 1 ? (row === 0 ? list(scalar('BIGINT')) : list(scalar('VARCHAR'))) : undefined);
+    expect(csvText(['c', 'v'], [['a', ['1']], ['b', ['1']]], perCell)).toBe('c,v\na,[1]\nb,"[""1""]"\n');
+    expect(text(pageFile('json', ['c', 'v'], [['a', ['1']]], perCell).bytes)).toBe('[\n\t{"c":"a","v":[1]}\n]\n');
   });
 
   it('names files after the source, safely', () => {
