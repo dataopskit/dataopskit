@@ -35,7 +35,7 @@ import {
   type PrepareOutcome,
 } from '@dataopskit/tool-dat-03/logic';
 import { cappedSelect, exportChecked, EXPORT_ROW_CAP, type ExportEngine, type ExportFormat, type ExportOutcome } from '@dataopskit/tool-dat-03/export';
-import { quoteIdent, sqlString } from '@dataopskit/tool-dat-03/types';
+import { quoteIdent, sqlString, type TypeNode } from '@dataopskit/tool-dat-03/types';
 import { scanInProcess, type Scanner } from '@dataopskit/tool-dat-03/scan';
 import {
   compareSchemas,
@@ -220,8 +220,8 @@ export function sameExpr(pair: ColumnPair, nulls: NullMode, tolerance: Tolerance
 
 /** Everything a diff query needs, from the two tables, the schema and the options. */
 export interface DiffPlan {
-  left: Pick<ImportedTable, 'ordinal' | 'relation'>;
-  right: Pick<ImportedTable, 'ordinal' | 'relation'>;
+  left: Pick<ImportedTable, 'ordinal' | 'relation' | 'columns'>;
+  right: Pick<ImportedTable, 'ordinal' | 'relation' | 'columns'>;
   keys: ColumnPair[];
   /** Common columns that aren't keys: the compared ones. */
   compared: ColumnPair[];
@@ -330,15 +330,25 @@ export async function diffSummary(engine: QueryEngine, plan: DiffPlan, counts: {
 export interface PreviewTable {
   columns: string[];
   rows: unknown[][];
+  /**
+   * The type of each column of `rows`, so numbers inside a list or struct are shown as numbers and
+   * only text is quoted (#146). The engine returns a nested BIGINT 1 and a nested "1" alike.
+   */
+  types: (TypeNode | undefined)[];
   /** Changed rows only: per row, per column, whether that column differs (keys are never marked). */
   changed?: boolean[][];
   /** Changed rows only: per column, the left and right values when they differ. */
   before?: unknown[][];
+  /** Changed rows only: the type of each column of `before`, from the left file. A column's type can differ by side. */
+  beforeTypes?: (TypeNode | undefined)[];
   /** Keys come first: how many of `columns` are keys. */
   keyCount: number;
 }
 
 const cell = (v: unknown): unknown => (v === undefined ? null : v);
+
+/** The type of a column of one side, by its name in that file. */
+const typeOf = (table: Pick<ImportedTable, 'columns'>, name: string): TypeNode | undefined => table.columns.find((c) => c.name === name)?.type;
 
 /** The first DIFF_PREVIEW_ROWS rows only in one file, in that file's order, with every column. */
 export async function previewOneSide(
@@ -364,6 +374,7 @@ export async function previewOneSide(
   return {
     columns: side === 'left' ? ordered : ordered.map((c) => plan.keys.find((k) => rightName(k) === c)?.name ?? c),
     rows: result.rows.map((row) => ordered.map((_, i) => cell(row[`v${i}`]))),
+    types: ordered.map((c) => typeOf(plan[side], c)),
     keyCount: keyNames.length,
   };
 }
@@ -407,6 +418,9 @@ export async function previewChanged(
     rows: result.rows.map((row) => [...keys.map((_, i) => cell(row[`k${i}`])), ...shown.map((_, i) => cell(row[`b${i}`]))]),
     before: result.rows.map((row) => [...keys.map((_, i) => cell(row[`k${i}`])), ...shown.map((_, i) => cell(row[`a${i}`]))]),
     changed: result.rows.map((row) => [...keys.map(() => false), ...shown.map((_, i) => row[`d${i}`] === true)]),
+    // Keys are read from the left file on both lines; each compared column has its own side's type.
+    types: [...keys.map((k) => typeOf(plan.left, k)), ...shown.map((c) => typeOf(plan.right, rightName(c)))],
+    beforeTypes: [...keys.map((k) => typeOf(plan.left, k)), ...shown.map((c) => typeOf(plan.left, c.name))],
     keyCount: keys.length,
   };
 }

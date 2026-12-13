@@ -14,7 +14,7 @@
  */
 import type { QueryEngine } from '@dataopskit/core';
 import { NonFiniteJsonError, type ExportedFile, type ExportFileOptions, type ExportFormat, type ExportQueryOptions } from '@dataopskit/engines';
-import { cellText as valueText, ensureInput, rowsSql, type DataDiagnostic, type ImportedTable } from './logic.ts';
+import { cellText as valueText, ensureInput, isBlobValue, rowsSql, type DataDiagnostic, type ImportedTable } from './logic.ts';
 import { quoteIdent, type TypeNode } from './types.ts';
 
 export type { ExportedFile, ExportFileOptions, ExportFormat } from '@dataopskit/engines';
@@ -193,6 +193,16 @@ export async function exportInput(
 
 type Cell = unknown;
 
+/**
+ * The type of each value in a page-built table, so numbers inside nested values are written as
+ * numbers and only text is quoted (#133, #146): one type per column, or a function of the row and
+ * column when one table's rows come from different columns (the Profile's top values).
+ */
+export type ValueTypes = readonly (TypeNode | undefined)[] | ((row: number, column: number) => TypeNode | undefined);
+
+const typeAt = (types: ValueTypes | undefined, row: number, column: number): TypeNode | undefined =>
+  typeof types === 'function' ? types(row, column) : types?.[column];
+
 function cellText(value: Cell, type?: TypeNode): string {
   // Raw bytes as a BLOB rather than {"0":97,…} (#5); null stays JSON's null, as before.
   return value === null ? 'null' : valueText(value, type);
@@ -203,14 +213,14 @@ function cellText(value: Cell, type?: TypeNode): string {
  * field quoted when it holds a comma, quote or line break. NULL is an unquoted empty field and the
  * empty string is "", so the two stay distinct. Values are never changed (no formula escaping).
  */
-export function csvText(columns: readonly string[], rows: readonly (readonly Cell[])[]): string {
-  const field = (value: Cell) => {
+export function csvText(columns: readonly string[], rows: readonly (readonly Cell[])[], types?: ValueTypes): string {
+  const field = (value: Cell, type?: TypeNode) => {
     if (value === null || value === undefined) return '';
-    const text = cellText(value);
+    const text = cellText(value, type);
     return text === '' || /[",\r\n]/.test(text) ? `"${text.replaceAll('"', '""')}"` : text;
   };
   const lines = [columns.map((c) => field(c)).join(',')];
-  for (const row of rows) lines.push(columns.map((_, i) => field(row[i] ?? null)).join(','));
+  rows.forEach((row, r) => lines.push(columns.map((_, i) => field(row[i] ?? null, typeAt(types, r, i))).join(',')));
   return `${lines.join('\n')}\n`;
 }
 
@@ -240,31 +250,51 @@ export function nonFiniteColumn(columns: readonly string[], rows: readonly (read
   return undefined;
 }
 
+/** One record as JSON text, each nested value written by its type (see ValueTypes). */
+function typedRecord(columns: readonly string[], row: readonly Cell[], type: (column: number) => TypeNode | undefined): string {
+  const value = (cell: Cell, t: TypeNode | undefined) =>
+    t && cell !== null && typeof cell === 'object' && !isBlobValue(cell) ? valueText(cell, t) : JSON.stringify(cell);
+  return `{${columns.map((name, i) => `${JSON.stringify(name)}:${value(row[i] ?? null, type(i))}`).join(',')}}`;
+}
+
 /**
- * A JSON array of objects, or NDJSON (one object per line). Values are written as they are held.
+ * A JSON array of objects, or NDJSON (one object per line). Values are written as they are held,
+ * except that with `types` numbers inside nested values are written as numbers, with every digit.
  * NaN and ±Infinity have no JSON form (JSON.stringify would turn them into null without a word), so
  * a row holding one throws NonFiniteJsonError, the same refusal as an engine export.
  */
-export function jsonText(columns: readonly string[], rows: readonly (readonly Cell[])[], lines = false): string {
+export function jsonText(columns: readonly string[], rows: readonly (readonly Cell[])[], lines = false, types?: ValueTypes): string {
   const column = nonFiniteColumn(columns, rows);
   if (column !== undefined) throw new NonFiniteJsonError(column, 'Download CSV instead, which keeps these values.');
-  const records = rows.map((row) => JSON.stringify(record(columns, row)));
+  const records = rows.map((row, r) =>
+    types ? typedRecord(columns, row, (c) => typeAt(types, r, c)) : JSON.stringify(record(columns, row)),
+  );
   if (lines) return records.map((r) => `${r}\n`).join('');
   return records.length === 0 ? '[]\n' : `[\n${records.map((r) => `\t${r}`).join(',\n')}\n]\n`;
 }
 
 /** A page-built file, or the diagnostic that refuses it (NaN or Infinity in JSON). */
-export function pageExport(format: Exclude<ExportFormat, 'parquet'>, columns: readonly string[], rows: readonly (readonly Cell[])[]): ExportOutcome {
+export function pageExport(
+  format: Exclude<ExportFormat, 'parquet'>,
+  columns: readonly string[],
+  rows: readonly (readonly Cell[])[],
+  types?: ValueTypes,
+): ExportOutcome {
   try {
-    return { ok: true, file: pageFile(format, columns, rows) };
+    return { ok: true, file: pageFile(format, columns, rows, types) };
   } catch (e) {
     return { ok: false, diagnostics: [exportDiagnostic(e)] };
   }
 }
 
 /** Bytes of a page-built file in the same shape as an engine export. Throws NonFiniteJsonError (see jsonText). */
-export function pageFile(format: Exclude<ExportFormat, 'parquet'>, columns: readonly string[], rows: readonly (readonly Cell[])[]): ExportedFile {
-  const text = format === 'csv' ? csvText(columns, rows) : jsonText(columns, rows, format === 'ndjson');
+export function pageFile(
+  format: Exclude<ExportFormat, 'parquet'>,
+  columns: readonly string[],
+  rows: readonly (readonly Cell[])[],
+  types?: ValueTypes,
+): ExportedFile {
+  const text = format === 'csv' ? csvText(columns, rows, types) : jsonText(columns, rows, format === 'ndjson', types);
   return { format, bytes: new TextEncoder().encode(text), rows: rows.length, ...FILE_TYPES[format] };
 }
 
@@ -282,17 +312,17 @@ function markdownCell(value: Cell, type?: TypeNode): string {
  * A GitHub-flavored Markdown table of the first `limit` rows. Pipes, backslashes and emphasis
  * characters are escaped, HTML is written as entities, and line breaks become <br>. SQL NULL is
  * *NULL* in italics; the text "NULL" stays plain and the empty string is an empty cell. `types`
- * are the columns' types, so numbers inside nested values are written as on screen (#133).
+ * are the values' types, so numbers inside nested values are written as on screen (#133).
  */
 export function markdownTable(
   columns: readonly string[],
   rows: readonly (readonly Cell[])[],
   limit = MARKDOWN_ROWS,
-  types?: readonly (TypeNode | undefined)[],
+  types?: ValueTypes,
 ): string {
   const line = (cells: string[]) => `| ${cells.join(' | ')} |`;
   const out = [line(columns.map((c) => markdownCell(c) || ' ')), line(columns.map(() => '---'))];
-  for (const row of rows.slice(0, limit)) out.push(line(columns.map((_, i) => markdownCell(row[i] ?? null, types?.[i]))));
+  rows.slice(0, limit).forEach((row, r) => out.push(line(columns.map((_, i) => markdownCell(row[i] ?? null, typeAt(types, r, i))))));
   return `${out.join('\n')}\n`;
 }
 

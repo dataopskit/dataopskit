@@ -762,7 +762,7 @@ function PreviewBlock({ table, total, what }: { table: PreviewTable; total: numb
   return (
     <>
       <p className="muted-copy">{shownNote(total, table.rows.length)}</p>
-      <ResultTable caption={`${what[0]!.toUpperCase()}${what.slice(1)} rows, first ${DIFF_PREVIEW_ROWS}`} columns={table.columns} rows={table.rows} />
+      <ResultTable caption={`${what[0]!.toUpperCase()}${what.slice(1)} rows, first ${DIFF_PREVIEW_ROWS}`} columns={table.columns} valueTypes={table.types} rows={table.rows} />
     </>
   );
 }
@@ -798,17 +798,17 @@ function ChangedTable({ table, total }: { table: PreviewTable; total: number }) 
                   table.changed?.[r]?.[c] ? (
                     <td key={c} className="diff-cell-changed">
                       <span className="diff-before">
-                        <ValueText value={table.before?.[r]?.[c]} />
+                        <ValueText value={table.before?.[r]?.[c]} type={table.beforeTypes?.[c]} />
                       </span>
                       <span aria-hidden="true"> → </span>
                       <span className="visually-hidden"> changed to </span>
                       <span className="diff-after">
-                        <ValueText value={row[c]} />
+                        <ValueText value={row[c]} type={table.types[c]} />
                       </span>
                     </td>
                   ) : (
                     <td key={c}>
-                      <ValueText value={row[c]} />
+                      <ValueText value={row[c]} type={table.types[c]} />
                     </td>
                   ),
                 )}

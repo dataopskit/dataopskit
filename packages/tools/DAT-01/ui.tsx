@@ -3,16 +3,18 @@ import { displayType, type TypeNode } from '@dataopskit/tool-dat-03/types';
 import { engineDiagnostic } from '@dataopskit/tool-dat-03/logic';
 import { useState } from 'react';
 import { DiagnosticList, DownloadBar, saveBytes, useOncePerImport, ValueText, type StudioPanel, type StudioPanelProps } from '@dataopskit/tool-dat-03/studio';
-import { downloadName, PAGE_FORMATS, pageExport } from '@dataopskit/tool-dat-03/export';
+import { downloadName, PAGE_FORMATS, pageExport, type ValueTypes } from '@dataopskit/tool-dat-03/export';
 import {
   columnHistograms,
   dictionaryCsv,
   dictionaryMarkdown,
   dictionaryRows,
+  dictionaryTypes,
   EXACT_ROW_LIMIT,
   PROFILE_COLUMNS,
   profileRows,
   profileTable,
+  profileTypes,
   type ColumnProfile,
 } from './logic.ts';
 import { ColumnShapes } from './shapes.tsx';
@@ -36,20 +38,20 @@ function TopValues({ top, type }: { top: ColumnProfile['top']; type: TypeNode })
 }
 
 /** The data dictionary (#13): every column, its type, NULL share, distinct count, samples and an empty description. */
-function DictionaryBar({ fileName, rows }: { fileName: string; rows: readonly (readonly unknown[])[] }) {
+function DictionaryBar({ fileName, rows, types }: { fileName: string; rows: readonly (readonly unknown[])[]; types: ValueTypes }) {
   const [message, setMessage] = useState('');
   const columns = `${rows.length.toLocaleString('en-US')} ${rows.length === 1 ? 'column' : 'columns'}`;
 
   function save(kind: 'csv' | 'md') {
     const name = downloadName(fileName, '-dictionary', 'csv').replace(/\.csv$/, `.${kind}`);
-    const text = kind === 'csv' ? dictionaryCsv(rows) : dictionaryMarkdown(rows);
+    const text = kind === 'csv' ? dictionaryCsv(rows, types) : dictionaryMarkdown(rows, types);
     saveBytes(new TextEncoder().encode(text), kind === 'csv' ? 'text/csv' : 'text/markdown', name);
     setMessage(`Saved ${name}: ${columns}. Built in this tab; nothing was uploaded.`);
   }
 
   async function copy() {
     try {
-      await navigator.clipboard.writeText(dictionaryMarkdown(rows));
+      await navigator.clipboard.writeText(dictionaryMarkdown(rows, types));
       setMessage(`Copied the data dictionary as Markdown: ${columns}.`);
     } catch {
       setMessage('Clipboard unavailable.');
@@ -92,6 +94,7 @@ export function ProfilePanel(props: StudioPanelProps) {
   const own = diagnostics.filter((d) => !table.diagnostics.includes(d));
   const schema = table.columns.map((c) => ({ name: c.name, type: displayType(c.type) }));
   const rows = profileRows(output, schema);
+  const types = profileTypes(output, table.columns);
   return (
     <div className="studio-profile">
       {own.length > 0 ? <DiagnosticList diagnostics={own} /> : null}
@@ -99,15 +102,18 @@ export function ProfilePanel(props: StudioPanelProps) {
         key={props.importId}
         columns={PROFILE_COLUMNS}
         rows={rows}
+        valueTypes={types}
         source={{
           scope: 'Save the profile as',
           formats: PAGE_FORMATS,
           fileName: (format) => downloadName(table.file.name, '-profile', format),
           build: async (format) =>
-            format === 'parquet' ? { ok: false, diagnostics: [] } : pageExport(format, PROFILE_COLUMNS, rows),
+            format === 'parquet' ? { ok: false, diagnostics: [] } : pageExport(format, PROFILE_COLUMNS, rows, types),
         }}
       />
-      <DictionaryBar key={`dictionary-${props.importId}`} fileName={table.file.name} rows={dictionaryRows(output, schema)} />
+      <DictionaryBar key={`dictionary-${props.importId}`} fileName={table.file.name} rows={dictionaryRows(output, schema)}
+        types={dictionaryTypes(output, table.columns)}
+      />
       <ColumnShapes table={table} output={output} histograms={histograms.value} />
       {histograms.error ? <p className="muted-copy">The histograms could not be drawn: {engineDiagnostic(histograms.error, 'Binning the values').message}</p> : null}
       <div className="studio-table-wrap" tabIndex={0} role="region" aria-label="Column profile">

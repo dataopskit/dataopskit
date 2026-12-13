@@ -31,7 +31,7 @@ With the sample, choose **amount**, group by **customer** and compare. The overa
 - The new `currency` column shows as an added column. It doesn't make a row changed.
 - Set the absolute tolerance to `0.01` and the amount change counts as unchanged. Switch to **NULL never matches** and order …000, which has NULLs on both sides, becomes changed.
 
-**Large keys stay exact.** `9007199254740993` and `9007199254740992` are different keys here, though they round to the same JavaScript number. BIGINT, HUGEINT and DECIMAL values are compared inside DuckDB and shown with every digit. This holds for a JSON column of whole numbers too, up to 38 digits. It doesn't hold for a JSON column with fractions: see **Long numbers in JSON can be rounded** below.
+**Large keys stay exact.** `9007199254740993` and `9007199254740992` are different keys here, though they round to the same JavaScript number. BIGINT, HUGEINT and DECIMAL values are compared inside DuckDB and shown with every digit. This holds for a JSON column of whole numbers too, up to 38 digits, and for numbers inside a list or object: `{"n":1} → {"n":2}`, where only text is in quotes, as in `{"s":"1"}`. It doesn't hold for a JSON column with fractions: see **Long numbers in JSON can be rounded** below.
 
 **A migration check.** Export the table from both warehouses to Parquet or CSV, and choose the primary key. A clean migration shows 0 changed, 0 removed and 0 added. If a type changed on the way, for example DECIMAL(18,2) to DOUBLE, the schema section says so. The column is then compared as DOUBLE, and an absolute tolerance such as `0.000001` absorbs the rounding.
 

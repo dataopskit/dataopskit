@@ -9,6 +9,7 @@ import {
   dictionaryCsv,
   dictionaryMarkdown,
   dictionaryRows,
+  dictionaryTypes,
   formatDouble,
   formatRational,
   formatSqrtRational,
@@ -17,7 +18,10 @@ import {
   PROFILE_COLUMNS,
   profileRows,
   profileTable,
+  profileTypes,
 } from './logic.ts';
+import { csvText, jsonText, markdownTable } from '@dataopskit/tool-dat-03/export';
+import { displayType } from '@dataopskit/tool-dat-03/types';
 
 const EXPECTED = new URL('./expected/', import.meta.url);
 const enc = new TextEncoder();
@@ -299,6 +303,37 @@ describe('data dictionary export (#13)', () => {
       ['empty_col', 'VARCHAR', '100', 0, [], ''],
       ['name', 'VARCHAR', '33.33', 2, ['a', 'b'], ''],
     ]);
+  });
+});
+
+describe('numbers inside nested values in the downloads (#146)', () => {
+  it('writes them as numbers, every digit, and only text in quotes', async () => {
+    const imported = await importFile(engine, {
+      name: 'nested.json',
+      bytes: enc.encode('[{"id":1,"m":{"n":1,"s":"1"},"l":[1,9007199254740993]},{"id":2,"m":{"n":1,"s":"1"},"l":[1,9007199254740993]}]'),
+    });
+    if (!imported.ok) throw new Error('import failed');
+    const { columns } = imported.table;
+    const { output } = await profileTable(engine, imported.table);
+    const schema = columns.map((c) => ({ name: c.name, type: displayType(c.type) }));
+
+    const profile = profileRows(output, schema);
+    const types = profileTypes(output, columns);
+    const json = JSON.parse(jsonText(PROFILE_COLUMNS, profile, false, types).replace('9007199254740993', '"BIG"')) as Array<Record<string, unknown>>;
+    expect(json.map((r) => r.top_values)).toEqual([
+      [{ value: 1, count: 1 }, { value: 2, count: 1 }], // a BIGINT column's top values are numbers too
+      [{ value: { n: 1, s: '1' }, count: 2 }],
+      [{ value: [1, 'BIG'], count: 2 }],
+    ]);
+    const csv = csvText(PROFILE_COLUMNS, profile, types);
+    expect(csv).toContain('"[{""value"":{""n"":1,""s"":""1""},""count"":2}]"');
+    expect(csv).toContain('"[{""value"":[1,9007199254740993],""count"":2}]"');
+
+    const dictionary = dictionaryRows(output, schema);
+    const samples = dictionaryTypes(output, columns);
+    expect(dictionaryCsv(dictionary, samples)).toContain('"[{""n"":1,""s"":""1""}]"');
+    expect(dictionaryMarkdown(dictionary, samples)).toContain('| [[1,9007199254740993]] |');
+    expect(markdownTable(PROFILE_COLUMNS, profile, 5, types)).toContain('[{"value":{"n":1,"s":"1"},"count":2}]');
   });
 });
 

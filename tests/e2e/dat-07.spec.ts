@@ -192,6 +192,20 @@ test.describe('DAT-07 data diff', () => {
     await expect(status('COMPARED_AS_DOUBLE')).toContainText('1 value on the left has more digits than that');
   });
 
+  test('shows numbers inside nested values as numbers, and only text in quotes (#146)', async ({ page }) => {
+    await page.goto(PAGE, { waitUntil: 'networkidle' });
+    await choose(page, 'left', 'l.json', Buffer.from('[{"id":1,"m":{"n":1,"s":"1"},"l":[9007199254740993]},{"id":2,"m":{"n":5,"s":"5"},"l":[]}]'));
+    await choose(page, 'right', 'r.json', Buffer.from('[{"id":1,"m":{"n":2,"s":"1"},"l":[9007199254740995]},{"id":3,"m":{"n":7,"s":"7"},"l":[]}]'));
+    await page.getByRole('checkbox', { name: 'id' }).check();
+    await page.getByRole('button', { name: 'Compare', exact: true }).click();
+    await expect(kpi(page, 'changed')).toHaveText('1');
+    const changed = page.getByRole('region', { name: 'Changed rows', exact: true });
+    await expect(changed.locator('.diff-before .dv-nested')).toHaveText(['{"n":1,"s":"1"}', '[9007199254740993]']);
+    await expect(changed.locator('.diff-after .dv-nested')).toHaveText(['{"n":2,"s":"1"}', '[9007199254740995]']);
+    await expect(page.getByRole('region', { name: /^Removed rows/ }).locator('.dv-nested')).toHaveText(['{"n":5,"s":"5"}', '[]']);
+    await expect(page.getByRole('region', { name: /^Added rows/ }).locator('.dv-nested')).toHaveText(['{"n":7,"s":"7"}', '[]']);
+  });
+
   test('renders XSS-shaped names and values as text', async ({ page, context }) => {
     const w = await watch(page, context);
     let dialogs = 0;

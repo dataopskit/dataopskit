@@ -40,7 +40,7 @@ import { workerScanner } from './scan-client.ts';
 import { combinedLimitDiagnostic, STUDIO_COMBINED_LIMIT } from './budget.ts';
 import { SAMPLE_FILES } from './tool.ts';
 import type { TypeNode } from './types.ts';
-import { FORMAT_LABELS, MARKDOWN_ROWS, markdownTable, type ExportedFile, type ExportFormat, type ExportOutcome } from './export.ts';
+import { FORMAT_LABELS, MARKDOWN_ROWS, markdownTable, type ExportedFile, type ExportFormat, type ExportOutcome, type ValueTypes } from './export.ts';
 
 export interface IncomingText {
   name: string;
@@ -741,8 +741,8 @@ export function DownloadBar({
   source: DownloadSource;
   columns: readonly string[];
   rows: readonly (readonly unknown[])[];
-  /** See ResultTable. */
-  valueTypes?: readonly (TypeNode | undefined)[];
+  /** For Copy as Markdown: see ResultTable, or ValueTypes for a type per cell. */
+  valueTypes?: ValueTypes;
 }) {
   const [busy, setBusy] = useState<ExportFormat | null>(null);
   const [message, setMessage] = useState('');

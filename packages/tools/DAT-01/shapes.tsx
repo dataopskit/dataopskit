@@ -1,12 +1,13 @@
 /** DAT-01 column shapes (#142): completeness, and a histogram or the top values, for each column. */
 import { BarChart, colorClass, Histogram, ProportionStrip } from '@dataopskit/charts';
-import { displayType } from '@dataopskit/tool-dat-03/types';
-import type { ImportedTable } from '@dataopskit/tool-dat-03/logic';
+import { displayType, type TypeNode } from '@dataopskit/tool-dat-03/types';
+import { cellText, type ImportedTable } from '@dataopskit/tool-dat-03/logic';
 import { completeness, formatShapeValue, MAX_SHAPE_COLUMNS, type ColumnHistogram, type ProfileOutput } from './logic.ts';
 
 const WIDTH = 240;
 const n = (v: number) => v.toLocaleString('en-US');
-const text = (v: unknown) => (v === null || v === undefined ? 'NULL' : v === '' ? 'empty' : typeof v === 'object' ? JSON.stringify(v) : String(v));
+/** A top value as a bar label. With the column's type, numbers inside a nested value stay numbers (#146). */
+const text = (v: unknown, type: TypeNode) => (v === '' ? 'empty' : cellText(v, type));
 const share = (v: number, of: number) => (of ? `${Math.round((v / of) * 1000) / 10}%` : '0%');
 
 const PARTS = ['Present', 'NULL', 'Empty text'];
@@ -59,7 +60,7 @@ export function ColumnShapes({
                 height={10}
                 format={(v) => `${n(v)} ${v === 1 ? 'row' : 'rows'}`}
               />
-              <Shape name={c.name} profile={p} histogram={h} pending={histograms === null} rows={rows} />
+              <Shape name={c.name} type={c.type} profile={p} histogram={h} pending={histograms === null} rows={rows} />
             </article>
           );
         })}
@@ -70,12 +71,14 @@ export function ColumnShapes({
 
 function Shape({
   name,
+  type,
   profile,
   histogram,
   pending,
   rows,
 }: {
   name: string;
+  type: TypeNode;
   profile: ProfileOutput['columns'][string];
   histogram: ColumnHistogram | null;
   pending: boolean;
@@ -108,7 +111,7 @@ function Shape({
         title={`Top values of ${name}`}
         className="dat01-top"
         orientation="horizontal"
-        data={top.map(([value, count], i) => ({ key: String(i), label: text(value), value: count }))}
+        data={top.map(([value, count], i) => ({ key: String(i), label: text(value, type), value: count }))}
         width={WIDTH}
         height={top.length * 22 + 34}
         format={(v) => `${n(v)} (${share(v, rows)})`}
