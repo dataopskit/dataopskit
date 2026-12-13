@@ -24,6 +24,14 @@
     "pullRequests": [122]
   },
   {
+    "id": "long-file-names-on-phones",
+    "published": "2026-12-13T03:00:43Z",
+    "title": "Long file names wrap on a phone",
+    "detail": "A file name with no spaces made Data Studio pages scroll sideways at 320 px. The status line, each tab's Active file note and messages such as Saved and Copied now wrap the name.",
+    "tools": ["DAT-12", "DAT-03", "DAT-01", "SQL-04", "SQL-07", "DAT-04", "DAT-07"],
+    "pullRequests": []
+  },
+  {
     "id": "exact-json-numbers",
     "published": "2026-12-12T21:46:24Z",
     "title": "Long numbers in JSON files stay exact, or you are told",

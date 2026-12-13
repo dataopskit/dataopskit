@@ -45,6 +45,15 @@
   margin: 0;
   min-height: 1.4em;
 }
+/*
+ * A file name with no spaces must wrap, not widen a phone's page (#148). The name is in the status
+ * line, in every tab's "Active file" hint and in messages such as "Saved …" and "Copied …".
+ */
+.data-studio [role='status'],
+.data-studio .field-hint,
+.studio-download-status {
+  overflow-wrap: anywhere;
+}
 .studio-format {
   color: var(--muted);
 }
