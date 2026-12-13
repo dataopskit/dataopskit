@@ -123,6 +123,11 @@ test.describe('DAT-03 Parquet, CSV and JSON viewer', () => {
     await expect(notice).toContainText('PIPE_SEPARATED The file opened as one column, and its header holds pipes: "id|PRIVATE_SENTINEL".');
     await expect(notice).toContainText('Open the CSV File Load Doctor, which reads pipes and can save the file with commas.');
     await expect(notice.getByRole('link', { name: 'Open the CSV File Load Doctor' })).toHaveAttribute('href', '/tools/csv-file-load-doctor/');
+    // A long header has no spaces to wrap at: the notice must not widen a phone's page.
+    await page.setViewportSize({ width: 320, height: 800 });
+    await chooseFile(page, 'long.csv', Buffer.from('id|name|city_of_residence|amount_in_euros\n1|Ana|Paris|10\n'), 'text/csv');
+    await expect(notice).toContainText('amount_in_euros');
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBe(0);
 
     expect(await cspViolations(page)).toEqual([]);
     expect(w.consoleErrors).toEqual([]);

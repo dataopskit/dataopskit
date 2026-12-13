@@ -216,6 +216,10 @@
   border-radius: 4px;
   padding: 0 4px;
 }
+/* Messages quote column names, which can be long and have no spaces (id|name|city|…). */
+.diagnostic-list .diagnostic {
+  overflow-wrap: anywhere;
+}
 .studio-format-grid code,
 .studio-metadata code {
   overflow-wrap: anywhere;
