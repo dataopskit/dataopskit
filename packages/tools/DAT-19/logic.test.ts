@@ -418,6 +418,8 @@ describe('the sample', () => {
 describe('helpers', () => {
   it("is the page DAT-03's CSV errors link to", () => {
     expect(FILE_LOAD_DOCTOR_PATH).toBe(`/tools/${dat19Tool.slug}/`);
+    // Data Studio sends pipe-separated files here, saying they can be saved with commas (#132).
+    expect(cleanedText(ok('id-name.csv', {}, new TextEncoder().encode('id|name\n1|Ana\n')).output)).toBe('id,name\n1,Ana\n');
   });
   it('names the cleaned file safely', () => {
     expect(cleanedName('Orders Export (1).CSV', ',')).toBe('Orders_Export_1_.clean.csv');

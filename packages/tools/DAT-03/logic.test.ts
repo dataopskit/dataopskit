@@ -89,6 +89,39 @@ describe('DAT-03 CSV edge cases', () => {
     expect(bad.diagnostics[0]).not.toHaveProperty('doctor');
   });
 
+  it('warns when the first row looks like data, and reads the file the same way (#131)', async () => {
+    const read = await csv('1,Ana,10.5\n2,Bo,7.25\n');
+    expect(read.ok && read.output).toMatchObject({ schema: [['1', 'BIGINT'], ['Ana', 'VARCHAR'], ['10.5', 'DECIMAL(3,2)']], rowCount: 1, sample: [['2', 'Bo', '7.25']] });
+    expect(read.diagnostics).toEqual([
+      {
+        level: 'warning',
+        code: 'DATA_IN_HEADER',
+        message:
+          'The first row looks like data, not column names: "1", "10.5". It was read as the header, so it is not among the records. If the file has no header, add a row of column names at the top and open it again.',
+      },
+    ]);
+    const many = await csv('1,2,3,4,1,9\n2,3,4,5,6,7\n');
+    expect(many.diagnostics.find((d) => d.code === 'DATA_IN_HEADER')?.message).toContain('"1", "2", "3" and 3 more.');
+    const years = await csv('region,2024,2025\nEMEA,10,12\n');
+    expect(years.diagnostics).toEqual([]);
+  });
+
+  it('points a pipe-separated file that opens as one column to the CSV File Load Doctor (#132)', async () => {
+    const read = await csv('id|name\n1|Ana\n');
+    expect(read.ok && read.output).toMatchObject({ schema: [['id|name', 'VARCHAR']], sample: [['1|Ana']] });
+    expect(read.diagnostics).toEqual([
+      {
+        level: 'warning',
+        code: 'PIPE_SEPARATED',
+        message: 'The file opened as one column, and its header holds pipes: "id|name". Data Studio splits a CSV file on commas, semicolons or tabs, not on pipes.',
+        doctor: true,
+      },
+    ]);
+    const long = await csv(`${'column|'.repeat(20)}end\nx\n`);
+    expect(long.diagnostics[0]?.message).toContain(`"${'column|'.repeat(20).slice(0, 60)}…"`);
+    expect((await csv('"id|name"\n1\n')).diagnostics).toEqual([]);
+  });
+
   it('reads a header-less single column with comma as the default and still checks widths', async () => {
     const one = await csv('value\nx\ny\n');
     expect(one.ok && one.output.schema).toEqual([['value', 'VARCHAR']]);

@@ -26,6 +26,8 @@
 
 - **NULL is not the text "NULL".** An unquoted empty CSV field is SQL NULL, shown as a boxed *NULL*. A quoted empty field `""` is empty text, shown as a boxed *empty*. The words `NULL` and `NA` stay text.
 - **Every record must be as wide as the header.** A short or long record stops the import with `RAGGED_ROW` and the record number, rather than guessing.
+- **The first row is always read as the header.** If the file has none, its first record becomes the column names and is missing from the records. A `DATA_IN_HEADER` warning says so when the first row looks like data, such as `1,Ana,10.5`. Names such as `2024` and `2025` don't trigger it. The fix is to add a row of column names to the file.
+- **Pipes are not a delimiter here.** A file with the header `id|name` opens as one column, with a `PIPE_SEPARATED` warning. The [CSV File Load Doctor](/tools/csv-file-load-doctor/) reads pipes and can save the file with commas.
 - **A header with as many commas as semicolons is ambiguous.** Pick the delimiter from the list.
 - **CSV types are inferred from every record, not a sample.** A wrong guess is one change in the Schema list away; the change applies to every tab and is listed as `TYPE_OVERRIDE`. Choosing a new file or delimiter starts from the inferred types again.
 - **`DECIMAL(p,s)` is as tight as the data.** The DDL tab copies it, so widen it there if new data can be bigger. In a CSV, `DOUBLE` is only chosen for numbers with an exponent, and only if every value has at most 15 significant digits; a column with longer numbers, or with whole numbers written without an exponent above 9007199254740992 (2^53), stays text.
