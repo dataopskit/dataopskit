@@ -5,7 +5,7 @@
     "title": "Choose join keys when column names differ",
     "detail": "Join Checker asks you to choose both columns when the files have no names in common. When names match, it shows which key it suggests so you can confirm it.",
     "tools": ["DAT-18"],
-    "pullRequests": []
+    "pullRequests": [155]
   },
   {
     "id": "zone-names-and-create-table",
