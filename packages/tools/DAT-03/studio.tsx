@@ -186,7 +186,8 @@ export function DiagnosticList({ diagnostics }: { diagnostics: readonly DataDiag
           {d.doctor ? (
             <>
               {' '}
-              <a href={FILE_LOAD_DOCTOR_PATH}>Open the CSV File Load Doctor</a> to see why and repair the file.
+              <a href={FILE_LOAD_DOCTOR_PATH}>Open the CSV File Load Doctor</a>
+              {d.code === 'PIPE_SEPARATED' ? ', which reads pipes and can save the file with commas.' : ' to see why and repair the file.'}
             </>
           ) : null}
         </li>

@@ -92,6 +92,48 @@ test.describe('DAT-03 Parquet, CSV and JSON viewer', () => {
     await expectCleanNetwork(request, baseURL, w, ['PRIVATE_SENTINEL']);
   });
 
+  test('warns about a first row that looks like data and about pipes; every tab keeps the warning (#131, #132)', async ({
+    page,
+    context,
+    request,
+    baseURL,
+  }) => {
+    const w = await watch(page, context);
+    await page.goto(PAGE, { waitUntil: 'networkidle' });
+    w.inputStarted();
+    const notice = page.locator('.data-studio > .diagnostic-list .diagnostic-warning');
+
+    await chooseFile(page, 'no-header.csv', Buffer.from('1,PRIVATE_SENTINEL,10.5\n2,Bo,7.25\n'), 'text/csv');
+    await expect(page.locator('.studio-status')).toContainText('no-header.csv: 1 record, 3 columns.');
+    await expect(notice).toHaveCount(1);
+    await expect(notice).toContainText('DATA_IN_HEADER The first row looks like data, not column names: "1", "10.5".');
+    for (const tab of ['Profile', 'DDL', 'SQL', 'Preview']) {
+      await page.getByRole('tab', { name: tab, exact: true }).click();
+      await expect(notice).toBeVisible();
+    }
+
+    // Columns named after years are a real header.
+    await chooseFile(page, 'years.csv', Buffer.from('region,2024,2025\nEMEA,10,12\nAPAC,9,14\n'), 'text/csv');
+    await expect(page.locator('.studio-status')).toContainText('years.csv: 2 records, 3 columns.');
+    await expect(notice).toHaveCount(0);
+
+    await chooseFile(page, 'pipes.csv', Buffer.from('id|PRIVATE_SENTINEL\n1|Ana\n'), 'text/csv');
+    await expect(page.locator('.studio-status')).toContainText('pipes.csv: 1 record, 1 column.');
+    await expect(notice).toHaveCount(1);
+    await expect(notice).toContainText('PIPE_SEPARATED The file opened as one column, and its header holds pipes: "id|PRIVATE_SENTINEL".');
+    await expect(notice).toContainText('Open the CSV File Load Doctor, which reads pipes and can save the file with commas.');
+    await expect(notice.getByRole('link', { name: 'Open the CSV File Load Doctor' })).toHaveAttribute('href', '/tools/csv-file-load-doctor/');
+    // A long header has no spaces to wrap at: the notice must not widen a phone's page.
+    await page.setViewportSize({ width: 320, height: 800 });
+    await chooseFile(page, 'long.csv', Buffer.from('id|name|city_of_residence|amount_in_euros\n1|Ana|Paris|10\n'), 'text/csv');
+    await expect(notice).toContainText('amount_in_euros');
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBe(0);
+
+    expect(await cspViolations(page)).toEqual([]);
+    expect(w.consoleErrors).toEqual([]);
+    await expectCleanNetwork(request, baseURL, w, ['PRIVATE_SENTINEL']);
+  });
+
   test('saves every record in each format (CSV → Parquet and back), and the profile; nothing is sent', async ({
     page,
     context,

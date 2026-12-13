@@ -109,6 +109,8 @@ export type DataDiagnosticCode =
   | 'READER_UNAVAILABLE'
   | 'HEADER_RENAMED'
   | 'BLANK_LINES_SKIPPED'
+  | 'DATA_IN_HEADER'
+  | 'PIPE_SEPARATED'
   | 'TYPE_OVERRIDE'
   | 'CANCELLED'
   | 'TIME_LIMIT'
@@ -120,7 +122,10 @@ export interface DataDiagnostic extends Diagnostic {
   record?: number;
   expected?: number;
   actual?: number;
-  /** A CSV file that won't import: DAT-19, the CSV File Load Doctor, can show why and repair it (#12). */
+  /**
+   * Links to DAT-19, the CSV File Load Doctor: for a CSV file that won't import, it can show why and
+   * repair it (#12); for a pipe-separated one, it can save it with commas (#132).
+   */
   doctor?: boolean;
 }
 
@@ -190,7 +195,7 @@ export interface ImportedTable {
   dataBytes?: number;
   /** Where DuckDB's JSON reader rounded a number (the PRECISION_LOSS warning). Absent when it didn't. */
   rounded?: JsonScan['rounded'];
-  /** Informational and warning diagnostics: EMPTY_TABLE, HEADER_RENAMED, BLANK_LINES_SKIPPED, TYPE_OVERRIDE, NUMBER_OUT_OF_RANGE, PRECISION_LOSS. */
+  /** Informational and warning diagnostics: EMPTY_TABLE, DATA_IN_HEADER, PIPE_SEPARATED, HEADER_RENAMED, BLANK_LINES_SKIPPED, TYPE_OVERRIDE, NUMBER_OUT_OF_RANGE, PRECISION_LOSS. */
   diagnostics: DataDiagnostic[];
 }
 
@@ -817,6 +822,15 @@ export async function prepareImport(input: InputFile, options: ImportOptions = {
     prepared.expectedRows = found.records;
     prepared.format = { kind: 'CSV', delimiter: found.delimiter, quote: '"', bom: found.bom };
     prepared.csv = { delimiter: found.delimiter };
+    if (found.pipes) {
+      notes.push({
+        level: 'warning',
+        code: 'PIPE_SEPARATED',
+        message: `The file opened as one column, and its header holds pipes: ${quoteCell(found.columns[0]!)}. Data Studio splits a CSV file on commas, semicolons or tabs, not on pipes.`,
+        doctor: true,
+      });
+    }
+    if (found.headerData.length > 0) notes.push(headerDataDiagnostic(found.headerData));
     if (found.renamed.length > 0) {
       notes.push({
         level: 'warning',
@@ -871,6 +885,24 @@ export async function prepareImport(input: InputFile, options: ImportOptions = {
     }
   }
   return { ok: true, prepared };
+}
+
+const CELL_SHOWN = 60;
+/** A header cell in a message, quoted and cut to a readable length. */
+const quoteCell = (cell: string): string => `"${cell.length > CELL_SHOWN ? `${cell.slice(0, CELL_SHOWN)}…` : cell}"`;
+
+const HEADER_CELLS_SHOWN = 3;
+
+/** Says that the first row, which is always read as the header, looks like a record (#131). */
+function headerDataDiagnostic(cells: readonly string[]): DataDiagnostic {
+  const more = cells.length - HEADER_CELLS_SHOWN;
+  return {
+    level: 'warning',
+    code: 'DATA_IN_HEADER',
+    message: `The first row looks like data, not column names: ${cells.slice(0, HEADER_CELLS_SHOWN).map(quoteCell).join(', ')}${
+      more > 0 ? ` and ${more.toLocaleString('en-US')} more` : ''
+    }. It was read as the header, so it is not among the records. If the file has no header, add a row of column names at the top and open it again.`,
+  };
 }
 
 const ROUNDED_SHOWN = 3;

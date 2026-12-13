@@ -442,6 +442,12 @@ describe('DAT-07 empty files', () => {
     expect(result.diagnostics[0]!.message).toMatch(/^Left file: /);
   });
 
+  it('says which file has a first row that looks like data (#131)', async () => {
+    const result = await run({ left: csv('l.csv', 'id,7\n1,a\n'), right: csv('r.csv', '1,7\n2,8\n') }, { ...SAMPLE_OPTIONS, keys: ['7'] });
+    const notes = result.diagnostics.filter((d) => d.code === 'DATA_IN_HEADER');
+    expect(notes).toEqual([expect.objectContaining({ level: 'warning', path: 'right', message: expect.stringMatching(/^Right file: The first row looks like data, not column names: "1", "7"\. /) })]);
+  });
+
   it('compares a header-only file: every row is added', async () => {
     const outcome = await diff(fixture('header_only.csv'), csv('r.csv', 'id,amount\n1,2.50\n2,3.00\n'), { keys: ['id'] });
     expect(outcome.ok && outcome.result.summary).toMatchObject({ leftRows: 0, rightRows: 2, added: 2, removed: 0, changed: 0, unchanged: 0 });

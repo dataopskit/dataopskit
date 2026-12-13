@@ -4,6 +4,7 @@
  * DuckDB reads the file. DuckDB then gets every choice explicitly, so its own sniffing never
  * reinterprets the file (a ragged export can't become one wide field).
  */
+import { dataLikeCells, HEADER_SAMPLE_RECORDS } from './header.ts';
 import { TypeTally } from './infer.ts';
 
 export type Delimiter = ',' | ';' | '\t';
@@ -33,6 +34,10 @@ export interface CsvScan {
   records: number;
   /** Empty lines in a file with more than one column. DuckDB skips them, and so does this count. */
   blankLines: number;
+  /** Header cells that look like values, so the file may have no header (#131, header.ts). Usually empty. */
+  headerData: string[];
+  /** The file has one column and its unquoted name holds pipes, so pipes may separate its columns (#132). */
+  pipes: boolean;
 }
 
 export interface CsvProblem {
@@ -169,6 +174,8 @@ export function scanCsv(bytes: Uint8Array, options: CsvOptions = {}): CsvScan | 
   const delim = delimiter.charCodeAt(0);
 
   let header: string[] | null = null;
+  let headerQuoted = false;
+  const sample: Array<Array<string | null>> = []; // the first records, to compare with the header
   let width = 0;
   let tallies: TypeTally[] = [];
   let records = 0;
@@ -213,6 +220,7 @@ export function scanCsv(bytes: Uint8Array, options: CsvOptions = {}): CsvScan | 
       if (lexeme === null || lexeme === undefined) continue;
       tallies[c]!.add(lexeme);
     }
+    if (sample.length < HEADER_SAMPLE_RECORDS) sample.push(lexemes);
     records += 1;
     recordNumber += 1;
     fields = [];
@@ -275,6 +283,7 @@ export function scanCsv(bytes: Uint8Array, options: CsvOptions = {}): CsvScan | 
     }
     fields.push(value);
     lexemes.push(!quoted && value === '' ? null : value);
+    if (header === null && quoted) headerQuoted = true;
 
     if (i >= n) {
       // End of file without a final line break.
@@ -326,6 +335,8 @@ export function scanCsv(bytes: Uint8Array, options: CsvOptions = {}): CsvScan | 
     choices: tallies.map((t) => t.choices()),
     records,
     blankLines,
+    headerData: dataLikeCells(header, sample),
+    pipes: width === 1 && !headerQuoted && (header as string[])[0]!.includes('|'),
   };
 }
 
