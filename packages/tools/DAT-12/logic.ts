@@ -13,6 +13,7 @@ import type { QueryEngine } from '@dataopskit/core';
 import { ensureInput, INPUT_SQL, type DataDiagnostic, type ImportedTable } from '@dataopskit/tool-dat-03/logic';
 import { displayType, quoteIdent } from '@dataopskit/tool-dat-03/types';
 import { columnKind, profileTable, type ColumnKind, type ColumnProfile } from '@dataopskit/tool-dat-01/logic';
+import { defaultTableName } from '@dataopskit/tool-sql-07/logic';
 
 export const FORMATS = ['dbt', 'sodacl', 'great_expectations'] as const;
 export type Format = (typeof FORMATS)[number];
@@ -315,6 +316,21 @@ export function splitQualifiedName(name: string): { prefix: string[]; table: str
 /** True when a dbt column name needs `quote: true` to keep its exact spelling. */
 export function needsDbtQuote(name: string): boolean {
   return !/^[a-z_][a-z0-9_]*$/.test(name);
+}
+
+/** A name the user typed, and the file it was typed for. */
+export interface CustomName {
+  fileName: string;
+  name: string;
+}
+
+/**
+ * The model, dataset or suite name for a file: the one typed for it, else the table name Schema to
+ * DDL starts with, so both tools name the same table (#134). It is tied to the file's name, not to
+ * the import: a new delimiter or column type imports the same file again and must keep it.
+ */
+export function ruleName(fileName: string, custom?: CustomName): string {
+  return custom?.fileName === fileName ? custom.name : defaultTableName(fileName);
 }
 
 /** Names that cannot be used for the model, dataset or suite. */

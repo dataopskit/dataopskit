@@ -13,6 +13,7 @@
     "@dataopskit/core": "*",
     "@dataopskit/tool-dat-01": "*",
     "@dataopskit/tool-dat-03": "*",
+    "@dataopskit/tool-sql-07": "*",
     "zod": "4.6.7"
   },
   "peerDependencies": {

@@ -413,6 +413,14 @@
   padding: 4px 0;
   overflow-wrap: anywhere;
 }
+/* The suite's file name holds the data file's name (#134), which can be one long word. */
+.studio-rules .result-header .panel-title {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.studio-rules .result-header .btn {
+  flex: none;
+}
 
 /* Downloads (issue #58) */
 .studio-download .button-row {
