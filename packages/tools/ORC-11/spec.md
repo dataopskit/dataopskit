@@ -19,7 +19,7 @@ Issue #112.
 
 ## Comparison (#70)
 
-**Compare two manifests** has its own page mode, with a Baseline and a Current slot. In Compare, a file replaces only its own slot. Two manifests opened together in Analyze replace both slots in selection order, with Swap available. The two together may be 64 MiB. The worker parses each into a compact summary before it reads the next.
+**Compare two manifests** has its own page mode, with a Baseline and a Current slot. In Compare, a file replaces only its own slot. Two manifests opened together in Analyze replace both slots in selection order, with Swap available. Automatic pairing requires a manifest `dbt_schema_version` in the first 4,096 characters of each file. If either header is missing, choose the files separately in Compare to avoid replacing one with the other. The two together may be 64 MiB. The worker parses each into a compact summary before it reads the next.
 
 - **Matching:** resources and tests by `unique_id`; columns by exact name, then ignoring case and quotes.
 - **Resources:** added and removed, for everything but tests. One that the other manifest lists under `disabled` says so.

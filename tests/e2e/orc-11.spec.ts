@@ -80,26 +80,35 @@ test('selecting a manifest and run results still analyzes, then two manifests co
   await expect(page.getByText('Comparison ready.', { exact: true })).toBeVisible();
 });
 
-test('oversize manifest pair is refused before either full file is read', async ({ page }) => {
-  await page.goto(PAGE, { waitUntil: 'networkidle' });
-  const reads = await page.locator('[aria-label="dbt artifacts"]').evaluate((el, text) => {
-    const dt = new DataTransfer();
-    const calls: string[] = [];
-    for (const name of ['before.json', 'after.json']) {
-      const f = new File([text], name);
-      Object.defineProperty(f, 'size', { value: 33 * 1024 * 1024 });
-      f.text = async () => {
-        calls.push(name);
-        return text;
-      };
-      dt.items.add(f);
-    }
-    el.dispatchEvent(new DragEvent('drop', { dataTransfer: dt, bubbles: true, cancelable: true }));
-    return calls;
-  }, MANIFEST.toString());
-  expect(reads).toEqual([]);
-  await expect(page.getByRole('alert')).toContainText('64 MiB');
-});
+for (const [large, small] of [[33, 33], [40, 30]] as const) {
+  test(`oversize manifests (${large} + ${small} MiB) are refused without full reads`, async ({ page }) => {
+    await page.goto(PAGE, { waitUntil: 'networkidle' });
+    const reads = await page.locator('[aria-label="dbt artifacts"]').evaluateHandle((el, { text, sizes }) => {
+      const dt = new DataTransfer();
+      const calls: string[] = [];
+      for (const [index, mib] of sizes.entries()) {
+        const f = new File([text], index === 0 ? 'before.json' : 'after.json');
+        Object.defineProperty(f, 'size', { value: mib * 1024 * 1024 });
+        const slice = f.slice.bind(f);
+        f.slice = (start, end) => {
+          calls.push(`${f.name} ${start}-${end}`);
+          return slice(start, end);
+        };
+        f.text = async () => {
+          calls.push(f.name);
+          return text;
+        };
+        dt.items.add(f);
+      }
+      el.dispatchEvent(new DragEvent('drop', { dataTransfer: dt, bubbles: true, cancelable: true }));
+      return calls;
+    }, { text: MANIFEST.toString(), sizes: [large, small] });
+    // Inspect the calls after the async header read and the final decision.
+    await expect(page.getByRole('alert')).toContainText('64 MiB');
+    expect(await reads.jsonValue()).toEqual(small <= 32 ? ['after.json 0-16384'] : []);
+    await reads.dispose();
+  });
+}
 
 test.describe('ORC-11 dbt artifact analyzer', () => {
   test('analyzes both artifacts and the edge cases; markup stays text; no CSP violation; nothing leaves the page', async ({
