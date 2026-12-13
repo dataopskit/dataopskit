@@ -76,3 +76,16 @@ describe('theme tokens and font weights', () => {
     }
   });
 });
+
+// #148: a file name with no spaces made Data Studio pages scroll sideways on a phone. The e2e test
+// long-file-names.spec.ts measures the pages; this catches the rule being dropped or narrowed.
+describe('long names in Data Studio', () => {
+  const css = readFileSync(dir + 'data-studio.css', 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+  const wrapped = [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)]
+    .filter(([, , body]) => /overflow-wrap:\s*anywhere/.test(body!))
+    .flatMap(([, selectors]) => selectors!.split(',').map((s) => s.trim()));
+
+  it.each([".data-studio [role='status']", '.data-studio .field-hint', '.studio-download-status'])('%s wraps anywhere', (selector) => {
+    expect(wrapped).toContain(selector);
+  });
+});
