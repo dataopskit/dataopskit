@@ -21,7 +21,7 @@
     "title": "Numbers inside lists and objects look like numbers in Data Diff",
     "detail": "Data Diff showed a change from {\"n\":1} to {\"n\":2} as {\"n\":\"1\"} → {\"n\":\"2\"}. The changed, removed and added rows now put only text in quotes, with every digit of large numbers kept. The Column Profiler's top values match in its CSV, JSON and Markdown downloads, its data dictionary and its top-value bars.",
     "tools": ["DAT-07", "DAT-01"],
-    "pullRequests": []
+    "pullRequests": [158]
   },
   {
     "id": "guide-tabs-and-totals",
