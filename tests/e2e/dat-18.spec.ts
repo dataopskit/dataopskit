@@ -14,6 +14,22 @@ async function choose(page: Page, side: 'left' | 'right', name: string, buffer: 
 }
 
 test.describe('DAT-18 join checker', () => {
+  test('requires both keys when column names differ, even for identical IDs', async ({ page }) => {
+    await page.goto(PAGE, { waitUntil: 'networkidle' });
+    await choose(page, 'left', 'orders.csv', Buffer.from('order_id,total\n1,50\n2,90\n'));
+    await choose(page, 'right', 'categories.csv', Buffer.from('category_id,title\n1,a\n2,b\n'));
+    await expect(page.getByText(/These files have no matching column names/)).toBeVisible();
+    const button = page.getByRole('button', { name: 'Check join', exact: true });
+    await expect(page.getByLabel('Left column')).toHaveValue('');
+    await expect(page.getByLabel('Right column')).toHaveValue('');
+    await expect(button).toBeDisabled();
+    await page.getByLabel('Left column').selectOption('order_id');
+    await expect(button).toBeDisabled();
+    await page.getByLabel('Right column').selectOption('category_id');
+    await check(page);
+    await expect(kpi(page, 'inner')).toHaveText('2');
+  });
+
   test('checks two chosen files on differently named keys; nothing leaves the page and no URL holds input', async ({ page, context, request, baseURL }) => {
     const w = await watch(page, context);
     await page.goto(PAGE, { waitUntil: 'networkidle' });
@@ -89,10 +105,14 @@ test.describe('DAT-18 join checker', () => {
     await choose(page, 'right', 'export.csv', Buffer.from('area,id\nEU,\nEU,\nUS,1\n'));
     await expect(page.locator('.join-side-file').nth(1)).toContainText('3 records', { timeout: 30_000 });
     await page.getByRole('button', { name: 'Add a key column' }).click();
+    const hint = page.getByText('Choose both columns for key 2 to check the join.');
+    await expect(hint).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Check join', exact: true })).toBeDisabled();
     for (const side of ['Left', 'Right']) {
       await page.getByLabel(`${side} column 1`).selectOption('area');
       await page.getByLabel(`${side} column 2`).selectOption('id');
     }
+    await expect(hint).toBeHidden();
     await page.getByRole('radio', { name: /NULL matches NULL/ }).check();
     await page.getByRole('button', { name: 'Check join', exact: true }).press('Enter');
     const explanation = page.locator('.join-explanation');
@@ -112,6 +132,7 @@ test.describe('DAT-18 join checker', () => {
     await choose(page, 'left', 'fanout_nm_left.csv', fixture('fanout_nm_left.csv'));
     await choose(page, 'right', 'fanout_nm_right.csv', fixture('fanout_nm_right.csv'));
     await expect(page.getByLabel('Left column')).toHaveValue('account_id');
+    await expect(page.getByText(/Suggested key.*account_id/)).toBeVisible();
     await check(page);
     await expect(kpi(page, 'inner')).toHaveText('4,900,000,001');
     await expect(kpi(page, 'full')).toHaveText('4,900,000,003');

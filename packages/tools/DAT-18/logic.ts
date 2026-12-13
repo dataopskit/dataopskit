@@ -105,15 +105,13 @@ const toBigInt = (v: unknown): bigint => (v == null ? 0n : BigInt(String(v)));
 
 /**
  * Suggested keys: DAT-07's rule (a shared column named like an identifier, else the first shared
- * column), else the first column of each file. The person can always choose others.
+ * column). Leave unrelated columns unpaired. The person can always choose others.
  */
 export function suggestKeyChoices(left: Pick<ImportedTable, 'columns'>, right: Pick<ImportedTable, 'columns'>): KeyChoice[] {
   const schema = compareSchemas(left, right);
   const [name] = suggestKeys(schema);
   const pair = schema.common.find((c) => c.name === name);
-  if (pair) return [{ left: pair.name, right: rightName(pair) }];
-  const [l, r] = [left.columns[0], right.columns[0]];
-  return l && r ? [{ left: l.name, right: r.name }] : [];
+  return pair ? [{ left: pair.name, right: rightName(pair) }] : [];
 }
 
 /** Checks the options against the two files' columns, before any query. */
