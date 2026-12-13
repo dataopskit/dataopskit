@@ -173,6 +173,7 @@ export function PreviewPanel(props: StudioPanelProps) {
         <ResultTable
           columns={table.columns.map((c) => c.name)}
           types={table.columns.map((c) => displayType(c.type))}
+          valueTypes={table.columns.map((c) => c.type)}
           rows={sample.value}
           download={download}
           caption={

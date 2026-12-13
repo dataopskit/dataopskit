@@ -1,5 +1,5 @@
 /** DAT-01 · the Profile panel of Data Studio: one row of statistics per column, over every record. */
-import { displayType } from '@dataopskit/tool-dat-03/types';
+import { displayType, type TypeNode } from '@dataopskit/tool-dat-03/types';
 import { engineDiagnostic } from '@dataopskit/tool-dat-03/logic';
 import { useState } from 'react';
 import { DiagnosticList, DownloadBar, saveBytes, useOncePerImport, ValueText, type StudioPanel, type StudioPanelProps } from '@dataopskit/tool-dat-03/studio';
@@ -21,14 +21,14 @@ import { ColumnShapes } from './shapes.tsx';
 const count = (n: number | null) => (n === null ? <span className="muted-copy">not computed</span> : n.toLocaleString('en-US'));
 const stat = (s: string | null) => (s === null ? <span className="muted-copy">—</span> : <span className="mono">{s}</span>);
 
-function TopValues({ top }: { top: ColumnProfile['top'] }) {
+function TopValues({ top, type }: { top: ColumnProfile['top']; type: TypeNode }) {
   if (top === null) return <span className="muted-copy">not computed</span>;
   if (top.length === 0) return <span className="muted-copy">—</span>;
   return (
     <ol className="profile-top">
       {top.map(([value, n], i) => (
         <li key={i}>
-          <ValueText value={value} /> <span className="muted-copy">×{n.toLocaleString('en-US')}</span>
+          <ValueText value={value} type={type} /> <span className="muted-copy">×{n.toLocaleString('en-US')}</span>
         </li>
       ))}
     </ol>
@@ -146,7 +146,7 @@ export function ProfilePanel(props: StudioPanelProps) {
                   <td>{count(p.empty)}</td>
                   <td>{count(p.distinct)}</td>
                   <td>
-                    <TopValues top={p.top} />
+                    <TopValues top={p.top} type={c.type} />
                   </td>
                   <td>{p.min === null ? stat(null) : <ValueText value={p.min} />}</td>
                   <td>{p.max === null ? stat(null) : <ValueText value={p.max} />}</td>

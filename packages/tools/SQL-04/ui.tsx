@@ -3,6 +3,7 @@ import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
 import { decodeToolHash, isSampleHash, watchSharedLinks, encodeToolHash, sessionStore, takeHandoff } from '@dataopskit/core';
 import type { DataDiagnostic, ImportedTable } from '@dataopskit/tool-dat-03/logic';
 import { DiagnosticList, ResultTable, type DownloadSource, type StudioPanel, type StudioPanelProps } from '@dataopskit/tool-dat-03/studio';
+import { tryParseDuckType } from '@dataopskit/tool-dat-03/types';
 import { downloadName, ENGINE_FORMATS, EXPORT_ROW_CAP } from '@dataopskit/tool-dat-03/export';
 import { displayType } from '@dataopskit/tool-dat-03/types';
 import {
@@ -501,6 +502,7 @@ export function SqlPanel({ engine, table, importId, active, incoming, runSample,
                 download={download}
                 columns={result.output.schema.map(([name]) => name)}
                 types={result.output.schema.map(([, type]) => type)}
+                valueTypes={result.output.schema.map(([, type]) => tryParseDuckType(type))}
                 rows={result.output.rows}
                 caption={`${result.output.rows.length.toLocaleString('en-US')} ${result.output.rows.length === 1 ? 'row' : 'rows'}${
                   result.output.rows.length === MAX_ROWS && result.diagnostics.some((d) => d.code === 'ROW_LIMIT') ? ' shown (more were returned)' : ''

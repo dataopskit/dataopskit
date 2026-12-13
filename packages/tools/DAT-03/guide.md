@@ -18,6 +18,8 @@
 
 **Long numbers in JSON.** A column of whole numbers stays exact: `BIGINT` in the 64-bit range, `HUGEINT` up to 38 digits, then `VARCHAR`. So `10000000000000000003` keeps every digit. One value with a fraction or exponent makes the column `DOUBLE`, and DuckDB rounds any number there that `DOUBLE` can't hold: `1234567890123456.78` is read as 1234567890123456.8, and `9007199254740993` beside `1.25` as 9007199254740992. A `PRECISION_LOSS` warning names each column this happened to. To keep every digit, write those values in quotes in the JSON file.
 
+**Numbers and text inside a list or object.** Only text is in quotes: `{"n":1}` holds a number and `{"n":"1"}` holds text. Large whole numbers there keep every digit too.
+
 **A Parquet file from Arrow.** The viewer shows the declared types (`DECIMAL(10,2)`, `TIMESTAMPTZ`, `LIST<VARCHAR>`), the row-group sizes and one codec such as `zstd` when every column chunk uses it. The big integer `9007199254740993` is shown exactly. It never passes through a JavaScript number.
 
 **CSV to Parquet.** Open a CSV and click **Parquet**: DuckDB writes the file in this tab with the column types shown in the Schema, inferred or picked by you, so `9007199254740993` stays a `BIGINT` and `amount` a `DECIMAL(6,2)`. A Parquet file saved as CSV keeps `DECIMAL(10,2)` values as written, such as `12.50`.

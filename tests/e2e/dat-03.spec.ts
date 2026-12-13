@@ -147,6 +147,30 @@ test.describe('DAT-03 Parquet, CSV and JSON viewer', () => {
     await expectCleanNetwork(request, baseURL, w, ['PRIVATE_SENTINEL']);
   });
 
+  test('shows numbers inside nested values as numbers in the Preview, Profile and SQL tabs (#133)', async ({ page }) => {
+    await page.addInitScript(() => {
+      Object.defineProperty(navigator, 'clipboard', {
+        value: { writeText: async (text: string) => void ((window as unknown as { __copied?: string }).__copied = text) },
+      });
+    });
+    await page.goto(PAGE, { waitUntil: 'networkidle' });
+    await chooseFile(page, 'nested.json', Buffer.from('[{"id":1,"m":{"n":1,"s":"1"},"l":[1,9007199254740993]}]'), 'application/json');
+    await expect(page.locator('.studio-status')).toContainText('nested.json: 1 record, 3 columns.');
+    const nested = page.locator('[role="tabpanel"]:not([hidden]) .dv-nested');
+    await expect(nested).toHaveText(['{"n":1,"s":"1"}', '[1,9007199254740993]']);
+    await page.getByRole('button', { name: 'Copy as Markdown' }).click();
+    await expect
+      .poll(() => page.evaluate(() => (window as unknown as { __copied?: string }).__copied))
+      .toContain('| 1 | {"n":1,"s":"1"} | [1,9007199254740993] |');
+
+    await page.getByRole('tab', { name: 'Profile', exact: true }).click();
+    await expect(nested).toHaveText(['{"n":1,"s":"1"}', '[1,9007199254740993]']);
+
+    await page.getByRole('tab', { name: 'SQL', exact: true }).click();
+    await page.getByRole('button', { name: 'Run', exact: true }).click();
+    await expect(nested).toHaveText(['{"n":1,"s":"1"}', '[1,9007199254740993]']);
+  });
+
   test('is keyboard reachable and renders as text, never as HTML', async ({ page, browserName }) => {
     await page.goto(PAGE, { waitUntil: 'networkidle' });
     const choose = page.getByRole('button', { name: 'Choose a file' });

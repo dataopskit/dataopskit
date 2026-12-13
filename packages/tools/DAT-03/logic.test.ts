@@ -2,8 +2,8 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { executeTool } from '@dataopskit/core';
 import { NodeDuckDBEngine } from '@dataopskit/engines/node';
 import { dat03Tool, SAMPLE_FILES } from './tool.ts';
-import { detectFormat, ensureInput, foldRowGroups, importFile, INPUT_SQL, MAX_FILE_BYTES, previewRows, releaseTable, relationSql, rowsSql } from './logic.ts';
-import { inputSelect } from './export.ts';
+import { cellText, detectFormat, ensureInput, foldRowGroups, importFile, INPUT_SQL, MAX_FILE_BYTES, previewRows, releaseTable, relationSql, rowsSql } from './logic.ts';
+import { exportInput, inputSelect, markdownTable } from './export.ts';
 import { diagnosticShape, fixtureBytes, fixtureNames, oracle } from './test-support.ts';
 import { displayType } from './types.ts';
 
@@ -507,6 +507,33 @@ describe('DAT-03 formats and limits', () => {
     expect(json.ok && json.output.sample.map((r) => r[1])).toEqual(['a', 'b', 'c']);
     const parquet = await view('orders-zstd.parquet', fixtureBytes('orders-zstd.parquet'));
     expect(parquet.ok && parquet.output.sample[0]?.[0]).toBe('9007199254740993');
+  });
+
+  it('shows numbers inside nested values as numbers, from JSON and from Parquet, and keeps text quoted (#133)', async () => {
+    const text =
+      '[{"id":1,"m":{"n":1,"s":"1"},"l":[1,2],"big":[9007199254740993,10000000000000000003],"deep":[{"k":[-9223372036854775808]}],"t":["1","x"]}]';
+    const shown = ['1', '{"n":1,"s":"1"}', '[1,2]', '[9007199254740993,10000000000000000003]', '[{"k":[-9223372036854775808]}]', '["1","x"]'];
+    const json = await importFile(engine, { name: 'n.json', bytes: enc.encode(text) });
+    if (!json.ok) throw new Error('The file did not import');
+    const { columns } = json.table;
+    const rows = await previewRows(engine, json.table);
+    expect(rows[0]!.map((value, i) => cellText(value, columns[i]!.type))).toEqual(shown);
+    // "Copy as Markdown" writes the same text as the screen (its emphasis and pipes escaped).
+    expect(markdownTable(columns.map((c) => c.name), rows, 20, columns.map((c) => c.type)).split('\n')[2]).toBe(`| ${shown.join(' | ')} |`);
+    // The JSON download was always right; it stays so.
+    const saved = await exportInput(engine, json.table, 'json');
+    expect(saved.ok && new TextDecoder().decode(saved.file.bytes)).toContain('"m":{"n":1,"s":"1"},"l":[1,2],"big":[9007199254740993,10000000000000000003]');
+
+    const made = await engine.exportQuery(
+      `SELECT {'d': 12.50::DECIMAL(10,2), 'day': DATE '2024-02-29'} AS s, MAP {1::BIGINT: '1'} AS m, [1::BIGINT, NULL] AS l, [1.5::DOUBLE] AS f`,
+      'parquet',
+    );
+    const parquet = await importFile(engine, { name: 'n.parquet', bytes: made.bytes });
+    if (!parquet.ok) throw new Error('The Parquet file did not import');
+    const types = parquet.table.columns.map((c) => c.type);
+    expect(types.map(displayType)).toEqual(['STRUCT<d DECIMAL(10,2), day DATE>', 'MAP<BIGINT, VARCHAR>', 'LIST<BIGINT>', 'LIST<DOUBLE>']);
+    const [row] = await previewRows(engine, parquet.table);
+    expect(row!.map((value, i) => cellText(value, types[i]))).toEqual(['{"d":12.50,"day":"2024-02-29"}', '[{"key":1,"value":"1"}]', '[1,null]', '[1.5]']);
   });
 
   it('imports under a named relation beside "input", and releases only its own (DAT-07)', async () => {
