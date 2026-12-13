@@ -321,6 +321,23 @@ test.describe('Home drop zone (issue #62)', () => {
     await expectCleanNetwork(request, baseURL, w, markers);
   });
 
+  // #148: the Flattener's status line repeats the file name, which must wrap at 320 px, in both themes.
+  test('a 70-letter file name opened in JSON Flattener keeps the page 320 px wide (#153, #148)', async ({ page }) => {
+    await page.setViewportSize({ width: 320, height: 800 });
+    await page.goto('/', { waitUntil: 'networkidle' });
+    const long = `${'a'.repeat(70)}.json`;
+    await dropFile(page, 'main', long, Buffer.from('[{"id":1,"meta":{"tag":"a"}}]'), 'application/json');
+    await offers(page).getByRole('button', { name: 'Open in JSON Flattener' }).click();
+    await expect(page.locator('#home-tool-root').getByRole('status')).toHaveText(`Loaded ${long}. Select Count rows to start.`);
+    for (const theme of ['light', 'dark'] as const) {
+      if ((await page.locator('html').getAttribute('data-theme')) !== theme) {
+        await page.getByRole('button', { name: theme === 'dark' ? 'Dark theme' : 'Light theme', exact: true }).click();
+      }
+      await expect(page.locator('html')).toHaveAttribute('data-theme', theme);
+      expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth), theme).toBe(0);
+    }
+  });
+
   test('an oversized file is named with the limit and opens nothing', async ({ page }) => {
     await page.goto('/', { waitUntil: 'networkidle' });
     // 300 MiB of CSV, past Data Studio's 256 MiB CSV limit (issue #57); detection reads only the first 64 KiB.

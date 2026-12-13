@@ -10,10 +10,11 @@ import { createRoot } from 'react-dom/client';
 import { Dat05ToolUi } from '@dataopskit/tool-dat-05/ui';
 // URLs, not CSS imports: Astro would add an imported stylesheet to the home page itself.
 import dataStudioCss from '../styles/data-studio.css?url';
+import dat05Css from '../styles/dat-05.css?url';
 import { stylesheetLoader } from './stylesheets.ts';
 
-// The same stylesheet as the tool's own page (json-flattener.astro): the preview table.
-const loadStyles = stylesheetLoader([dataStudioCss], 'JSON Flattener');
+// The same stylesheets as the tool's own page (json-flattener.astro): the preview table, and its own.
+const loadStyles = stylesheetLoader([dataStudioCss, dat05Css], 'JSON Flattener');
 
 export async function mount(rootEl: HTMLElement, file: File): Promise<() => Promise<void>> {
   await loadStyles();

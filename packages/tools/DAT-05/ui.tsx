@@ -166,7 +166,7 @@ export function Dat05ToolUi({ initialFile }: { initialFile?: File }) {
     </div>;
   }
 
-  return <div className="tool-workbench" data-tool-id="DAT-05">
+  return <div className="tool-workbench dat05" data-tool-id="DAT-05">
     <form className="tool-panel" onSubmit={(e) => { e.preventDefault(); if (!busy) run(); }}>
       <div className="field-group">
         <label className="field-label" htmlFor={id + 'file'}>Open JSON or NDJSON</label>
