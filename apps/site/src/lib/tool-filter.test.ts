@@ -283,6 +283,13 @@ describe('search over the live registry (#187)', () => {
     ['compare dbt manifests', 'ORC-11'],
     ['dbt manifest diff', 'ORC-11'],
     ['create table from csv', 'SQL-07'],
+    // SQL Studio puts files together with UNION or JOIN and downloads the result; the rule
+    // generator marks columns that are never NULL and never repeat as candidate keys (#137).
+    ['merge files', 'SQL-04'],
+    ['merge csv files', 'SQL-04'],
+    ['combine files', 'SQL-04'],
+    ['union', 'SQL-04'],
+    ['primary key', 'DAT-12'],
   ];
 
   it.each(queries)('quick-open puts the right tool first for "%s"', (query, id) => {
@@ -320,6 +327,77 @@ describe('search over the live registry (#187)', () => {
   it('finds nothing for tasks no tool does yet, so the page offers "Suggest a tool" (#103)', () => {
     for (const query of ['excel', 'xlsx', 'sql formatter', 'compare two lists']) {
       expect(home(query).matches, query).toEqual([]);
+    }
+  });
+
+  it('suggests nothing for Excel, however it is typed: no tool opens a workbook (#137)', () => {
+    for (const query of ['excel', 'Excel', 'exel', 'excell', 'xlsx', 'excel to csv', 'csv to excel', 'open excel']) {
+      expect(home(query), query).toEqual({ matches: [], typo: false, suggestions: [] });
+      expect(quick(query), query).toEqual({ ids: [], suggested: false });
+    }
+  });
+
+  it('finds nothing for MD5, which the Hash & UUID Workbench does not have (#137)', () => {
+    for (const query of ['md5', 'MD5', 'md5 hash', 'md5 checksum', 'md5sum']) {
+      expect(home(query), query).toEqual({ matches: [], typo: false, suggestions: [] });
+      expect(quick(query), query).toEqual({ ids: [], suggested: false });
+    }
+  });
+
+  it('offers only the one tool that does part of the task for "merge files" and "primary key" (#137)', () => {
+    expect(homeIds('merge files')).toEqual(['SQL-04']);
+    expect(homeIds('primary key')).toEqual(['DAT-12']);
+    expect(homeIds('primary keys')).toEqual(['DAT-12']);
+  });
+
+  it('matches a typo against the start of a word only when four letters are right (#137)', () => {
+    // Five letters, two edits: "regex" is not a way to type "range" or "reg…".
+    for (const query of ['regex', 'pivot', 'hello']) expect(quick(query), query).toEqual({ ids: [], suggested: false });
+    // One typo in a word still being typed is found from the fifth letter.
+    expect(quick('cornt').ids).toContain('ORC-01');
+    expect(quick('tiemz').ids).toContain('ORC-03');
+    // Whole words keep both edits, short ones included: "grate" finds "great".
+    expect(quick('grate expectations').ids).toEqual(['DAT-12']);
+  });
+
+  it('skips a word like "find" or "read" only when nothing matches with it (#137)', () => {
+    expect(quick('find idle snowflake credits')).toEqual({ ids: ['SNF-01'], suggested: false });
+    expect(quick('read jwt')).toEqual({ ids: ['IDN-01'], suggested: false });
+    expect(quick('what is cidr').ids).toEqual(quick('cidr').ids);
+    expect(quick('show crontba').ids).toEqual(quick('crontba').ids);
+    for (const query of ['find idle snowflake credits', 'read jwt', 'what is cidr']) {
+      expect(homeIds(query), query).toEqual(quick(query).ids);
+    }
+    // "open" is in the viewer's own keywords, so it still counts.
+    expect(quick('open parquet').ids.length).toBeLessThan(quick('parquet').ids.length);
+    // A chip that hides the match still leaves it as a suggestion.
+    expect(home('read jwt', { category: 'networking' }).suggestions.map((i) => live[i]!.id)).toEqual(['IDN-01']);
+    // The verb never brings a tool for something no tool does.
+    for (const query of ['find md5', 'read excel', 'make jwt']) expect(quick(query).ids, query).toEqual([]);
+  });
+
+  it('finds every catalog word through any single typo (#137)', () => {
+    const holders = new Map<string, number[]>();
+    items.forEach((item, i) => {
+      for (const word of new Set(item.search.split(/[^a-z0-9_]+/))) {
+        if (word.length >= 5) holders.set(word, [...(holders.get(word) ?? []), i]);
+      }
+    });
+    expect(holders.size).toBeGreaterThan(300);
+    for (const [word, tools] of holders) {
+      const at = Math.floor(word.length / 2);
+      const typos = [
+        word.slice(0, at) + word.slice(at + 1), // missing letter
+        word.slice(0, at) + word[at] + word.slice(at), // extra letter
+        word.slice(0, at - 1) + word[at] + word[at - 1] + word.slice(at + 1), // swapped letters
+        `${word.slice(0, at)}q${word.slice(at + 1)}`, // wrong letter
+      ];
+      for (const typo of typos) {
+        const result = home(typo);
+        // A typo that spells another catalog word exactly is that word, not a typo.
+        if (result.matches.length && !result.typo) continue;
+        expect(result.matches, `${typo} for ${word}`).toEqual(expect.arrayContaining(tools));
+      }
     }
   });
 

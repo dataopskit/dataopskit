@@ -44,6 +44,24 @@ function queryTerms(query: string): string[] {
 }
 
 /**
+ * Words that start a task without naming it: "find idle snowflake credits", "read jwt", "what is
+ * cidr". Left out: verbs that decide whether a tool fits, such as "make" (no tool makes a JWT).
+ */
+const TASK_WORDS: ReadonlySet<string> = new Set(['find', 'open', 'read', 'show', 'view', 'what', 'is']);
+
+/**
+ * The query to search for: as typed when a tool matches it exactly ("open parquet"), otherwise
+ * without its task words. Before #137 these matched only by chance, as a typo of some other word.
+ */
+function withoutTaskWords(texts: readonly string[], query: string): string {
+  const terms = queryTerms(query);
+  const rest = terms.filter((term) => !TASK_WORDS.has(term));
+  if (!rest.length || rest.length === terms.length) return query;
+  const typed: FilterState = { query, category: '', role: '' };
+  return texts.some((text) => matchesTool(text, '', [], typed)) ? query : rest.join(' ');
+}
+
+/**
  * True when every query term (filler words aside) appears in the tool's search text,
  * and the tool matches the selected category and role chips.
  * IDs also match without the hyphen ("snf01" finds SNF-01).
@@ -101,7 +119,8 @@ export interface SearchResult {
  * missing, wrong or swapped letter: "crontba" finds crontab). With still none, suggest the closest
  * tools: the chips' matches dropped, then up to two edits per word.
  */
-export function searchTools(items: readonly SearchItem[], state: FilterState): SearchResult {
+export function searchTools(items: readonly SearchItem[], typed: FilterState): SearchResult {
+  const state = { ...typed, query: withoutTaskWords(items.map((item) => item.search), typed.query) };
   const pick = (typos: boolean, s: FilterState = state) =>
     items.flatMap((item, i) => (matchesTool(item.search, item.category, item.roles, s, typos) ? [i] : []));
   const exact = pick(false);
@@ -144,13 +163,18 @@ const words = (text: string): string[] => [...new Set(text.split(/[^a-z0-9_]+/).
 /**
  * Fewest edits from `term` to a word of the text, or to the start of one (a word still being typed:
  * "timestmp" finds "timestamp"). Stops counting above `max`.
+ * The start of a word counts only when at least TYPO_MIN_LENGTH letters of the term are right.
+ * With fewer, almost any word fits: "excel" is two edits from the "expl" of "explain" (#137).
  */
 function termDistance(term: string, list: readonly string[], max: number): number {
   let best = max + 1;
+  const startMax = Math.min(max, term.length - TYPO_MIN_LENGTH);
   for (const word of list) {
     best = Math.min(best, editDistance(term, word, max));
-    for (let n = term.length - 1; n <= term.length + 1; n++) {
-      if (n > 0 && n < word.length) best = Math.min(best, editDistance(term, word.slice(0, n), max));
+    for (let n = term.length - 1; startMax > 0 && n <= term.length + 1; n++) {
+      if (n >= word.length) break;
+      const d = editDistance(term, word.slice(0, n), startMax);
+      if (d <= startMax) best = Math.min(best, d);
     }
     if (best === 0) break;
   }
@@ -242,7 +266,8 @@ export function rankTools(tools: readonly RankableTool[], query: string): number
  * Quick-open's list: rankTools() matches, best first. With none, the one-typo matches, then the
  * "Did you mean" suggestions (`suggested: true`), both in registry order.
  */
-export function quickOpenResults(tools: readonly RankableTool[], query: string): { shown: number[]; suggested: boolean } {
+export function quickOpenResults(tools: readonly RankableTool[], typed: string): { shown: number[]; suggested: boolean } {
+  const query = withoutTaskWords(tools.map((tool) => tool.search), typed);
   const ranked = rankTools(tools, query);
   if (ranked.length || !normalize(query)) return { shown: ranked, suggested: false };
   const result = searchTools(
@@ -255,7 +280,8 @@ export function quickOpenResults(tools: readonly RankableTool[], query: string):
 }
 
 /** Home uses registry order for ties and typo matches, even when the catalog starts with favorites. */
-export function homeSearchResults(items: readonly (RankableTool & SearchItem)[], state: FilterState): SearchResult {
+export function homeSearchResults(items: readonly (RankableTool & SearchItem)[], typed: FilterState): SearchResult {
+  const state = { ...typed, query: withoutTaskWords(items.map((item) => item.search), typed.query) };
   const result = searchTools(items, state);
   if (!state.query.trim() || result.typo || !result.matches.length) return result;
   const matches = result.matches;

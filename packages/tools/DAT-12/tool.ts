@@ -49,7 +49,7 @@ export const dat12Tool: ToolDef<FileInput, RuleOptions, RuleOutput> = {
   slug: 'data-quality-rule-generator',
   name: 'Data Quality Rule Generator',
   summary: 'Turn the profile of a local Parquet, CSV or JSON file into draft dbt data tests, SodaCL checks or a Great Expectations suite.',
-  keywords: ['dbt test', 'great expectations', 'soda', 'sodacl', 'data quality', 'data contract', 'expectations', 'assertions'],
+  keywords: ['dbt test', 'great expectations', 'soda', 'sodacl', 'data quality', 'data contract', 'expectations', 'assertions', 'primary key'],
   category: 'data',
   roles: ['D', 'A'],
   inputs: ['File'],
