@@ -5,14 +5,15 @@ import { DiagnosticList, useOncePerImport, type StudioPanel, type StudioPanelPro
 import {
   collectFacts,
   ddlEditsKept,
-  defaultTableName,
   defaultsToUnquoted,
   freshDdlDraft,
   generateDdl,
   isEditedDdl,
   nextDdlDraft,
+  tableNameFor,
   TARGET_NAMES,
   TARGETS,
+  type CustomName,
   type DdlDraft,
   type Target,
 } from './logic.ts';
@@ -21,7 +22,7 @@ export function DdlPanel(props: StudioPanelProps) {
   const { table, importId } = props;
   const facts = useOncePerImport(props, (engine, t) => collectFacts(engine, t));
   const [target, setTarget] = useState<Target>('snowflake');
-  const [customName, setCustomName] = useState<{ importId: number; name: string }>();
+  const [customName, setCustomName] = useState<CustomName>();
   const [quotePreference, setQuotePreference] = useState<Partial<Record<Target, boolean>>>({});
   const [draft, setDraft] = useState<DdlDraft | null>(null);
   const [copyMessage, setCopyMessage] = useState('');
@@ -29,20 +30,26 @@ export function DdlPanel(props: StudioPanelProps) {
   const editorId = useId();
   const tableNameId = useId();
 
-  const tableName = customName?.importId === importId ? customName.name : defaultTableName(table?.file.name ?? '');
+  // The typed name and hand edits belong to the file name, so a new delimiter or column type, which
+  // imports the same file again, keeps both (#147).
+  const fileName = table?.file.name ?? '';
+  const tableName = tableNameFor(fileName, customName);
   const unquotedIdentifiers = quotePreference[target] ?? defaultsToUnquoted(target);
   const result = table && facts.value ? generateDdl(table, target, facts.value, { tableName, unquotedIdentifiers }) : null;
   const generated = result?.sql ?? '';
-  // Refresh the editor when the source or DDL settings change, but keep hand edits through a
-  // settings change and say so (#5).
+  // Refresh the editor when the source or DDL settings change, but keep hand edits to the same
+  // file's DDL and say so (#5). While a new delimiter or column type is imported there is no table
+  // for a moment; leave the editor alone until it is back.
   useEffect(() => {
-    setDraft((current) => nextDdlDraft(current, generated, target, importId));
+    if (!table) return;
+    setDraft((previous) => nextDdlDraft(previous, generated, target, fileName));
     setCopyMessage('');
-  }, [generated, importId, target]);
-  const text = draft?.importId === importId ? draft.text : generated;
-  const edited = draft?.importId === importId && isEditedDdl(draft);
-  const kept = ddlEditsKept(draft?.importId === importId ? draft : null, generated, target);
-  const editorTarget = edited ? draft.target : target;
+  }, [generated, importId, fileName, target, table]);
+  const current = draft?.fileName === fileName ? draft : null;
+  const text = current ? current.text : generated;
+  const edited = current !== null && isEditedDdl(current);
+  const kept = ddlEditsKept(current, generated, target);
+  const editorTarget = edited ? current.target : target;
 
   if (!table) {
     return <p className="muted-copy">No file yet. Drop a file, choose one or try a sample to generate a CREATE TABLE from its schema.</p>;
@@ -78,7 +85,7 @@ export function DdlPanel(props: StudioPanelProps) {
           value={tableName}
           spellCheck={false}
           autoComplete="off"
-          onChange={(event) => setCustomName({ importId, name: event.target.value })}
+          onChange={(event) => setCustomName({ fileName, name: event.target.value })}
         />
       </div>
       <label>
@@ -110,10 +117,10 @@ export function DdlPanel(props: StudioPanelProps) {
             spellCheck={false}
             rows={Math.min(30, text.split('\n').length + 1)}
             value={text}
-            onChange={(e) => setDraft({ ...(draft ?? freshDdlDraft(generated, target, importId)), text: e.target.value })}
+            onChange={(e) => setDraft({ ...(current ?? freshDdlDraft(generated, target, fileName)), text: e.target.value })}
           />
           {text !== generated ? (
-            <button type="button" className="btn btn-subtle" onClick={() => setDraft(freshDdlDraft(generated, target, importId))}>
+            <button type="button" className="btn btn-subtle" onClick={() => setDraft(freshDdlDraft(generated, target, fileName))}>
               {kept ? 'Replace with the new DDL' : 'Reset to generated DDL'}
             </button>
           ) : null}

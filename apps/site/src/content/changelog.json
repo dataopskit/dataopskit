@@ -40,6 +40,14 @@
     "pullRequests": [109, 119]
   },
   {
+    "id": "ddl-keeps-table-name",
+    "published": "2026-12-13T02:47:37Z",
+    "title": "Schema to DDL keeps the table name you type",
+    "detail": "A table name you type in Schema to DDL now stays when you change the delimiter or a column type, or open the same file again, instead of going back to the file name. Hand edits to the DDL stay too, with a note and a Replace button when the generated DDL changes. A file with another name starts from its own name.",
+    "tools": ["SQL-07"],
+    "pullRequests": []
+  },
+  {
     "id": "json-flattener",
     "published": "2026-12-12T20:09:16Z",
     "title": "Flatten nested JSON into CSV",

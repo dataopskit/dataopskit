@@ -113,41 +113,58 @@ export function defaultTableName(fileName: string): string {
   return (/^\d/.test(cleaned) ? '_' + cleaned : cleaned).slice(0, 63);
 }
 
+/** A table name the user typed, and the file name it was typed for. */
+export interface CustomName {
+  fileName: string;
+  name: string;
+}
+
+/**
+ * The table name for a file: the one typed for it, else `defaultTableName`. A typed name belongs to
+ * the file's name, not to one import: a new delimiter or column type imports the same file again and
+ * keeps it, and a file with another name starts from its own default (#147). The Data Quality Rule
+ * Generator names its models the same way (`ruleName`, #134).
+ */
+export function tableNameFor(fileName: string, custom?: CustomName): string {
+  return custom?.fileName === fileName ? custom.name : defaultTableName(fileName);
+}
+
 export const defaultsToUnquoted = (target: Target): boolean => target === 'snowflake' || target === 'teradata';
 
 /**
  * What the DDL editor holds: its text, the generated DDL it started from, and the target and file
- * that DDL was for. `text !== base` means the user edited it.
+ * name that DDL was for. `text !== base` means the user edited it.
  */
 export interface DdlDraft {
   text: string;
   base: string;
   target: Target;
-  importId: number;
+  fileName: string;
 }
 
 export const isEditedDdl = (draft: DdlDraft): boolean => draft.text !== draft.base;
 
 /** A fresh editor holding the generated DDL. */
-export const freshDdlDraft = (generated: string, target: Target, importId: number): DdlDraft => ({
+export const freshDdlDraft = (generated: string, target: Target, fileName: string): DdlDraft => ({
   text: generated,
   base: generated,
   target,
-  importId,
+  fileName,
 });
 
 /**
  * The editor after the generated DDL changes (#5). An unedited editor follows it. Hand edits are
- * kept when only the settings change (target, table name, quoting), so a settings change never
- * overwrites them silently; `ddlEditsKept` then says so. A new file always starts afresh: edits
- * made for another file's columns don't carry over.
+ * kept while the same file is open, through a settings change (target, table name, quoting) and
+ * through a new delimiter or column type, which imports the same file again (#147). So nothing
+ * overwrites them silently; `ddlEditsKept` then says so. A file with another name starts afresh:
+ * edits made for another file's columns don't carry over.
  */
-export function nextDdlDraft(draft: DdlDraft | null, generated: string, target: Target, importId: number): DdlDraft {
-  if (draft && draft.importId === importId && isEditedDdl(draft)) return draft;
-  return freshDdlDraft(generated, target, importId);
+export function nextDdlDraft(draft: DdlDraft | null, generated: string, target: Target, fileName: string): DdlDraft {
+  if (draft && draft.fileName === fileName && isEditedDdl(draft)) return draft;
+  return freshDdlDraft(generated, target, fileName);
 }
 
-/** The warning shown while the editor keeps edits made under other settings, or null. */
+/** The warning shown while the editor keeps edits made before the generated DDL changed, or null. */
 export function ddlEditsKept(draft: DdlDraft | null, generated: string, target: Target): DataDiagnostic | null {
   if (!draft || !isEditedDdl(draft) || draft.base === generated) return null;
   const same = draft.target === target;
@@ -155,7 +172,7 @@ export function ddlEditsKept(draft: DdlDraft | null, generated: string, target: 
     level: 'warning',
     code: 'DDL_EDITS_KEPT',
     message:
-      `The settings changed, so the generated ${TARGET_NAMES[target]} DDL changed too. The editor still ` +
+      `The settings or the columns changed, so the generated ${TARGET_NAMES[target]} DDL changed too. The editor still ` +
       `holds your edits to the ${same ? 'earlier' : TARGET_NAMES[draft.target]} DDL. Select Replace with ` +
       'the new DDL to discard your edits and use it.',
   };
