@@ -53,7 +53,7 @@
     "title": "Paste the expected hash after hashing, without hashing again",
     "detail": "In the Hash & UUID Workbench, editing Expected hash used to clear the result, so a large file had to be hashed again. Now the hashes stay and the match updates as you type or paste. Changing the text or file still clears them.",
     "tools": ["SWE-04"],
-    "pullRequests": []
+    "pullRequests": [157]
   },
   {
     "id": "nested-numbers",
