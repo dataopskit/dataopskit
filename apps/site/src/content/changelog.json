@@ -1,5 +1,13 @@
 [
   {
+    "id": "one-flatten-button",
+    "published": "2026-12-14T03:28:26Z",
+    "title": "JSON Flattener builds the table in one step",
+    "detail": "JSON Flattener has a single Flatten button in place of Count rows followed by Flatten. The table size now appears with the result, and a table over the limits still stops before it is built, with its size and what to change.",
+    "tools": ["DAT-05"],
+    "pullRequests": [166]
+  },
+  {
     "id": "cidr-address-type",
     "published": "2026-12-13T21:29:03Z",
     "title": "See whether a CIDR block is public or private",

@@ -1,7 +1,7 @@
 /**
  * Lazy chunk for the home drop zone (#153): the JSON Flattener, mounted in place with a dropped JSON
  * or NDJSON file whose records nest, or with such a paste, which home-drop-zone.ts wraps in a File
- * that never leaves this page. The text is filled in, and nothing runs until Count rows.
+ * that never leaves this page. The text is filled in, and nothing runs until Flatten.
  */
 // Dev only: React Refresh's preamble, which Astro injects only for client: islands (#32). Empty in builds.
 import '@vitejs/plugin-react/preamble';
