@@ -7,11 +7,14 @@
  * A paste (issue #7) is offered the tools that read that kind of snippet (scripts/paste-offers.ts).
  * Most open on their own page through the sessionStorage hand-off; the JWT Inspector, whose input is
  * never stored, opens here in place, filled in and not yet run.
+ *
+ * JSON or NDJSON whose records nest, dropped or pasted, is also offered to the JSON Flattener (#153),
+ * which opens here in place the same way, within its own input limit.
  */
 import { rememberTool } from '../lib/tool-preferences.ts';
 import { detectFile, SNIFF_BYTES, type Detection, type ToolMatch } from '@dataopskit/core/detect';
 import type { PasteCandidate } from '@dataopskit/core/detect-text';
-import { formatSize, offersDiagnosis, type DropTool, type Opener } from '../lib/home-drop.ts';
+import { formatSize, offersDiagnosis, offersFlattener, type DropTool, type Opener } from '../lib/home-drop.ts';
 import type { PasteTool } from '../lib/paste-offers.ts';
 import { offersFor, readPasteCatalog } from './paste-offers.ts';
 
@@ -26,6 +29,7 @@ const OPENERS: Record<Opener, () => Promise<{ mount: Mount }>> = {
   metering: () => import('./home-open-metering.ts'),
   dbt: () => import('./home-open-dbt.ts'),
   doctor: () => import('./home-open-doctor.ts'),
+  flatten: () => import('./home-open-flattener.ts'),
 };
 
 function element<T extends HTMLElement = HTMLElement>(id: string): T {
@@ -47,6 +51,7 @@ const root = element('home-tool-root');
 const catalog = JSON.parse(section.dataset.catalog ?? '[]') as DropTool[];
 const byId = new Map(catalog.map((t) => [t.id, t]));
 const doctor = JSON.parse(section.dataset.doctor ?? 'null') as DropTool | null;
+const flattener = JSON.parse(section.dataset.flattener ?? 'null') as DropTool | null;
 const pasteTools = readPasteCatalog(section.dataset.paste);
 let selection = 0;
 let close: Close | null = null;
@@ -88,7 +93,7 @@ function offerItem(file: File, match: ToolMatch, tool: DropTool, label = `Open i
   return li;
 }
 
-function show(file: File, d: Detection) {
+function show(file: File, d: Detection, head: Uint8Array) {
   clearOffers();
   offers.setAttribute('aria-label', 'Tools that can open this file');
   const size = formatSize(file.size);
@@ -112,13 +117,18 @@ function show(file: File, d: Detection) {
     unknown.hidden = false;
     return;
   }
-  const usable = d.matches.filter((m) => !m.tooLarge).length;
-  offers.append(
-    ...d.matches.flatMap((m) => {
-      const tool = byId.get(m.id);
-      return tool ? [offerItem(file, m, tool)] : [];
-    }),
-  );
+  const offered = d.matches.flatMap((m) => {
+    const tool = byId.get(m.id);
+    return tool ? [[m, tool] as const] : [];
+  });
+  if (flattener && offersFlattener(flattener, file, head)) {
+    // Nested records (#153): after a tool made for this very file (a dbt manifest), before the rest.
+    const match: ToolMatch = { id: flattener.id, specific: false, tooLarge: false, ...(flattener.maxInputBytes !== undefined ? { maxInputBytes: flattener.maxInputBytes } : {}) };
+    const at = offered.findIndex(([m]) => !m.specific);
+    offered.splice(at < 0 ? offered.length : at, 0, [match, flattener]);
+  }
+  const usable = offered.filter(([m]) => !m.tooLarge).length;
+  offers.append(...offered.map(([m, tool]) => offerItem(file, m, tool)));
   offers.hidden = false;
   status.textContent =
     usable === 0
@@ -140,7 +150,7 @@ export async function take(file: File): Promise<void> {
     return;
   }
   if (id !== selection) return;
-  show(file, detectFile({ name: file.name, size: file.size, type: file.type, head }, catalog));
+  show(file, detectFile({ name: file.name, size: file.size, type: file.type, head }, catalog), head);
 }
 
 /** Offers the tools that can open a paste. Pasted text is never shown back, only what it looks like. */
@@ -162,8 +172,9 @@ export function takePaste(text: string): void {
 
 /** Opens an in-place tool with the paste, as a file that never leaves this page. */
 async function openPaste(tool: PasteTool, candidate: PasteCandidate) {
-  const drop = byId.get(tool.id);
-  const text = candidate.handoff.input?.token;
+  const drop = byId.get(tool.id) ?? (tool.id === flattener?.id ? flattener : undefined);
+  // The JWT Inspector reads a token; the JSON Flattener reads text.
+  const text = candidate.handoff.input?.token ?? candidate.handoff.input?.text;
   if (!drop || typeof text !== 'string') return;
   await openTool(new File([text], candidate.handoff.what ?? 'the paste', { type: 'text/plain' }), drop, true);
 }

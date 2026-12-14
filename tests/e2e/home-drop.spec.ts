@@ -5,6 +5,7 @@
  */
 import { expect, test, type Page } from '@playwright/test';
 import { sample as meteringSample } from '../../packages/tools/SNF-01/sample.ts';
+import { MAX_BYTES as FLATTEN_MAX_BYTES } from '../../packages/tools/DAT-05/logic.ts';
 import { chooseSizedFile, cspViolations, dropFile, expectCleanNetwork, fixture, watch } from './data-studio.ts';
 
 const b64url = (s: string) => Buffer.from(s).toString('base64url');
@@ -28,15 +29,26 @@ const offers = (page: Page) => page.getByRole('list', { name: 'Tools that can op
 const workbench = (page: Page) => page.locator('#home-workbench');
 const sqlEditor = (page: Page) => page.locator('.cm-content').and(page.getByRole('textbox', { name: 'SQL query' }));
 
+/** Pastes text as a browser does, on the page outside any field. True when the page took it. */
+async function pasteText(page: Page, text: string) {
+  return page.evaluate((text) => {
+    const data = new DataTransfer();
+    data.setData('text/plain', text);
+    const event = new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true });
+    document.body.dispatchEvent(event);
+    return event.defaultPrevented;
+  }, text);
+}
+
 /** Nothing the page can persist holds the file: no Web Storage, IndexedDB database or Cache API entry. */
-async function expectNothingStored(page: Page) {
+async function expectNothingStored(page: Page, markers: readonly string[] = MARKERS) {
   const stored = await page.evaluate(async () => ({
     local: JSON.stringify({ ...localStorage }),
     session: JSON.stringify({ ...sessionStorage }),
     idb: (await indexedDB.databases()).map((d) => d.name),
     caches: await caches.keys(),
   }));
-  for (const marker of MARKERS) {
+  for (const marker of markers) {
     expect(stored.local).not.toContain(marker);
     expect(stored.session).not.toContain(marker);
   }
@@ -217,6 +229,113 @@ test.describe('Home drop zone (issue #62)', () => {
     expect(await cspViolations(page)).toEqual([]);
     expect(w.consoleErrors).toEqual([]);
     await expectCleanNetwork(request, baseURL, w, MARKERS);
+  });
+
+  // #153: JSON or NDJSON whose records nest is offered to the JSON Flattener, in place, within its limit.
+  test('nested JSON opens in JSON Flattener in place, dropped or pasted, within its limit; nothing leaves the page (#153)', { tag: '@smoke' }, async ({
+    page,
+    context,
+    request,
+    baseURL,
+  }) => {
+    const markers = ['PRIVATE_HOME_FILE', 'PRIVATE_HOME_VALUE', 'PRIVATE_PASTE_VALUE'];
+    const w = await watch(page, context);
+    await page.goto('/', { waitUntil: 'networkidle' });
+    w.inputStarted();
+    const root = page.locator('#home-tool-root');
+    const editor = root.getByLabel('JSON or NDJSON', { exact: true });
+    const STUDIO_BUTTONS = [
+      'Open in Parquet, CSV and JSON Viewer',
+      'Open in Column Profiler',
+      'Open in Schema to DDL',
+      'Open in SQL Studio',
+      'Open in Data Quality Rule Generator',
+      'Open in CSV, JSON and Parquet Converter',
+    ];
+
+    // A nested JSON file: the Flattener first, then every Data Studio tool.
+    const json = '[{"order":101,"buyer":{"name":"PRIVATE_HOME_VALUE"},"items":[{"sku":"A"},{"sku":"B"}]}]';
+    await dropFile(page, 'main', 'PRIVATE_HOME_FILE.json', Buffer.from(json), 'application/json');
+    await expect(status(page)).toHaveText(`PRIVATE_HOME_FILE.json (JSON, ${json.length} bytes): 7 tools can open it here.`);
+    await expect(offers(page).getByRole('button')).toHaveText(['Open in JSON Flattener', ...STUDIO_BUTTONS]);
+    await offers(page).getByRole('button', { name: 'Open in JSON Flattener' }).click();
+
+    await expect(workbench(page)).toBeVisible();
+    await expect(page.getByRole('heading', { level: 2, name: 'JSON Flattener' })).toBeFocused();
+    await expect(status(page)).toHaveText('Opened JSON Flattener below.');
+    await expect(page.getByRole('link', { name: 'Read the guide (new tab)' })).toHaveAttribute('href', '/tools/json-flattener/#guide');
+    // Filled in with the file, and nothing runs until Count rows.
+    await expect(editor).toHaveValue(json);
+    await expect(root.getByRole('status')).toHaveText('Loaded PRIVATE_HOME_FILE.json. Select Count rows to start.');
+    await expect(root.getByRole('region', { name: 'Flattened rows' })).toHaveCount(0);
+    await root.getByRole('button', { name: 'Count rows' }).click();
+    await expect(root.locator('form').getByText('1 row × 3 columns')).toBeVisible();
+    await root.getByRole('button', { name: 'Flatten', exact: true }).click();
+    const rows = root.getByRole('region', { name: 'Flattened rows' });
+    await expect(rows.getByRole('cell', { name: '"PRIVATE_HOME_VALUE"' })).toBeVisible();
+    // The preview table has the stylesheet of the tool's own page.
+    await expect(rows.locator('.studio-table')).toHaveCSS('border-collapse', 'collapse');
+    expect(new URL(page.url()).pathname + new URL(page.url()).search + new URL(page.url()).hash).toBe('/');
+
+    // Nested NDJSON is offered too; flat records stay with Data Studio alone.
+    await dropFile(page, 'main', 'events.ndjson', Buffer.from('{"id":1,"meta":{"tag":"a"}}\n{"id":2}\n'));
+    await expect(offers(page).getByRole('button').first()).toHaveText('Open in JSON Flattener');
+    await dropFile(page, 'main', 'flat.ndjson', Buffer.from('{"id":1,"tag":"a"}\n{"id":2}\n'));
+    await expect(status(page)).toHaveText(/^flat\.ndjson \(NDJSON, \d+ bytes\): 6 tools can open it here\.$/);
+    await expect(offers(page).getByRole('button')).toHaveText(STUDIO_BUTTONS);
+
+    // Up to the Flattener's own input limit; one byte over, it is not offered. Detection reads only the first 64 KiB.
+    const head = '[{"id":1,"meta":{"tag":"a"}}]';
+    await chooseSizedFile(page, '#home-drop-input', 'at-limit.json', FLATTEN_MAX_BYTES, { head });
+    await expect(status(page)).toHaveText('at-limit.json (JSON, 2.0 MiB): 7 tools can open it here.');
+    await expect(offers(page).locator('li').first()).toHaveAttribute('data-tool-id', 'DAT-05');
+    await chooseSizedFile(page, '#home-drop-input', 'over-limit.json', FLATTEN_MAX_BYTES + 1, { head });
+    await expect(status(page)).toHaveText('over-limit.json (JSON, 2.0 MiB): 6 tools can open it here.');
+    await expect(offers(page).getByRole('button')).toHaveText(STUDIO_BUTTONS);
+    await expect(offers(page).locator('[data-tool-id="DAT-05"]')).toHaveCount(0);
+
+    // Pasted nested NDJSON opens in place too, never through storage.
+    const ndjson = '{"id":1,"meta":{"note":"PRIVATE_PASTE_VALUE"}}\n{"id":2,"meta":{"note":"second"}}';
+    expect(await pasteText(page, ndjson)).toBe(true);
+    await expect(status(page)).toHaveText('Pasted text: NDJSON. Open it in a tool below; nothing runs until you run it there.');
+    const pasteOffers = page.getByRole('list', { name: 'Tools that can open this paste' });
+    await expect(pasteOffers.getByRole('button')).toHaveText(['Open in JSON Flattener', 'Open in JSON Formatter & Validator']);
+    await expect(page.locator('#home-drop')).not.toContainText('PRIVATE_PASTE_VALUE');
+    await pasteOffers.getByRole('button', { name: 'Open in JSON Flattener' }).click();
+    await expect(status(page)).toHaveText('Opened JSON Flattener below.');
+    await expect(editor).toHaveValue(ndjson);
+    await expect(root.getByRole('status')).toHaveText('Loaded the pasted NDJSON. Select Count rows to start.');
+    await expect(root.getByRole('region', { name: 'Flattened rows' })).toHaveCount(0);
+    await root.getByRole('button', { name: 'Count rows' }).click();
+    await expect(root.locator('form').getByText('2 rows × 2 columns')).toBeVisible();
+    await expectNothingStored(page, markers);
+
+    await page.getByRole('button', { name: 'Close file', exact: true }).click();
+    await expect(page.locator('#home-tool-root')).toBeEmpty();
+    await expect(status(page)).toHaveText('Paste closed. Nothing was kept.');
+
+    expect(new URL(page.url()).pathname + new URL(page.url()).search + new URL(page.url()).hash).toBe('/');
+    await expectNothingStored(page, markers);
+    expect(await cspViolations(page)).toEqual([]);
+    expect(w.consoleErrors).toEqual([]);
+    await expectCleanNetwork(request, baseURL, w, markers);
+  });
+
+  // #148: the Flattener's status line repeats the file name, which must wrap at 320 px, in both themes.
+  test('a 70-letter file name opened in JSON Flattener keeps the page 320 px wide (#153, #148)', async ({ page }) => {
+    await page.setViewportSize({ width: 320, height: 800 });
+    await page.goto('/', { waitUntil: 'networkidle' });
+    const long = `${'a'.repeat(70)}.json`;
+    await dropFile(page, 'main', long, Buffer.from('[{"id":1,"meta":{"tag":"a"}}]'), 'application/json');
+    await offers(page).getByRole('button', { name: 'Open in JSON Flattener' }).click();
+    await expect(page.locator('#home-tool-root').getByRole('status')).toHaveText(`Loaded ${long}. Select Count rows to start.`);
+    for (const theme of ['light', 'dark'] as const) {
+      if ((await page.locator('html').getAttribute('data-theme')) !== theme) {
+        await page.getByRole('button', { name: theme === 'dark' ? 'Dark theme' : 'Light theme', exact: true }).click();
+      }
+      await expect(page.locator('html')).toHaveAttribute('data-theme', theme);
+      expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth), theme).toBe(0);
+    }
   });
 
   test('an oversized file is named with the limit and opens nothing', async ({ page }) => {

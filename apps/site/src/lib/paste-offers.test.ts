@@ -4,7 +4,9 @@ import { detectPaste, PASTE_SOURCE, type PasteDetection } from '@dataopskit/core
 import { sendHandoff, takeHandoff } from '@dataopskit/core/handoff';
 import type { ToolDef } from '@dataopskit/core';
 import { LIVE_TOOLS } from './registry.ts';
-import { PASTE_IN_PLACE, PASTE_RECEIVERS, pasteCatalog, pasteStatus } from './paste-offers.ts';
+import { PASTE_IN_PLACE, PASTE_RECEIVERS, pasteCatalog, pasteStatus, withFlattener } from './paste-offers.ts';
+import { MAX_HANDOFF_BYTES } from '@dataopskit/core/handoff';
+import { MAX_BYTES as FLATTEN_MAX_BYTES } from '@dataopskit/tool-dat-05/logic';
 
 class MemoryStorage {
   readonly data = new Map<string, string>();
@@ -49,8 +51,11 @@ describe('pasteCatalog', () => {
     const catalog = pasteCatalog(LIVE_TOOLS);
     expect(catalog.map((t) => t.id).sort()).toEqual([...PASTE_RECEIVERS, ...PASTE_IN_PLACE].sort());
     for (const tool of catalog) {
-      expect(Object.keys(tool).sort()).toEqual(['id', 'inPlace', 'name', 'slug']);
+      // An in-place tool also carries its input limit, which Home checks a paste against (#153).
+      const keys = tool.inPlace ? ['id', 'inPlace', 'maxInputBytes', 'name', 'slug'] : ['id', 'inPlace', 'name', 'slug'];
+      expect(Object.keys(tool).sort()).toEqual(keys);
       expect(tool.inPlace).toBe(PASTE_IN_PLACE.has(tool.id));
+      if (tool.inPlace) expect(tool.maxInputBytes).toBe(byId.get(tool.id)!.limits.maxInputBytes);
     }
   });
 
@@ -102,6 +107,81 @@ describe('every offered paste fits its tool', () => {
     expect(result.ok).toBe(true);
   });
 });
+
+describe('JSON Flattener for a pasted nested JSON or NDJSON on Home (#153)', () => {
+  const flattener = pasteCatalog(LIVE_TOOLS).find((t) => t.id === 'DAT-05')!;
+  const offer = (text: string) => withFlattener(detectPaste(text), text, flattener);
+  const flatten = async (text: string) => {
+    const tool = byId.get('DAT-05')!;
+    return tool.run({ text } as never, tool.sample.options as never, { signal: new AbortController().signal });
+  };
+
+  it('opens in place, with its own input limit', () => {
+    expect(flattener).toEqual({ id: 'DAT-05', name: byId.get('DAT-05')!.name, slug: 'json-flattener', inPlace: true, maxInputBytes: FLATTEN_MAX_BYTES });
+  });
+
+  it('is offered first for nested JSON, with the whole paste, which it reads', async () => {
+    const text = '[{"order":101,"buyer":{"name":"PRIVATE_BUYER"},"items":[{"sku":"A"}]}]';
+    const d = offer(text);
+    expect(d.kind === 'match' && d.label).toBe('JSON');
+    expect(d.kind === 'match' && d.candidates.map((c) => [c.id, c.likely, c.tooLarge])).toEqual([['DAT-05', true, false], ['DAT-02', true, false]]);
+    const candidate = d.kind === 'match' ? d.candidates[0]! : null;
+    expect(candidate?.reason).toBe('JSON with nested records, to flatten into CSV');
+    expect(candidate?.handoff).toEqual({ input: { text }, what: 'the pasted JSON' });
+    expect((await flatten(text)).ok).toBe(true);
+  });
+
+  it('is offered first for nested NDJSON, which the formatter only guesses at', async () => {
+    const text = '{"id":1,"meta":{"tag":"a"}}\r\n{"id":2,"meta":{"tag":"b"}}\r\n';
+    const d = offer(text);
+    expect(d.kind === 'match' && d.label).toBe('NDJSON');
+    expect(d.kind === 'match' && d.candidates.map((c) => [c.id, c.likely])).toEqual([['DAT-05', true], ['DAT-02', false]]);
+    expect(d.kind === 'match' && d.candidates[0]!.handoff.what).toBe('the pasted NDJSON');
+    expect(pasteStatus(d, 2, 0)).toBe('Pasted text: NDJSON. Open it in a tool below; nothing runs until you run it there.');
+    expect((await flatten(text)).ok).toBe(true);
+  });
+
+  it('opens a paste too large for the hand-off, up to its own limit', async () => {
+    const record = '{"id":1,"meta":{"tag":"a"}}\n';
+    const text = record.repeat(Math.ceil((MAX_HANDOFF_BYTES * 4) / record.length));
+    const d = offer(text);
+    expect(d.kind === 'match' && d.candidates.map((c) => [c.id, c.tooLarge])).toEqual([['DAT-05', false], ['DAT-02', true]]);
+    expect(pasteStatus(d, 2, 1)).toBe('Pasted text: NDJSON. Open it in a tool below; nothing runs until you run it there.');
+    expect((await flatten(text)).ok).toBe(true);
+  });
+
+  it('is not offered over its limit, counted in UTF-8 bytes', () => {
+    const fill = (char: string, bytes: number) => `{"a":{"b":"${char.repeat(bytes)}"}}`;
+    // 14 bytes of JSON around the string.
+    const fits = fill('x', FLATTEN_MAX_BYTES - 14);
+    expect(new TextEncoder().encode(fits).byteLength).toBe(FLATTEN_MAX_BYTES);
+    expect(ids(offer(fits))[0]).toBe('DAT-05');
+    expect(ids(offer(fill('x', FLATTEN_MAX_BYTES - 13)))).not.toContain('DAT-05');
+    // Fewer characters than the limit, but more bytes.
+    expect(ids(offer(fill('é', FLATTEN_MAX_BYTES / 2)))).not.toContain('DAT-05');
+  });
+
+  it('leaves flat records, other snippets and broken JSON to the tools that read them', () => {
+    for (const text of ['{"pipeline":"daily_orders","retries":3}', '{"id":1}\n{"id":2}', '[{"a":[],"b":{}}]', '{"a":{"b":1}', '{"a":{"b":1}\n{"c":2}']) {
+      const before = detectPaste(text);
+      expect(withFlattener(before, text, flattener), text).toBe(before);
+    }
+    // The detected kind wins: a nested-looking paste that isn't JSON keeps its offers.
+    for (const text of ['*/5 * * * *', `Bearer ${JWT}`]) {
+      const before = detectPaste(text);
+      expect(withFlattener(before, text, flattener)).toBe(before);
+    }
+  });
+
+  it('is offered only where it is live and opens in place', () => {
+    const text = '{"a":{"b":1}}';
+    const before = detectPaste(text);
+    expect(withFlattener(before, text, undefined)).toBe(before);
+    expect(withFlattener(before, text, { ...flattener, inPlace: false })).toBe(before);
+  });
+});
+
+const ids = (d: PasteDetection) => (d.kind === 'match' ? d.candidates.map((c) => c.id) : []);
 
 describe('pasteStatus', () => {
   const unknown: PasteDetection = { kind: 'unknown' };

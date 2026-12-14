@@ -16,6 +16,14 @@
     "pullRequests": [155]
   },
   {
+    "id": "home-json-flattener",
+    "published": "2026-12-13T21:45:00Z",
+    "title": "Flatten nested JSON from the home page",
+    "detail": "Drop or paste JSON or NDJSON with nested records on the home page, and JSON Flattener is offered for it. It opens right there with your data filled in, up to its 2 MiB limit. Flat records still go to the Data Studio tools.",
+    "tools": ["DAT-05"],
+    "pullRequests": [164]
+  },
+  {
     "id": "zone-names-and-create-table",
     "published": "2026-12-12T22:22:21Z",
     "title": "Clearer time zones and better CREATE TABLE reading",

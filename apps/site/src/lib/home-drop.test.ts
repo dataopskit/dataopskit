@@ -4,10 +4,12 @@ import { detectFile, SNIFF_BYTES, type FileSample } from '@dataopskit/core';
 import { idn01Tool } from '@dataopskit/tool-idn-01';
 import { snf01Tool } from '@dataopskit/tool-snf-01';
 import { LIVE_TOOLS } from './registry.ts';
-import { doctorTool, dropCatalog, formatSize, IN_PLACE, offersDiagnosis } from './home-drop.ts';
+import { doctorTool, dropCatalog, flattenerTool, formatSize, IN_PLACE, looksNested, offersDiagnosis, offersFlattener } from './home-drop.ts';
 import { dat19Tool } from '@dataopskit/tool-dat-19';
 import { STUDIO_PANELS } from './data-studio.ts';
 import { FILE_LIMITS } from '@dataopskit/tool-dat-03/logic';
+import { dat05Tool } from '@dataopskit/tool-dat-05';
+import { MAX_BYTES as FLATTEN_MAX_BYTES } from '@dataopskit/tool-dat-05/logic';
 
 const root = new URL('../../../../', import.meta.url);
 const read = (path: string) => new Uint8Array(readFileSync(new URL(path, root)));
@@ -161,5 +163,83 @@ describe('CSV File Load Doctor on the home page (#43)', () => {
 
   it('is the answer for a Windows-1252 CSV, which no detected tool opens', () => {
     expect(detect('windows-1252.csv', read('packages/tools/DAT-19/fixtures/windows-1252.csv')).kind).toBe('unknown');
+  });
+});
+
+describe('JSON Flattener on the home page (#153)', () => {
+  const flattener = flattenerTool(LIVE_TOOLS)!;
+
+  it('is offered by name, opened in place, with its own input limit', () => {
+    expect(flattener).toEqual({
+      id: 'DAT-05',
+      name: dat05Tool.name,
+      slug: dat05Tool.slug,
+      opener: 'flatten',
+      detects: [],
+      maxInputBytes: FLATTEN_MAX_BYTES,
+    });
+    expect(flattenerTool([])).toBeNull();
+    // It declares no detects, so it never joins the detection catalog, and Data Studio's offers are unchanged.
+    expect(catalog.some((t) => t.id === 'DAT-05')).toBe(false);
+    expect(ids(detect('events.json', read('packages/tools/DAT-03/fixtures/events.json')))).toEqual(STUDIO);
+  });
+
+  it.each([
+    ['an array of records with an object', '[{"id":1,"meta":{"tag":"a"}},{"id":2}]'],
+    ['an array of records with an array', '[{"order":1,"items":[{"sku":"A"}]}]'],
+    ['NDJSON with a nested line', '{"id":1}\n{"id":2,"tags":["a"]}'],
+    ['one document that wraps its records', '{"data":[{"a":1}]}'],
+    ['records inside nested arrays', '[[{"a":1}]]'],
+    ['a document cut off after nesting starts', '[{"a":1},{"b":{"c"'],
+    ['pretty-printed JSON after a byte order mark', '\ufeff[\n  {\n    "a": { "b": 1 }\n  }\n]'],
+  ])('reads %s as nested', (_, text) => {
+    expect(looksNested(text)).toBe(true);
+  });
+
+  it.each([
+    ['flat records', '[{"id":1,"name":"Ana"},{"id":2,"extra":"x"}]'],
+    ['flat NDJSON', '{"id":1,"a":"x"}\n{"id":2,"b":false}\n'],
+    ['empty objects and arrays', '{"o":{},"items":[ ]}\n{"a":[]}'],
+    ['braces inside strings', '[{"a":"{\\"b\\": [1]}","c":"]}"}]'],
+    ['an array of scalars', '[1, "two", null]'],
+    ['an array of flat arrays', '[[1,2],[3,4]]'],
+    ['a document cut off right after an inner bracket opens', '[{"a":['],
+    ['a document cut off inside a string', '[{"a":"{\\"b'],
+    ['CSV', 'a,b\n1,2\n'],
+    ['a stray close', ']{"a":{"b":1}}'],
+    ['nothing', ''],
+  ])('reads %s as not nested', (_, text) => {
+    expect(looksNested(text)).toBe(false);
+  });
+
+  const file = (name: string, json: string, size?: number) => {
+    const head = text(json);
+    return offersFlattener(flattener, { name, size: size ?? head.length }, head.slice(0, SNIFF_BYTES));
+  };
+
+  it('is offered for a nested .json, .ndjson or .jsonl file within its limit', () => {
+    expect(file('events.json', '[{"id":1,"meta":{"tag":"a"}}]')).toBe(true);
+    expect(file('EVENTS.NDJSON', '{"id":1,"meta":{"tag":"a"}}\n')).toBe(true);
+    expect(file('events.jsonl', '{"id":1,"meta":{"tag":"a"}}\n')).toBe(true);
+    expect(file('orders.json', dat05Tool.sample.input.text)).toBe(true);
+    expect(file('deep.json', new TextDecoder().decode(read('packages/tools/DAT-05/fixtures/deep.json')))).toBe(true);
+  });
+
+  it('is not offered for flat records, which stay with Data Studio', () => {
+    expect(file('events.ndjson', new TextDecoder().decode(read('packages/tools/DAT-05/fixtures/events.ndjson')))).toBe(false);
+    expect(file('flat.json', '[{"id":1,"name":"Ana"}]')).toBe(false);
+  });
+
+  it('is offered up to its input limit and not one byte over it', () => {
+    const nested = '[{"id":1,"meta":{"tag":"a"}}]';
+    expect(file('big.json', nested, FLATTEN_MAX_BYTES)).toBe(true);
+    expect(file('big.json', nested, FLATTEN_MAX_BYTES + 1)).toBe(false);
+    expect(file('huge.ndjson', nested, 30 * 1024 * 1024)).toBe(false);
+  });
+
+  it('is not offered for other names or for text that is not UTF-8', () => {
+    const nested = '{"a":{"b":1}}';
+    for (const name of ['nested.txt', 'nested.csv', 'nested', 'nested.json.gz']) expect(file(name, nested), name).toBe(false);
+    expect(offersFlattener(flattener, { name: 'x.json', size: 9 }, new Uint8Array([0x7b, 0x22, 0x61, 0x22, 0x3a, 0x7b, 0xe9, 0x7d, 0x7d]))).toBe(false);
   });
 });

@@ -1,0 +1,8 @@
+/* DAT-05 JSON Flattener. Only theme tokens from global.css; no inline styles (CSP). Scoped to the
+   tool's root class, so it applies on the tool's page and where Home mounts it in place (#153). */
+
+/* The status line repeats the opened file's name, which may have no spaces: wrap it anywhere so a
+   phone's page never scrolls sideways (#148). */
+.dat05 .toast-status {
+  overflow-wrap: anywhere;
+}

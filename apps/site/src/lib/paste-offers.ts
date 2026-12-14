@@ -4,8 +4,9 @@
  * only decides which of its candidates can be opened here, and how. Built into each page as data,
  * so the paste scripts load no tool code.
  */
-import type { PasteDetection } from '@dataopskit/core/detect-text';
+import type { PasteCandidate, PasteDetection } from '@dataopskit/core/detect-text';
 import type { ToolDef } from '@dataopskit/core';
+import { FLATTENER_ID, looksNested } from './home-drop.ts';
 
 /**
  * Tools whose own page reads a paste through the sessionStorage hand-off (takeHandoff), fills its
@@ -15,11 +16,12 @@ import type { ToolDef } from '@dataopskit/core';
 export const PASTE_RECEIVERS: ReadonlySet<string> = new Set(['DAT-02', 'NET-01', 'NET-02', 'NET-03', 'ORC-01', 'ORC-02', 'ORC-03', 'ORC-04', 'SQL-04']);
 
 /**
- * Tools whose input is never put in browser storage (shareInput "never"): the home page opens
- * them in place with the paste, as it does a dropped file. Elsewhere they are offered as a plain
- * link to the tool, without the paste.
+ * Tools the home page opens in place with the paste, as it does a dropped file, so the paste is
+ * never put in browser storage: those whose input is never stored (shareInput "never"), and the
+ * JSON Flattener (#153), whose input runs to 2 MiB, far past what the hand-off carries. Elsewhere
+ * the JWT Inspector is offered as a plain link to the tool, without the paste.
  */
-export const PASTE_IN_PLACE: ReadonlySet<string> = new Set(['IDN-01']);
+export const PASTE_IN_PLACE: ReadonlySet<string> = new Set(['IDN-01', FLATTENER_ID]);
 
 export interface PasteTool {
   id: string;
@@ -27,6 +29,8 @@ export interface PasteTool {
   slug: string;
   /** True when the paste is never passed to the tool's page, only opened in place on Home. */
   inPlace: boolean;
+  /** The tool's input limit in bytes, for a tool opened in place (ToolDef.limits.maxInputBytes). */
+  maxInputBytes?: number;
 }
 
 /** The live tools a paste can open, in registry order. */
@@ -37,8 +41,47 @@ export function pasteCatalog(tools: readonly ToolDef<any, any, any>[]): PasteToo
     if (!inPlace && !PASTE_RECEIVERS.has(t.id)) return [];
     // A tool that never shares its input must never get it through storage either.
     if (!inPlace && t.shareInput === 'never') return [];
-    return [{ id: t.id, name: t.name, slug: t.slug, inPlace }];
+    const max = inPlace ? t.limits.maxInputBytes : undefined;
+    return [{ id: t.id, name: t.name, slug: t.slug, inPlace, ...(max !== undefined ? { maxInputBytes: max } : {}) }];
   });
+}
+
+/** True when the text is one JSON value. */
+function parses(text: string): boolean {
+  try {
+    JSON.parse(text);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Adds the JSON Flattener to the offers for pasted JSON or NDJSON whose records nest (#153), first,
+ * since flattening is what nested records most need. detectPaste reads JSON only as far as the
+ * hand-off can carry it, so this reads the whole paste, as the Flattener would: one JSON document,
+ * or NDJSON when that fails and the first line with content parses. A paste over the tool's limit,
+ * flat records, or text that is neither is left as it was. Only for Home, which opens it in place.
+ */
+export function withFlattener(d: PasteDetection, text: string, tool: PasteTool | undefined): PasteDetection {
+  if (d.kind !== 'match' || d.snippet !== 'json' || !tool || !tool.inPlace) return d;
+  const max = tool.maxInputBytes;
+  // A UTF-16 code unit is at least one UTF-8 byte: a longer paste is over the limit without encoding it.
+  if (max !== undefined && (text.length > max || new TextEncoder().encode(text).byteLength > max)) return d;
+  if (!looksNested(text)) return d;
+  let label: string;
+  if (parses(text)) label = 'JSON';
+  else if (parses(text.split(/\r\n?|\n/).find((line) => line.trim()) ?? '')) label = 'NDJSON';
+  else return d;
+  const flatten: PasteCandidate = {
+    id: tool.id,
+    reason: `${label} with nested records, to flatten into CSV`,
+    likely: true,
+    tooLarge: false,
+    // Never sent through storage: Home wraps it in a File for the tool it mounts in place.
+    handoff: { input: { text }, what: `the pasted ${label}` },
+  };
+  return { ...d, label, candidates: [flatten, ...d.candidates.filter((c) => c.id !== tool.id)] };
 }
 
 /** What the tools here read, for the message when a paste matches none of them. */

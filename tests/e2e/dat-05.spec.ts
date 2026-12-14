@@ -75,3 +75,12 @@ test('DAT-05 shows the kept row count near Flatten and identifies broken documen
   await expect(page.getByRole('alert')).toContainText('Invalid JSON');
   await expect(page.getByRole('alert')).not.toContainText('line 1');
 });
+
+test('DAT-05 wraps a 70-letter file name in its status line at 320 px (#148)', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 800 });
+  await page.goto(path, { waitUntil: 'networkidle' });
+  const long = `${'a'.repeat(70)}.json`;
+  await page.getByLabel('Open JSON or NDJSON').setInputFiles({ name: long, mimeType: 'application/json', buffer: Buffer.from('{"a":{"b":1}}') });
+  await expect(page.getByRole('status').filter({ hasText: `Loaded ${long}.` })).toHaveText(`Loaded ${long}. Select Count rows to start.`);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBe(0);
+});
