@@ -14,6 +14,7 @@ import {
 import { useLiveRun } from '@dataopskit/core/live';
 import { net01Tool } from './tool.ts';
 import { bitmaskView, type BitmaskView, type CidrOutput } from './logic.ts';
+import type { AddressType } from './ranges.ts';
 import { CodeBlock, FieldError, LiveStatus, StaleNotice } from '@dataopskit/ui';
 
 /** The subnet planner takes the network as its block to split (#128). */
@@ -98,6 +99,61 @@ function BitStrip({ view, onPick }: { view: BitmaskView; onPick: (prefix: number
   );
 }
 
+const count = (n: number) => n.toLocaleString('en-US');
+/** "Private-Use (RFC 1918)", but "Documentation (TEST-NET-1), RFC 5737" rather than two pairs of brackets. */
+const withRfcs = (name: string, rfc: number[]) => {
+  if (!rfc.length) return name;
+  const list = rfc.map((r) => `RFC ${r}`).join(', ');
+  return name.endsWith(')') ? `${name}, ${list}` : `${name} (${list})`;
+};
+
+/**
+ * Whether the block is public, private-use or another special-purpose range (#161), as the first
+ * details row. Private-use and CGNAT space aren't routed on the public internet (RFC 1918 §3,
+ * RFC 6598), so an internet-facing allow list never sees them.
+ */
+function AddressTypeRow({ type, network }: { type: AddressType; network: string }) {
+  const unrouted = type.category === 'private' || type.category === 'shared';
+  return (
+    <div className="net01-address-type">
+      <dt>Address type</dt>
+      <dd data-field="addressType">{type.kind === 'special' ? withRfcs(type.name, type.rfc) : type.name}</dd>
+      <dd className="net01-type-note" data-field="addressTypeNote">
+        {type.kind === 'public' &&
+          'Outside every special-purpose and multicast range: public unicast space. That is not proof the block is allocated or routed.'}
+        {type.kind === 'special' && type.matchedCidr !== network && (
+          <>
+            Inside <span className="mono">{type.matchedCidr}</span>.{' '}
+          </>
+        )}
+        {type.category === 'shared' && 'Shared address space for carrier-grade NAT, not RFC 1918 private use. '}
+        {unrouted &&
+          'Not routed on the public internet. Internet-facing services, such as a Snowflake account reached over the internet, see your network’s public address instead; a private range only matches traffic that arrives over private connectivity, such as AWS PrivateLink.'}
+        {type.kind === 'special' && !unrouted && (
+          <>
+            Not ordinary public address space. The{' '}
+            <a href="/tools/ipv4-address-classifier/">IPv4 Address Classifier</a> explains an address in it.
+          </>
+        )}
+        {type.kind === 'mixed' &&
+          (type.publicAddresses
+            ? `${count(type.publicAddresses)} public addresses; the rest are in these special-purpose ranges:`
+            : 'No public addresses; the block covers these special-purpose ranges:')}
+        {type.kind === 'special' && type.contains.length > 0 && ' It includes these more specific ranges:'}
+        {type.contains.length > 0 && (
+          <ul className="net01-type-list" data-field="addressTypeRanges">
+            {type.contains.map((c) => (
+              <li key={c.cidr}>
+                <span className="mono">{c.cidr}</span> {c.name}
+              </li>
+            ))}
+          </ul>
+        )}
+      </dd>
+    </div>
+  );
+}
+
 /** A good result: the three headline values first, then masks, the bit strip and the raw JSON (#26). */
 export function CidrResultView({
   output: out,
@@ -171,6 +227,7 @@ export function CidrResultView({
       </dl>
 
       <dl className="kv-list" data-field="details">
+        <AddressTypeRow type={out.addressType} network={out.network} />
         <div>
           <dt>Netmask</dt>
           <dd className="mono" data-field="netmask">{out.netmask}</dd>

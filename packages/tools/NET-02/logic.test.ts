@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { decodeToolHash, encodeToolHash, executeTool } from '@dataopskit/core';
 import fixtures from './fixtures.json';
-import registry from './registry.json';
+import { registry } from '@dataopskit/tool-net-01/ranges';
 import {
   classifyIpv4,
   MAX_INPUT_BYTES,
@@ -132,4 +132,20 @@ it('validates its contract and excludes address inputs from default links', asyn
       ok: true,
       ...state,
     });
+});
+
+it('agrees with the CIDR Calculator (NET-01) on every /32 at the edges of each range (#161)', async () => {
+  const { calculateIpv4Cidr, ipToText } = await import('@dataopskit/tool-net-01/logic');
+  const { SPECIAL_RANGES } = await import('@dataopskit/tool-net-01/ranges');
+  const edges = SPECIAL_RANGES.flatMap((r) => [r.start - 1, r.start, r.start + r.size - 1, r.start + r.size]).filter(
+    (n) => n >= 0 && n < 2 ** 32,
+  );
+  for (const n of edges) {
+    const address = ipToText(n);
+    const single = classifyIpv4({ address });
+    const block = calculateIpv4Cidr({ cidr: `${address}/32` });
+    if (!single.ok || !block.ok) throw new Error(address);
+    expect(block.output.addressType.category, address).toBe(single.output.category);
+    expect(block.output.addressType.matchedCidr, address).toBe(single.output.matchedCidr);
+  }
 });

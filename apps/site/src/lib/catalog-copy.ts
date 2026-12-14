@@ -11,7 +11,7 @@ const descriptions: Readonly<Record<string, string>> = {
   'DAT-19': 'Diagnose CSV loading problems and repair only the issues you choose.',
   'DBX-07': 'Inspect Delta commits, schema changes and small files in the transaction log.',
   'IDN-01': 'Decode JWT claims and check expiry. Signatures are not verified.',
-  'NET-01': 'Calculate subnet masks, broadcast addresses and usable IPv4 ranges.',
+  'NET-01': 'Calculate IPv4 subnet ranges and masks, and see if a block is public or private.',
   'NET-02': 'Identify private, loopback and other special IPv4 ranges.',
   'NET-03': 'Find overlaps, split IPv4 and IPv6 networks, and aggregate routes.',
   'OBS-03': 'Calculate time and event error budgets and project when they’ll run out.',

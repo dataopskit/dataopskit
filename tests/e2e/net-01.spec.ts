@@ -31,7 +31,10 @@ test('NET-01 leads with Network, Usable hosts and Full block range, and pairs th
   // The headline is the first list in the result, and nothing sits above it on the sample.
   await expect(result.locator('dl').first()).toHaveAttribute('data-field', 'headline');
   await expect(result.locator('.diagnostic-list')).toHaveCount(0);
-  await expect(field(page, 'details').locator('dt')).toHaveText(['Netmask', 'Wildcard mask', 'Broadcast']);
+  await expect(field(page, 'details').locator('dt')).toHaveText(['Address type', 'Netmask', 'Wildcard mask', 'Broadcast']);
+  // #161: the sample is private-use space, with the allow-list note under it.
+  await expect(field(page, 'addressType')).toHaveText('Private-Use (RFC 1918)');
+  await expect(field(page, 'addressTypeNote')).toContainText('Not routed on the public internet.');
 
   await expect(field(page, 'usableHosts')).toHaveText('254');
   await expect(field(page, 'usableRange')).toHaveText('10.42.5.1 – 10.42.5.254');
@@ -175,7 +178,7 @@ for (const colorScheme of ['light', 'dark'] as const) {
       const rows = await page.evaluate(() =>
         [...document.querySelectorAll('[data-field="details"] > div')].map((r) => r.scrollWidth - r.clientWidth),
       );
-      expect(rows.length, `${cidr} details`).toBe(4);
+      expect(rows.length, `${cidr} details`).toBe(5);
       expect(rows.every((r) => r === 0), `${cidr} overflows a details row`).toBe(true);
     }
     await field(page, 'headline').screenshot({ path: info.outputPath(`net01-headline-320-${colorScheme}.png`) });
@@ -190,7 +193,9 @@ for (const colorScheme of ['light', 'dark'] as const) {
     await page.getByLabel('Show 32-bit binary netmask').check();
     await calculate(page, '10.0.0.0/8');
     const details = field(page, 'details');
-    await expect(details.locator('dt')).toHaveText(['Netmask', 'Wildcard mask', 'Broadcast', 'Binary netmask']);
+    await expect(details.locator('dt')).toHaveText(['Address type', 'Netmask', 'Wildcard mask', 'Broadcast', 'Binary netmask']);
+    // The address type's note is plain text under the value, not a second bold value (#161).
+    expect(await field(page, 'addressTypeNote').evaluate((dd) => getComputedStyle(dd).fontWeight)).toBe('400');
     const look = await details.evaluate((list) => {
       const css = (el: Element) => getComputedStyle(el);
       const rows = [...list.children].map((row) => ({

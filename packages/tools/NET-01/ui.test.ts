@@ -23,6 +23,7 @@ describe('NET-01 result hierarchy (#26)', () => {
       'Network',
       'Usable hosts',
       'Full block range',
+      'Address type',
       'Netmask',
       'Wildcard mask',
       'Broadcast',
@@ -86,5 +87,53 @@ describe('NET-01 result hierarchy (#26)', () => {
     expect(html.lastIndexOf('<details class="raw-json">')).toBeGreaterThan(html.indexOf('result-note'));
     expect(html).not.toMatch(/<details[^>]* open/);
     expect(html).toContain('&quot;network&quot;: &quot;10.42.5.0/24&quot;');
+  });
+});
+
+describe('NET-01 address type row (#161)', () => {
+  const field = (html: string, name: string) => {
+    const m = new RegExp(`data-field="${name}"[^>]*>([\\s\\S]*?)</(dd|ul)>`).exec(html);
+    return m ? m[1]!.replace(/<[^>]+>/g, '') : null;
+  };
+
+  it('names private-use space and says an internet-facing allow list sees the public address', async () => {
+    const html = await render('10.42.5.17/24');
+    expect(field(html, 'addressType')).toBe('Private-Use (RFC 1918)');
+    const note = field(html, 'addressTypeNote')!;
+    expect(note).toContain('Inside 10.0.0.0/8.');
+    expect(note).toContain('Not routed on the public internet.');
+    expect(note).toContain('Snowflake account reached over the internet');
+    expect(note).toContain('private connectivity, such as AWS PrivateLink');
+  });
+
+  it('keeps CGNAT apart from RFC 1918 and still warns about allow lists', async () => {
+    const html = await render('100.64.0.0/10');
+    expect(field(html, 'addressType')).toBe('Shared Address Space (RFC 6598)');
+    const note = field(html, 'addressTypeNote')!;
+    expect(note).toContain('not RFC 1918 private use');
+    expect(note).not.toContain('Inside');
+    expect(note).toContain('Not routed on the public internet.');
+  });
+
+  it('calls ordinary space public, without the allow-list warning', async () => {
+    const html = await render('8.8.8.0/24');
+    expect(field(html, 'addressType')).toBe('Public');
+    expect(field(html, 'addressTypeNote')).toContain('not proof the block is allocated or routed');
+    expect(html).not.toContain('Snowflake');
+    expect(html).not.toContain('data-field="addressTypeRanges"');
+  });
+
+  it('lists the special-purpose ranges inside a mixed block, with the public count', async () => {
+    const html = await render('10.0.0.0/7');
+    expect(field(html, 'addressType')).toBe('Mixed');
+    expect(field(html, 'addressTypeNote')).toContain('16,777,216 public addresses');
+    expect(field(html, 'addressTypeRanges')).toBe('10.0.0.0/8 Private-Use');
+  });
+
+  it('points other special-purpose space to the IPv4 Address Classifier', async () => {
+    const html = await render('192.0.2.0/24');
+    expect(field(html, 'addressType')).toBe('Documentation (TEST-NET-1), RFC 5737');
+    expect(html).toContain('href="/tools/ipv4-address-classifier/"');
+    expect(html).not.toContain('Snowflake');
   });
 });

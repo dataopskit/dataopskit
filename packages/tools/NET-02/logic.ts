@@ -1,6 +1,6 @@
 import type { ToolResult } from '@dataopskit/core';
 import { parseIpv4, ipToText, ipToBinary } from '@dataopskit/tool-net-01/logic';
-import registry from './registry.json';
+import { registry, SPECIAL_RANGES as ranges } from '@dataopskit/tool-net-01/ranges';
 
 export const MAX_INPUT_BYTES = 1024;
 export const REGISTRY_SOURCE = registry.source;
@@ -28,29 +28,6 @@ export interface ClassifierOutput {
   checkedOn: string;
   note: string;
 }
-const ranges = [
-  ...registry.entries,
-  {
-    cidr: '224.0.0.0/4',
-    name: 'Multicast',
-    category: 'multicast',
-    rfc: [5771],
-    globallyReachable: null,
-  },
-]
-  .map((entry) => {
-    const [address, prefix] = entry.cidr.split('/');
-    const parsed = parseIpv4(address!);
-    if (!parsed.ok) throw new Error('Invalid embedded IPv4 registry.');
-    const prefixLength = Number(prefix);
-    return {
-      ...entry,
-      start: parsed.value,
-      size: 2 ** (32 - prefixLength),
-      prefixLength,
-    };
-  })
-  .sort((a, b) => b.prefixLength - a.prefixLength);
 const error = (
   code: string,
   message: string,

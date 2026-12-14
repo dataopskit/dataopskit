@@ -1,4 +1,5 @@
 import type { Diagnostic, ToolResult } from '@dataopskit/core';
+import { classifyBlock, type AddressType } from './ranges.ts';
 
 export const NET01_MAX_INPUT_BYTES = 1024;
 
@@ -25,6 +26,8 @@ export interface CidrOutput {
   usableHosts: number;
   usableRange: string;
   binaryNetmask?: string;
+  /** Public, private-use or another special-purpose range, from the embedded IANA registry (#161). */
+  addressType: AddressType;
   note: string;
 }
 
@@ -170,6 +173,7 @@ export function calculateIpv4Cidr(input: CidrInput, options: CidrOptions = {}): 
     totalAddresses: count,
     usableHosts: hasBroadcast ? count - 2 : count,
     usableRange: `${ipToText(usableFirst)} – ${ipToText(usableLast)}`,
+    addressType: classifyBlock(start, prefix),
     note,
   };
 
