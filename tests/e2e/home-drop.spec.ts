@@ -7,6 +7,7 @@ import { expect, test, type Page } from '@playwright/test';
 import { sample as meteringSample } from '../../packages/tools/SNF-01/sample.ts';
 import { MAX_BYTES as FLATTEN_MAX_BYTES } from '../../packages/tools/DAT-05/logic.ts';
 import { chooseSizedFile, cspViolations, dropFile, expectCleanNetwork, fixture, watch } from './data-studio.ts';
+import { pasteText } from './paste.ts';
 
 const b64url = (s: string) => Buffer.from(s).toString('base64url');
 const JWT = `${b64url('{"alg":"HS256","typ":"JWT"}')}.${b64url('{"sub":"PRIVATE_JWT_SUBJECT","iat":1700000000}')}.c2lnbmF0dXJl`;
@@ -28,17 +29,6 @@ const status = (page: Page) => page.locator('#home-drop-status');
 const offers = (page: Page) => page.getByRole('list', { name: 'Tools that can open this file' });
 const workbench = (page: Page) => page.locator('#home-workbench');
 const sqlEditor = (page: Page) => page.locator('.cm-content').and(page.getByRole('textbox', { name: 'SQL query' }));
-
-/** Pastes text as a browser does, on the page outside any field. True when the page took it. */
-async function pasteText(page: Page, text: string) {
-  return page.evaluate((text) => {
-    const data = new DataTransfer();
-    data.setData('text/plain', text);
-    const event = new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true });
-    document.body.dispatchEvent(event);
-    return event.defaultPrevented;
-  }, text);
-}
 
 /** Nothing the page can persist holds the file: no Web Storage, IndexedDB database or Cache API entry. */
 async function expectNothingStored(page: Page, markers: readonly string[] = MARKERS) {

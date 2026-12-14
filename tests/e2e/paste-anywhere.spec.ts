@@ -6,27 +6,13 @@
  */
 import { expect, test, type Page } from '@playwright/test';
 import { cspViolations, expectCleanNetwork, watch } from './data-studio.ts';
+import { pasteText as paste } from './paste.ts';
 
 const KEY = 'dok:handoff';
 const b64url = (s: string) => Buffer.from(s).toString('base64url');
 const JWT = `${b64url('{"alg":"HS256","typ":"JWT"}')}.${b64url('{"sub":"PRIVATE_PASTE_SUBJECT","exp":1893456000}')}.c2lnbmF0dXJl`;
 const CIDR = '10.77.123.45/26';
 const INSTANT = '2031-07-09T06:05:04Z';
-
-/** Pastes text the way a browser does: a paste event with a DataTransfer, at the focused element or the page. */
-async function paste(page: Page, text: string, selector?: string) {
-  return page.evaluate(
-    ({ text, selector }) => {
-      const data = new DataTransfer();
-      data.setData('text/plain', text);
-      const target = selector ? document.querySelector(selector)! : document.body;
-      const event = new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true });
-      target.dispatchEvent(event);
-      return event.defaultPrevented;
-    },
-    { text, selector },
-  );
-}
 
 const status = (page: Page) => page.locator('#home-drop-status');
 const homeOffers = (page: Page) => page.getByRole('list', { name: 'Tools that can open this paste' });
