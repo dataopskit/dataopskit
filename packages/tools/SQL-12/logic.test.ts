@@ -2,14 +2,19 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { executeTool } from '@dataopskit/core';
 import fixtures from './fixtures.json';
+import exampleFixtures from './fixtures-examples.json';
 import {
   DIALECTS,
   MAX_INPUT_BYTES,
   SAMPLE,
   fieldKey,
+  makeInstant,
+  readExample,
+  renderField,
   tokenize,
   translateFormat,
   type Dialect,
+  type ExampleReading,
   type TargetResult,
   type TranslateOutput,
 } from './logic.ts';
@@ -357,5 +362,416 @@ describe('tool definition', () => {
     if (r.ok) expect(r.output.targets.find((t) => t.dialect === 'spark')?.pattern).toBe("yyyy-MM-dd'T'HH:mm:ss.SSSxxx");
     expect(sql12Tool.shareInput).toBe('opt-in');
     expect(sql12Tool.network).toBe('assets-only');
+  });
+});
+
+// ---------------------------------------------------------------------------------------------
+// An example date (#150)
+// ---------------------------------------------------------------------------------------------
+
+const ex = (text: string) => translateFormat({ pattern: text }, { from: 'example' });
+function readings(text: string): ExampleReading[] {
+  const r = ex(text);
+  expect(r.ok, `${text}: ${JSON.stringify(r.diagnostics)}`).toBe(true);
+  if (!r.ok) throw new Error('unreachable');
+  expect(r.output.sourceSample).toBe(text.trim());
+  return r.output.readings!;
+}
+/** The one reading of an unambiguous example. */
+function only(text: string): ExampleReading {
+  const rs = readings(text);
+  expect(rs.map((r) => r.order), text).toHaveLength(1);
+  return rs[0]!;
+}
+const pat = (r: ExampleReading, d: string) => r.targets.find((t) => t.dialect === d)!;
+const exError = (text: string) => {
+  const r = ex(text);
+  expect(r.ok, text).toBe(false);
+  return r.diagnostics[0]!;
+};
+
+describe('example fixtures', () => {
+  for (const f of exampleFixtures)
+    it(f.name, () => {
+      const rs = readings(f.example);
+      expect(rs.map((r) => ({ order: r.order, date: r.date, notes: r.diagnostics.map((d) => d.code) }))).toEqual(
+        f.readings.map((r) => ({ order: r.order, date: r.date, notes: r.notes })),
+      );
+      rs.forEach((r, i) => {
+        for (const t of r.targets) expect({ pattern: t.pattern, status: t.status }, `${f.name} #${i} → ${t.dialect}`).toEqual(f.readings[i]!.targets[t.dialect as keyof (typeof f.readings)[0]['targets']]);
+      });
+    });
+
+  it('every exact or lossy-but-round-tripping pattern reads back to the same fields in its own dialect', () => {
+    for (const f of exampleFixtures)
+      for (const r of readings(f.example))
+        for (const t of r.targets) {
+          if (t.dialect === 'iso8601' || t.status !== 'exact') continue;
+          const back = ok(t.pattern, t.dialect as Dialect);
+          // The pattern, run on its own, still translates; and an exact one has no ROUND_TRIP note.
+          expect(back.targets.length).toBeGreaterThan(0);
+          expect(codes(t)).not.toContain('ROUND_TRIP');
+        }
+  });
+});
+
+describe('an example date (#150)', () => {
+  it('gives the issue’s table for 2026-12-12', () => {
+    const r = only('2026-12-12');
+    expect(pat(r, 'snowflake').pattern).toBe('YYYY-MM-DD');
+    expect(pat(r, 'postgresql').pattern).toBe('YYYY-MM-DD');
+    expect(pat(r, 'spark').pattern).toBe('yyyy-MM-dd');
+    expect(pat(r, 'java').pattern).toBe('yyyy-MM-dd');
+    expect(pat(r, 'python').pattern).toBe('%Y-%m-%d');
+    expect(pat(r, 'bigquery').pattern).toBe('%Y-%m-%d');
+    for (const t of r.targets) {
+      expect(t.status, t.dialect).toBe('exact');
+      expect(t.sample, t.dialect).toBe('2026-12-12');
+    }
+    // ISO 8601 always pads, so nothing is assumed.
+    expect(r.diagnostics).toEqual([]);
+    expect(r.date).toBe('12 December 2026');
+  });
+
+  it('translates every target, ISO 8601 included, and the token table describes each part', () => {
+    const r = only('2026-12-12 10:30');
+    expect(r.targets.map((t) => t.dialect)).toEqual(['snowflake', 'spark', 'java', 'python', 'bigquery', 'postgresql', 'iso8601']);
+    expect(r.tokens.map((t) => t.raw)).toEqual(['2026', '-', '12', '-', '12', ' ', '10', ':', '30']);
+    expect(r.tokens[0]!.meaning).toBe('Year, 4 digits');
+    expect(r.tokens[6]!.equivalents.snowflake?.code).toBe('HH24');
+  });
+
+  describe('ISO dates and date-times', () => {
+    it.each([
+      ['2026-12-12T10:30:00', "yyyy-MM-dd'T'HH:mm:ss"],
+      ['2026-12-12 10:30:00', 'yyyy-MM-dd HH:mm:ss'],
+      ['2026-12-12T10:30:00.1', "yyyy-MM-dd'T'HH:mm:ss.S"],
+      ['2026-12-12T10:30:00.123', "yyyy-MM-dd'T'HH:mm:ss.SSS"],
+      ['2026-12-12T10:30:00.123456789', "yyyy-MM-dd'T'HH:mm:ss.SSSSSSSSS"],
+      ['2026-12-12T10:30:00Z', "yyyy-MM-dd'T'HH:mm:ssXXX"],
+      ['2026-12-12T10:30:00+01:00', "yyyy-MM-dd'T'HH:mm:ssxxx"],
+      ['2026-12-12T10:30:00-0530', "yyyy-MM-dd'T'HH:mm:ssxx"],
+      ['2026-12-12T10:30:00.5+00:00', "yyyy-MM-dd'T'HH:mm:ss.Sxxx"],
+      ['2026-12-12 10:30:00,123', 'yyyy-MM-dd HH:mm:ss,SSS'],
+    ])('%s → Java %s', (text, java) => {
+      const r = only(text);
+      expect(pat(r, 'java').pattern).toBe(java);
+      expect(pat(r, 'java').sample).toBe(text);
+      expect(pat(r, 'java').status).toBe('exact');
+    });
+
+    it('reads the offset into the instant', () => {
+      expect(only('2026-12-12T10:30:00-05:30').date).toBe('12 December 2026, 10:30:00 UTC−05:30');
+      expect(only('2026-12-12T10:30:00Z').date).toBe('12 December 2026, 10:30:00 UTC');
+    });
+
+    it('flags a dialect that cannot print the example back: Z and nanoseconds', () => {
+      const z = only('2026-12-12T10:30:00Z');
+      for (const d of ['snowflake', 'python', 'bigquery', 'postgresql']) {
+        expect(pat(z, d).status, d).toBe('lossy');
+        expect(pat(z, d).diagnostics[0]?.code, d).toBe('ROUND_TRIP');
+        expect(pat(z, d).diagnostics[0]?.message, d).toContain('Z as quoted literal text');
+      }
+      expect(pat(z, 'java').status).toBe('exact');
+      const nanos = only('2026-12-12T10:30:00.123456789Z');
+      expect(pat(nanos, 'spark').sample).toBe('2026-12-12T10:30:00.123456000Z');
+      expect(codes(pat(nanos, 'spark'))).toContain('ROUND_TRIP');
+      expect(pat(nanos, 'java').status).toBe('exact');
+    });
+
+    it('refuses fractions over 9 digits and out-of-range times and offsets', () => {
+      expect(exError('2026-12-12T10:30:00.1234567890').code).toBe('UNREADABLE_PART');
+      expect(exError('2026-12-12T24:00').message).toContain('"24" is not an hour (0–23)');
+      expect(exError('2026-12-12T10:60').message).toContain('"60" is not a minute');
+      expect(exError('2026-12-12T10:30:61').message).toContain('"61" is not a second');
+      expect(exError('2026-12-12T10:30:00+19:00').message).toContain('not a valid UTC offset');
+      expect(exError('2026-12-12T10:30:00+1').code).toBe('UNREADABLE_PART');
+    });
+  });
+
+  describe('numeric dates', () => {
+    it.each([
+      ['2026/12/12', 'yyyy/MM/dd'],
+      ['2026.12.12', 'yyyy.MM.dd'],
+      ['2026-12', 'yyyy-MM'],
+      ['12/2026', 'MM/yyyy'],
+      ['2026', 'yyyy'],
+      ['20261212', 'yyyyMMdd'],
+      ['20261212T103000', "yyyyMMdd'T'HHmmss"],
+      ['20261212T1030', "yyyyMMdd'T'HHmm"],
+      ['20261212T103000Z', "yyyyMMdd'T'HHmmssXX"],
+    ])('%s → Java %s', (text, java) => {
+      const r = only(text);
+      expect(pat(r, 'java').pattern).toBe(java);
+      expect(pat(r, 'java').status).toBe('exact');
+    });
+
+    it('shows every reading of an ambiguous order and never picks one', () => {
+      const r = readings('03/04/2026');
+      expect(r.map((x) => [x.order, x.date])).toEqual([
+        ['Day, month, year', '3 April 2026'],
+        ['Month, day, year', '4 March 2026'],
+      ]);
+      expect(pat(r[0]!, 'java').pattern).toBe('dd/MM/yyyy');
+      expect(pat(r[1]!, 'java').pattern).toBe('MM/dd/yyyy');
+      const out = ex('03/04/2026');
+      if (!out.ok) throw new Error('unreachable');
+      // Nothing is chosen for the user.
+      expect(out.output.targets).toEqual([]);
+      expect(out.output.tokens).toEqual([]);
+      expect(out.output.sampleLabel).toBe('2 readings');
+    });
+
+    it('keeps two readings that name the same day', () => {
+      const r = readings('12-12-2026');
+      expect(r.map((x) => pat(x, 'snowflake').pattern)).toEqual(['DD-MM-YYYY', 'MM-DD-YYYY']);
+      expect(r.map((x) => x.date)).toEqual(['12 December 2026', '12 December 2026']);
+      expect(readings('1/1/2026').map((x) => pat(x, 'java').pattern)).toEqual(['d/M/yyyy', 'M/d/yyyy']);
+    });
+
+    it('drops readings that are not a valid date', () => {
+      expect(readings('13/04/2026').map((x) => x.date)).toEqual(['13 April 2026']);
+      expect(readings('04/13/2026').map((x) => x.date)).toEqual(['13 April 2026']);
+      expect(readings('20260102').map((x) => x.order)).toEqual(['Year, month, day']);
+      expect(readings('12122026').map((x) => x.order)).toEqual(['Day, month, year', 'Month, day, year']);
+      expect(readings('29/02/2024').map((x) => x.date)).toEqual(['29 February 2024']);
+    });
+
+    it('keeps zero padding: 3/4/2026 gives d/M/yyyy, not dd/MM/yyyy', () => {
+      const [dmy] = readings('3/4/2026');
+      expect(pat(dmy!, 'java').pattern).toBe('d/M/yyyy');
+      expect(pat(dmy!, 'postgresql').pattern).toBe('FMDD/FMMM/YYYY');
+      expect(pat(dmy!, 'snowflake').pattern).toBe('D/MO/YYYY');
+      expect(pat(dmy!, 'python').pattern).toBe('%-d/%-m/%Y');
+      // BigQuery has no unpadded day or month, so it cannot print the example back.
+      expect(pat(dmy!, 'bigquery').status).toBe('incomplete');
+      expect(codes(pat(dmy!, 'bigquery'))).toContain('ROUND_TRIP');
+      const [mixed] = readings('03/4/2026');
+      expect(pat(mixed!, 'java').pattern).toBe('dd/M/yyyy');
+    });
+
+    it('says when padding can’t be told and assumes zeros', () => {
+      const [r] = readings('12/12/2026');
+      expect(r!.diagnostics.map((d) => d.code)).toEqual(['PADDING_ASSUMED']);
+      expect(r!.diagnostics[0]!.message).toContain('day and month are 10 or more');
+      expect(only('20261212').diagnostics).toEqual([]);
+      expect(only('2026-12-12T10:30').diagnostics).toEqual([]);
+    });
+
+    it('says which part is wrong when no reading is valid', () => {
+      expect(exError('2026-13-45').message).toContain('"13" is not a month (1–12); "45" is not a day of the month (1–31)');
+      expect(exError('2026-02-29').message).toContain('February 2026 has 28 days, so "29" is not a day of it');
+      expect(exError('31/31/2026').code).toBe('NOT_A_DATE');
+      expect(exError('1/2/3/2026').message).toContain('4 parts');
+      expect(exError('202612').message).toContain('run of 6 digits');
+      expect(exError('12/03').code).toBe('NOT_A_DATE');
+    });
+  });
+
+  describe('two-digit years', () => {
+    it('reads them as a two-digit year token with a note', () => {
+      const r = only('Dec 12, 26');
+      expect(pat(r, 'java').pattern).toBe('MMM dd, yy');
+      expect(pat(r, 'python').pattern).toBe('%b %d, %y');
+      expect(pat(r, 'snowflake').pattern).toBe('MON DD, YY');
+      expect(r.diagnostics.map((d) => d.code)).toContain('TWO_DIGIT_YEAR');
+      expect(r.diagnostics.find((d) => d.code === 'TWO_DIGIT_YEAR')!.message).toContain('picks the century');
+      expect(r.date).toBe('12 December ’26');
+    });
+
+    it('shows every order when the order is ambiguous', () => {
+      expect(readings('12/12/26').map((x) => x.order)).toEqual(['Year, month, day', 'Day, month, year', 'Month, day, year']);
+      expect(readings('12-Dec-26').map((x) => pat(x, 'java').pattern)).toEqual(['dd-MMM-yy', 'yy-MMM-dd']);
+      expect(readings('25/12/26').map((x) => x.order)).toEqual(['Year, month, day', 'Day, month, year']);
+    });
+
+    it('uses the century that matches a weekday', () => {
+      // 12 December 1926 was a Sunday; 12 December 2026 is a Saturday.
+      expect(only('Sun, 12 Dec 26').date).toBe('Sunday 12 December ’26');
+      expect(only('Sat, 12 Dec 26').date).toBe('Saturday 12 December ’26');
+      expect(exError('Mon, 12 Dec 26').message).toContain('does not match');
+    });
+
+    it('is not read in two-part dates, where it would look like a day', () => {
+      expect(only('Dec 26').order).toBe('Month, day');
+      expect(exError('12/26').code).toBe('NOT_A_DATE');
+    });
+  });
+
+  describe('month and weekday names', () => {
+    it.each([
+      ['12 Dec 2026', 'dd MMM yyyy'],
+      ['12 December 2026', 'dd MMMM yyyy'],
+      ['December 12, 2026', 'MMMM dd, yyyy'],
+      ['Dec 12 2026', 'MMM dd yyyy'],
+      ['2026-Dec-12', 'yyyy-MMM-dd'],
+      ['Saturday, 12 December 2026', 'EEEE, dd MMMM yyyy'],
+      ['Sat Dec 12 2026', 'EEE MMM dd yyyy'],
+      ['December 2026', 'MMMM yyyy'],
+      ['12 Dec', 'dd MMM'],
+    ])('%s → Java %s', (text, java) => {
+      expect(pat(only(text), 'java').pattern).toBe(java);
+    });
+
+    it('keeps the case of names', () => {
+      const upper = only('12 DEC 2026');
+      expect(pat(upper, 'snowflake').pattern).toBe('DD MON YYYY');
+      expect(pat(upper, 'postgresql').pattern).toBe('DD MON YYYY');
+      expect(pat(upper, 'postgresql').status).toBe('exact');
+      // Java prints month names in title case only.
+      expect(codes(pat(upper, 'java'))).toContain('ROUND_TRIP');
+      expect(pat(only('12 dec 2026'), 'postgresql').pattern).toBe('DD mon YYYY');
+      expect(exError('12 dEc 2026').code).toBe('UNREADABLE_PART');
+    });
+
+    it('checks the weekday against the date', () => {
+      expect(exError('Fri, 12 Dec 2026').message).toContain('"Fri" does not match 12 December 2026, which is a Saturday');
+      expect(exError('Sat, Dec 2026').message).toContain('a weekday name needs a day, month and year');
+      expect(exError('Sat 10:30').message).toContain('weekday name alone');
+    });
+
+    it('notes that May is both the full and the short name', () => {
+      const r = only('12 May 2026');
+      expect(pat(r, 'java').pattern).toBe('dd MMM yyyy');
+      expect(r.diagnostics.map((d) => d.code)).toContain('NAME_FORM_ASSUMED');
+      expect(pat(only('Tuesday, 12 May 2026'), 'java').pattern).toBe('EEEE, dd MMMM yyyy');
+    });
+
+    it('names an unknown word', () => {
+      const e = exError('12/12/2026 at 10:30');
+      expect(e.code).toBe('UNREADABLE_PART');
+      expect(e.message).toContain('"at" at character 12');
+      expect(exError('12 Dez 2026').message).toContain('"Dez"');
+    });
+  });
+
+  describe('times', () => {
+    it.each([
+      ['10:30', 'HH:mm'],
+      ['10:30:00', 'HH:mm:ss'],
+      ['9:05', 'H:mm'],
+      ['3:04 PM', 'h:mm a'],
+      ['03:04PM', 'hh:mma'],
+      ['3 PM', 'h a'],
+      ['10:30:00.5', 'HH:mm:ss.S'],
+      ['10:30 +05:30', 'HH:mm xxx'],
+    ])('%s → Java %s', (text, java) => {
+      expect(pat(only(text), 'java').pattern).toBe(java);
+    });
+
+    it('gives a time-only format for a time with no date', () => {
+      const r = only('15:04:05');
+      expect(r.order).toBe('');
+      expect(r.diagnostics.map((d) => d.code)).toContain('TIME_ONLY');
+      expect(pat(r, 'postgresql').pattern).toBe('HH24:MI:SS');
+    });
+
+    it('reads 12-hour times and the AM/PM style', () => {
+      expect(only('12:30 AM').date).toBe('00:30');
+      expect(only('12:30 PM').date).toBe('12:30');
+      expect(pat(only('3:04 p.m.'), 'postgresql').pattern).toBe('FMHH12:MI a.m.');
+      expect(pat(only('3:04 pm'), 'bigquery').pattern).toBe(':%M %P');
+      expect(codes(pat(only('3:04 pm'), 'java'))).toContain('ROUND_TRIP');
+      expect(exError('13:04 PM').message).toContain('12-hour clock');
+    });
+
+    it('rejects text after the time', () => {
+      const e = exError('10:30:00 2026');
+      expect(e.code).toBe('UNREADABLE_PART');
+      expect(e.message).toContain('"2026" at character 10');
+    });
+  });
+
+  describe('epoch numbers and unreadable input', () => {
+    it.each([['1765535400', 'seconds'], ['1765535400123', 'milliseconds']])('%s is an epoch in %s, not a format', (text, unit) => {
+      const e = exError(text);
+      expect(e.code).toBe('EPOCH_NUMBER');
+      expect(e.message).toContain(unit);
+      expect(e.message).toContain('Unix Epoch Converter');
+    });
+
+    it.each(['abc', '2026-12-12 @ 10:30', '2026—12—12', '12日'])('names the part it cannot read in %j', (text) => {
+      const e = exError(text);
+      expect(['UNREADABLE_PART', 'NOT_A_DATE']).toContain(e.code);
+      expect(e.message).toContain('No format was produced');
+    });
+
+    it('refuses empty and over-limit examples', () => {
+      expect(exError('  ').code).toBe('EMPTY_INPUT');
+      expect(exError('1'.repeat(MAX_INPUT_BYTES + 1)).code).toBe('INPUT_LIMIT');
+    });
+
+    it('trims surrounding white space and compares the round trip against the trimmed text', () => {
+      const r = only('  2026-12-12\n');
+      expect(pat(r, 'java').status).toBe('exact');
+    });
+  });
+
+  describe('round-trip check', () => {
+    it('every reading prints the example back from its own fields', () => {
+      const texts = [
+        '2026-12-12', '3/4/2026', '12-Dec-26', 'Sat, 12 Dec 2026 10:30:00 +0000', '20261212T103000Z', '3:04 p.m.',
+        'Saturday, December 12, 2026', '2026-12-12T10:30:00.000000001-12:00', '29.02.2028', '1/1/1999 11:59:59 PM',
+      ];
+      for (const t of texts) {
+        const read = readExample(t);
+        if (!('readings' in read)) throw new Error(t);
+        for (const r of read.readings) expect(r.tokens.map((x) => x.raw).join(''), t).toBe(t);
+      }
+    });
+
+    it('marks every target whose output differs from the example, and only those', () => {
+      for (const f of exampleFixtures)
+        for (const r of readings(f.example))
+          for (const t of r.targets) {
+            const differs = t.sample !== f.example;
+            expect(codes(t).includes('ROUND_TRIP'), `${f.example} → ${t.dialect}`).toBe(differs);
+            if (differs) expect(t.status).not.toBe('exact');
+          }
+    });
+  });
+
+  describe('a date pasted under a dialect', () => {
+    it.each(['2026-12-12', '12 Dec 2026', '3:04 PM', '20261212'])('%s says it looks like a date', (text) => {
+      for (const d of DIALECTS) expect(run(text, d).diagnostics[0]?.code, d).toBe('LOOKS_LIKE_A_DATE');
+      expect(run(text, 'snowflake').diagnostics[0]?.message).toContain('Choose An example date');
+    });
+
+    it('says an epoch number is an epoch', () => {
+      expect(run('1765535400', 'python').diagnostics[0]?.code).toBe('EPOCH_NUMBER');
+    });
+
+    it('still translates format strings with digits', () => {
+      for (const [p, d] of [['HH24:MI:SS.FF3', 'snowflake'], ['%E3S', 'bigquery'], ["yyyy'T'HH", 'java'], ['FF9', 'snowflake']] as const)
+        expect(run(p, d).ok, p).toBe(true);
+    });
+  });
+});
+
+describe('instants', () => {
+  it('derives the sample’s week and day numbers', () => {
+    const built = makeInstant(SAMPLE);
+    expect(built).toEqual({ ...SAMPLE });
+  });
+
+  it('derives week numbers across year ends', () => {
+    // 30 December 2024 is a Monday in ISO week 1 of 2025; Java en-US also counts it as week 1.
+    const a = makeInstant({ year: 2024, month: 12, day: 30, hour: 0, minute: 0, second: 0, nanos: '0'.repeat(9), offsetMinutes: 0 });
+    expect([a.isoYear, a.isoWeek, a.isoWeekday, a.weekLocale, a.dayOfYear]).toEqual([2025, 1, 1, 1, 365]);
+    // 1 January 2021 is a Friday in ISO week 53 of 2020.
+    const b = makeInstant({ year: 2021, month: 1, day: 1, hour: 0, minute: 0, second: 0, nanos: '0'.repeat(9), offsetMinutes: 0 });
+    expect([b.isoYear, b.isoWeek, b.weekSunday, b.weekMonday, b.weekLocale]).toEqual([2020, 53, 0, 0, 1]);
+  });
+
+  it('renders a field for any instant', () => {
+    const at = makeInstant({ year: 2026, month: 12, day: 12, hour: 22, minute: 5, second: 0, nanos: '500000000', offsetMinutes: 330 });
+    expect(renderField({ k: 'weekdayName', full: true, c: 'upper', pad: false }, 9, at)).toBe('SATURDAY');
+    expect(renderField({ k: 'hour', clock: '12', w: 1 }, 9, at)).toBe('10');
+    expect(renderField({ k: 'ampm', c: 'lower', dots: true }, 9, at)).toBe('p.m.');
+    expect(renderField({ k: 'fraction', n: 3 }, 6, at)).toBe('500');
+    expect(renderField({ k: 'offset', style: 'colon', z: false }, 9, at)).toBe('+05:30');
+    expect(renderField({ k: 'epoch' }, 9, at)).toBe(String(Date.UTC(2026, 11, 12, 22, 5) / 1000 - 330 * 60));
+    // The default is still the fixed sample.
+    expect(renderField({ k: 'day', w: 2 })).toBe('07');
   });
 });

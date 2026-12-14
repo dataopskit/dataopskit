@@ -1,0 +1,650 @@
+[
+  {
+    "name": "ISO date",
+    "example": "2026-12-12",
+    "readings": [
+      {
+        "order": "Year, month, day",
+        "date": "12 December 2026",
+        "notes": [],
+        "targets": {
+          "snowflake": {
+            "pattern": "YYYY-MM-DD",
+            "status": "exact"
+          },
+          "spark": {
+            "pattern": "yyyy-MM-dd",
+            "status": "exact"
+          },
+          "java": {
+            "pattern": "yyyy-MM-dd",
+            "status": "exact"
+          },
+          "python": {
+            "pattern": "%Y-%m-%d",
+            "status": "exact"
+          },
+          "bigquery": {
+            "pattern": "%Y-%m-%d",
+            "status": "exact"
+          },
+          "postgresql": {
+            "pattern": "YYYY-MM-DD",
+            "status": "exact"
+          },
+          "iso8601": {
+            "pattern": "YYYY-MM-DD",
+            "status": "exact"
+          }
+        }
+      }
+    ]
+  },
+  {
+    "name": "ISO date-time with T and Z",
+    "example": "2026-12-12T10:30:00Z",
+    "readings": [
+      {
+        "order": "Year, month, day",
+        "date": "12 December 2026, 10:30:00 UTC",
+        "notes": [],
+        "targets": {
+          "snowflake": {
+            "pattern": "YYYY-MM-DD\"T\"HH24:MI:SSTZH:TZM",
+            "status": "lossy"
+          },
+          "spark": {
+            "pattern": "yyyy-MM-dd'T'HH:mm:ssXXX",
+            "status": "exact"
+          },
+          "java": {
+            "pattern": "yyyy-MM-dd'T'HH:mm:ssXXX",
+            "status": "exact"
+          },
+          "python": {
+            "pattern": "%Y-%m-%dT%H:%M:%S%:z",
+            "status": "lossy"
+          },
+          "bigquery": {
+            "pattern": "%Y-%m-%dT%H:%M:%S%Ez",
+            "status": "lossy"
+          },
+          "postgresql": {
+            "pattern": "YYYY-MM-DD\"T\"HH24:MI:SSTZH:TZM",
+            "status": "lossy"
+          },
+          "iso8601": {
+            "pattern": "YYYY-MM-DDThh:mm:ss±hh:mm",
+            "status": "exact"
+          }
+        }
+      }
+    ]
+  },
+  {
+    "name": "Space, microseconds and a ±HH:MM offset",
+    "example": "2026-12-12 10:30:00.123456+01:00",
+    "readings": [
+      {
+        "order": "Year, month, day",
+        "date": "12 December 2026, 10:30:00.123456 UTC+01:00",
+        "notes": [],
+        "targets": {
+          "snowflake": {
+            "pattern": "YYYY-MM-DD HH24:MI:SS.FF6TZH:TZM",
+            "status": "exact"
+          },
+          "spark": {
+            "pattern": "yyyy-MM-dd HH:mm:ss.SSSSSSxxx",
+            "status": "exact"
+          },
+          "java": {
+            "pattern": "yyyy-MM-dd HH:mm:ss.SSSSSSxxx",
+            "status": "exact"
+          },
+          "python": {
+            "pattern": "%Y-%m-%d %H:%M:%S.%f%:z",
+            "status": "exact"
+          },
+          "bigquery": {
+            "pattern": "%Y-%m-%d %H:%M:%E6S%Ez",
+            "status": "exact"
+          },
+          "postgresql": {
+            "pattern": "YYYY-MM-DD HH24:MI:SS.USTZH:TZM",
+            "status": "exact"
+          },
+          "iso8601": {
+            "pattern": "YYYY-MM-DD hh:mm:ss.ssssss±hh:mm",
+            "status": "exact"
+          }
+        }
+      }
+    ]
+  },
+  {
+    "name": "Nanoseconds and a ±HHMM offset",
+    "example": "2026-12-12T10:30:00.123456789-0530",
+    "readings": [
+      {
+        "order": "Year, month, day",
+        "date": "12 December 2026, 10:30:00.123456789 UTC−05:30",
+        "notes": [],
+        "targets": {
+          "snowflake": {
+            "pattern": "YYYY-MM-DD\"T\"HH24:MI:SS.FF9TZHTZM",
+            "status": "exact"
+          },
+          "spark": {
+            "pattern": "yyyy-MM-dd'T'HH:mm:ss.SSSSSSSSSxx",
+            "status": "lossy"
+          },
+          "java": {
+            "pattern": "yyyy-MM-dd'T'HH:mm:ss.SSSSSSSSSxx",
+            "status": "exact"
+          },
+          "python": {
+            "pattern": "%Y-%m-%dT%H:%M:%S.%f%z",
+            "status": "lossy"
+          },
+          "bigquery": {
+            "pattern": "%Y-%m-%dT%H:%M:%E9S%z",
+            "status": "lossy"
+          },
+          "postgresql": {
+            "pattern": "YYYY-MM-DD\"T\"HH24:MI:SS.USTZHTZM",
+            "status": "lossy"
+          },
+          "iso8601": {
+            "pattern": "YYYY-MM-DDThh:mm:ss.sssssssss±hhmm",
+            "status": "exact"
+          }
+        }
+      }
+    ]
+  },
+  {
+    "name": "Zero-padded slash date: two readings",
+    "example": "03/04/2026",
+    "readings": [
+      {
+        "order": "Day, month, year",
+        "date": "3 April 2026",
+        "notes": [],
+        "targets": {
+          "snowflake": {
+            "pattern": "DD/MM/YYYY",
+            "status": "exact"
+          },
+          "spark": {
+            "pattern": "dd/MM/yyyy",
+            "status": "exact"
+          },
+          "java": {
+            "pattern": "dd/MM/yyyy",
+            "status": "exact"
+          },
+          "python": {
+            "pattern": "%d/%m/%Y",
+            "status": "exact"
+          },
+          "bigquery": {
+            "pattern": "%d/%m/%Y",
+            "status": "exact"
+          },
+          "postgresql": {
+            "pattern": "DD/MM/YYYY",
+            "status": "exact"
+          },
+          "iso8601": {
+            "pattern": "DD/MM/YYYY",
+            "status": "exact"
+          }
+        }
+      },
+      {
+        "order": "Month, day, year",
+        "date": "4 March 2026",
+        "notes": [],
+        "targets": {
+          "snowflake": {
+            "pattern": "MM/DD/YYYY",
+            "status": "exact"
+          },
+          "spark": {
+            "pattern": "MM/dd/yyyy",
+            "status": "exact"
+          },
+          "java": {
+            "pattern": "MM/dd/yyyy",
+            "status": "exact"
+          },
+          "python": {
+            "pattern": "%m/%d/%Y",
+            "status": "exact"
+          },
+          "bigquery": {
+            "pattern": "%m/%d/%Y",
+            "status": "exact"
+          },
+          "postgresql": {
+            "pattern": "MM/DD/YYYY",
+            "status": "exact"
+          },
+          "iso8601": {
+            "pattern": "MM/DD/YYYY",
+            "status": "exact"
+          }
+        }
+      }
+    ]
+  },
+  {
+    "name": "Unpadded slash date: two readings",
+    "example": "3/4/2026",
+    "readings": [
+      {
+        "order": "Day, month, year",
+        "date": "3 April 2026",
+        "notes": [],
+        "targets": {
+          "snowflake": {
+            "pattern": "D/MO/YYYY",
+            "status": "exact"
+          },
+          "spark": {
+            "pattern": "d/M/yyyy",
+            "status": "exact"
+          },
+          "java": {
+            "pattern": "d/M/yyyy",
+            "status": "exact"
+          },
+          "python": {
+            "pattern": "%-d/%-m/%Y",
+            "status": "lossy"
+          },
+          "bigquery": {
+            "pattern": "//%Y",
+            "status": "incomplete"
+          },
+          "postgresql": {
+            "pattern": "FMDD/FMMM/YYYY",
+            "status": "exact"
+          },
+          "iso8601": {
+            "pattern": "//YYYY",
+            "status": "incomplete"
+          }
+        }
+      },
+      {
+        "order": "Month, day, year",
+        "date": "4 March 2026",
+        "notes": [],
+        "targets": {
+          "snowflake": {
+            "pattern": "MO/D/YYYY",
+            "status": "exact"
+          },
+          "spark": {
+            "pattern": "M/d/yyyy",
+            "status": "exact"
+          },
+          "java": {
+            "pattern": "M/d/yyyy",
+            "status": "exact"
+          },
+          "python": {
+            "pattern": "%-m/%-d/%Y",
+            "status": "lossy"
+          },
+          "bigquery": {
+            "pattern": "//%Y",
+            "status": "incomplete"
+          },
+          "postgresql": {
+            "pattern": "FMMM/FMDD/YYYY",
+            "status": "exact"
+          },
+          "iso8601": {
+            "pattern": "//YYYY",
+            "status": "incomplete"
+          }
+        }
+      }
+    ]
+  },
+  {
+    "name": "Dotted date with day and month alike",
+    "example": "12.12.2026",
+    "readings": [
+      {
+        "order": "Day, month, year",
+        "date": "12 December 2026",
+        "notes": [
+          "PADDING_ASSUMED"
+        ],
+        "targets": {
+          "snowflake": {
+            "pattern": "DD.MM.YYYY",
+            "status": "exact"
+          },
+          "spark": {
+            "pattern": "dd.MM.yyyy",
+            "status": "exact"
+          },
+          "java": {
+            "pattern": "dd.MM.yyyy",
+            "status": "exact"
+          },
+          "python": {
+            "pattern": "%d.%m.%Y",
+            "status": "exact"
+          },
+          "bigquery": {
+            "pattern": "%d.%m.%Y",
+            "status": "exact"
+          },
+          "postgresql": {
+            "pattern": "DD.MM.YYYY",
+            "status": "exact"
+          },
+          "iso8601": {
+            "pattern": "DD.MM.YYYY",
+            "status": "exact"
+          }
+        }
+      },
+      {
+        "order": "Month, day, year",
+        "date": "12 December 2026",
+        "notes": [
+          "PADDING_ASSUMED"
+        ],
+        "targets": {
+          "snowflake": {
+            "pattern": "MM.DD.YYYY",
+            "status": "exact"
+          },
+          "spark": {
+            "pattern": "MM.dd.yyyy",
+            "status": "exact"
+          },
+          "java": {
+            "pattern": "MM.dd.yyyy",
+            "status": "exact"
+          },
+          "python": {
+            "pattern": "%m.%d.%Y",
+            "status": "exact"
+          },
+          "bigquery": {
+            "pattern": "%m.%d.%Y",
+            "status": "exact"
+          },
+          "postgresql": {
+            "pattern": "MM.DD.YYYY",
+            "status": "exact"
+          },
+          "iso8601": {
+            "pattern": "MM.DD.YYYY",
+            "status": "exact"
+          }
+        }
+      }
+    ]
+  },
+  {
+    "name": "RFC 2822 style",
+    "example": "Sat, 12 Dec 2026 10:30:00 +0000",
+    "readings": [
+      {
+        "order": "Day, month, year",
+        "date": "Saturday 12 December 2026, 10:30:00 UTC",
+        "notes": [
+          "PADDING_ASSUMED"
+        ],
+        "targets": {
+          "snowflake": {
+            "pattern": "DY, DD MON YYYY HH24:MI:SS TZHTZM",
+            "status": "exact"
+          },
+          "spark": {
+            "pattern": "EEE, dd MMM yyyy HH:mm:ss xx",
+            "status": "exact"
+          },
+          "java": {
+            "pattern": "EEE, dd MMM yyyy HH:mm:ss xx",
+            "status": "exact"
+          },
+          "python": {
+            "pattern": "%a, %d %b %Y %H:%M:%S %z",
+            "status": "exact"
+          },
+          "bigquery": {
+            "pattern": "%a, %d %b %Y %H:%M:%S %z",
+            "status": "exact"
+          },
+          "postgresql": {
+            "pattern": "Dy, DD Mon YYYY HH24:MI:SS TZHTZM",
+            "status": "exact"
+          },
+          "iso8601": {
+            "pattern": ", DD  YYYY hh:mm:ss ±hhmm",
+            "status": "incomplete"
+          }
+        }
+      }
+    ]
+  },
+  {
+    "name": "Full weekday and month names",
+    "example": "Saturday, December 12, 2026",
+    "readings": [
+      {
+        "order": "Month, day, year",
+        "date": "Saturday 12 December 2026",
+        "notes": [
+          "PADDING_ASSUMED"
+        ],
+        "targets": {
+          "snowflake": {
+            "pattern": ", MMMM DD, YYYY",
+            "status": "incomplete"
+          },
+          "spark": {
+            "pattern": "EEEE, MMMM dd, yyyy",
+            "status": "exact"
+          },
+          "java": {
+            "pattern": "EEEE, MMMM dd, yyyy",
+            "status": "exact"
+          },
+          "python": {
+            "pattern": "%A, %B %d, %Y",
+            "status": "exact"
+          },
+          "bigquery": {
+            "pattern": "%A, %B %d, %Y",
+            "status": "exact"
+          },
+          "postgresql": {
+            "pattern": "FMDay, FMMonth DD, YYYY",
+            "status": "exact"
+          },
+          "iso8601": {
+            "pattern": ",  DD, YYYY",
+            "status": "incomplete"
+          }
+        }
+      }
+    ]
+  },
+  {
+    "name": "Two-digit year with a month name: two readings",
+    "example": "12-Dec-26",
+    "readings": [
+      {
+        "order": "Day, month, year",
+        "date": "12 December ’26",
+        "notes": [
+          "TWO_DIGIT_YEAR",
+          "PADDING_ASSUMED"
+        ],
+        "targets": {
+          "snowflake": {
+            "pattern": "DD-MON-YY",
+            "status": "exact"
+          },
+          "spark": {
+            "pattern": "dd-MMM-yy",
+            "status": "exact"
+          },
+          "java": {
+            "pattern": "dd-MMM-yy",
+            "status": "exact"
+          },
+          "python": {
+            "pattern": "%d-%b-%y",
+            "status": "exact"
+          },
+          "bigquery": {
+            "pattern": "%d-%b-%y",
+            "status": "exact"
+          },
+          "postgresql": {
+            "pattern": "DD-Mon-YY",
+            "status": "exact"
+          },
+          "iso8601": {
+            "pattern": "DD--",
+            "status": "incomplete"
+          }
+        }
+      },
+      {
+        "order": "Year, month, day",
+        "date": "26 December ’12",
+        "notes": [
+          "TWO_DIGIT_YEAR",
+          "PADDING_ASSUMED"
+        ],
+        "targets": {
+          "snowflake": {
+            "pattern": "YY-MON-DD",
+            "status": "exact"
+          },
+          "spark": {
+            "pattern": "yy-MMM-dd",
+            "status": "exact"
+          },
+          "java": {
+            "pattern": "yy-MMM-dd",
+            "status": "exact"
+          },
+          "python": {
+            "pattern": "%y-%b-%d",
+            "status": "exact"
+          },
+          "bigquery": {
+            "pattern": "%y-%b-%d",
+            "status": "exact"
+          },
+          "postgresql": {
+            "pattern": "YY-Mon-DD",
+            "status": "exact"
+          },
+          "iso8601": {
+            "pattern": "--DD",
+            "status": "incomplete"
+          }
+        }
+      }
+    ]
+  },
+  {
+    "name": "12-hour time only",
+    "example": "3:04 PM",
+    "readings": [
+      {
+        "order": "",
+        "date": "15:04",
+        "notes": [
+          "TIME_ONLY"
+        ],
+        "targets": {
+          "snowflake": {
+            "pattern": "H12:MI AM",
+            "status": "exact"
+          },
+          "spark": {
+            "pattern": "h:mm a",
+            "status": "exact"
+          },
+          "java": {
+            "pattern": "h:mm a",
+            "status": "exact"
+          },
+          "python": {
+            "pattern": "%-I:%M %p",
+            "status": "lossy"
+          },
+          "bigquery": {
+            "pattern": ":%M %p",
+            "status": "incomplete"
+          },
+          "postgresql": {
+            "pattern": "FMHH12:MI AM",
+            "status": "exact"
+          },
+          "iso8601": {
+            "pattern": ":mm ",
+            "status": "incomplete"
+          }
+        }
+      }
+    ]
+  },
+  {
+    "name": "Compact date-time",
+    "example": "20261212T103000",
+    "readings": [
+      {
+        "order": "Year, month, day",
+        "date": "12 December 2026, 10:30:00",
+        "notes": [],
+        "targets": {
+          "snowflake": {
+            "pattern": "YYYYMMDD\"T\"HH24MISS",
+            "status": "exact"
+          },
+          "spark": {
+            "pattern": "yyyyMMdd'T'HHmmss",
+            "status": "exact"
+          },
+          "java": {
+            "pattern": "yyyyMMdd'T'HHmmss",
+            "status": "exact"
+          },
+          "python": {
+            "pattern": "%Y%m%dT%H%M%S",
+            "status": "exact"
+          },
+          "bigquery": {
+            "pattern": "%Y%m%dT%H%M%S",
+            "status": "exact"
+          },
+          "postgresql": {
+            "pattern": "YYYYMMDD\"T\"HH24MISS",
+            "status": "exact"
+          },
+          "iso8601": {
+            "pattern": "YYYYMMDDThhmmss",
+            "status": "exact"
+          }
+        }
+      }
+    ]
+  }
+]

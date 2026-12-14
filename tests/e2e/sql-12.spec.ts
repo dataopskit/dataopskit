@@ -62,6 +62,135 @@ test('SQL-12 translates, explains each token and stays local', async ({ page, co
   expect(await page.evaluate(() => Object.values(localStorage).join(''))).not.toContain('FF3');
 });
 
+test('SQL-12 works out the format of an example date, shows every reading and stays local', async ({
+  page,
+  context,
+  request,
+  baseURL,
+}) => {
+  const w = await watch(page, context);
+  await page.goto(PATH, { waitUntil: 'networkidle' });
+  w.inputStarted();
+  const source = page.getByLabel('Source dialect');
+  const run = page.getByRole('button', { name: 'Translate format', exact: true });
+
+  // A date pasted under a dialect says so and offers to switch (#150).
+  await source.selectOption('snowflake');
+  await page.getByLabel('Date format string', { exact: true }).fill('2026-12-12');
+  await run.click();
+  await expect(page.getByRole('alert')).toContainText('LOOKS_LIKE_A_DATE');
+  await page.getByRole('button', { name: 'Use An example date', exact: true }).click();
+  await expect(source).toHaveValue('example');
+  const input = page.getByLabel('Example date or time', { exact: true });
+  await expect(input).toHaveValue('2026-12-12');
+  await expect(pattern(page, 'snowflake')).toHaveText('YYYY-MM-DD');
+  await expect(pattern(page, 'spark')).toHaveText('yyyy-MM-dd');
+  await expect(pattern(page, 'python')).toHaveText('%Y-%m-%d');
+  await expect(page.locator('[data-target="bigquery"] [data-field="status"]')).toHaveText('Exact');
+  await expect(page.locator('[data-field="readAs"]')).toContainText('12 December 2026');
+  await expect(page.locator('[data-field="writeOnly"]')).toContainText('TO_DATE');
+
+  // An ambiguous example shows every reading and no formats until one is chosen.
+  await input.fill('03/04/2026');
+  await run.click();
+  const readings = page.locator('[data-field="readings"]');
+  await expect(readings.getByRole('radio')).toHaveCount(2);
+  await expect(pattern(page, 'java')).toHaveCount(0);
+  await readings.getByLabel('Month, day, year: 4 March 2026').check();
+  await expect(pattern(page, 'java')).toHaveText('MM/dd/yyyy');
+  await readings.getByLabel('Day, month, year: 3 April 2026').check();
+  await expect(pattern(page, 'java')).toHaveText('dd/MM/yyyy');
+
+  // A dialect that can't print the example back is flagged.
+  await input.fill('2026-12-12T10:30:00Z');
+  await run.click();
+  await expect(pattern(page, 'java')).toHaveText("yyyy-MM-dd'T'HH:mm:ssXXX");
+  await expect(page.locator('[data-target="python"] [data-field="status"]')).toHaveText('Check notes');
+  await expect(page.locator('[data-target="python"]')).toContainText('ROUND_TRIP');
+
+  // An epoch number links to the epoch converter; unreadable text names the part.
+  await input.fill('1765535400');
+  await run.click();
+  await expect(page.getByRole('alert')).toContainText('EPOCH_NUMBER');
+  await expect(page.getByRole('link', { name: 'Unix Epoch Converter', exact: true }).first()).toHaveAttribute(
+    'href',
+    '/tools/unix-epoch-converter/',
+  );
+  await input.fill('12/12/2026 at <img src=https://DATE_PRIVATE.invalid/x>');
+  await run.click();
+  await expect(page.getByRole('alert')).toContainText('UNREADABLE_PART');
+  expect(await page.locator('img[src*="DATE_PRIVATE"]').count()).toBe(0);
+
+  // Shared links leave the example out by default.
+  await input.fill('Sat, 12 Dec 2026 10:30:00 +0000');
+  await run.click();
+  await expect(pattern(page, 'spark')).toHaveText('EEE, dd MMM yyyy HH:mm:ss xx');
+
+  expect(w.requests.filter((r) => r.afterInput)).toEqual([]);
+  await expectCleanNetwork(request, baseURL, w, ['DATE_PRIVATE', '03/04/2026', '1765535400']);
+  expect(await cspViolations(page)).toEqual([]);
+  expect(w.consoleErrors).toEqual([]);
+  expect(await page.evaluate(() => Object.values(localStorage).join(''))).not.toContain('2026');
+});
+
+test('SQL-12 example dates and their errors fit a 320 px screen in both themes', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 800 });
+  await page.goto(PATH, { waitUntil: 'networkidle' });
+  const fits = async (what: string) =>
+    expect(
+      await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth),
+      what,
+    ).toBe(true);
+  const source = page.getByLabel('Source dialect');
+  const run = page.getByRole('button', { name: 'Translate format', exact: true });
+  const fieldError = page.locator('[data-field="field-error"]');
+  const longWord = 'x'.repeat(70);
+  for (const theme of ['light', 'dark']) {
+    if ((await page.locator('html').getAttribute('data-theme')) !== theme)
+      await page.getByRole('button', { name: theme === 'dark' ? 'Dark theme' : 'Light theme', exact: true }).click();
+    await expect(page.locator('html')).toHaveAttribute('data-theme', theme);
+
+    // A date under a dialect: the live error under the field, then the alert with its button.
+    await source.selectOption('snowflake');
+    const format = page.getByLabel('Date format string', { exact: true });
+    await format.fill('2026-12-12');
+    await expect(fieldError).toContainText('LOOKS_LIKE_A_DATE');
+    // The switch sits under the field's error, beside the input.
+    await expect(page.getByRole('button', { name: 'Use An example date', exact: true })).toHaveCount(1);
+    await fits(`${theme}: live LOOKS_LIKE_A_DATE`);
+    await run.click();
+    await expect(page.getByRole('alert')).toContainText('LOOKS_LIKE_A_DATE');
+    await fits(`${theme}: LOOKS_LIKE_A_DATE alert`);
+    await page.getByRole('alert').getByRole('button', { name: 'Use An example date', exact: true }).click();
+    await expect(source).toHaveValue('example');
+    const input = page.getByLabel('Example date or time', { exact: true });
+
+    // An ambiguous example: the readings picker, then a chosen reading with its table.
+    await input.fill('03/04/2026 15:04');
+    await run.click();
+    const readings = page.locator('[data-field="readings"]');
+    await expect(readings.getByRole('radio')).toHaveCount(2);
+    await fits(`${theme}: readings picker`);
+    await readings.getByLabel('Day, month, year: 3 April 2026, 15:04').check();
+    await expect(pattern(page, 'java')).toHaveText('dd/MM/yyyy HH:mm');
+    await expect(page.getByRole('table')).toBeVisible();
+    await fits(`${theme}: chosen reading`);
+
+    // Errors that quote a long run of letters or digits, live and after a run (#148).
+    for (const [text, code] of [
+      [`2026-12-12 ${longWord}`, 'UNREADABLE_PART'],
+      [`2026-12-${'1'.repeat(70)}`, 'NOT_A_DATE'],
+    ] as const) {
+      await input.fill(text);
+      await expect(fieldError).toContainText(code);
+      await fits(`${theme}: live ${code}`);
+      await run.click();
+      await expect(page.getByRole('alert')).toContainText(code);
+      await fits(`${theme}: ${code} alert`);
+    }
+  }
+});
+
 test('SQL-12 copies a pattern and shares input only after opt-in, without auto-run', async ({
   page,
   context,
@@ -84,6 +213,16 @@ test('SQL-12 copies a pattern and shares input only after opt-in, without auto-r
   const withoutInput = decode(await page.evaluate(() => navigator.clipboard.readText()));
   expect(withoutInput.input).toBeUndefined();
   expect(withoutInput.options.from).toBe('python');
+
+  // An example date is input too: left out unless ticked (#150).
+  await page.getByLabel('Source dialect').selectOption('example');
+  await page.getByLabel('Example date or time', { exact: true }).fill('2026-12-12');
+  await share.click();
+  await expect(page.getByText('Link copied without input.', { exact: true })).toBeVisible();
+  const example = decode(await page.evaluate(() => navigator.clipboard.readText()));
+  expect(example.input).toBeUndefined();
+  expect(example.options.from).toBe('example');
+  await page.getByLabel('Source dialect').selectOption('python');
 
   await page.getByLabel('Date format string', { exact: true }).fill('%d/%m/%Y');
   await page.getByLabel('Include input in link', { exact: true }).check();

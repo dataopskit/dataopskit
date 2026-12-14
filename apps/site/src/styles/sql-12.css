@@ -111,3 +111,24 @@
 .sql12-none {
   color: var(--muted);
 }
+/* An example date with several readings (#150): one radio per reading. */
+.sql12-readings {
+  margin: 0;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+}
+.sql12-readings .checkbox-row {
+  align-items: flex-start;
+  overflow-wrap: anywhere;
+}
+.sql12-readings input {
+  margin-top: 3px;
+}
+.sql12-error-action {
+  margin: 6px 0 0;
+  font-size: 14px;
+}
