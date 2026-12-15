@@ -177,9 +177,24 @@ function quoteIdentifier(name: string): string {
   return /^[a-z_][a-z0-9_]*$/.test(name) ? name : `"${name.replaceAll('"', '""')}"`;
 }
 
+/**
+ * The fields of an Arrow type that the readers below use. Each belongs to some subtypes only (Int
+ * has bitWidth, Decimal precision and scale, Timestamp unit and timezone), and the switches pick
+ * the subtype by `typeId` at run time, so they read the fields through this one typed view.
+ */
+type TypeFields = DataType & {
+  readonly bitWidth?: number;
+  readonly isSigned?: boolean;
+  readonly precision?: number;
+  readonly scale?: number;
+  readonly unit?: number;
+  readonly timezone?: string | null;
+  readonly listSize?: number;
+  readonly dictionary?: DataType;
+};
+
 export function duckdbTypeName(type: DataType): string {
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const t = type as any;
+  const t = type as TypeFields;
   switch (type.typeId) {
     case Type.Null:
       return 'NULL';
@@ -187,7 +202,7 @@ export function duckdbTypeName(type: DataType): string {
       return 'BOOLEAN';
     case Type.Int: {
       const names: Record<number, string> = { 8: 'TINYINT', 16: 'SMALLINT', 32: 'INTEGER', 64: 'BIGINT' };
-      const name = names[t.bitWidth] ?? `INT${t.bitWidth}`;
+      const name = names[t.bitWidth ?? -1] ?? `INT${t.bitWidth}`;
       return t.isSigned ? name : `U${name}`;
     }
     case Type.Float:
@@ -213,23 +228,23 @@ export function duckdbTypeName(type: DataType): string {
         [TimeUnit.MICROSECOND]: 'TIMESTAMP',
         [TimeUnit.NANOSECOND]: 'TIMESTAMP_NS',
       };
-      return names[t.unit] ?? 'TIMESTAMP';
+      return names[t.unit ?? -1] ?? 'TIMESTAMP';
     }
     case Type.Interval:
     case Type.Duration:
       return 'INTERVAL';
     case Type.List:
-      return `${duckdbTypeName(t.children[0].type)}[]`;
+      return `${duckdbTypeName(t.children[0]!.type)}[]`;
     case Type.FixedSizeList:
-      return `${duckdbTypeName(t.children[0].type)}[${t.listSize}]`;
+      return `${duckdbTypeName(t.children[0]!.type)}[${t.listSize}]`;
     case Type.Struct:
       return `STRUCT(${(t.children as Field[]).map((f) => `${quoteIdentifier(f.name)} ${duckdbTypeName(f.type)}`).join(', ')})`;
     case Type.Map: {
-      const entry = t.children[0].type;
-      return `MAP(${duckdbTypeName(entry.children[0].type)}, ${duckdbTypeName(entry.children[1].type)})`;
+      const entry = t.children[0]!.type;
+      return `MAP(${duckdbTypeName(entry.children[0]!.type)}, ${duckdbTypeName(entry.children[1]!.type)})`;
     }
     case Type.Dictionary:
-      return duckdbTypeName(t.dictionary);
+      return duckdbTypeName(t.dictionary!);
     case Type.Union:
       return `UNION(${(t.children as Field[]).map((f) => `${quoteIdentifier(f.name)} ${duckdbTypeName(f.type)}`).join(', ')})`;
     default:
@@ -304,10 +319,8 @@ class Converter {
 
   at(data: AnyData, index: number): unknown {
     if (!data.getValid(index)) return null;
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const type = data.type as any;
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const values = data.values as any;
+    const type = data.type as TypeFields;
+    const values = data.values;
     switch (data.typeId) {
       case Type.Null:
         return null;
@@ -316,19 +329,19 @@ class Converter {
       case Type.Decimal: {
         const stride = (type.bitWidth ?? 128) / 32;
         const words = (values as Uint32Array).subarray(index * stride, (index + 1) * stride);
-        return formatScaled(wordsToBigInt(words), type.scale);
+        return formatScaled(wordsToBigInt(words), type.scale!);
       }
       case Type.Date:
         if (type.unit === DateUnit.DAY) return formatDate(values[index]);
         return formatDate(Math.floor(Number(this.genericRaw(data, index)) / 86_400_000));
       case Type.Timestamp:
         if (values instanceof BigInt64Array) {
-          return formatTimestamp(values[index]!, type.unit, Boolean(type.timezone));
+          return formatTimestamp(values[index]!, type.unit!, Boolean(type.timezone));
         }
         return this.generic(data, index);
       case Type.Time: {
         const raw = values instanceof BigInt64Array ? values[index]! : BigInt(values[index]);
-        return formatTime(raw, type.unit);
+        return formatTime(raw, type.unit!);
       }
       case Type.Interval: {
         const words = type.unit === IntervalUnit.MONTH_DAY_NANO ? monthDayNanoWords(values, data.length) : null;

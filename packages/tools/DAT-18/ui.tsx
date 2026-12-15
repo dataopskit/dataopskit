@@ -227,7 +227,6 @@ export function Dat18ToolUi({ createEngine = defaultEngine }: { createEngine?: E
       return { ...prev, keys: suggestKeyChoices(left, right) };
     });
     // left and right follow pairKey.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [pairKey]);
 
   const runCheck = useCallback(
@@ -282,7 +281,6 @@ export function Dat18ToolUi({ createEngine = defaultEngine }: { createEngine?: E
   useEffect(() => {
     // Opening only. A later file, Clear or hash change must never replay the sample.
     if (runSeq.current === 0 && isSampleHash(location.hash)) void trySample();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   function closeAll() {

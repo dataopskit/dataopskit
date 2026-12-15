@@ -11,6 +11,7 @@ export default defineConfig({
       'apps/site/worker/**/*.test.ts',
       'apps/site/src/lib/**/*.test.ts',
       'packages/tools/**/*.test.ts',
+      'tests/*.test.ts',
     ],
     environment: 'node',
   },

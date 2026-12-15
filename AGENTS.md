@@ -27,8 +27,8 @@ DataOpsKit is a set of browser tools for data and platform engineers. Every tool
 
 - **User input never leaves the machine.** Tool pages may load only their own pinned, same-origin assets (JS, workers, WASM). No CDNs, no analytics in tools, no request built from input. The privacy model in [SECURITY.md](SECURITY.md#privacy-model) lists the controls, and the Playwright network check enforces them.
 - Shared links never include input by default. Identity and secret tools never include it at all (`shareInput: "never"`).
-- Tool logic is **pure TypeScript** in `logic.ts`, with no DOM access.
-- Render user data with `textContent` or framework escaping only. Never `innerHTML`.
+- Tool logic is **pure TypeScript** in `logic.ts`, with no DOM access. `npm run typecheck` checks it against `tsconfig.logic.json`, which has no DOM library.
+- Render user data with `textContent` or framework escaping only. Never `innerHTML`. `tests/source-rules.test.ts` checks this and the other code rules it lists.
 - Never execute user-provided code (Python, shell, Terraform, remote SQL). Parse declarative files only. SQL runs only in the local DuckDB-WASM sandbox, and only when the user clicks Run.
 - Every tool ships with a sample, fixtures, edge-case tests and a short "Limits" box. Follow [Adding a tool](CONTRIBUTING.md#adding-a-tool), including the catalog description in `apps/site/src/lib/catalog-copy.ts`.
 - A change people can see on the site (a new tool, a new feature, a visible fix) adds a "What's new" entry to `apps/site/src/content/changelog.json` in the same PR. It feeds `/changelog/` and the RSS feed. Leave `launch` off, list in `tools` only the tools the change is about (one that isn't in the launch catalog shows a New badge for 30 days), and add the PR numbers in `pullRequests`, filling in your own once the PR is open. Skip it for tests, tooling, docs and dev-only fixes.

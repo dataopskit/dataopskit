@@ -147,7 +147,7 @@ Limits belong in `tool.ts`, not in the guide.
 
 Privacy and security ([privacy model](../SECURITY.md#privacy-model)):
 
-- [ ] No `innerHTML` or `dangerouslySetInnerHTML`. User data is rendered as text.
+- [ ] No `innerHTML` or `dangerouslySetInnerHTML`. User data is rendered as text (`tests/source-rules.test.ts` checks it).
 - [ ] No `style` attribute and no `<style>` element anywhere, including ones a library adds:
   `style-src 'self'` blocks them. Put styles in a stylesheet under `apps/site/src/styles/`, not in
   the page's `<style>` block, and scope them to a class on the tool's root, not the page's root id:

@@ -15,8 +15,7 @@ import { toolDescription, toolJsonLd, toolTitle } from '../lib/seo.ts';
 import { categoryPath } from '../lib/categories.ts';
 
 interface Props {
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  tool: ToolDef<any, any, any>;
+  tool: ToolDef<unknown, unknown, unknown>;
   /** Offer the Full width toggle, for workbenches with wide tables and graphs (issue #8). */
   fullWidth?: boolean;
   previewImage?: PreviewImage;

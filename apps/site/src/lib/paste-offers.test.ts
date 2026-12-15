@@ -38,8 +38,7 @@ const PASTES = [
   'SELECT region, count(*) FROM orders GROUP BY region',
 ];
 
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-const byId = new Map<string, ToolDef<any, any, any>>(LIVE_TOOLS.map((t) => [t.id, t]));
+const byId = new Map<string, ToolDef<unknown, unknown, unknown>>(LIVE_TOOLS.map((t) => [t.id, t]));
 const match = (text: string) => {
   const d = detectPaste(text);
   if (d.kind !== 'match') throw new Error(`no match for ${text}`);

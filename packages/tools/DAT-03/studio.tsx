@@ -938,7 +938,6 @@ export function useOncePerImport<T>(
   useEffect(() => {
     computation.current!.request(engine, table, importId, active, compute);
     // compute is a stable module function in every panel.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [engine, table, importId, active]);
   return computation.current.view(importId, table, Boolean(active && engine && table));
 }
