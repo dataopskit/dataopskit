@@ -4,7 +4,7 @@
  * exportInput), so exact numbers, NULLs and the row cap behave as in every other download.
  * Pure TypeScript, no DOM.
  */
-import { EXPORT_COMPRESSIONS, EXPORT_DELIMITERS, type ExportCompression, type ExportDelimiter } from '@dataopskit/engines';
+import { EXPORT_COMPRESSIONS, EXPORT_DELIMITERS, type ExportCompression, type ExportDelimiter } from '@dataopskit/engines/export';
 import { downloadName, exportInput, type ExportEngine, type ExportFileOptions, type ExportFormat, type ExportOutcome } from '@dataopskit/tool-dat-03/export';
 import type { FileFormat, ImportedTable } from '@dataopskit/tool-dat-03/logic';
 import { baseName, decimalParams, isNested, type TypeNode } from '@dataopskit/tool-dat-03/types';

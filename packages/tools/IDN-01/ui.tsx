@@ -185,7 +185,6 @@ export function Idn01ToolUi({ initialToken, pasted = false }: { initialToken?: s
   useEffect(() => {
     if (!pasted) void runDecode(initialToken ?? idn01Tool.sample.input.token);
     // Runs once, on mount.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   function handleSubmit(e: FormEvent) {

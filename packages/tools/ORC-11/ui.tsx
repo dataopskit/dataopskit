@@ -803,7 +803,6 @@ export function Orc11ToolUi({ initialFile }: { initialFile?: File }) {
     if (initialFile) void open([initialFile]);
     else if (version.current === 0 && isSampleHash(location.hash)) trySample();
     // Runs once, on mount.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   const output = result?.ok ? result.output : null;

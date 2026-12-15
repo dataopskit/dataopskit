@@ -34,8 +34,7 @@ export interface PasteTool {
 }
 
 /** The live tools a paste can open, in registry order. */
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-export function pasteCatalog(tools: readonly ToolDef<any, any, any>[]): PasteTool[] {
+export function pasteCatalog(tools: readonly ToolDef<unknown, unknown, unknown>[]): PasteTool[] {
   return tools.flatMap((t) => {
     const inPlace = PASTE_IN_PLACE.has(t.id);
     if (!inPlace && !PASTE_RECEIVERS.has(t.id)) return [];

@@ -60,6 +60,8 @@ Start with [NET-01](packages/tools/NET-01/) and the [architecture overview](docs
 5. Register the expected sample result in the [test harness](tests/e2e/harness/tool-samples.ts) and tests in [tests/e2e/](tests/e2e/). Follow the [layout checklist](docs/tool-layout-guide.md).
 6. Link the live tool in the [README](README.md#tools) and add release notes as described below.
 
+`npm test` checks that steps 3 to 6 registered the tool everywhere ([tool-contract.test.ts](apps/site/src/lib/tool-contract.test.ts), and [catalog-copy.test.ts](apps/site/src/lib/catalog-copy.test.ts) for the card sentence), and names the file for anything missing. It doesn't check your e2e tests.
+
 ### Continuous integration
 
 Run `npm run check` locally and push when ready. Draft PRs and changes confined to root Markdown or `docs/` skip CI. Ready PRs run typecheck, unit tests, the build and Chrome smoke and security checks. The nightly run checks changed `main` revisions with the full Chrome suite and smoke tests in Firefox and WebKit.

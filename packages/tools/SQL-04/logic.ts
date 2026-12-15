@@ -379,7 +379,7 @@ export const RESULT_START_PX = 160;
  * How to scroll (issue #85): at once when the user prefers reduced motion, smoothly otherwise. The
  * same choice as global.css makes for the page's own scrolling.
  */
-export const scrollBehavior = (reducedMotion: boolean): ScrollBehavior => (reducedMotion ? 'auto' : 'smooth');
+export const scrollBehavior = (reducedMotion: boolean): 'auto' | 'smooth' => (reducedMotion ? 'auto' : 'smooth');
 
 /**
  * Downloads the full result of a query (issue #58), up to EXPORT_ROW_CAP rows. The statement

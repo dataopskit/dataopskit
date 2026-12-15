@@ -31,8 +31,7 @@ export interface DropTool extends DetectableTool {
 }
 
 /** Every live tool that declares `detects` and can open in place, in registry order. */
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-export function dropCatalog(tools: readonly ToolDef<any, any, any>[]): DropTool[] {
+export function dropCatalog(tools: readonly ToolDef<unknown, unknown, unknown>[]): DropTool[] {
   return tools.flatMap((t) => {
     const opener = IN_PLACE[t.id];
     if (!t.detects?.length || !opener) return [];
@@ -55,8 +54,7 @@ const DIAGNOSE_EXTENSIONS: readonly string[] = ['.csv', '.tsv', '.txt'];
  * The CSV File Load Doctor, when it is live, as the drop zone offers it. It declares no `detects`:
  * the home page offers it by name, only when detection finds no tool for the file (#43).
  */
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-export function doctorTool(tools: readonly ToolDef<any, any, any>[]): DropTool | null {
+export function doctorTool(tools: readonly ToolDef<unknown, unknown, unknown>[]): DropTool | null {
   const t = tools.find((tool) => tool.id === DOCTOR_ID);
   if (!t) return null;
   return {
@@ -83,8 +81,7 @@ const FLATTEN_EXTENSIONS: readonly string[] = ['.json', '.ndjson', '.jsonl'];
  * The JSON Flattener, when it is live, as the drop zone offers it. Like the Doctor it declares no
  * `detects`: the home page offers it by name, when a JSON file's records nest (#153).
  */
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-export function flattenerTool(tools: readonly ToolDef<any, any, any>[]): DropTool | null {
+export function flattenerTool(tools: readonly ToolDef<unknown, unknown, unknown>[]): DropTool | null {
   const t = tools.find((tool) => tool.id === FLATTENER_ID);
   if (!t) return null;
   return {

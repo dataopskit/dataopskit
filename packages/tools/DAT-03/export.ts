@@ -13,11 +13,11 @@
  * than cut short: a file never silently holds part of a result.
  */
 import type { QueryEngine } from '@dataopskit/core';
-import { NonFiniteJsonError, type ExportedFile, type ExportFileOptions, type ExportFormat, type ExportQueryOptions } from '@dataopskit/engines';
+import { NonFiniteJsonError, type ExportedFile, type ExportFileOptions, type ExportFormat, type ExportQueryOptions } from '@dataopskit/engines/export';
 import { cellText as valueText, ensureInput, isBlobValue, rowsSql, type DataDiagnostic, type ImportedTable } from './logic.ts';
 import { quoteIdent, type TypeNode } from './types.ts';
 
-export type { ExportedFile, ExportFileOptions, ExportFormat } from '@dataopskit/engines';
+export type { ExportedFile, ExportFileOptions, ExportFormat } from '@dataopskit/engines/export';
 
 /** The most rows one download may hold. */
 export const EXPORT_ROW_CAP = 1_000_000;
@@ -333,7 +333,6 @@ export function markdownTable(
 export function downloadName(sourceName: string, suffix: string, format: ExportFormat): string {
   const base = sourceName
     .replace(/\.[A-Za-z0-9]{1,12}$/, '')
-    // eslint-disable-next-line no-control-regex
     .replace(/[\\/:*?"<>|\u0000-\u001f\u007f]+/g, '_')
     .replace(/^[.\s]+|[.\s]+$/g, '')
     .slice(0, 100);
