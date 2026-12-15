@@ -1,0 +1,8 @@
+{
+  "id": "date-format-from-example",
+  "published": "2026-12-13T21:50:20Z",
+  "title": "Work out the format of a date you have",
+  "detail": "Date Format String Translator has a new source, An example date. Paste a date or time such as 2026-12-12 10:30:00 to get its format in every dialect, each checked against your text. A date that can be read more than one way, such as 03/04/2026, shows every reading for you to choose.",
+  "tools": ["SQL-12"],
+  "pullRequests": [165]
+}

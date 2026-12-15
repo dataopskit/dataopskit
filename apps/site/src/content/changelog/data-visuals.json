@@ -1,0 +1,8 @@
+{
+  "id": "data-visuals",
+  "launch": true,
+  "published": "2026-12-06T19:00:00Z",
+  "title": "See each column's shape, and where a diff comes from",
+  "detail": "The Column Profiler draws a card per column: how complete it is, and a histogram of its numbers or dates or a bar chart of its top values. Data Diff shows the share of unchanged, changed, removed and added rows, and ranks the columns that differ most.",
+  "tools": ["DAT-01", "DAT-07"]
+}

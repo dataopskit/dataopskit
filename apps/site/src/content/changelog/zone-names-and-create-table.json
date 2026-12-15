@@ -1,0 +1,8 @@
+{
+  "id": "zone-names-and-create-table",
+  "published": "2026-12-12T22:22:21Z",
+  "title": "Clearer time zones and better CREATE TABLE reading",
+  "detail": "The timezone converter now refuses abbreviations such as BST, which it read as Bangladesh time, and suggests full names. The type mapper reads a CREATE TABLE wherever its line breaks fall; before, a column on the first line could be dropped. The SLO calculator asks if 0.999 was meant to be 99.9.",
+  "tools": ["ORC-03", "SQL-13", "OBS-03"],
+  "pullRequests": [138]
+}

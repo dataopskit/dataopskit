@@ -1,0 +1,8 @@
+{
+  "id": "dbt-artifact-analyzer",
+  "launch": true,
+  "published": "2026-12-06T06:21:30Z",
+  "title": "Analyze dbt manifest and run results",
+  "detail": "Open manifest.json and run_results.json to see failed models and tests, the slowest models and the critical path, test and documentation coverage, and lineage for any model, source or exposure.",
+  "tools": ["ORC-11"]
+}

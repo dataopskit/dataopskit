@@ -1,0 +1,8 @@
+{
+  "id": "data-dictionary",
+  "published": "2026-12-08T10:14:27Z",
+  "title": "Export a data dictionary",
+  "detail": "The Column Profiler downloads a data dictionary as CSV or Markdown: one row per column with its type, percentage of nulls, distinct count and sample values, plus an empty description to fill in. The dbt Artifact Analyzer builds one from a manifest: each model's columns with their declared type, description, tests and tags.",
+  "tools": ["DAT-01", "ORC-11"],
+  "pullRequests": [19, 20]
+}

@@ -1,0 +1,8 @@
+{
+  "id": "data-diff",
+  "launch": true,
+  "published": "2026-12-06T06:22:40Z",
+  "title": "Compare two data files by key",
+  "detail": "Diff two CSV, Parquet or JSON files in the browser: schema changes, then added, removed and changed rows by key, with a NULL rule, numeric tolerance and downloads of every differing row.",
+  "tools": ["DAT-07"]
+}

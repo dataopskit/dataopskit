@@ -1,0 +1,8 @@
+{
+  "id": "sql-error-hints",
+  "published": "2026-12-12T22:25:56Z",
+  "title": "SQL Studio explains query errors better",
+  "detail": "Errors now suggest the closest column or function, say which line to look at and name your open files when a table is missing. If you write text in double quotes, the message shows the single quotes SQL needs.",
+  "tools": ["SQL-04"],
+  "pullRequests": [139]
+}

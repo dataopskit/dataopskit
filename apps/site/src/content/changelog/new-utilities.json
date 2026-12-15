@@ -1,0 +1,8 @@
+{
+  "id": "new-utilities",
+  "launch": true,
+  "published": "2026-12-05T04:20:07Z",
+  "title": "Eight tools for schedules, payloads, and reliability",
+  "detail": "Preview scheduler-aware cron jobs, explain Airflow data intervals, inspect JSON and IPv4 addresses, convert epochs and encodings, calculate SLO budgets, and draft data-quality rules.",
+  "tools": ["ORC-01", "ORC-02", "DAT-02", "NET-02", "ORC-04", "SWE-01", "OBS-03", "DAT-12"]
+}

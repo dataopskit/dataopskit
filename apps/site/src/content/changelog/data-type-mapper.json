@@ -1,0 +1,8 @@
+{
+  "id": "data-type-mapper",
+  "launch": true,
+  "published": "2026-12-06T16:00:00Z",
+  "title": "Map data types between warehouses",
+  "detail": "Paste a column list to see each type in Snowflake, Databricks Delta, BigQuery, PostgreSQL, Teradata or DuckDB, rated exact or flagged for precision, time zone and behavior pitfalls.",
+  "tools": ["SQL-13"]
+}

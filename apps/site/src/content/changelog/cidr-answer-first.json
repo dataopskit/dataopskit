@@ -1,0 +1,8 @@
+{
+  "id": "cidr-answer-first",
+  "published": "2026-12-09T05:06:05Z",
+  "title": "CIDR calculator: the answer first",
+  "detail": "The result leads with the network, the number of usable hosts and the address range. Usable range and Full block range say which addresses you can assign and which the block covers; for /31 and /32 they're the same.",
+  "tools": ["NET-01"],
+  "pullRequests": [27, 36]
+}

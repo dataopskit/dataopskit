@@ -1,0 +1,8 @@
+{
+  "id": "phase-b-polish",
+  "launch": true,
+  "published": "2026-12-06T21:00:00Z",
+  "title": "Charts that fit, and a softer accent",
+  "detail": "Snowflake Idle Credits draws both charts to the width of the page, with dates that no longer crowd the axis label. The Cron Lab cadence grid sits in a frame its own size. SQL Studio's chart settings sit in one row again. In the light theme, primary buttons and the lead figure use a softer green.",
+  "tools": ["SNF-01", "ORC-01", "SQL-04"]
+}

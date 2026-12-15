@@ -1,0 +1,8 @@
+{
+  "id": "cidr-planner",
+  "launch": true,
+  "published": "2026-12-06T00:06:43Z",
+  "title": "Plan VPC subnets and find overlapping CIDRs",
+  "detail": "Check IPv4 and IPv6 lists for overlaps and duplicates, split a block by count, prefix or host needs with AWS, Azure or Google Cloud reservations, and aggregate routes into the fewest CIDRs.",
+  "tools": ["NET-03"]
+}

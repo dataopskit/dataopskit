@@ -1,0 +1,8 @@
+{
+  "id": "timezone-local-times",
+  "published": "2026-12-08T10:14:31Z",
+  "title": "Convert a local time with its time zone",
+  "detail": "The UTC & Timezone Converter reads a time without an offset, such as 2026-11-01 01:30, in the time zone you name. A time the clocks skip when they go forward is refused, with the jump explained. A time that happens twice when they go back shows both instants and lets you choose.",
+  "tools": ["ORC-03"],
+  "pullRequests": [22]
+}

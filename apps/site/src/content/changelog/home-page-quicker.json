@@ -1,0 +1,7 @@
+{
+  "id": "home-page-quicker",
+  "published": "2026-12-09T07:16:36Z",
+  "title": "A quicker home page",
+  "detail": "The home page is more compact: open a file or search right away, and see a sample CSV become a SQL query and a chart. When no DataOpsKit tool matches a search about visualizing SQL, it suggests SQL Crack and says why. On a phone the preview is shorter. When a file opens on the home page, the tool reports whether it loaded, and the tool page and guide open in a new tab so your file stays open.",
+  "pullRequests": [29, 39, 45]
+}

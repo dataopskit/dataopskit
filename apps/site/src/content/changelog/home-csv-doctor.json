@@ -1,0 +1,8 @@
+{
+  "id": "home-csv-doctor",
+  "published": "2026-12-09T07:16:40Z",
+  "title": "A CSV that won't open goes to the CSV File Load Doctor",
+  "detail": "Drop a CSV that isn't UTF-8 on the home page, such as one saved in Windows-1252, and it's described as \"CSV, not UTF-8\" rather than a binary file. The home page offers to diagnose it in the CSV File Load Doctor, which opens right there with the file already chosen. The file never leaves your browser.",
+  "tools": ["DAT-19"],
+  "pullRequests": [46, 47]
+}

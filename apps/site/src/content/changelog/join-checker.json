@@ -1,0 +1,8 @@
+{
+  "id": "join-checker",
+  "published": "2026-12-10T06:54:20Z",
+  "title": "New: Join Checker",
+  "detail": "Check a join between two local files before you run it. Join Checker reports the cardinality (1:1, 1:N, N:1 or N:M), the exact number of rows an INNER, LEFT, RIGHT and FULL OUTER join would return, the keys with no match and the NULL keys, the keys that fan out the most, and keys that would match after trimming whitespace, ignoring case or dropping leading zeros. The counts come from grouped keys, so the join itself never runs, even when it would return billions of rows. Data Diff's repeated-key error now points to it.",
+  "tools": ["DAT-18"],
+  "pullRequests": [66]
+}
