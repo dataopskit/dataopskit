@@ -73,7 +73,7 @@ Run `npm run check` locally and push when ready. Draft PRs and changes confined 
 - **Consistent layout.** Follow the [tool layout guide](docs/tool-layout-guide.md): inputs, actions, the result panel, the guide and a checklist before the PR.
 - **Honest limits.** Every tool has a short "Limits" box. Mark a tool `beta` only when it works and has tests, and `stable` only when it passes the [release checklist](#release-checklist).
 - **Shared links never include input by default.** Identity and secret tools never include it at all.
-- **Release notes.** For a visible change, add an entry to [the changelog](apps/site/src/content/changelog.json). Omit `launch`, list only the affected tool IDs and fill in `pullRequests` once the PR opens. Skip this for docs, tests, tooling and development-only fixes.
+- **Release notes.** For a visible change, add an entry to [the changelog](apps/site/src/content/changelog/): a new file named after the entry's `id`. Omit `launch` and list only the affected tool IDs. `pullRequests` is optional; there's no need for a follow-up commit to add your own. Skip this for docs, tests, tooling and development-only fixes.
 
 ## Release checklist
 

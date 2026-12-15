@@ -1,6 +1,6 @@
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { expect, it } from 'vitest';
-import { launchToolIds, newToolIds, releaseFeed, releaseNotes } from './release-notes.ts';
+import { launchToolIds, newToolIds, releaseFeed, releaseNotes, sortReleaseNotes } from './release-notes.ts';
 import { LIVE_TOOLS } from './registry.ts';
 
 it('dates New badges from the first addition within the last 30 UTC calendar days', () => {
@@ -36,6 +36,37 @@ it('keeps the launch baseline as the oldest block of the changelog, and no launc
   for (const when of [new Date(), new Date(lastLaunch + 7 * 86_400_000)]) {
     for (const id of newToolIds(releaseNotes, when)) expect(baseline.has(id), id).toBe(false);
   }
+});
+
+it('keeps each entry in its own file, named after its id, with only known fields', () => {
+  const dir = new URL('../content/changelog/', import.meta.url);
+  const files = readdirSync(dir).sort();
+  expect(files.length).toBe(releaseNotes.length);
+  const optional = { tools: 'strings', pullRequests: 'numbers', launch: 'boolean' } as const;
+  for (const file of files) {
+    const entry = JSON.parse(readFileSync(new URL(file, dir), 'utf8')) as Record<string, unknown>;
+    expect(file, 'file name').toBe(`${String(entry.id)}.json`);
+    expect(entry.id, file).toMatch(/^[a-z0-9]+(?:-[a-z0-9]+)*$/);
+    expect(entry.published, `${file} published`).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/);
+    for (const field of ['title', 'detail'] as const) expect(typeof entry[field] === 'string' && entry[field] !== '', `${file} ${field}`).toBe(true);
+    for (const [field, value] of Object.entries(entry)) {
+      if (['id', 'published', 'title', 'detail'].includes(field)) continue;
+      const kind = optional[field as keyof typeof optional];
+      expect(kind, `${file}: unknown field "${field}"`).toBeDefined();
+      if (kind === 'boolean') expect(value, `${file} ${field}`).toBe(true);
+      else expect(Array.isArray(value) && value.every((v) => typeof v === (kind === 'strings' ? 'string' : 'number')), `${file} ${field}`).toBe(true);
+    }
+  }
+});
+
+it('orders entries newest first, and by id within the same second', () => {
+  const entry = (id: string, published: string) => ({ id, published, title: id, detail: '' });
+  const sorted = sortReleaseNotes([
+    entry('b', '2026-12-01T00:00:00Z'),
+    entry('c', '2026-12-02T00:00:00Z'),
+    entry('a', '2026-12-01T00:00:00Z'),
+  ]);
+  expect(sorted.map((note) => note.id)).toEqual(['c', 'a', 'b']);
 });
 
 it('uses unique changelog anchors and known live tool IDs', () => {

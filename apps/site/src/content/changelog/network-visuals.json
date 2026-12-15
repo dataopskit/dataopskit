@@ -1,0 +1,8 @@
+{
+  "id": "network-visuals",
+  "launch": true,
+  "published": "2026-12-06T16:30:00Z",
+  "title": "See the bits and the address space",
+  "detail": "The IPv4 CIDR Calculator shows the 32 address bits: select one to move the prefix. The Subnet Planner draws planned subnets, unused space and overlapping blocks to scale, and copies an unused range when you select it.",
+  "tools": ["NET-01", "NET-03"]
+}

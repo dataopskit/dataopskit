@@ -1,0 +1,8 @@
+{
+  "id": "tool-visuals",
+  "launch": true,
+  "published": "2026-12-06T17:30:00Z",
+  "title": "Charts for five more tools",
+  "detail": "Cron Lab shows a week of runs per hour with DST hours marked. Airflow timeline rows select a run. The SLO calculator draws budget burn-down and downtime by target. The JWT Inspector shows the token's parts and lifetime. Snowflake Idle Credits ranks warehouses by active and idle credits.",
+  "tools": ["ORC-01", "ORC-02", "OBS-03", "IDN-01", "SNF-01"]
+}

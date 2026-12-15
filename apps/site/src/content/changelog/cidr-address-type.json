@@ -1,0 +1,8 @@
+{
+  "id": "cidr-address-type",
+  "published": "2026-12-13T21:29:03Z",
+  "title": "See whether a CIDR block is public or private",
+  "detail": "The IPv4 CIDR Calculator now says whether a block is public, private-use, CGNAT or another special-purpose range, and lists those ranges when a block covers both. For private and CGNAT space it explains that a service reached over the internet, such as Snowflake, sees your public address instead.",
+  "tools": ["NET-01"],
+  "pullRequests": [163]
+}

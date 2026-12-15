@@ -1,0 +1,7 @@
+{
+  "id": "quick-open-search",
+  "launch": true,
+  "published": "2026-12-05T21:32:01Z",
+  "title": "Find tools from any page",
+  "detail": "Open the tool search from the header, with /, or with Ctrl/⌘ + K. Search by name, ID, or category."
+}

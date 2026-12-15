@@ -1,0 +1,8 @@
+{
+  "id": "live-results-small-tools",
+  "published": "2026-12-10T09:16:45Z",
+  "title": "Results as you type in 13 small tools",
+  "detail": "The IPv4 CIDR Calculator, IPv4 Address Classifier, CIDR Overlap and Subnet Planner, SLO & Error Budget Calculator, Scheduler-aware Cron Lab, Airflow logical_date Explainer, UTC & Timezone Converter, Unix Epoch Converter, JWT Inspector, Date Format String Translator, Warehouse Data Type Mapper, Base64 & URL Encoder / Decoder and JSON Formatter & Validator now show their result once you stop typing for a moment, with no button to press. The last good result stays on screen, marked Updating…, while your change runs, and a mistake shows under the field it belongs to while the last valid result stays visible. Each tool's main button still runs at once. The JSON Formatter formats as you type up to 64 KiB; for anything larger, select Format JSON. A shared link still only fills the form: nothing runs until you select the button. The file, SQL and other heavy tools keep their Run button only.",
+  "tools": ["NET-01", "NET-02", "NET-03", "OBS-03", "ORC-01", "ORC-02", "ORC-03", "ORC-04", "IDN-01", "SQL-12", "SQL-13", "SWE-01", "DAT-02"],
+  "pullRequests": [77]
+}

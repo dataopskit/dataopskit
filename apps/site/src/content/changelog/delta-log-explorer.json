@@ -1,0 +1,8 @@
+{
+  "id": "delta-log-explorer",
+  "launch": true,
+  "published": "2026-12-06T12:08:30Z",
+  "title": "Explore a Delta Lake transaction log",
+  "detail": "Open the commit files of a table's _delta_log to see its commit history, schema changes, protocol upgrades and the size of its active files, with the share under a small-file line.",
+  "tools": ["DBX-07"]
+}

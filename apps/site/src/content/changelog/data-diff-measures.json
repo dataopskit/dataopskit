@@ -1,0 +1,8 @@
+{
+  "id": "data-diff-measures",
+  "published": "2026-12-12T09:46:23Z",
+  "title": "Compare totals by group in Data Diff",
+  "detail": "Choose a numeric column and an optional group to see where totals changed. Repeated keys can stop a row comparison while still allowing totals and counts for both files.",
+  "tools": ["DAT-07"],
+  "pullRequests": [121]
+}

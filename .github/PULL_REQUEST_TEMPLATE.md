@@ -25,5 +25,5 @@ Closes #
 ## Checklist
 - [ ] User data is rendered as text (never `innerHTML`), and no user-provided code is run
 - [ ] Shared links don't include input by default (identity and secret tools never do)
-- [ ] A change visible on the site has a "What's new" entry in `apps/site/src/content/changelog.json` (not needed for tests, tooling or docs)
+- [ ] A change visible on the site has a "What's new" entry, a new file in `apps/site/src/content/changelog/` (not needed for tests, tooling or docs)
 - [ ] Tool pages follow [docs/tool-layout-guide.md](https://github.com/dataopskit/dataopskit/blob/main/docs/tool-layout-guide.md), including its pre-PR checklist

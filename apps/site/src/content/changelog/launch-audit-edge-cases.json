@@ -1,0 +1,8 @@
+{
+  "id": "launch-audit-edge-cases",
+  "published": "2026-12-09T22:00:00Z",
+  "title": "Fixes for odd inputs in five tools",
+  "detail": "Warehouse Data Type Mapper skips table-level CHECK, OPTIONS, COMMENT and TABLESPACE lines instead of calling them unreadable, and quotes reserved and mixed-case names in the column list. JWT Inspector warns when exp, nbf or iat look like milliseconds, and when the header says alg \"none\". Data Quality Rule Generator escapes control characters in YAML and writes a SodaCL check for analytics.orders against the table orders, with a note to set the schema. UTC & Timezone Converter hides a result once you change its inputs, and Scheduler-aware Cron Lab no longer stays busy when its preview worker cannot start.",
+  "tools": ["SQL-13", "IDN-01", "DAT-12", "ORC-03", "ORC-01"],
+  "pullRequests": [65]
+}

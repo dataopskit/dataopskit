@@ -1,0 +1,8 @@
+{
+  "id": "first-tools",
+  "launch": true,
+  "published": "2026-12-03T18:40:22Z",
+  "title": "The first four tools",
+  "detail": "Inspect JWTs, calculate IPv4 ranges, convert times between zones, and analyze idle warehouse credits from a Snowflake export.",
+  "tools": ["IDN-01", "NET-01", "ORC-03", "SNF-01"]
+}

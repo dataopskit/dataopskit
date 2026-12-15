@@ -1,0 +1,8 @@
+{
+  "id": "date-format-translator",
+  "launch": true,
+  "published": "2026-12-06T00:14:12Z",
+  "title": "Translate date format strings between engines",
+  "detail": "Convert a date format between Snowflake, Spark, Java, Python, BigQuery, and PostgreSQL. Each token is explained, and lossy or missing tokens are flagged.",
+  "tools": ["SQL-12"]
+}

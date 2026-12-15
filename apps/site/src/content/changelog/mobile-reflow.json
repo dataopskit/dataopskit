@@ -1,0 +1,7 @@
+{
+  "id": "mobile-reflow",
+  "launch": true,
+  "published": "2026-12-05T21:46:17Z",
+  "title": "Tool pages fit narrow screens",
+  "detail": "All 16 tools reflow at 320 CSS pixels in both themes. Wide tables scroll inside their own panels."
+}

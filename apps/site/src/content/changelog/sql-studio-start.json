@@ -1,0 +1,8 @@
+{
+  "id": "sql-studio-start",
+  "published": "2026-12-09T07:12:52Z",
+  "title": "SQL Studio: a clearer start",
+  "detail": "With no file open, SQL Studio offers two things: open a file, or load the sample orders file and its query. Nothing runs until you press Run. The note that the sample loaded appears only once it has, and goes when the file is closed or replaced. A link to SQL Crack visualizes a query's structure; it never carries your query.",
+  "tools": ["SQL-04"],
+  "pullRequests": [28, 37, 41]
+}

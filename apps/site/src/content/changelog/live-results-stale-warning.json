@@ -1,0 +1,8 @@
+{
+  "id": "live-results-stale-warning",
+  "published": "2026-12-11T15:00:00Z",
+  "title": "Live results say when they no longer match your input",
+  "detail": "In the 13 tools that show results as you type, an input with a mistake now puts \"Current input is invalid. Showing the last valid result.\" at the top of the result, in place of any success message such as the JSON Formatter's \"Valid JSON.\" Screen readers reach the warning too. While a result is updating or kept from the last valid input, its copy buttons (Copy JSON, Copy output, the copy icons on code blocks, the per-value copies) and its buttons that send a value to another tool are turned off, so you can't copy or pass on output that doesn't match what you typed. They come back as soon as the result catches up. Copy share link still works, since it copies your settings, not the result.",
+  "tools": ["NET-01", "NET-02", "NET-03", "OBS-03", "ORC-01", "ORC-02", "ORC-03", "ORC-04", "IDN-01", "SQL-12", "SQL-13", "SWE-01", "DAT-02"],
+  "pullRequests": [88, 89]
+}

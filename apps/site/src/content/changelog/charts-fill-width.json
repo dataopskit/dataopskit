@@ -1,0 +1,8 @@
+{
+  "id": "charts-fill-width",
+  "launch": true,
+  "published": "2026-12-06T22:00:00Z",
+  "title": "Charts use the full width",
+  "detail": "SQL Studio's chart and the Snowflake Idle Credits warehouse chart are drawn to the width of their frame, so wide screens show more detail. On narrow screens, bar charts show fewer value labels so none overlap.",
+  "tools": ["SQL-04", "SNF-01"]
+}

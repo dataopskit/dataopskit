@@ -1,0 +1,8 @@
+{
+  "id": "sql-auto-chart",
+  "launch": true,
+  "published": "2026-12-06T18:00:00Z",
+  "title": "Chart a query result",
+  "detail": "SQL Studio draws a query result as a bar, line or scatter chart, chosen from its columns. Pick the type and the columns, read exact values with the mouse or the arrow keys, and download the chart as an SVG. It is drawn in your browser.",
+  "tools": ["SQL-04"]
+}

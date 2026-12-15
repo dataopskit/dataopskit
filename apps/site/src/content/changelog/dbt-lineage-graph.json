@@ -1,0 +1,8 @@
+{
+  "id": "dbt-lineage-graph",
+  "launch": true,
+  "published": "2026-12-06T20:00:00Z",
+  "title": "See dbt lineage as a graph",
+  "detail": "The dbt Artifact Analyzer draws lineage as a graph, with each resource's run status and the critical path. Select a node to center the lineage on it. A chart splits the slowest models into compile and execute time, and strips show test and documentation coverage.",
+  "tools": ["ORC-11"]
+}

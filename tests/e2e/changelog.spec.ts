@@ -1,5 +1,14 @@
+import { readdirSync, readFileSync } from 'node:fs';
 import { expect, test } from '@playwright/test';
-import { launchToolIds, newToolIds, releaseNotes } from '../../apps/site/src/lib/release-notes.ts';
+import { launchToolIds, newToolIds, sortReleaseNotes, type ReleaseNote } from '../../apps/site/src/lib/release-notes-core.ts';
+
+// The files the build reads with import.meta.glob (release-notes.ts), which Playwright can't run.
+const entries = new URL('../../apps/site/src/content/changelog/', import.meta.url);
+const releaseNotes = sortReleaseNotes(
+  readdirSync(entries)
+    .filter((file) => file.endsWith('.json'))
+    .map((file) => JSON.parse(readFileSync(new URL(file, entries), 'utf8')) as ReleaseNote),
+);
 
 test('the home page exposes new tools and the changelog publishes a matching RSS feed', async ({ page, request }) => {
   await page.goto('/');
