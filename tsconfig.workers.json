@@ -1,0 +1,10 @@
+{
+  "extends": "./tsconfig.base.json",
+  "compilerOptions": { "noEmit": true, "allowJs": true, "checkJs": true, "lib": ["ES2023", "WebWorker"], "types": [] },
+  "files": [
+    "apps/site/public/sw.js",
+    "apps/site/worker/index.js",
+    "apps/site/worker/security-headers.js",
+    "apps/site/service-worker.d.ts"
+  ]
+}

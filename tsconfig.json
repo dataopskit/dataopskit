@@ -2,6 +2,8 @@
   "extends": "./tsconfig.base.json",
   "compilerOptions": {
     "noEmit": true,
+    // Lets tests import the Worker's JavaScript and read its JSDoc types (apps/site/worker/*.js).
+    "allowJs": true,
     "types": [
       "node",
       "vite/client"

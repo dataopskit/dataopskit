@@ -1,3 +1,4 @@
+// @ts-check
 // DataOpsKit Service Worker (same-origin GET only).
 // Publishes one complete, verified offline release at a time:
 // - Stages into an isolated staging cache; never exposes partial caches to fetch().
@@ -13,6 +14,18 @@
 //   starts, or when the page deleted the caches behind its back).
 // - Falls back to the cached copy when a network-first request takes longer than
 //   NETWORK_TIMEOUT_MS, and serves /offline/ for a page that is not cached while offline.
+//
+// Type-checked by tsconfig.workers.json (npm run typecheck), with the JSDoc types below and
+// apps/site/service-worker.d.ts. They are comments: the browser runs this file as written.
+
+/** @typedef {import('../src/lib/offline-format.ts').CacheProgress} CacheProgress The page's progress type */
+/** @typedef {{ url: string, transferBytes?: number }} ManifestAsset */
+/** @typedef {{ version: string, cacheName: string, assets: ManifestAsset[], totalTransferBytes?: number }} OfflineManifest */
+/**
+ * The published release fetch() serves from, as writeActiveRelease stores it.
+ * @typedef {{ version: string, cacheName: string, urls: string[], totalTransferBytes?: number, totalDecodedBytes: number }} ActiveRelease
+ */
+/** @typedef {{ id: unknown, abort: AbortController, done: Promise<unknown> }} InstallJob */
 
 const RELEASE_CACHE_PREFIX = 'dataopskit-offline-';
 const STAGING_CACHE_PREFIX = 'dataopskit-staging-';
@@ -27,8 +40,11 @@ const OFFLINE_PAGE = '/offline/';
 // The active release, kept in memory so fetch() does not read Cache Storage's meta entry on every
 // request. undefined: not loaded since this worker started (workers are stopped and restarted
 // freely, so it is re-read then). null: no active release.
+/** @type {ActiveRelease | null | undefined} */
 let activeReleaseMemo;
+/** @type {InstallJob | null} */
 let install = null;
+/** @type {Promise<{ ok: true, unregistered: boolean }> | null} */
 let clearing = null;
 
 self.addEventListener('install', () => {
@@ -39,6 +55,7 @@ self.addEventListener('activate', (event) => {
   event.waitUntil(self.clients.claim());
 });
 
+/** @returns {Promise<ActiveRelease | null>} */
 async function readActiveReleaseFromStorage() {
   const res = await caches.match(ACTIVE_META_KEY, { cacheName: ACTIVE_META_CACHE });
   if (!res) return null;
@@ -57,6 +74,7 @@ async function readActiveRelease() {
   return activeReleaseMemo;
 }
 
+/** @param {ActiveRelease} release */
 async function writeActiveRelease(release) {
   const metaCache = await caches.open(ACTIVE_META_CACHE);
   await metaCache.put(
@@ -68,6 +86,10 @@ async function writeActiveRelease(release) {
   activeReleaseMemo = release;
 }
 
+/**
+ * @param {AbortSignal} signal
+ * @returns {Promise<{ text: string, manifest: OfflineManifest }>}
+ */
 async function fetchManifestFresh(signal) {
   const res = await fetch(
     new Request('/offline-manifest.json', {
@@ -88,6 +110,7 @@ async function fetchManifestFresh(signal) {
   return { text, manifest: parsed };
 }
 
+/** @param {string} html */
 function extractAstroAssetPaths(html) {
   const paths = [];
   const regex = /(?:src|href)="(\/_astro\/[^"]+)"/g;
@@ -101,6 +124,11 @@ function extractAstroAssetPaths(html) {
 // onProgress, if given, is called after each file is staged with
 // { done, total, transferBytes, totalTransferBytes }: files staged so far, and the manifest's
 // estimated download size of those files, so the page can show progress.
+/**
+ * @param {string | undefined} expectedVersion
+ * @param {((progress: CacheProgress) => void) | null} onProgress
+ * @param {AbortSignal} signal
+ */
 async function publishAtomicRelease(expectedVersion, onProgress, signal) {
   const { text: manifestText, manifest } = await fetchManifestFresh(signal);
   if (expectedVersion && manifest.version !== expectedVersion) {
@@ -120,7 +148,7 @@ async function publishAtomicRelease(expectedVersion, onProgress, signal) {
   let stagedTransferBytes = 0;
   const stagedEntries = [];
   const totalTransferBytes = typeof manifest.totalTransferBytes === 'number' ? manifest.totalTransferBytes : 0;
-  const report = (done) => {
+  const report = (/** @type {number} */ done) => {
     if (onProgress) onProgress({ done, total: urls.length, transferBytes: stagedTransferBytes, totalTransferBytes });
   };
 
@@ -254,7 +282,7 @@ async function publishAtomicRelease(expectedVersion, onProgress, signal) {
     // Discard incomplete staging cache without disturbing the previously active release.
     await caches.delete(stagingName);
     if (unpublishedCache) await caches.delete(unpublishedCache);
-    const code = signal.aborted ? 'CACHE_CANCELLED' : err?.code ?? 'CACHE_FAILED';
+    const code = signal.aborted ? 'CACHE_CANCELLED' : /** @type {{ code?: string } | undefined} */ (err)?.code ?? 'CACHE_FAILED';
     return {
       ok: false,
       code,
@@ -276,12 +304,17 @@ async function checkActiveReleaseStatus() {
   return { ok: true, ready: true, release: active };
 }
 
+/** @param {InstallJob | null} job */
 async function cancelInstall(job) {
   if (!job) return;
   job.abort.abort();
   await job.done;
 }
 
+/**
+ * @param {boolean} unregister
+ * @returns {Promise<{ ok: true, unregistered: boolean }>}
+ */
 async function clearAllCaches(unregister) {
   await cancelInstall(install);
   activeReleaseMemo = null;
@@ -296,11 +329,13 @@ self.addEventListener('message', (event) => {
   const port = event.ports && event.ports[0];
   if (!data || !port) return;
 
+  // A hoisted declaration doesn't see the `!port` return above, so it names the type itself.
+  /** @param {Promise<unknown>} operation */
   async function respond(operation) {
     try {
-      port.postMessage(await operation);
+      /** @type {MessagePort} */ (port).postMessage(await operation);
     } catch (err) {
-      port.postMessage({ ok: false, error: err instanceof Error ? err.message : String(err) });
+      /** @type {MessagePort} */ (port).postMessage({ ok: false, error: err instanceof Error ? err.message : String(err) });
     }
   }
 
@@ -310,7 +345,7 @@ self.addEventListener('message', (event) => {
       return;
     }
     // Progress is opt-in so pages from older releases still receive only the final answer.
-    const onProgress = data.progress === true ? (progress) => port.postMessage({ type: 'PROGRESS', ...progress }) : null;
+    const onProgress = data.progress === true ? (/** @type {CacheProgress} */ progress) => port.postMessage({ type: 'PROGRESS', ...progress }) : null;
     const abort = new AbortController();
     const done = publishAtomicRelease(data.expectedVersion, onProgress, abort.signal)
       .catch((err) => ({
@@ -328,7 +363,8 @@ self.addEventListener('message', (event) => {
     event.waitUntil(respond(cancelInstall(job).then(() => clearing).then(checkActiveReleaseStatus)));
   } else if (data.type === 'CLEAR_CACHE') {
     clearing ??= clearAllCaches(data.unregister === true).finally(() => { clearing = null; });
-    event.waitUntil(respond(clearing));
+    // Set just above; only the finally() callback, which runs later, resets it.
+    event.waitUntil(respond(/** @type {Promise<unknown>} */ (clearing)));
   }
 });
 
@@ -343,7 +379,7 @@ self.addEventListener('fetch', (event) => {
     (async () => {
       const lookupKey = url.pathname;
       const active = await readActiveRelease();
-      const match = (key) => active?.cacheName ? caches.match(key, { cacheName: active.cacheName }) : undefined;
+      const match = (/** @type {RequestInfo} */ key) => active?.cacheName ? caches.match(key, { cacheName: active.cacheName }) : undefined;
 
       // For /offline-manifest.json, prefer network when online, fall back ONLY to the active release cache.
       if (lookupKey === '/offline-manifest.json') {
@@ -391,9 +427,16 @@ self.addEventListener('fetch', (event) => {
 /** fetch(req), but if it has not answered within NETWORK_TIMEOUT_MS and fallback() finds a cached
  * copy, that copy instead. Without a cached copy it keeps waiting for the network. A network error
  * rejects, for the caller to handle. */
+/**
+ * @param {Request} req
+ * @param {() => Promise<Response | null | undefined>} fallback
+ * @returns {Promise<Response>}
+ */
 async function networkFirst(req, fallback) {
   const network = fetch(req);
+  /** @type {ReturnType<typeof setTimeout> | undefined} */
   let timer;
+  /** @type {Promise<typeof TIMED_OUT>} */
   const timedOut = new Promise((resolve) => {
     timer = setTimeout(() => resolve(TIMED_OUT), NETWORK_TIMEOUT_MS);
   });
@@ -416,10 +459,17 @@ const TIMED_OUT = Symbol('timed out');
 
 // Same rule as the immutable Cache-Control in worker/security-headers.js: hashed Astro bundles
 // and the versioned DuckDB engine folder (/duckdb/1.32.0/).
+/** @param {string} pathname */
 function isImmutablePath(pathname) {
   return pathname.startsWith('/_astro/') || /^\/duckdb\/\d+\.\d+\.\d+\//.test(pathname);
 }
 
+/**
+ * @param {(key: RequestInfo) => Promise<Response | undefined> | undefined} match
+ * @param {Request} req
+ * @param {string} lookupKey
+ * @returns {Promise<Response | null>}
+ */
 async function matchActiveRelease(match, req, lookupKey) {
   const directHit = await match(lookupKey);
   if (directHit) return directHit;

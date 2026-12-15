@@ -1,3 +1,4 @@
+// @ts-check
 // Cloudflare Worker in front of Workers Static Assets.
 // Based on the verified Q-009 spike (docs/spikes/Q-009-duckdb-wasm.md).
 //
@@ -13,8 +14,21 @@
 //    Cache-Control: no-store. wrangler.jsonc sets not_found_handling to "none" for this: with
 //    "404-page" the assets layer answers misses without the Worker, under dist/_headers rules
 //    such as /_astro/* immutable (#61).
+//
+// Type-checked through its JSDoc (tsconfig.workers.json and the root tsconfig, which tests use).
 import { ERROR_CACHE_CONTROL, applySecurity, cacheControlFor } from './security-headers.js';
 
+/**
+ * The Workers Static Assets binding (wrangler.jsonc assets.binding).
+ * @typedef {{ fetch(request: Request): Promise<Response> }} AssetsBinding
+ */
+/** @typedef {{ ASSETS: AssetsBinding }} Env */
+
+/**
+ * @param {number} status
+ * @param {string} text
+ * @param {Record<string, string>} [extra]
+ */
 function plain(status, text, extra = {}) {
   return new Response(text, {
     status,
@@ -24,6 +38,11 @@ function plain(status, text, extra = {}) {
   });
 }
 
+/**
+ * @param {Request} request
+ * @param {Env} env
+ * @param {URL} url
+ */
 async function serveWasm(request, env, url) {
   if (request.method !== 'GET' && request.method !== 'HEAD') {
     return plain(405, 'Method not allowed', { Allow: 'GET, HEAD' });
@@ -49,12 +68,18 @@ async function serveWasm(request, env, url) {
   headers.set('Vary', 'Accept-Encoding');
   headers.set('Cache-Control', cacheControlFor(url.pathname) ?? 'public, max-age=0, must-revalidate');
   // The body is already compressed: tell the runtime not to encode it again.
-  return new Response(asset.body, { status: 200, headers, encodeBody: 'manual' });
+  // encodeBody is a Cloudflare Workers extension of ResponseInit.
+  return new Response(asset.body, /** @type {ResponseInit & { encodeBody: 'manual' }} */ ({ status: 200, headers, encodeBody: 'manual' }));
 }
 
 // The built 404 page. Assets serve dist/404.html at /404 (html_handling redirects /404.html there).
 const NOT_FOUND_PAGE = '/404';
 
+/**
+ * @param {Request} request
+ * @param {Env} env
+ * @param {URL} url
+ */
 async function notFoundPage(request, env, url) {
   const method = request.method === 'HEAD' ? 'HEAD' : 'GET';
   const page = await env.ASSETS.fetch(new Request(new URL(NOT_FOUND_PAGE, url), { method }));
@@ -71,6 +96,11 @@ async function notFoundPage(request, env, url) {
 }
 
 export default {
+  /**
+   * @param {Request} request
+   * @param {Env} env
+   * @returns {Promise<Response>}
+   */
   async fetch(request, env) {
     const url = new URL(request.url);
     if (url.pathname.startsWith('/duckdb/')) {
