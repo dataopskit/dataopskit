@@ -3,7 +3,7 @@ import { cspViolations, downloadFrom, expectCleanNetwork, watch } from './data-s
 
 const path = '/tools/json-flattener/';
 
-test('DAT-05 counts local NDJSON, exports CSV and clears stale results @smoke', async ({ page, context, request, baseURL }) => {
+test('DAT-05 flattens local NDJSON, exports CSV and clears stale results @smoke', async ({ page, context, request, baseURL }) => {
   const network = await watch(page, context);
   await page.goto(path, { waitUntil: 'networkidle' });
   network.inputStarted();
@@ -14,10 +14,9 @@ test('DAT-05 counts local NDJSON, exports CSV and clears stale results @smoke', 
   const editor = page.getByLabel('JSON or NDJSON', { exact: true });
   await expect(editor).toHaveValue(text);
   await page.getByLabel('Nested arrays').selectOption('explode');
-  await page.getByRole('button', { name: 'Count rows' }).click();
-  await expect(page.locator('form').getByText('3 rows × 2 columns')).toBeVisible();
   await expect(page.getByRole('button', { name: 'Download CSV' })).toHaveCount(0);
   await page.getByRole('button', { name: 'Flatten', exact: true }).click();
+  await expect(page.locator('.result-panel').getByText('3 rows × 2 columns', { exact: true })).toBeVisible();
   const rows = page.getByRole('region', { name: 'Flattened rows' });
   await expect(rows).toContainText('<b>PRIVATE_TAG</b>');
   await expect(rows.locator('b')).toHaveCount(0);
@@ -56,22 +55,37 @@ test('DAT-05 copies CSV and shares input only on request, without running it', a
   await expect(page.getByLabel('Include input in link')).not.toBeChecked();
 });
 
-test('DAT-05 shows the kept row count near Flatten and identifies broken documents at phone width', async ({ page }) => {
+// #149: one Flatten button that keeps its label and place; the size comes with the result.
+test('DAT-05 keeps one Flatten button in place, sizes the result and stops large tables at phone width', async ({ page }) => {
   await page.setViewportSize({ width: 375, height: 667 });
   await page.goto(path, { waitUntil: 'networkidle' });
   const editor = page.getByLabel('JSON or NDJSON', { exact: true });
   await editor.fill('{"a.b":1,"a":{"b":[1,2,3]}}');
   await page.getByLabel('Nested arrays').selectOption('explode');
   await page.getByLabel('Column name collisions').selectOption('first');
-  const count = page.getByRole('button', { name: 'Count rows' });
-  await count.click();
   const flatten = page.getByRole('button', { name: 'Flatten', exact: true });
-  await expect(page.locator('form').getByText('1 row × 1 column')).toBeInViewport();
-  await expect(flatten).toBeInViewport();
+  // Measured from the top of the page, so scrolling to the result doesn't count as moving.
+  const place = () => page.locator('form .button-row').evaluate((el) => {
+    const r = el.getBoundingClientRect();
+    return { top: r.top + scrollY, left: r.left + scrollX, width: r.width, height: r.height };
+  });
+  const before = await place();
   await flatten.click();
   await expect(page.locator('.studio-table tbody tr')).toHaveCount(1);
+  await expect(page.locator('.result-panel').getByText('1 row × 1 column', { exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Count rows' })).toHaveCount(0);
+  await expect(flatten).toBeEnabled();
+  expect(await place()).toEqual(before);
+  // Over the limits: stopped before any row is built, with its size and what to change.
+  const items = JSON.stringify(Array(250).fill(0));
+  await editor.fill(`{"a":${items},"b":${items}}`);
+  await expect(page.locator('.studio-table')).toHaveCount(0);
+  await flatten.click();
+  await expect(page.getByRole('alert')).toHaveText('FLATTEN — 62,500 rows × 2 columns exceeds 50,000 rows or 500,000 cells. Keep arrays as JSON, index them into columns or lower the maximum depth.');
+  await expect(page.locator('.studio-table')).toHaveCount(0);
+  expect(await place()).toEqual(before);
   await editor.fill('{\n  "a": 1,\n  "b": 2\n  "c": 3\n}');
-  await count.click();
+  await flatten.click();
   await expect(page.getByRole('alert')).toContainText('Invalid JSON');
   await expect(page.getByRole('alert')).not.toContainText('line 1');
 });
@@ -81,6 +95,6 @@ test('DAT-05 wraps a 70-letter file name in its status line at 320 px (#148)', a
   await page.goto(path, { waitUntil: 'networkidle' });
   const long = `${'a'.repeat(70)}.json`;
   await page.getByLabel('Open JSON or NDJSON').setInputFiles({ name: long, mimeType: 'application/json', buffer: Buffer.from('{"a":{"b":1}}') });
-  await expect(page.getByRole('status').filter({ hasText: `Loaded ${long}.` })).toHaveText(`Loaded ${long}. Select Count rows to start.`);
+  await expect(page.getByRole('status').filter({ hasText: `Loaded ${long}.` })).toHaveText(`Loaded ${long}. Select Flatten to start.`);
   expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBe(0);
 });

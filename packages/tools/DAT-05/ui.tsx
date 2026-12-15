@@ -43,7 +43,6 @@ export function Dat05ToolUi({ initialFile }: { initialFile?: File }) {
   const [busy, setBusy] = useState(false);
   const revision = useRef(0);
   const stop = useRef(() => {});
-  const counted = !!output && !output.csv;
 
   function reset() {
     revision.current++;
@@ -64,7 +63,7 @@ export function Dat05ToolUi({ initialFile }: { initialFile?: File }) {
       if (!decoded.ok) return setError('INVALID_HASH — ' + decoded.message);
       if (decoded.input) setText(decoded.input.text);
       if (decoded.options) setOptions(decoded.options);
-      if (decoded.input || decoded.options) setMessage('Loaded from link. Select Count rows to start.');
+      if (decoded.input || decoded.options) setMessage('Loaded from link. Select Flatten to start.');
     }
     let unsubscribe = () => {};
     if (initialFile) void open(initialFile);
@@ -88,7 +87,7 @@ export function Dat05ToolUi({ initialFile }: { initialFile?: File }) {
       const bytes = await file.arrayBuffer();
       if (current === revision.current) {
         setText(new TextDecoder('utf-8', { fatal: true }).decode(bytes));
-        setMessage('Loaded ' + file.name + '. Select Count rows to start.');
+        setMessage('Loaded ' + file.name + '. Select Flatten to start.');
       }
     } catch {
       if (current === revision.current) setError('Could not read this file as UTF-8.');
@@ -106,9 +105,8 @@ export function Dat05ToolUi({ initialFile }: { initialFile?: File }) {
       setOptions(settings);
     }
     if (input.length > MAX_BYTES) return setError('Input exceeds 2 MiB.');
-    const countOnly = !sample && !counted;
     setBusy(true);
-    setMessage(countOnly ? 'Counting rows…' : 'Flattening…');
+    setMessage('Flattening…');
     let worker: Worker;
     try {
       worker = trustedWorker(workerUrl, { type: 'module' });
@@ -133,9 +131,9 @@ export function Dat05ToolUi({ initialFile }: { initialFile?: File }) {
       stop.current = () => {};
       setBusy(false);
       setOutput(data.output);
-      setMessage(dimensions(data.output) + '. ' + (countOnly ? 'Select Flatten to build the table.' : 'CSV ready.'));
+      setMessage(dimensions(data.output) + '. CSV ready.');
     };
-    worker.postMessage({ text: input, options: settings, countOnly });
+    worker.postMessage({ text: input, options: settings });
   }
 
   async function copy(value: string, success: string) {
@@ -191,9 +189,8 @@ export function Dat05ToolUi({ initialFile }: { initialFile?: File }) {
       {select('separator', 'Path separator', [['.', 'Dot (.)'], ['_', 'Underscore (_)'], ['/', 'Slash (/)']])}
       {select('collisions', 'Column name collisions', [['suffix', 'Add a suffix'], ['first', 'Keep first path'], ['error', 'Report an error']])}
       {select('depth', 'Maximum depth', Array.from({ length: 32 }, (_, i) => [i + 1, String(i + 1)]))}
-      {counted && <p><strong>{dimensions(output)}</strong></p>}
       <div className="button-row">
-        <button className="btn btn-primary" type="submit" disabled={busy}>{counted ? 'Flatten' : 'Count rows'}</button>
+        <button className="btn btn-primary" type="submit" disabled={busy}>Flatten</button>
         <button className="btn" type="button" onClick={() => run(true)}>Try a sample</button>
         <button className="btn" type="button" onClick={() => { reset(); setText(''); }}>Clear</button>
         {busy && <button className="btn" type="button" onClick={() => reset()}>Cancel</button>}
@@ -211,27 +208,25 @@ export function Dat05ToolUi({ initialFile }: { initialFile?: File }) {
     </form>
     <section aria-busy={busy} className="tool-panel result-panel" aria-label="Flattened JSON result">
       <h2 className="panel-title">Local result</h2>
-      {!busy && !output && !error && <p className="muted-copy">Paste or open JSON, then count rows before building the table.</p>}
+      {!busy && !output && !error && <p className="muted-copy">Paste or open JSON, then select Flatten. Tables over the limits stop before they are built.</p>}
       {error && <div className="diagnostic-list" role="alert"><p className="diagnostic diagnostic-error"><strong>FLATTEN</strong> — {error}</p></div>}
       {output && <>
-        {output.csv && <p><strong>{dimensions(output)}</strong></p>}
+        <p><strong>{dimensions(output)}</strong></p>
         {output.collisions > 0 && <p className="result-note">Conflicting paths {options.collisions === 'first' ? 'dropped' : 'renamed'}: {output.collisions}</p>}
-        {output.csv && <>
-          <div className="button-row">
-            <button className="btn" onClick={() => void copy(output.csv!, 'CSV copied.')}>Copy CSV</button>
-            <button className="btn" onClick={() => download(output.csv!)}>Download CSV</button>
-          </div>
-          <p className="result-note">Preview of {output.preview.length} rows. Quotes mark strings, — means missing. Long cells end in …</p>
-          <div className="studio-table-wrap" tabIndex={0} role="region" aria-label="Flattened rows">
-            <table className="studio-table">
-              <thead><tr>{output.headers.map((h) => <th key={h} scope="col">{h}</th>)}</tr></thead>
-              <tbody>{output.preview.map((row, i) => <tr key={i}>
-                {row.map((v, j) => <td key={j}>{display(v)}</td>)}
-              </tr>)}</tbody>
-            </table>
-          </div>
-          <p className="result-note">Import untrusted CSV as text. Spreadsheet apps can interpret values as formulas.</p>
-        </>}
+        <div className="button-row">
+          <button className="btn" onClick={() => void copy(output.csv, 'CSV copied.')}>Copy CSV</button>
+          <button className="btn" onClick={() => download(output.csv)}>Download CSV</button>
+        </div>
+        <p className="result-note">Preview of {output.preview.length} rows. Quotes mark strings, — means missing. Long cells end in …</p>
+        <div className="studio-table-wrap" tabIndex={0} role="region" aria-label="Flattened rows">
+          <table className="studio-table">
+            <thead><tr>{output.headers.map((h) => <th key={h} scope="col">{h}</th>)}</tr></thead>
+            <tbody>{output.preview.map((row, i) => <tr key={i}>
+              {row.map((v, j) => <td key={j}>{display(v)}</td>)}
+            </tr>)}</tbody>
+          </table>
+        </div>
+        <p className="result-note">Import untrusted CSV as text. Spreadsheet apps can interpret values as formulas.</p>
       </>}
       <p className="toast-status" role="status" aria-live="polite">{message}</p>
     </section>

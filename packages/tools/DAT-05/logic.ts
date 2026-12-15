@@ -22,7 +22,7 @@ export interface Table {
   headers: string[];
   collisions: number;
   preview: (Cell | null)[][];
-  csv?: string;
+  csv: string;
 }
 
 // Index numeric tokens before parsing so even browsers without reviver source
@@ -154,7 +154,8 @@ function buildPlan(values: Value[], options: Options) {
   if (!root.count) throw Error('The top-level array has no records.');
   if (!Number.isSafeInteger(root.count)) throw Error('Over 9 quadrillion rows. Keep arrays as JSON.');
   if (root.count > MAX_ROWS || root.count * headers.length > 500_000) {
-    throw Error(root.count + ' rows × ' + headers.length + ' columns exceeds 50,000 rows or 500,000 cells. Reduce depth or keep arrays as JSON.');
+    const size = root.count.toLocaleString('en-US') + ' rows × ' + headers.length.toLocaleString('en-US') + ' columns';
+    throw Error(size + ' exceeds 50,000 rows or 500,000 cells. Keep arrays as JSON, index them into columns or lower the maximum depth.');
   }
   return { root, headers, collisions };
 }
@@ -188,23 +189,25 @@ function csvField(text: string) {
   return /[",\r\n]/.test(text) ? '"' + text.replaceAll('"', '""') + '"' : text;
 }
 
-export function flatten(text: string, options: Options, countOnly = false): ToolResult<Table> {
+/**
+ * Sizes the table first (`buildPlan`), so one over the limits stops with its size before any row is
+ * built (#49). There is no separate count step (#149).
+ */
+export function flatten(text: string, options: Options): ToolResult<Table> {
   try {
     const { root, headers, collisions } = buildPlan(records(text), options);
-    const output: Table = { headers, collisions, count: root.count, preview: [] };
-    if (!countOnly) {
-      const lines = [headers.map(csvField).join(',')];
-      let bytes = encoder.encode(lines[0]).length + 2;
-      const row = Array<Cell | null>(headers.length).fill(null);
-      for (const _ of combinations(root, row)) {
-        const line = row.map((v) => !v || v.kind === 'null' ? '' : csvField(v.text)).join(',') || '""';
-        bytes += encoder.encode(line).length + 2;
-        if (bytes > 8 * 1024 * 1024) throw Error('CSV exceeds 8 MiB. Keep arrays as JSON or use fewer records.');
-        lines.push(line);
-        if (output.preview.length < 25) output.preview.push(row.slice());
-      }
-      output.csv = lines.join('\r\n') + '\r\n';
+    const lines = [headers.map(csvField).join(',')];
+    let bytes = encoder.encode(lines[0]).length + 2;
+    const preview: (Cell | null)[][] = [];
+    const row = Array<Cell | null>(headers.length).fill(null);
+    for (const _ of combinations(root, row)) {
+      const line = row.map((v) => !v || v.kind === 'null' ? '' : csvField(v.text)).join(',') || '""';
+      bytes += encoder.encode(line).length + 2;
+      if (bytes > 8 * 1024 * 1024) throw Error('CSV exceeds 8 MiB. Keep arrays as JSON or use fewer records.');
+      lines.push(line);
+      if (preview.length < 25) preview.push(row.slice());
     }
+    const output: Table = { headers, collisions, count: root.count, preview, csv: lines.join('\r\n') + '\r\n' };
     return { ok: true, output, diagnostics: [] };
   } catch (failure) {
     const message = failure instanceof Error ? failure.message : 'Could not flatten the document.';

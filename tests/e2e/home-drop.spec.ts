@@ -264,13 +264,12 @@ test.describe('Home drop zone (issue #62)', () => {
     await expect(page.getByRole('heading', { level: 2, name: 'JSON Flattener' })).toBeFocused();
     await expect(status(page)).toHaveText('Opened JSON Flattener below.');
     await expect(page.getByRole('link', { name: 'Read the guide (new tab)' })).toHaveAttribute('href', '/tools/json-flattener/#guide');
-    // Filled in with the file, and nothing runs until Count rows.
+    // Filled in with the file, and nothing runs until Flatten.
     await expect(editor).toHaveValue(json);
-    await expect(root.getByRole('status')).toHaveText('Loaded PRIVATE_HOME_FILE.json. Select Count rows to start.');
+    await expect(root.getByRole('status')).toHaveText('Loaded PRIVATE_HOME_FILE.json. Select Flatten to start.');
     await expect(root.getByRole('region', { name: 'Flattened rows' })).toHaveCount(0);
-    await root.getByRole('button', { name: 'Count rows' }).click();
-    await expect(root.locator('form').getByText('1 row × 3 columns')).toBeVisible();
     await root.getByRole('button', { name: 'Flatten', exact: true }).click();
+    await expect(root.locator('.result-panel').getByText('1 row × 3 columns', { exact: true })).toBeVisible();
     const rows = root.getByRole('region', { name: 'Flattened rows' });
     await expect(rows.getByRole('cell', { name: '"PRIVATE_HOME_VALUE"' })).toBeVisible();
     // The preview table has the stylesheet of the tool's own page.
@@ -304,10 +303,10 @@ test.describe('Home drop zone (issue #62)', () => {
     await pasteOffers.getByRole('button', { name: 'Open in JSON Flattener' }).click();
     await expect(status(page)).toHaveText('Opened JSON Flattener below.');
     await expect(editor).toHaveValue(ndjson);
-    await expect(root.getByRole('status')).toHaveText('Loaded the pasted NDJSON. Select Count rows to start.');
+    await expect(root.getByRole('status')).toHaveText('Loaded the pasted NDJSON. Select Flatten to start.');
     await expect(root.getByRole('region', { name: 'Flattened rows' })).toHaveCount(0);
-    await root.getByRole('button', { name: 'Count rows' }).click();
-    await expect(root.locator('form').getByText('2 rows × 2 columns')).toBeVisible();
+    await root.getByRole('button', { name: 'Flatten', exact: true }).click();
+    await expect(root.locator('.result-panel').getByText('2 rows × 2 columns', { exact: true })).toBeVisible();
     await expectNothingStored(page, markers);
 
     await page.getByRole('button', { name: 'Close file', exact: true }).click();
@@ -328,7 +327,7 @@ test.describe('Home drop zone (issue #62)', () => {
     const long = `${'a'.repeat(70)}.json`;
     await dropFile(page, 'main', long, Buffer.from('[{"id":1,"meta":{"tag":"a"}}]'), 'application/json');
     await offers(page).getByRole('button', { name: 'Open in JSON Flattener' }).click();
-    await expect(page.locator('#home-tool-root').getByRole('status')).toHaveText(`Loaded ${long}. Select Count rows to start.`);
+    await expect(page.locator('#home-tool-root').getByRole('status')).toHaveText(`Loaded ${long}. Select Flatten to start.`);
     for (const theme of ['light', 'dark'] as const) {
       if ((await page.locator('html').getAttribute('data-theme')) !== theme) {
         await page.getByRole('button', { name: theme === 'dark' ? 'Dark theme' : 'Light theme', exact: true }).click();

@@ -5,27 +5,25 @@ import { dat05Tool } from './tool.ts';
 
 const fixture = (name: string) => readFileSync(new URL('./fixtures/' + name, import.meta.url), 'utf8');
 const defaults = dat05Tool.sample.options;
-function table(text: string, options: Partial<Options> = {}, countOnly = false) {
-  const result = flatten(text, { ...defaults, ...options }, countOnly);
+function table(text: string, options: Partial<Options> = {}) {
+  const result = flatten(text, { ...defaults, ...options });
   if (!result.ok) throw Error(result.diagnostics[0]?.message);
   return result.output;
 }
 
 describe('DAT-05', () => {
-  it('counts the sample before producing CSV', () => {
+  it('flattens the sample in one step and reports its size (#149)', () => {
     const { text } = dat05Tool.sample.input;
-    const plan = table(text, {}, true);
-    expect(plan.count).toBe(3);
-    expect(plan.preview).toEqual([]);
-    expect(plan.csv).toBeUndefined();
-    expect(table(text).csv).toBe('order,buyer.name,items.sku\r\n101,Ana,A\r\n101,Ana,B\r\n102,Ben,C\r\n');
+    const result = table(text);
+    expect([result.count, result.headers.length, result.preview.length]).toEqual([3, 3, 3]);
+    expect(result.csv).toBe('order,buyer.name,items.sku\r\n101,Ana,A\r\n101,Ana,B\r\n102,Ben,C\r\n');
     expect(table(text, { arrays: 'index' }).headers).toContain('items.0.sku');
     expect(table(text, { arrays: 'keep' }).count).toBe(2);
   });
 
   it('adds alternatives, multiplies siblings and clears missing cells', () => {
     const text = '{"a":[{"v":[1,2]},{"w":3}],"b":[4,5]}';
-    expect(table(text, {}, true).count).toBe(6);
+    expect(table(text).count).toBe(6);
     expect(table(text).csv).toBe('a.v,a.w,b\r\n1,,4\r\n1,,5\r\n2,,4\r\n2,,5\r\n,3,4\r\n,3,5\r\n');
   });
 
@@ -50,7 +48,7 @@ describe('DAT-05', () => {
   it('does not multiply rows for discarded paths, including whole nested branches', () => {
     const first = { collisions: 'first' } as const;
     const input = '{"a.b":1,"a":{"b":[1,2,3]}}';
-    expect(table(input, first, true).count).toBe(1);
+    expect(table(input, first).count).toBe(1);
     expect(table(input, first).csv).toBe('a.b\r\n1\r\n');
     expect(table(input).count).toBe(3);
     const nested = '{"a.b.c":1,"a":[{"b":{"c":[1,2]}},{"b":{"c":3}}],"keep":[4,5]}';
@@ -80,7 +78,9 @@ describe('DAT-05', () => {
       expect(flatten(input, defaults).ok).toBe(false);
     }
     const items = Array(250).fill(0);
-    expect(() => table(JSON.stringify({ a: items, b: items }), {}, true)).toThrow(/62500 rows/);
+    expect(() => table(JSON.stringify({ a: items, b: items }))).toThrow(
+      '62,500 rows × 2 columns exceeds 50,000 rows or 500,000 cells. Keep arrays as JSON, index them into columns or lower the maximum depth.',
+    );
     expect(() => table(JSON.stringify({ items }), { arrays: 'index' })).toThrow(/200 columns/);
     expect(() => table(JSON.stringify({ a: items, b: 'x'.repeat(40000) }))).toThrow(/8 MiB/);
     expect(table(JSON.stringify(items)).preview).toHaveLength(25);
