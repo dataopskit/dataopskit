@@ -11,7 +11,7 @@ DataOpsKit is a set of browser tools for data and platform engineers. Every tool
 | `packages/engines/` | The DuckDB-WASM engine shared by Data Studio, Data diff and Join checker |
 | `packages/charts/` | Shared SVG chart components |
 | `packages/ui/` | Small shared React pieces: copy buttons, code blocks, live status and stale notices |
-| `packages/tools/<ID>/` | One folder per tool: `tool.ts`, `logic.ts`, `ui.tsx`, `guide.md`, `fixtures/` and tests. Some also have a `spec.md` with the tool's detailed rules |
+| `packages/tools/<ID>/` | One folder per tool: `tool.ts`, `logic.ts`, `ui.tsx`, `guide.md` and tests. Many also have `fixtures/`, and some a `spec.md` with the tool's detailed rules |
 | `tests/e2e/` | Playwright tests: journeys, security headers, network and offline checks |
 | [docs/architecture.md](docs/architecture.md) | Tool lifecycle, browser execution and shared packages |
 | `docs/tool-layout-guide.md` | How a tool page is laid out, with a checklist to run before the PR. Keep it in step with the page template and the e2e markup checks |
@@ -30,7 +30,7 @@ DataOpsKit is a set of browser tools for data and platform engineers. Every tool
 - Tool logic is **pure TypeScript** in `logic.ts`, with no DOM access. `npm run typecheck` checks it against `tsconfig.logic.json`, which has no DOM library.
 - Render user data with `textContent` or framework escaping only. Never `innerHTML`. `tests/source-rules.test.ts` checks this and the other code rules it lists.
 - Never execute user-provided code (Python, shell, Terraform, remote SQL). Parse declarative files only. SQL runs only in the local DuckDB-WASM sandbox, and only when the user clicks Run.
-- Every tool ships with a sample, fixtures, edge-case tests and a short "Limits" box. Follow [Adding a tool](CONTRIBUTING.md#adding-a-tool), including the catalog description in `apps/site/src/lib/catalog-copy.ts`.
+- Every tool ships with a sample, edge-case tests on synthetic fixtures and a short "Limits" box. Fixtures can be files in the tool's `fixtures/` (Data Studio tools share DAT-03's) or built in the test, as DBX-07 does. Follow [Adding a tool](CONTRIBUTING.md#adding-a-tool), including the catalog description in `apps/site/src/lib/catalog-copy.ts`; `apps/site/src/lib/tool-contract.test.ts` names any registration step you missed.
 - A change people can see on the site (a new tool, a new feature, a visible fix) adds a "What's new" entry to `apps/site/src/content/changelog.json` in the same PR. It feeds `/changelog/` and the RSS feed. Leave `launch` off, list in `tools` only the tools the change is about (one that isn't in the launch catalog shows a New badge for 30 days), and add the PR numbers in `pullRequests`, filling in your own once the PR is open. Skip it for tests, tooling, docs and dev-only fixes.
 - Lay out tool pages as [docs/tool-layout-guide.md](docs/tool-layout-guide.md) describes, and run its checklist before opening the PR.
 - Mark a tool `beta` or `stable` only if it works and has tests. `stable` also needs the [release checklist](CONTRIBUTING.md#release-checklist). Don't overstate.
