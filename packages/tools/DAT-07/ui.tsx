@@ -243,7 +243,6 @@ export function Dat07ToolUi({ createEngine = defaultEngine }: { createEngine?: E
       return { ...prev, keys: suggestKeys(schema) };
     });
     // schema is derived from pairKey.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [pairKey]);
 
   const compare = useCallback(
@@ -315,7 +314,6 @@ export function Dat07ToolUi({ createEngine = defaultEngine }: { createEngine?: E
   useEffect(() => {
     // Opening only. A later file, Clear or hash change must never replay the sample.
     if (runSeq.current === 0 && isSampleHash(location.hash)) void trySample();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   function closeAll() {

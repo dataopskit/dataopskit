@@ -430,7 +430,6 @@ export function CompareUi({ analyzed, pair, onLoaded }: {
     reset();
     settle(pair);
     onLoaded();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [pair]);
 
   function trySample() {

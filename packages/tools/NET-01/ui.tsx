@@ -356,7 +356,6 @@ export function Net01ToolUi() {
       restoreLink(hash);
     });
     // Run once on mount: restore the link's state, or show the sample's output.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   function handleSubmit(e: FormEvent) {

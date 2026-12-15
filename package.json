@@ -40,7 +40,7 @@
   "scripts": {
     "dev": "npm --workspace @dataopskit/site run dev",
     "build": "npm --workspace @dataopskit/site run build",
-    "typecheck": "tsc --noEmit && npm --workspace @dataopskit/site run check",
+    "typecheck": "tsc --noEmit && tsc -p tsconfig.logic.json && npm --workspace @dataopskit/site run check",
     "test": "vitest run",
     "test:watch": "vitest",
     "test:e2e": "playwright test",

@@ -6,6 +6,7 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
+    "./export": "./src/duckdb/export.ts",
     "./node": "./src/duckdb/node-engine.ts"
   },
   "dependencies": {

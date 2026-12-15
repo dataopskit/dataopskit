@@ -438,7 +438,6 @@ export function Snf01ToolUi({ initialFile }: { initialFile?: File }) {
   useEffect(() => {
     if (initialFile) void open(initialFile);
     // Runs once, on mount.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   return (
