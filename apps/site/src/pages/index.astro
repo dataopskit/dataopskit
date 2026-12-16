@@ -7,7 +7,7 @@ import { suggestToolUrl } from '../lib/feedback.ts';
 import CategoryIcon from '../components/CategoryIcon.astro';
 import { CATEGORY_LABELS, LIVE_TOOLS, ROLE_LABELS } from '../lib/registry.ts';
 import { newToolIds, releaseNotes } from '../lib/release-notes.ts';
-import { resultLabel, searchText, uniqueInOrder } from '../lib/tool-filter.ts';
+import { keywordText, resultLabel, searchText, uniqueInOrder } from '../lib/tool-filter.ts';
 import { doctorTool, dropCatalog, flattenerTool } from '../lib/home-drop.ts';
 import { pasteCatalog } from '../lib/paste-offers.ts';
 import { HOME_TASKS, NO_MATCHING_TOOLS, SQL_CRACK_URL } from '../lib/home-search.ts';
@@ -126,7 +126,7 @@ const studioPath = `${toolPath('SQL-04')}#sample`;
         <ul id="home-drop-offers" class="home-drop-offers" aria-label="Tools that can open this file" hidden></ul>
         <div id="home-drop-unknown" class="home-drop-unknown" hidden>
           <p>Tell us what you'd do with this kind of file. Describe it; please don't attach the file or paste its contents.</p>
-          <a class="btn btn-subtle" href={suggestToolUrl} target="_blank" rel="noreferrer">Suggest a tool</a>
+          <a class="btn btn-subtle" href={suggestToolUrl} target="_blank" rel="noreferrer">Suggest a tool<span class="nav-external" aria-hidden="true">↗</span></a>
         </div>
         <p id="tool-filter-hint" class="visually-hidden">
           Press slash or Control K to focus. Enter opens the first match. You can also drop a CSV, Parquet, JSON, SQL,
@@ -149,7 +149,7 @@ const studioPath = `${toolPath('SQL-04')}#sample`;
         <div class="home-results" id="home-results" hidden>
           <ul class="home-matches" id="home-matches" aria-label="Top matches"></ul>
           <p class="home-sql-crack" id="home-sql-crack" hidden>
-            <a href={SQL_CRACK_URL} target="_blank" rel="noreferrer">Visualize query flow in SQL Crack <span aria-hidden="true">↗</span></a>
+            <a href={SQL_CRACK_URL} target="_blank" rel="noreferrer">Visualize query flow in SQL Crack<span class="nav-external" aria-hidden="true">↗</span></a>
             <span class="home-sql-crack-note">External site. Draws SQL as a diagram; your search is not sent.</span>
           </p>
           <p class="home-results-none" id="home-results-none" hidden>{NO_MATCHING_TOOLS}</p>
@@ -309,7 +309,7 @@ const studioPath = `${toolPath('SQL-04')}#sample`;
           isNew={newlyAdded.has(tool.id)}
           data-tool-card=""
           data-registry-index={LIVE_TOOLS.indexOf(tool)}
-          data-keywords={(tool.keywords ?? []).join(' ').toLowerCase()}
+          data-keywords={keywordText(tool.keywords)}
           data-search={searchText({ ...tool, categoryLabel: categoryLabel(tool.category) })}
           data-category={tool.category}
           data-roles={tool.roles.join(' ')}
@@ -324,7 +324,7 @@ const studioPath = `${toolPath('SQL-04')}#sample`;
       <p id="tool-filter-suggest" class="filter-suggest" hidden></p>
       <span class="filter-empty-actions">
         <button type="button" class="btn btn-subtle" id="tool-filter-clear">Clear filters</button>
-        <a class="btn btn-subtle" href={suggestToolUrl} target="_blank" rel="noreferrer">Suggest a tool</a>
+        <a class="btn btn-subtle" href={suggestToolUrl} target="_blank" rel="noreferrer">Suggest a tool<span class="nav-external" aria-hidden="true">↗</span></a>
       </span>
     </div>
   </section>
@@ -340,7 +340,7 @@ const studioPath = `${toolPath('SQL-04')}#sample`;
       <input type="file" accept=".json,application/json" hidden />
       <p class="field-hint tool-preferences-status" role="status"></p>
     </div>
-    <a class="btn btn-subtle" href={suggestToolUrl} target="_blank" rel="noreferrer">Suggest a tool</a>
+    <a class="btn btn-subtle" href={suggestToolUrl} target="_blank" rel="noreferrer">Suggest a tool<span class="nav-external" aria-hidden="true">↗</span></a>
   </div>
 </BaseLayout>
 

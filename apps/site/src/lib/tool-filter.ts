@@ -97,12 +97,15 @@ export interface SearchItem {
   search: string;
   category: string;
   roles: readonly string[];
+  /** The tool's name: "Did you mean" prefers a tool whose name holds the word it is close to. */
+  name?: string;
 }
 
 export const searchItem = (tool: FilterableTool): SearchItem => ({
   search: searchText(tool),
   category: tool.category,
   roles: tool.roles,
+  name: tool.name,
 });
 
 export interface SearchResult {
@@ -117,7 +120,7 @@ export interface SearchResult {
 /**
  * Exact matches first. With none, words of four or more letters may be one typo away (an extra,
  * missing, wrong or swapped letter: "crontba" finds crontab). With still none, suggest the closest
- * tools: the chips' matches dropped, then up to two edits per word.
+ * tools: the chips' matches dropped, then up to two edits per word (see suggestTools()).
  */
 export function searchTools(items: readonly SearchItem[], typed: FilterState): SearchResult {
   const state = { ...typed, query: withoutTaskWords(items.map((item) => item.search), typed.query) };
@@ -130,7 +133,14 @@ export function searchTools(items: readonly SearchItem[], typed: FilterState): S
   return { matches: [], typo: false, suggestions: suggestTools(items, state.query) };
 }
 
-/** Up to `limit` tools closest to the query, ignoring chips; [] when none is within two edits a word. */
+/**
+ * Up to `limit` tools closest to the query, ignoring chips; [] when none is close enough.
+ * A word of six or more letters may be two edits away. One of four or five letters may be one,
+ * or two when another word of the query is in the tool exactly ("grate expectations"): alone, two
+ * edits fit almost any short word ("yaml" is two from "wall"). Ties go to the tool whose name holds
+ * the words the query is close to ("parket" → the Parquet viewer, not "part" in a summary), then
+ * to registry order.
+ */
 export function suggestTools(items: readonly SearchItem[], query: string, limit = 3): number[] {
   const all: FilterState = { query, category: '', role: '' };
   for (const typos of [false, true]) {
@@ -139,21 +149,32 @@ export function suggestTools(items: readonly SearchItem[], query: string, limit 
   }
   const terms = queryTerms(query);
   return items
-    .map((item, i) => {
+    .flatMap((item, i) => {
       const list = words(item.search);
-      let total = 0;
-      for (const term of terms) {
-        const d = item.search.includes(term) ? 0 : term.length < TYPO_MIN_LENGTH ? 3 : termDistance(term, list, 2);
-        if (d > 2) return { i, total: -1 };
-        total += d;
-      }
-      return { i, total };
+      const distances = terms.map((term) =>
+        item.search.includes(term) ? 0 : term.length < TYPO_MIN_LENGTH ? 3 : termDistance(term, list, 2),
+      );
+      const anchored = distances.includes(0);
+      if (distances.some((d, k) => d > suggestionEdits(terms[k]!, anchored))) return [];
+      const name = (item.name ?? '').toLowerCase();
+      const nameWords = words(name);
+      const inName = terms.filter((term, k) => {
+        const d = distances[k]!;
+        return d === 0 ? name.includes(term) : termDistance(term, nameWords, d) <= d;
+      }).length;
+      return [{ i, total: distances.reduce((sum, d) => sum + d, 0), inName }];
     })
-    .filter((r) => r.total >= 0)
-    .sort((a, b) => a.total - b.total || a.i - b.i)
+    .sort((a, b) => a.total - b.total || b.inName - a.inName || a.i - b.i)
     .slice(0, limit)
     .map((r) => r.i);
 }
+
+/** Longest query word held to one edit in suggestions, unless another word matches exactly. */
+const SHORT_WORD_MAX = 5;
+
+/** Edits a query word may be from a tool to suggest it: see suggestTools(). */
+const suggestionEdits = (term: string, anchored: boolean): number =>
+  term.length <= SHORT_WORD_MAX && !anchored ? 1 : 2;
 
 /** Shortest query word that may carry a typo: shorter ones ("sql", "dbt") must match exactly. */
 const TYPO_MIN_LENGTH = 4;
@@ -224,9 +245,16 @@ export interface RankableTool {
   id: string;
   name: string;
   search: string;
-  /** The tool's keywords, lower-cased and space-joined. */
+  /** The tool's keywords as keywordText() joins them. */
   keywords?: string;
 }
+
+/** Between keywords in RankableTool.keywords: a character no query has, so a keyword ends there. */
+const KEYWORD_SEPARATOR = '|';
+
+/** A tool's keywords for RankableTool.keywords and the pages' data-keywords: lower-cased, joined. */
+export const keywordText = (keywords: readonly string[] | undefined): string =>
+  (keywords ?? []).join(KEYWORD_SEPARATOR).toLowerCase();
 
 const compact = (s: string): string => s.toLowerCase().replace(/[\s-]+/g, '');
 
@@ -253,12 +281,21 @@ export function quickOpenScore(tool: RankableTool, query: string): number {
   return 6;
 }
 
-/** Indexes of the tools that match, best first; ties keep registry order. */
+/**
+ * Indexes of the tools that match, best first. Among tools with the query in their keywords, one
+ * that has it as a whole keyword comes first: "timestamp" is the Unix Epoch Converter's, while the
+ * UTC converter has only "convert timestamp". Other ties keep registry order.
+ */
 export function rankTools(tools: readonly RankableTool[], query: string): number[] {
+  const q = normalize(query);
   return tools
-    .map((tool, i) => ({ i, score: quickOpenScore(tool, query) }))
+    .map((tool, i) => {
+      const score = quickOpenScore(tool, query);
+      const part = score === 4 && !(tool.keywords ?? '').split(KEYWORD_SEPARATOR).includes(q) ? 1 : 0;
+      return { i, score, part };
+    })
     .filter((r) => r.score >= 0)
-    .sort((a, b) => a.score - b.score || a.i - b.i)
+    .sort((a, b) => a.score - b.score || a.part - b.part || a.i - b.i)
     .map((r) => r.i);
 }
 
@@ -271,7 +308,7 @@ export function quickOpenResults(tools: readonly RankableTool[], typed: string):
   const ranked = rankTools(tools, query);
   if (ranked.length || !normalize(query)) return { shown: ranked, suggested: false };
   const result = searchTools(
-    tools.map((tool) => ({ search: tool.search, category: '', roles: [] })),
+    tools.map((tool) => ({ search: tool.search, category: '', roles: [], name: tool.name })),
     { query, category: '', role: '' },
   );
   return result.matches.length

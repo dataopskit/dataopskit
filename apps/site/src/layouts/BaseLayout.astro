@@ -4,7 +4,7 @@ import { OWNER, REPO_URL } from '../lib/owner.ts';
 import { previewMetadata, type PreviewImage } from '../lib/preview-image.ts';
 import { serializeJsonLd } from '../lib/seo.ts';
 import { CATEGORY_LABELS, LIVE_TOOLS } from '../lib/registry.ts';
-import { resultLabel, searchText } from '../lib/tool-filter.ts';
+import { keywordText, resultLabel, searchText } from '../lib/tool-filter.ts';
 import { suggestToolUrl } from '../lib/feedback.ts';
 import { CHANGELOG_PATH, RSS_PATH } from '../lib/release-notes.ts';
 import { SQL_CRACK_URL } from '../lib/home-search.ts';
@@ -210,8 +210,8 @@ const quickOpenTools = LIVE_TOOLS.map((tool) => {
           </button>
           <a href={CHANGELOG_PATH}>What’s new</a>
           <a href="/notices/">Third-party notices</a>
-          <a href="https://sqlcrack.com/" target="_blank" rel="noopener noreferrer">SQL Crack</a>
-          <a href={REPO_URL} target="_blank" rel="noopener noreferrer">Source (MIT)</a>
+          <a href="https://sqlcrack.com/" target="_blank" rel="noopener noreferrer">SQL Crack<span class="nav-external" aria-hidden="true">↗</span></a>
+          <a href={REPO_URL} target="_blank" rel="noopener noreferrer">Source (MIT)<span class="nav-external" aria-hidden="true">↗</span></a>
         </div>
       </div>
     </footer>
@@ -253,7 +253,7 @@ const quickOpenTools = LIVE_TOOLS.map((tool) => {
                 tabindex="-1"
                 aria-selected="false"
                 data-search={tool.search}
-                data-keywords={(tool.keywords ?? []).join(' ').toLowerCase()}
+                data-keywords={keywordText(tool.keywords)}
               >
                 <span class="id-pill mono">{tool.id}</span>
                 <span class="quick-open-name">{tool.name}</span>
@@ -265,12 +265,12 @@ const quickOpenTools = LIVE_TOOLS.map((tool) => {
         <!-- The home page's SQL Crack suggestion, for searches about drawing SQL (#33, #58). A fixed
              link: it never carries the search. -->
         <p id="quick-open-sql-crack" class="quick-open-sql-crack" hidden>
-          <a id="quick-open-sql-crack-link" href={SQL_CRACK_URL} target="_blank" rel="noreferrer">Visualize query flow in SQL Crack <span aria-hidden="true">↗</span></a>
+          <a id="quick-open-sql-crack-link" href={SQL_CRACK_URL} target="_blank" rel="noreferrer">Visualize query flow in SQL Crack<span class="nav-external" aria-hidden="true">↗</span></a>
           <span class="quick-open-sql-crack-note">External site. Draws SQL as a diagram; your search is not sent.</span>
         </p>
         <p id="quick-open-empty" class="quick-open-empty" hidden>
           <span id="quick-open-empty-text">No tools match.</span>
-          <a id="quick-open-suggest-tool" href={suggestToolUrl} target="_blank" rel="noreferrer">Suggest a tool</a>
+          <a id="quick-open-suggest-tool" href={suggestToolUrl} target="_blank" rel="noreferrer">Suggest a tool<span class="nav-external" aria-hidden="true">↗</span></a>
         </p>
         <p id="quick-open-hint" class="quick-open-hint">↑ ↓ to move · Enter to open · Esc to close · Paste a JWT, cron, time, IP, JSON or SQL to find its tool</p>
       </div>

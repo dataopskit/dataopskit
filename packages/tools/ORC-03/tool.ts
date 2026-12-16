@@ -26,7 +26,7 @@ export const orc03Tool: ToolDef<TimezoneInput, TimezoneOptions, TimezoneOutput> 
   name: 'UTC & Timezone Converter',
   summary:
     'Convert an ISO 8601 instant, or a local wall time in a source timezone, into any IANA timezone, with date-specific DST offsets, DST gaps and repeated hours called out, and Unix epoch seconds.',
-  keywords: ['timezone', 'time zone', 'dst', 'daylight saving', 'iso 8601', 'utc offset', 'tz database'],
+  keywords: ['timezone', 'time zone', 'dst', 'daylight saving', 'iso 8601', 'utc offset', 'tz database', 'convert timestamp', 'timestamp timezone', 'timestamp to local time'],
   category: 'orchestration',
   roles: ['D', 'A', 'P', 'S'],
   inputs: ['Text'],
