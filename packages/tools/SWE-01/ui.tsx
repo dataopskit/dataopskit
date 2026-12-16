@@ -35,13 +35,13 @@ export function Swe01ToolUi() {
   /**
    * Fills the form from a #state= link. Never runs the tool (D-012). A link that can't be read
    * changes nothing and says so in an alert; `onValid` runs only once the link has been read, so
-   * nothing announces "Loaded" before then.
+   * nothing announces "Loaded" before then. Returns false when the page has no link state to restore.
    */
-  function restoreLink(hash: string, onValid?: () => void) {
+  function restoreLink(hash: string, onValid?: () => void): boolean {
     const d = decodeToolHash(swe01Tool, hash);
     if (!d.ok) {
       setLinkError(`${d.message} Nothing was loaded from it, and nothing ran.`);
-      return;
+      return true;
     }
     setLinkError('');
     onValid?.();
@@ -53,9 +53,11 @@ export function Swe01ToolUi() {
       setFieldErrors([]);
       setOptions(d.options);
     }
+    return !!d.options;
   }
   useEffect(() => {
-    restoreLink(location.hash);
+    // No link: show the sample's result, as a manual run so no live run follows.
+    if (!restoreLink(location.hash)) void transform(swe01Tool.sample.input.text, swe01Tool.sample.options);
     // Another link pasted into this tab changes only the fragment, so the page doesn't reload (#172).
     return watchSharedLinks((hash) => {
       restoreLink(hash, () => {

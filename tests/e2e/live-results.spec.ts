@@ -1,8 +1,9 @@
 /**
  * Live results as you type (#6): small tools run once typing pauses for about 200 ms, keep the
  * last valid result (marked) while a change waits or has errors, and show those errors under the
- * field. A #state= link, on load or pasted into the open tab, still fills the form and waits for
- * one explicit run (D-012): neither the wait nor an edit runs it. The page clock is faked, so
+ * field. A page opened with no link shows its sample already run. A #state= link, on load or
+ * pasted into the open tab, still fills the form and waits for one explicit run (D-012): neither
+ * the wait nor an edit runs it, and the sample doesn't run either. So does a hand-off (#7, #128). The page clock is faked, so
  * "the pause" is exact rather than a sleep. DAT-02 also stops running live above 64 KiB.
  *
  * A kept result says in words that the input is invalid, and nothing in it can be copied while it
@@ -34,6 +35,15 @@ interface LiveTool {
    * link's options (`typed`).
    */
   link?: { state: Record<string, unknown>; value: string; expected: string; typed: string };
+  /** A link that carries only settings, for a tool with no `link` above: it waits all the same. */
+  settingsLink?: Record<string, unknown>;
+  /** False for a tool that opens with an empty result instead of running its sample. */
+  sampleOnLoad?: boolean;
+  /**
+   * A value sent from another tool or pasted on Home (#7, #128): the input it carries, what the
+   * field then holds, and what the run shows for it.
+   */
+  handoff?: { input: Record<string, unknown>; value: string; expected: string };
 }
 
 const LIVE_TOOLS: LiveTool[] = [
@@ -53,6 +63,7 @@ const LIVE_TOOLS: LiveTool[] = [
       expected: '172.20.4.0/22',
       typed: '192.168.1.64/26',
     },
+    handoff: { input: { cidr: '10.77.123.45/26' }, value: '10.77.123.45/26', expected: '10.77.123.0/26' },
   },
   {
     id: 'NET-02',
@@ -65,6 +76,7 @@ const LIVE_TOOLS: LiveTool[] = [
     valid: { value: '192.168.1.10', expected: '192.168.1.10' },
     invalid: { value: '192.168.1.300', code: 'OCTET_OUT_OF_RANGE' },
     link: { state: { input: { address: '10.1.2.3' }, options: {} }, value: '10.1.2.3', expected: '10.1.2.3', typed: '192.168.1.10' },
+    handoff: { input: { address: '192.0.2.77' }, value: '192.0.2.77', expected: '192.0.2.77' },
   },
   {
     id: 'NET-03',
@@ -85,6 +97,7 @@ const LIVE_TOOLS: LiveTool[] = [
       expected: '3',
       typed: '1',
     },
+    handoff: { input: { list: '10.0.0.0/8 x\n10.9.0.0/16 y' }, value: '10.0.0.0/8 x\n10.9.0.0/16 y', expected: '1' },
   },
   {
     id: 'OBS-03',
@@ -109,6 +122,7 @@ const LIVE_TOOLS: LiveTool[] = [
     field: 'Cron expression',
     run: 'Explain and preview',
     result: 'Cron explanation',
+    sampleOnLoad: false,
     sample: 'At minute 0',
     valid: { value: '15 10 * * *', expected: 'At minute 15' },
     invalid: { value: 'not cron', code: 'INVALID_CRON' },
@@ -126,6 +140,7 @@ const LIVE_TOOLS: LiveTool[] = [
     run: 'Explain runs',
     result: 'DAG runs',
     clear: false,
+    sampleOnLoad: false,
     sample: '@daily',
     valid: { value: '30 6 * * *', expected: '30 6 * * *' },
     invalid: { value: 'nope', code: 'INVALID_CRON' },
@@ -155,6 +170,7 @@ const LIVE_TOOLS: LiveTool[] = [
       expected: '2026-03-08T03:30:00-04:00',
       typed: '2026-01-14T19:00:00-05:00',
     },
+    handoff: { input: { instant: '2031-07-09T06:05:04Z' }, value: '2031-07-09T06:05:04Z', expected: '2031-07-09T11:35:04+05:30' },
   },
   {
     id: 'ORC-04',
@@ -172,6 +188,7 @@ const LIVE_TOOLS: LiveTool[] = [
       expected: '1970-01-02T00:00:00.000Z',
       typed: '1970-01-01T00:00:00.000Z',
     },
+    handoff: { input: { value: '1893456000' }, value: '1893456000', expected: '2030-01-01T00:00:00.000Z' },
   },
   {
     id: 'IDN-01',
@@ -209,6 +226,7 @@ const LIVE_TOOLS: LiveTool[] = [
     sample: '7',
     valid: { value: 'VARCHAR(10)', expected: '0' },
     invalid: { value: 'x'.repeat(70_000), code: 'INPUT_TOO_LARGE' },
+    settingsLink: { options: { source: 'postgres', target: 'bigquery' } },
   },
   {
     id: 'SWE-01',
@@ -219,6 +237,7 @@ const LIVE_TOOLS: LiveTool[] = [
     shown: 'text',
     sample: 'RGF0YU9wc0tpdCDwn4yNIC8g5pWw5o2u',
     valid: { value: 'hi', expected: 'aGk=' },
+    settingsLink: { options: { direction: 'encode', variant: 'base64url', padding: false, stripWhitespace: false, rfc3986: true } },
   },
   {
     id: 'DAT-02',
@@ -236,6 +255,7 @@ const LIVE_TOOLS: LiveTool[] = [
       expected: '1',
       typed: '3',
     },
+    handoff: { input: { text: '{"handoff":{"a":1}}' }, value: '{"handoff":{"a":1}}', expected: '2' },
   },
 ];
 
@@ -274,6 +294,53 @@ async function openWithSample(page: Page, tool: LiveTool) {
 
 for (const tool of LIVE_TOOLS) {
   test.describe(`${tool.id} live results (#6)`, () => {
+    if (tool.sampleOnLoad !== false) {
+      test('a page opened with no link shows the sample already run, and no live run follows @smoke', async ({ page }) => {
+        await open(page, tool.path);
+        await expect(shown(page, tool)).toContainText(tool.sample);
+        await page.clock.runFor(100);
+        await expect(region(page, tool)).not.toHaveAttribute('data-live');
+        await expect(liveStatus(page)).toHaveCount(0);
+        await page.clock.runFor(1000);
+        await expect(shown(page, tool)).toContainText(tool.sample);
+        await expect(fieldError(page)).toHaveCount(0);
+        await expectCopies(page, tool, true);
+      });
+    }
+
+    const settings = tool.settingsLink;
+    if (settings) {
+      test('a #state= link with only settings runs nothing, not even the sample (D-012)', async ({ page }) => {
+        await open(page, tool.path + link({ tool: tool.id, ...settings }));
+        await page.clock.runFor(1000);
+        await expect(shown(page, tool)).toHaveCount(0);
+        await expect(input(page, tool)).not.toHaveValue('');
+
+        await page.getByRole('button', { name: tool.run, exact: true }).click();
+        await expect(shown(page, tool)).toBeVisible();
+      });
+    }
+
+    const handoff = tool.handoff;
+    if (handoff) {
+      test('a hand-off fills the form and waits for one explicit run, without the sample (#7, #128)', async ({ page }) => {
+        await page.goto(tool.path);
+        await page.evaluate(
+          ({ to, sent }) => sessionStorage.setItem('dok:handoff', JSON.stringify({ v: 1, from: 'paste', to, at: Date.now(), input: sent })),
+          { to: tool.id, sent: handoff.input },
+        );
+        await open(page, tool.path);
+        expect(await page.evaluate(() => sessionStorage.getItem('dok:handoff'))).toBeNull();
+        const field = input(page, tool);
+        await expect(field).toHaveValue(handoff.value);
+        await page.clock.runFor(1000);
+        await expect(shown(page, tool)).toHaveCount(0);
+
+        await page.getByRole('button', { name: tool.run, exact: true }).click();
+        await expect(shown(page, tool)).toContainText(handoff.expected);
+      });
+    }
+
     test('runs once typing pauses, keeping the last result marked as updating meanwhile @smoke', async ({ page }) => {
       await openWithSample(page, tool);
 

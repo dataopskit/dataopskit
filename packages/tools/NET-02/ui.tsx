@@ -68,6 +68,9 @@ export function Net02ToolUi() {
         live.pause();
         setAddress(handoff.handoff.input.address);
         setMessage(`Filled in with ${handoff.handoff.what ?? 'a value from another tool'}. Select Classify IPv4 to run it.`);
+      } else {
+        // No link and no hand-off: show the sample's result, as a manual run so no live run follows.
+        void classify(net02Tool.sample.input.address);
       }
     }
     // Another link pasted into this tab changes only the fragment, so the page doesn't reload (#172).

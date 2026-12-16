@@ -549,6 +549,9 @@ export function Net03ToolUi() {
       setInput(sent);
       setForm(toFormOptions(options));
       setMessage(`Filled in with ${what ?? 'a value from another tool'}. Select ${RUN_LABEL[options.mode]} to run.`);
+    } else {
+      // No link and no hand-off: show the sample's result, as a manual run so no live run follows.
+      void run(SAMPLE.input, toFormOptions(SAMPLE.options));
     }
     return unwatch;
   }, []);

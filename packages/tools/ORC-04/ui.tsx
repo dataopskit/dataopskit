@@ -76,6 +76,9 @@ export function Orc04ToolUi() {
       setValue(handoff.handoff.input.value);
       setOptions(handoff.handoff.options);
       setMessage(`Filled in with ${handoff.handoff.what ?? 'a value from another tool'}. Select Convert epoch to run it.`);
+    } else {
+      // No link and no hand-off: show the sample's result, as a manual run so no live run follows.
+      void convert(orc04Tool.sample.input.value, orc04Tool.sample.options);
     }
     return unwatch;
   }, []);
