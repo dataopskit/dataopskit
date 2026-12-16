@@ -10,7 +10,7 @@
   width: fit-content;
   max-width: 100%;
 }
-.orc01-cadence h2,
+.orc01-cadence h3,
 .orc01-cadence .field-hint {
   margin: 0;
 }
@@ -88,4 +88,31 @@
 .orc01-swatch.orc01-dst-repeated {
   background: transparent;
   border-color: var(--viz-warn);
+}
+/* Result sections under the panel's "Local result" title (#127 layout guide). */
+.orc01 .result-panel h3 {
+  margin: 0;
+  font-size: 1rem;
+}
+.orc01-section {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+}
+.orc01-section p {
+  margin: 0;
+}
+.orc01-section .kv-list code {
+  font-size: 12px;
+}
+.orc01-matches {
+  margin: 0;
+  padding-left: 1.6rem;
+  font-size: 13px;
+  line-height: 1.7;
+}
+/* Each timestamp stays whole; on a phone the line breaks after the arrow. */
+.orc01-matches time,
+.orc01-matches span {
+  white-space: nowrap;
 }

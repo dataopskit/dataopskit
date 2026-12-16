@@ -25,8 +25,6 @@ interface LiveTool {
   /** Text the result shows after Try a sample. */
   sample: string;
   valid: { value: string; expected: string };
-  /** False for a tool with no Clear button (ORC-02). */
-  clear?: boolean;
   /** A value whose live run fails, and the code shown under the field. */
   invalid?: { value: string; code: string };
   /**
@@ -109,6 +107,7 @@ const LIVE_TOOLS: LiveTool[] = [
     field: 'Cron expression',
     run: 'Explain and preview',
     result: 'Cron explanation',
+    shown: 'fields',
     sample: 'At minute 0',
     valid: { value: '15 10 * * *', expected: 'At minute 15' },
     invalid: { value: 'not cron', code: 'INVALID_CRON' },
@@ -125,7 +124,7 @@ const LIVE_TOOLS: LiveTool[] = [
     field: 'Schedule (cron or preset)',
     run: 'Explain runs',
     result: 'DAG runs',
-    clear: false,
+    shown: 'summary',
     sample: '@daily',
     valid: { value: '30 6 * * *', expected: '30 6 * * *' },
     invalid: { value: 'nope', code: 'INVALID_CRON' },
@@ -332,7 +331,7 @@ for (const tool of LIVE_TOOLS) {
       });
     }
 
-    test(tool.clear === false ? 'Try a sample does not start a second, live run' : 'Try a sample and Clear do not start a second, live run', async ({ page }) => {
+    test('Try a sample and Clear do not start a second, live run', async ({ page }) => {
       await openWithSample(page, tool);
       const field = input(page, tool);
       await field.fill(tool.valid.value);
@@ -340,7 +339,6 @@ for (const tool of LIVE_TOOLS) {
       await expect(shown(page, tool)).toContainText(tool.sample);
       await page.clock.runFor(1000);
       await expect(shown(page, tool)).toContainText(tool.sample);
-      if (tool.clear === false) return;
 
       await page.getByRole('button', { name: 'Clear', exact: true }).click();
       await page.clock.runFor(1000);
