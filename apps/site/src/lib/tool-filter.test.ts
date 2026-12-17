@@ -3,6 +3,7 @@ import {
   editDistance,
   filterTools,
   homeSearchResults,
+  keywordText,
   quickOpenResults,
   quickOpenScore,
   rankTools,
@@ -204,7 +205,7 @@ describe('search over the live registry (#187)', () => {
     id: t.id,
     name: t.name,
     search: searchText(t),
-    keywords: (t.keywords ?? []).join(' ').toLowerCase(),
+    keywords: keywordText(t.keywords),
   }));
   const liveItems = items.map((item, i) => ({ ...item, ...rankable[i]! }));
   const home = (query: string, chips: Partial<typeof all> = {}) => homeSearchResults(liveItems, { ...all, ...chips, query });
@@ -438,6 +439,36 @@ describe('search over the live registry (#187)', () => {
     expect(home('cronjob').suggestions.map((i) => live[i]!.id)).toEqual(['ORC-01']);
     expect(quick('grate expectations')).toEqual({ ids: ['DAT-12'], suggested: true });
     expect(home('parquett csvv').suggestions.length).toBeLessThanOrEqual(3);
+  });
+
+  it('lists the UTC converter and the date format translator after the Unix one for "timestamp"', () => {
+    for (const query of ['timestamp', 'Timestamp']) {
+      // "timestamp" is a whole keyword of the Unix converter, and part of the other two's phrases.
+      expect(quick(query).ids.slice(0, 3), query).toEqual(['ORC-04', 'ORC-03', 'SQL-12']);
+      expect(homeIds(query), query).toEqual(quick(query).ids);
+      expect(home(query).typo, query).toBe(false);
+    }
+    expect(quick('unix timestamp').ids[0]).toBe('ORC-04');
+    expect(quick('convert timestamp').ids[0]).toBe('ORC-03');
+    expect(quick('timestamp format').ids[0]).toBe('SQL-12');
+  });
+
+  it('suggests the tool whose name holds the near word first (#187: "parket")', () => {
+    // "parket" is two edits from "parquet" and from "part", so the names break the tie.
+    expect(quick('parket')).toEqual({ ids: expect.arrayContaining(['DAT-03']), suggested: true });
+    expect(quick('parket').ids[0]).toBe('DAT-03');
+    expect(home('parket').suggestions[0]).toBe(live.findIndex((t) => t.id === 'DAT-03'));
+  });
+
+  it('allows a word of four or five letters one edit in suggestions, unless another word matches', () => {
+    // Two edits fit almost any short word: "yaml" is two from "wall" in the UTC converter.
+    for (const query of ['yaml', 'yml', 'toml', 'helm']) {
+      expect(quick(query), query).toEqual({ ids: [], suggested: false });
+      expect(home(query), query).toEqual({ matches: [], typo: false, suggestions: [] });
+    }
+    // One edit still suggests, and so do two beside a word that matches exactly.
+    expect(quick('cronjob')).toEqual({ ids: ['ORC-01'], suggested: true });
+    expect(quick('grate expectations')).toEqual({ ids: ['DAT-12'], suggested: true });
   });
 
   it('suggests nothing for a query far from every tool', () => {

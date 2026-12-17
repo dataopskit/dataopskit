@@ -16,7 +16,7 @@ export const sql12Tool: ToolDef<TranslateInput, TranslateOptions, TranslateOutpu
   name: 'Date Format String Translator',
   summary:
     'Translate date format strings between Snowflake, Spark, Java, Python strftime, BigQuery and PostgreSQL, token by token, with a live example and lossy-token warnings. Or paste a date to work out its format.',
-  keywords: ['strftime', 'date format', 'to_char', 'to_date', 'simpledateformat', 'datetime format', 'format string', 'date format from example'],
+  keywords: ['strftime', 'date format', 'to_char', 'to_date', 'simpledateformat', 'datetime format', 'format string', 'date format from example', 'timestamp format', 'parse timestamp'],
   category: 'sql',
   roles: ['D', 'A', 'S'],
   inputs: ['Text'],
