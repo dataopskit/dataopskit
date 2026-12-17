@@ -99,14 +99,14 @@ test.describe('ORC-02 Airflow logical_date explainer', () => {
     await page.getByLabel('DAG time zone (IANA)').fill('Europe/London');
     const decode = (link: string) => JSON.parse(Buffer.from(link.split('#state=')[1]!, 'base64url').toString()) as { input?: { schedule: string }; options: { timezone: string } };
 
-    await page.getByRole('button', { name: 'Copy setup link' }).click();
+    await page.getByRole('button', { name: 'Copy share link' }).click();
     await expect(page.getByText('Link copied.', { exact: true })).toBeVisible();
     const settingsOnly = await page.evaluate(() => navigator.clipboard.readText());
     expect(decode(settingsOnly).input).toBeUndefined();
     expect(decode(settingsOnly).options.timezone).toBe('Europe/London');
 
-    await page.getByLabel('Include my schedule and start_date in the shared link').check();
-    await page.getByRole('button', { name: 'Copy setup link' }).click();
+    await page.getByLabel('Include schedule and start_date in link').check();
+    await page.getByRole('button', { name: 'Copy share link' }).click();
     await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).not.toBe(settingsOnly);
     const withInput = await page.evaluate(() => navigator.clipboard.readText());
     expect(decode(withInput).input?.schedule).toBe(SCHEDULE);
@@ -117,6 +117,15 @@ test.describe('ORC-02 Airflow logical_date explainer', () => {
     await expect(opened.getByLabel('Schedule (cron or preset)')).toHaveValue(SCHEDULE);
     await expect(opened.getByRole('region', { name: 'DAG run table' })).toHaveCount(0);
     await expect(opened.getByRole('status').filter({ hasText: 'Settings loaded from the link' })).toBeVisible();
+
+    // Clear empties the schedule and the result, and unticks the include box; the settings stay.
+    await page.getByRole('button', { name: 'Explain runs' }).click();
+    await expect(page.getByRole('region', { name: 'DAG run table' })).toBeVisible();
+    await page.getByRole('button', { name: 'Clear', exact: true }).click();
+    await expect(page.getByLabel('Include schedule and start_date in link')).not.toBeChecked();
+    await expect(page.getByLabel('Schedule (cron or preset)')).toHaveValue('');
+    await expect(page.getByLabel('DAG time zone (IANA)')).toHaveValue('Europe/London');
+    await expect(page.getByRole('region', { name: 'DAG run table' })).toHaveCount(0);
   });
 
   test('first visit works offline, by keyboard, at 375px in light and dark themes', async ({ page, context }) => {

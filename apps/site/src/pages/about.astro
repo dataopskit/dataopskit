@@ -35,7 +35,7 @@ const toolCount = LIVE_TOOLS.length;
       </p>
       <p>
         Only working, tested tools appear on the site. Ideas still being planned live in the{' '}
-        <a href={`${REPO_URL}/issues`} target="_blank" rel="noopener noreferrer">GitHub issues</a>, not as
+        <a href={`${REPO_URL}/issues`} target="_blank" rel="noopener noreferrer">GitHub issues<span class="nav-external" aria-hidden="true">↗</span></a>, not as
         placeholder pages.
       </p>
       <p id="tool-status">
@@ -43,7 +43,7 @@ const toolCount = LIVE_TOOLS.length;
         and have automated tests. A beta tool may still change how it works; a stable one has also passed every
         item of the{' '}
         <a href={`${REPO_URL}/blob/main/CONTRIBUTING.md#release-checklist`} target="_blank" rel="noopener noreferrer">release
-        checklist</a>.
+        checklist<span class="nav-external" aria-hidden="true">↗</span></a>.
       </p>
     </section>
 
@@ -94,7 +94,7 @@ const toolCount = LIVE_TOOLS.length;
         </li>
         <li>
           <strong>Read the code.</strong> The <a href={REPO_URL} target="_blank" rel="noopener noreferrer">source
-          is on GitHub</a> under the MIT license, including the automated tests that record every request a tool
+          is on GitHub<span class="nav-external" aria-hidden="true">↗</span></a> under the MIT license, including the automated tests that record every request a tool
           page makes.
         </li>
       </ol>
@@ -108,7 +108,7 @@ const toolCount = LIVE_TOOLS.length;
       {links.length > 0 && (
         <ul class="about-links" aria-label={`${OWNER.name} elsewhere`}>
           {links.map((l) => (
-            <li><a href={l.url} target="_blank" rel="noopener noreferrer me">{l.label}</a></li>
+            <li><a href={l.url} target="_blank" rel="noopener noreferrer me">{l.label}<span class="nav-external" aria-hidden="true">↗</span></a></li>
           ))}
         </ul>
       )}
@@ -118,17 +118,17 @@ const toolCount = LIVE_TOOLS.length;
       <h2 id="contribute-heading">Contribute or report a problem</h2>
       <ul>
         <li>
-          <a href={suggestToolUrl} target="_blank" rel="noreferrer">Suggest a tool</a>, or use{' '}
+          <a href={suggestToolUrl} target="_blank" rel="noreferrer">Suggest a tool<span class="nav-external" aria-hidden="true">↗</span></a>, or use{' '}
           <strong>Report a problem</strong> at the bottom of any tool page. Please use synthetic examples, never
           real data or secrets.
         </li>
         <li>
           Code, fixtures and reviews are welcome. Start with{' '}
-          <a href={`${REPO_URL}/blob/main/CONTRIBUTING.md`} target="_blank" rel="noopener noreferrer">CONTRIBUTING.md</a>.
+          <a href={`${REPO_URL}/blob/main/CONTRIBUTING.md`} target="_blank" rel="noopener noreferrer">CONTRIBUTING.md<span class="nav-external" aria-hidden="true">↗</span></a>.
         </li>
         <li>
           Found a way for input to leave the page, or another security problem? Please don't open a public
-          issue: follow <a href={`${REPO_URL}/blob/main/SECURITY.md`} target="_blank" rel="noopener noreferrer">SECURITY.md</a>.
+          issue: follow <a href={`${REPO_URL}/blob/main/SECURITY.md`} target="_blank" rel="noopener noreferrer">SECURITY.md<span class="nav-external" aria-hidden="true">↗</span></a>.
         </li>
       </ul>
     </section>

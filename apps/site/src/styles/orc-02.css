@@ -7,18 +7,22 @@
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
-  margin: 0 0 16px;
+}
+/* The timeline and run table need the full column, so the form sits above the result (as SQL-13). */
+.orc02.tool-workbench {
+  grid-template-columns: minmax(0, 1fr);
 }
 .orc02-form {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr));
   gap: 12px 18px;
-  margin: 0 0 12px;
   min-width: 0;
 }
-.orc02-form .button-row,
 .orc02-form .checkbox-row {
   grid-column: 1 / -1;
+}
+.orc02-scenarios + .orc02-form {
+  margin-top: -4px;
 }
 .orc02-runs {
   max-width: 8rem;
@@ -26,9 +30,15 @@
 .orc02-inline-btn {
   align-self: flex-start;
 }
-.orc02-result h2 {
-  font-size: 1.15rem;
-  margin: 20px 0 8px;
+.orc02-report {
+  min-width: 0;
+}
+.orc02-report h3 {
+  font-size: 1.05rem;
+  margin: 16px 0 8px;
+}
+.orc02-report > h3:first-child {
+  margin-top: 0;
 }
 .orc02-timeline-wrap {
   max-width: 100%;

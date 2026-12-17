@@ -39,7 +39,7 @@
 
 ## FAQ
 
-**Is my file or my query uploaded?** No. Both stay in this tab. **Copy link** shares the query only if you tick **Include the query in the link**, and never your file. The query is kept after `#`, which browsers don't send to the server.
+**Is my file or my query uploaded?** No. Both stay in this tab. **Copy share link** shares the query only if you tick **Include the query in the link**, and never your file. The query is kept after `#`, which browsers don't send to the server.
 
 **Can I run COPY to save a file?** No: `COPY` is still blocked in the editor. The download buttons build their own fixed statement around your checked query. DuckDB writes the file into memory under its locked `/user/` folder, and the browser saves it from a `blob:` link. Nothing is uploaded.
 

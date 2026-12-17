@@ -1,0 +1,7 @@
+{
+  "id": "search-timestamp-and-new-tab-links",
+  "published": "2026-12-16T12:00:00Z",
+  "title": "Better search suggestions, and ↗ on every link that opens a new tab",
+  "detail": "Searching “timestamp” now also finds the UTC & Timezone Converter and the Date Format String Translator. “Did you mean” is stricter with short words and prefers a tool whose name is close to what you typed, so “parket” suggests the Parquet viewer first. Links that open a new tab, such as Report a problem, Suggest a tool and the footer’s SQL Crack and Source, now show ↗ as the header’s do.",
+  "tools": ["ORC-03", "SQL-12"]
+}

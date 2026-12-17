@@ -152,7 +152,7 @@ const relatedTools = LIVE_TOOLS.filter(
         href={toolFeedbackUrl(action, tool.id, tool.name, canonicalPath)}
         target="_blank"
         rel="noreferrer"
-      >{action}</a>
+      >{action}<span class="nav-external" aria-hidden="true">↗</span></a>
     ))}
   </nav>
   <p class="tool-ref field-hint">Tool ID <span class="mono" data-tool-ref>{tool.id}</span>: search for it, or quote it in an issue.</p>

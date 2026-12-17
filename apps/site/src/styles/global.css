@@ -365,7 +365,8 @@ button:disabled {
   text-underline-offset: 6px;
 }
 
-/* A link to another site (#94): a small arrow after the name, read by no screen reader. */
+/* A link that opens a new tab, in the header (#94) and anywhere else: a small arrow after the name,
+   read by no screen reader. */
 .nav-external {
   margin-left: 3px;
   font-size: 0.85em;

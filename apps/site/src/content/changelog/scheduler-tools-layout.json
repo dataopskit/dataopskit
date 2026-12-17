@@ -1,0 +1,7 @@
+{
+  "id": "scheduler-tools-layout",
+  "published": "2026-12-16T08:15:14Z",
+  "title": "Cron Lab and the Airflow explainer match the other tools",
+  "detail": "Cron Lab and the Airflow logical_date Explainer now show their output in a Local result panel, with errors listed by code and the next runs in a monospace list. Their link buttons are now called Copy share link, as in SQL Studio and the other tools, and sit with the Include in link box under the form. The Airflow explainer gains a Clear button, and Clear in both tools also unticks Include in link.",
+  "tools": ["ORC-01", "ORC-02", "SQL-04"]
+}
