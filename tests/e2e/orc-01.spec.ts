@@ -49,15 +49,15 @@ test('cron profile rules and sharing keep input local', async ({
   await expect(
     page.getByText('2026-12-04T09:13:00Z', { exact: true }),
   ).toBeVisible();
-  await page.getByRole('button', { name: 'Copy setup link' }).click();
+  await page.getByRole('button', { name: 'Copy share link' }).click();
   await expect(page.getByText('Link copied.', {exact:true})).toContainText('Link copied.');
   let copied = await page.evaluate(() => navigator.clipboard.readText());
   const payload = JSON.parse(
     Buffer.from(copied.split('#state=')[1]!, 'base64url').toString(),
   );
   expect(payload.input).toBeUndefined();
-  await page.getByLabel('Include my cron expression in shared link').check();
-  await page.getByRole('button', { name: 'Copy setup link' }).click();
+  await page.getByLabel('Include cron expression in link').check();
+  await page.getByRole('button', { name: 'Copy share link' }).click();
   const previous = copied;
   await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).not.toBe(previous);
   copied = await page.evaluate(() => navigator.clipboard.readText());
@@ -68,6 +68,12 @@ test('cron profile rules and sharing keep input local', async ({
   expect(
     await page.evaluate(() => Object.values(localStorage).join('')),
   ).not.toContain('13 9 * * MON-FRI');
+  // Clear empties the expression and the result, and unticks the include box.
+  await page.getByRole('button', { name: 'Clear', exact: true }).click();
+  await expect(page.getByLabel('Include cron expression in link')).not.toBeChecked();
+  await expect(page.getByLabel('Cron expression', { exact: true })).toHaveValue('');
+  await expect(page.getByRole('heading', { name: 'Next schedule matches' })).toHaveCount(0);
+  await page.getByLabel('Cron expression', { exact: true }).fill('13 9 * * MON-FRI');
   await page.getByLabel('Scheduler profile').selectOption('quartz');
   await page.getByRole('button', { name: 'Explain and preview' }).click();
   await expect(page.getByRole('alert')).toContainText('seconds first');
@@ -130,7 +136,7 @@ test.describe('Cron Lab live defaults', () => {
     await expect(page.getByLabel('IANA timezone')).toHaveValue('America/Los_Angeles');
     await expect(page.getByLabel('After (ISO instant with offset)')).toHaveValue('2026-12-04T16:00:00.000Z');
     const output = page.getByRole('region', { name: 'Cron explanation' });
-    await expect(output).toHaveCount(0);
+    await expect(output.locator('[data-field="fields"]')).toHaveCount(0);
     await page.getByRole('button', { name: 'Try a sample' }).click();
     await expect(output).toContainText('2026-12-04T17:00:00Z');
     await expect(output).toContainText('2026-12-04T09:00:00-08:00');

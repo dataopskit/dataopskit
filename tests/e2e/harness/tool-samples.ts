@@ -32,7 +32,7 @@ export const tools: Record<string, Sample> = {
   'join-checker': { output: '[aria-label="Repeated keys"]', scrolls: true },
   'jwt-inspector': { output: '[data-field="claims"]' },
   'parquet-csv-json-viewer': { output: '.studio-preview [aria-label="All 6 records"]', scrolls: true },
-  'scheduler-cron-lab': { output: '[aria-label="Cron explanation"]' },
+  'scheduler-cron-lab': { output: '[aria-label="Cron explanation"] [data-field="fields"]' },
   'schema-to-ddl': { output: '.studio-ddl textarea' },
   'slo-error-budget-calculator': { output: '[data-field="budgetPercent"]' },
   'snowflake-warehouse-idle-credits': { output: '[aria-label="Report"]' },

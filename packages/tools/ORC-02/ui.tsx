@@ -383,6 +383,20 @@ export function Orc02ToolUi() {
     explain(input, next);
   }
 
+  /** Clear empties the schedule and the result and unticks "Include … in link"; the settings stay. */
+  function clear() {
+    const next = { ...input, schedule: '' };
+    live.handled(liveValues(next, options, runsText));
+    stop();
+    setFieldErrors([]);
+    setResult(null);
+    setInput(next);
+    setSelected(0);
+    setMessage('');
+    setLinkError('');
+    setShareInput(false);
+  }
+
   async function copyLink() {
     const runs = Number(runsText);
     const state = encodeToolHash(orc02Tool, { input, options: { ...options, runs: Number.isInteger(runs) ? runs : options.runs } }, { includeInput: shareInput });
@@ -409,234 +423,265 @@ export function Orc02ToolUi() {
   const pendingRun = live.pending || updating;
   const stale = fieldErrors.length > 0 && !!result?.ok;
   return (
-    <div className="tool-panel orc02">
-      <div className="orc02-scenarios" role="group" aria-label="Scenarios">
-        {SCENARIOS.map((s) => (
-          <button
-            key={s.id}
-            type="button"
-            className="btn btn-subtle"
-            onClick={() => applyScenario(s)}
-          >
-            {s.label}
-          </button>
-        ))}
-      </div>
-      <form onSubmit={submit} className="orc02-form">
-        <div className="field-group">
-          <label className="field-label" htmlFor={`${ids}-schedule`}>
-            Schedule (cron or preset)
-          </label>
-          <input
-            id={`${ids}-schedule`}
-            className="text-input mono"
-            value={input.schedule}
-            maxLength={256}
-            spellCheck={false}
-            onChange={(e) => edit(() => setInput({ ...input, schedule: e.target.value }))}
-            {...describe('schedule')}
-          />
-          <FieldError id={`${ids}-schedule-error`} problems={errorsFor('schedule')} />
+    <div className="tool-workbench orc02" data-tool-id="ORC-02">
+      <form onSubmit={submit} className="tool-panel">
+        <div className="orc02-scenarios" role="group" aria-label="Scenarios">
+          {SCENARIOS.map((s) => (
+            <button
+              key={s.id}
+              type="button"
+              className="btn btn-subtle"
+              onClick={() => applyScenario(s)}
+            >
+              {s.label}
+            </button>
+          ))}
         </div>
-        <div className="field-group">
-          <label className="field-label" htmlFor={`${ids}-timetable`}>
-            Timetable
+        <div className="orc02-form">
+          <div className="field-group">
+            <label className="field-label" htmlFor={`${ids}-schedule`}>
+              Schedule (cron or preset)
+            </label>
+            <input
+              id={`${ids}-schedule`}
+              className="text-input mono"
+              value={input.schedule}
+              maxLength={256}
+              autoComplete="off"
+              spellCheck={false}
+              onChange={(e) => edit(() => setInput({ ...input, schedule: e.target.value }))}
+              {...describe('schedule')}
+            />
+            <FieldError id={`${ids}-schedule-error`} problems={errorsFor('schedule')} />
+          </div>
+          <div className="field-group">
+            <label className="field-label" htmlFor={`${ids}-timetable`}>
+              Timetable
+            </label>
+            <select
+              id={`${ids}-timetable`}
+              className="text-input"
+              value={options.timetable}
+              onChange={(e) => edit(() => setOptions({ ...options, timetable: e.target.value as Timetable }))}
+            >
+              {TIMETABLES.map((t) => (
+                <option key={t} value={t}>
+                  {TIMETABLE_LABELS[t]}
+                </option>
+              ))}
+            </select>
+          </div>
+          <div className="field-group">
+            <label className="field-label" htmlFor={`${ids}-start`}>
+              start_date (ISO instant with offset)
+            </label>
+            <input
+              id={`${ids}-start`}
+              className="text-input mono"
+              value={input.startDate}
+              maxLength={80}
+              autoComplete="off"
+              spellCheck={false}
+              onChange={(e) => edit(() => setInput({ ...input, startDate: e.target.value }))}
+              {...describe('start')}
+            />
+            <FieldError id={`${ids}-start-error`} problems={errorsFor('start')} />
+          </div>
+          <div className="field-group">
+            <label className="field-label" htmlFor={`${ids}-tz`}>
+              DAG time zone (IANA)
+            </label>
+            <input
+              id={`${ids}-tz`}
+              className="text-input"
+              value={options.timezone}
+              maxLength={128}
+              autoComplete="off"
+              spellCheck={false}
+              onChange={(e) => edit(() => setOptions({ ...options, timezone: e.target.value }))}
+              {...describe('tz')}
+            />
+            <FieldError id={`${ids}-tz-error`} problems={errorsFor('tz')} />
+          </div>
+          <div className="field-group">
+            <label className="field-label" htmlFor={`${ids}-now`}>
+              Now (when the DAG is first scheduled)
+            </label>
+            <input
+              id={`${ids}-now`}
+              className="text-input mono"
+              value={options.now}
+              maxLength={80}
+              autoComplete="off"
+              spellCheck={false}
+              onChange={(e) => edit(() => setOptions({ ...options, now: e.target.value }))}
+              {...describe('now')}
+            />
+            <FieldError id={`${ids}-now-error`} problems={errorsFor('now')} />
+            <button
+              type="button"
+              className="btn btn-subtle orc02-inline-btn"
+              onClick={() => edit(() => setOptions({ ...options, now: new Date().toISOString().replace(/\.\d{3}Z$/, 'Z') }))}
+            >
+              Use the current time
+            </button>
+          </div>
+          <div className="field-group">
+            <label className="field-label" htmlFor={`${ids}-runs`}>
+              Runs to preview ({MIN_RUNS}–{MAX_RUNS})
+            </label>
+            <input
+              id={`${ids}-runs`}
+              className="text-input mono orc02-runs"
+              type="number"
+              inputMode="numeric"
+              min={MIN_RUNS}
+              max={MAX_RUNS}
+              value={runsText}
+              onChange={(e) => edit(() => setRunsText(e.target.value))}
+              {...describe('runs')}
+            />
+            <FieldError id={`${ids}-runs-error`} problems={errorsFor('runs')} />
+          </div>
+          <label className="checkbox-row">
+            <input type="checkbox" checked={options.catchup} onChange={(e) => edit(() => setOptions({ ...options, catchup: e.target.checked }))} /> catchup
           </label>
-          <select
-            id={`${ids}-timetable`}
-            className="text-input"
-            value={options.timetable}
-            onChange={(e) => edit(() => setOptions({ ...options, timetable: e.target.value as Timetable }))}
-          >
-            {TIMETABLES.map((t) => (
-              <option key={t} value={t}>
-                {TIMETABLE_LABELS[t]}
-              </option>
-            ))}
-          </select>
         </div>
-        <div className="field-group">
-          <label className="field-label" htmlFor={`${ids}-start`}>
-            start_date (ISO instant with offset)
-          </label>
-          <input
-            id={`${ids}-start`}
-            className="text-input mono"
-            value={input.startDate}
-            maxLength={80}
-            spellCheck={false}
-            onChange={(e) => edit(() => setInput({ ...input, startDate: e.target.value }))}
-            {...describe('start')}
-          />
-          <FieldError id={`${ids}-start-error`} problems={errorsFor('start')} />
-        </div>
-        <div className="field-group">
-          <label className="field-label" htmlFor={`${ids}-tz`}>
-            DAG time zone (IANA)
-          </label>
-          <input
-            id={`${ids}-tz`}
-            className="text-input"
-            value={options.timezone}
-            maxLength={128}
-            spellCheck={false}
-            onChange={(e) => edit(() => setOptions({ ...options, timezone: e.target.value }))}
-            {...describe('tz')}
-          />
-          <FieldError id={`${ids}-tz-error`} problems={errorsFor('tz')} />
-        </div>
-        <div className="field-group">
-          <label className="field-label" htmlFor={`${ids}-now`}>
-            Now (when the DAG is first scheduled)
-          </label>
-          <input
-            id={`${ids}-now`}
-            className="text-input mono"
-            value={options.now}
-            maxLength={80}
-            spellCheck={false}
-            onChange={(e) => edit(() => setOptions({ ...options, now: e.target.value }))}
-            {...describe('now')}
-          />
-          <FieldError id={`${ids}-now-error`} problems={errorsFor('now')} />
-          <button
-            type="button"
-            className="btn btn-subtle orc02-inline-btn"
-            onClick={() => edit(() => setOptions({ ...options, now: new Date().toISOString().replace(/\.\d{3}Z$/, 'Z') }))}
-          >
-            Use the current time
-          </button>
-        </div>
-        <div className="field-group">
-          <label className="field-label" htmlFor={`${ids}-runs`}>
-            Runs to preview ({MIN_RUNS}–{MAX_RUNS})
-          </label>
-          <input
-            id={`${ids}-runs`}
-            className="text-input mono orc02-runs"
-            type="number"
-            inputMode="numeric"
-            min={MIN_RUNS}
-            max={MAX_RUNS}
-            value={runsText}
-            onChange={(e) => edit(() => setRunsText(e.target.value))}
-            {...describe('runs')}
-          />
-          <FieldError id={`${ids}-runs-error`} problems={errorsFor('runs')} />
-        </div>
-        <label className="checkbox-row">
-          <input type="checkbox" checked={options.catchup} onChange={(e) => edit(() => setOptions({ ...options, catchup: e.target.checked }))} /> catchup
-        </label>
         <div className="button-row">
           <button type="submit" className="btn btn-primary" aria-describedby={busy ? `${ids}-busy` : undefined}>
             Explain runs
           </button>
-          <button type="button" className="btn" onClick={() => applyScenario(sample)}>Try a sample</button>
+          <button type="button" className="btn" onClick={() => applyScenario(sample)}>
+            Try a sample
+          </button>
+          <button type="button" className="btn" onClick={clear}>
+            Clear
+          </button>
           {busy ? (
             <button type="button" className="btn" onClick={stop}>
               Cancel
             </button>
           ) : null}
         </div>
-      </form>
-
-      <label className="checkbox-row">
-        <input type="checkbox" checked={shareInput} onChange={(e) => setShareInput(e.target.checked)} /> Include my schedule and start_date in the shared link
-      </label>
-      <p className="field-hint">Shared links include the settings. Including the schedule lets anyone with the link read it. Opening a link fills the form; it doesn't run.</p>
-      <button type="button" className="btn" onClick={() => void copyLink()}>
-        Copy setup link
-      </button>
-      {linkError && (
-        <div className="diagnostic-list" role="alert">
-          <p className="diagnostic diagnostic-error">
-            <strong>INVALID_HASH</strong>: {linkError}
+        <div className="share-box">
+          <div className="share-row">
+            <button type="button" className="btn btn-subtle" onClick={() => void copyLink()}>
+              Copy share link
+            </button>
+            <label className="checkbox-row checkbox-small" htmlFor={`${ids}-share`}>
+              <input id={`${ids}-share`} type="checkbox" checked={shareInput} onChange={(e) => setShareInput(e.target.checked)} />
+              Include schedule and start_date in link
+            </label>
+          </div>
+          <p className="field-hint">
+            {shareInput
+              ? 'Anyone with the link can read the schedule and start_date, including in history or chat logs.'
+              : 'Links contain the timetable, time zone, now, runs and catchup only. Opening a link fills the form; it never runs.'}
           </p>
         </div>
-      )}
-      <p role="status" aria-live="polite" id={`${ids}-busy`} aria-busy={busy}>
-        {busy ? 'Working out the runs…' : message}
-      </p>
-      <LiveStatus updating={pendingRun} stale={stale} />
+      </form>
 
-      {result && !result.ok
-        ? result.diagnostics.map((d) => (
-            <p key={d.code} role="alert" className="diagnostic diagnostic-error">
-              <strong className="mono">{d.code}</strong> {d.message}
+      <section
+        className="tool-panel result-panel orc02-result"
+        aria-label="DAG runs"
+        data-live={pendingRun ? 'updating' : stale ? 'stale' : undefined}
+      >
+        <div className="result-header">
+          <h2 className="panel-title">Local result</h2>
+          <LiveStatus updating={pendingRun} stale={stale} />
+        </div>
+        {linkError && (
+          <div className="diagnostic-list" role="alert">
+            <p className="diagnostic diagnostic-error">
+              <strong>INVALID_HASH</strong>: {linkError}
             </p>
-          ))
-        : null}
-
-      {report && run ? (
-        <section
-          aria-label="DAG runs"
-          className="orc02-result"
-          data-live={pendingRun ? 'updating' : stale ? 'stale' : undefined}
-        >
-          <StaleNotice stale={stale} />
-          <h2>
-            {report.runs.length} runs of <code>{report.expression}</code> in {report.timezone}
-          </h2>
-          <p>{report.firstRun}</p>
-          <div className="orc02-timeline-wrap" tabIndex={0} role="region" aria-label="Timeline">
-            <Timeline report={report} nowMs={nowMs} selected={Math.min(selected, report.runs.length - 1)} onSelect={setSelected} />
           </div>
-          <div className="orc02-table-wrap" tabIndex={0} role="region" aria-label="DAG run table">
-            <table className="orc02-table">
-              <caption>
-                {TIMETABLE_LABELS[report.timetable]}, catchup {shown.options.catchup ? 'on' : 'off'}, now {shown.options.now}
-              </caption>
-              <thead>
-                <tr>
-                  <th scope="col">Run</th>
-                  <th scope="col">logical_date</th>
-                  <th scope="col">data_interval_start</th>
-                  <th scope="col">data_interval_end</th>
-                  <th scope="col">Starts (run_after)</th>
-                  <th scope="col">Interval</th>
-                  <th scope="col">Status</th>
-                </tr>
-              </thead>
-              <tbody>
-                {report.runs.map((r, i) => (
-                  <tr key={r.index} className={i === selected ? 'orc02-selected' : undefined}>
-                    <th scope="row">
-                      <button type="button" className="btn btn-subtle orc02-run-btn" aria-pressed={i === selected} onClick={() => setSelected(i)}>
-                        Run {r.index}
-                      </button>
-                    </th>
-                    <td>
-                      <Stamp s={r.logicalDate} />
-                    </td>
-                    <td>
-                      <Stamp s={r.dataIntervalStart} />
-                    </td>
-                    <td>
-                      <Stamp s={r.dataIntervalEnd} />
-                    </td>
-                    <td>
-                      <Stamp s={r.runAfter} />
-                    </td>
-                    <td className={r.dst ? 'orc02-dst-cell' : undefined}>
-                      {r.intervalHours} h{r.dst ? (r.dst === 'short' ? ' (DST: clocks forward)' : ' (DST: clocks back)') : ''}
-                    </td>
-                    <td>{r.due ? 'Due by now' : 'Future'}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-          <h3>Run {run.index}</h3>
-          <p className="mono orc02-runid">{run.runId}</p>
-          <p>{run.explanation}</p>
-          <Templates run={run} />
-          <ul className="orc02-notes">
-            {report.notes.map((n) => (
-              <li key={n}>{n}</li>
+        )}
+        {!result && !busy && (
+          <p className="muted-copy">
+            Enter a schedule to see its DAG runs as you type, or select Explain runs. The scenarios above show the
+            usual traps.
+          </p>
+        )}
+        {result && !result.ok && (
+          <div role="alert" className="diagnostic-list">
+            {result.diagnostics.map((d) => (
+              <p key={d.code} className="diagnostic diagnostic-error">
+                <strong>{d.code}</strong>: {d.message}
+              </p>
             ))}
-          </ul>
-        </section>
-      ) : null}
+          </div>
+        )}
+        <StaleNotice stale={stale} />
+        {report && run ? (
+          <div className="orc02-report">
+            <h3 data-field="summary">
+              {report.runs.length} runs of <code>{report.expression}</code> in {report.timezone}
+            </h3>
+            <p>{report.firstRun}</p>
+            <div className="orc02-timeline-wrap" tabIndex={0} role="region" aria-label="Timeline">
+              <Timeline report={report} nowMs={nowMs} selected={Math.min(selected, report.runs.length - 1)} onSelect={setSelected} />
+            </div>
+            <div className="orc02-table-wrap" tabIndex={0} role="region" aria-label="DAG run table">
+              <table className="orc02-table">
+                <caption>
+                  {TIMETABLE_LABELS[report.timetable]}, catchup {shown.options.catchup ? 'on' : 'off'}, now {shown.options.now}
+                </caption>
+                <thead>
+                  <tr>
+                    <th scope="col">Run</th>
+                    <th scope="col">logical_date</th>
+                    <th scope="col">data_interval_start</th>
+                    <th scope="col">data_interval_end</th>
+                    <th scope="col">Starts (run_after)</th>
+                    <th scope="col">Interval</th>
+                    <th scope="col">Status</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {report.runs.map((r, i) => (
+                    <tr key={r.index} className={i === selected ? 'orc02-selected' : undefined}>
+                      <th scope="row">
+                        <button type="button" className="btn btn-subtle orc02-run-btn" aria-pressed={i === selected} onClick={() => setSelected(i)}>
+                          Run {r.index}
+                        </button>
+                      </th>
+                      <td>
+                        <Stamp s={r.logicalDate} />
+                      </td>
+                      <td>
+                        <Stamp s={r.dataIntervalStart} />
+                      </td>
+                      <td>
+                        <Stamp s={r.dataIntervalEnd} />
+                      </td>
+                      <td>
+                        <Stamp s={r.runAfter} />
+                      </td>
+                      <td className={r.dst ? 'orc02-dst-cell' : undefined}>
+                        {r.intervalHours} h{r.dst ? (r.dst === 'short' ? ' (DST: clocks forward)' : ' (DST: clocks back)') : ''}
+                      </td>
+                      <td>{r.due ? 'Due by now' : 'Future'}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+            <h3>Run {run.index}</h3>
+            <p className="mono orc02-runid">{run.runId}</p>
+            <p>{run.explanation}</p>
+            <Templates run={run} />
+            <ul className="orc02-notes">
+              {report.notes.map((n) => (
+                <li key={n}>{n}</li>
+              ))}
+            </ul>
+          </div>
+        ) : null}
+        <p className="toast-status" role="status" aria-live="polite" id={`${ids}-busy`} aria-busy={busy}>
+          {busy ? 'Working out the runs…' : message}
+        </p>
+      </section>
     </div>
   );
 }

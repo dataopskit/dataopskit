@@ -378,7 +378,7 @@ export function SqlPanel({ engine, table, importId, active, incoming, runSample,
               Cancel
             </button>
             <button type="button" className="btn btn-subtle" onClick={() => void copyLink()}>
-              Copy link
+              Copy share link
             </button>
             <label className="checkbox-row checkbox-small" htmlFor={shareId}>
               <input

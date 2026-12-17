@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import {
   decodeToolHash,
   watchSharedLinks,
@@ -77,7 +77,7 @@ function CadenceGrid({ cadence, timezone }: { cadence: Cadence; timezone: string
   const dstHours = cells.filter((c) => c.dst);
   return (
     <div className="orc01-cadence" data-field="cadence">
-      <h2>Weekly cadence</h2>
+      <h3>Weekly cadence</h3>
       <p className="field-hint">
         Runs per hour over the 7 days from {cadence.days[0]?.date} in {timezone}: {cadence.total.toLocaleString('en-US')} in all, at most{' '}
         {cadence.peak.toLocaleString('en-US')} in one hour.
@@ -152,6 +152,7 @@ export function Orc01ToolUi() {
   const [message, setMessage] = useState('');
   const [linkError, setLinkError] = useState('');
   const worker = useRef<Worker | null>(null);
+  const ids = useId();
   /** Errors from a live run, shown under their fields while the last valid result stays (#6). */
   const [fieldErrors, setFieldErrors] = useState<Diagnostic[]>([]);
   /** A live run is in the worker: the result shown is about to be replaced. */
@@ -165,7 +166,7 @@ export function Orc01ToolUi() {
   const errorsFor = (field: Field) => fieldErrors.filter((d) => fieldOf(d) === field);
   /** The props that tie a field to its live-run errors. */
   const describe = (field: Field) =>
-    errorsFor(field).length > 0 ? { 'aria-invalid': true, 'aria-describedby': `cron-${field}-error` } : {};
+    errorsFor(field).length > 0 ? { 'aria-invalid': true, 'aria-describedby': `${ids}-${field}-error` } : {};
   /**
    * Fills the form from a #state= link, or the sample's options when there is none. Never runs.
    * A link that can't be read changes nothing and says so in an alert; `onValid` runs only once
@@ -305,16 +306,21 @@ export function Orc01ToolUi() {
   const stale = fieldErrors.length > 0 && !!result?.ok;
 
   return (
-    <div className="tool-panel">
-      <form onSubmit={(event: FormEvent) => {
-        event.preventDefault();
-        run(expression, options);
-      }}>
+    <div className="tool-workbench orc01" data-tool-id="ORC-01">
+      <form
+        className="tool-panel"
+        onSubmit={(event: FormEvent) => {
+          event.preventDefault();
+          run(expression, options);
+        }}
+      >
         <div className="field-group">
-          <label htmlFor="cron-profile">Scheduler profile</label>
+          <label className="field-label" htmlFor={`${ids}-profile`}>
+            Scheduler profile
+          </label>
           <select
             className="text-input"
-            id="cron-profile"
+            id={`${ids}-profile`}
             value={options.profile}
             onChange={(e) => {
               cancel();
@@ -329,9 +335,11 @@ export function Orc01ToolUi() {
           </select>
         </div>
         <div className="field-group">
-          <label htmlFor="cron-expression">Cron expression</label>
+          <label className="field-label" htmlFor={`${ids}-expression`}>
+            Cron expression
+          </label>
           <input
-            id="cron-expression"
+            id={`${ids}-expression`}
             className="text-input mono"
             value={expression}
             onChange={(e) => {
@@ -339,15 +347,18 @@ export function Orc01ToolUi() {
               setExpression(e.target.value);
             }}
             maxLength={1024}
+            autoComplete="off"
             spellCheck={false}
             {...describe('expression')}
           />
-          <FieldError id="cron-expression-error" problems={errorsFor('expression')} />
+          <FieldError id={`${ids}-expression-error`} problems={errorsFor('expression')} />
         </div>
         <div className="field-group">
-          <label htmlFor="cron-zone">IANA timezone</label>
+          <label className="field-label" htmlFor={`${ids}-zone`}>
+            IANA timezone
+          </label>
           <input
-            id="cron-zone"
+            id={`${ids}-zone`}
             className="text-input"
             value={options.timezone}
             onChange={(e) => {
@@ -355,14 +366,18 @@ export function Orc01ToolUi() {
               setOptions({ ...options, timezone: e.target.value });
             }}
             maxLength={128}
+            autoComplete="off"
+            spellCheck={false}
             {...describe('timezone')}
           />
-          <FieldError id="cron-timezone-error" problems={errorsFor('timezone')} />
+          <FieldError id={`${ids}-timezone-error`} problems={errorsFor('timezone')} />
         </div>
         <div className="field-group">
-          <label htmlFor="cron-start">After (ISO instant with offset)</label>
+          <label className="field-label" htmlFor={`${ids}-start`}>
+            After (ISO instant with offset)
+          </label>
           <input
-            id="cron-start"
+            id={`${ids}-start`}
             className="text-input mono"
             value={options.after}
             onChange={(e) => {
@@ -370,12 +385,14 @@ export function Orc01ToolUi() {
               setOptions({ ...options, after: e.target.value });
             }}
             maxLength={80}
+            autoComplete="off"
+            spellCheck={false}
             {...describe('after')}
           />
-          <FieldError id="cron-after-error" problems={errorsFor('after')} />
+          <FieldError id={`${ids}-after-error`} problems={errorsFor('after')} />
         </div>
         <div className="button-row">
-          <button className="btn btn-primary" disabled={busy}>
+          <button type="submit" className="btn btn-primary" disabled={busy}>
             Explain and preview
           </button>
           <button
@@ -402,6 +419,9 @@ export function Orc01ToolUi() {
               setFieldErrors([]);
               setResult(null);
               setExpression('');
+              setMessage('');
+              setLinkError('');
+              setShareInput(false);
             }}
           >
             Clear
@@ -412,85 +432,119 @@ export function Orc01ToolUi() {
             </button>
           )}
         </div>
-      </form>
-      <label className="checkbox-row">
-        <input
-          type="checkbox"
-          checked={shareInput}
-          onChange={(e) => setShareInput(e.target.checked)}
-        />
-        Include my cron expression in shared link
-      </label>
-      <p className="field-hint">
-        Shared links include settings. Including the expression lets anyone with
-        the link read it.
-      </p>
-      <button type="button" className="btn" onClick={() => void copyLink()}>
-        Copy setup link
-      </button>
-      {linkError && (
-        <div className="diagnostic-list" role="alert">
-          <p className="diagnostic diagnostic-error">
-            <strong>INVALID_HASH</strong>: {linkError}
+        <div className="share-box">
+          <div className="share-row">
+            <button type="button" className="btn btn-subtle" onClick={() => void copyLink()}>
+              Copy share link
+            </button>
+            <label className="checkbox-row checkbox-small" htmlFor={`${ids}-share`}>
+              <input
+                id={`${ids}-share`}
+                type="checkbox"
+                checked={shareInput}
+                onChange={(e) => setShareInput(e.target.checked)}
+              />
+              Include cron expression in link
+            </label>
+          </div>
+          <p className="field-hint">
+            {shareInput
+              ? 'Anyone with the link can read the expression, including in history or chat logs.'
+              : 'Links contain the profile, timezone and start only. Opening a link never runs it.'}
           </p>
         </div>
-      )}
-      <p role="status">{busy ? 'Calculating locally…' : message}</p>
-      <LiveStatus updating={pendingRun} stale={stale} />
-      {result?.diagnostics.map((d) => (
-        <p key={d.code} role={d.level === 'error' ? 'alert' : 'status'}>
-          {d.message}
-        </p>
-      ))}
-      {result?.ok && (
-        <section
-          aria-label="Cron explanation"
-          data-live={pendingRun ? 'updating' : stale ? 'stale' : undefined}
-        >
-          <StaleNotice stale={stale} />
-          <h2>Field interpretation</h2>
-          <p>{result.output.dayRule}</p>
-          <dl>
-            {result.output.fields.map((f) => (
-              <div key={f.name}>
-                <dt>
-                  <strong>{f.name}</strong> <code>{f.source}</code>
-                </dt>
-                <dd>{f.meaning}</dd>
-              </div>
-            ))}
-          </dl>
-          <CadenceGrid cadence={result.output.cadence} timezone={options.timezone} />
-          <h2>Next schedule matches</h2>
-          <p>
-            Strictly after {options.after}. Each row shows UTC and the local
-            offset.
+      </form>
+      <section
+        className="tool-panel result-panel"
+        aria-label="Cron explanation"
+        data-live={pendingRun ? 'updating' : stale ? 'stale' : undefined}
+      >
+        <div className="result-header">
+          <h2 className="panel-title">Local result</h2>
+          <LiveStatus updating={pendingRun} stale={stale} />
+        </div>
+        {linkError && (
+          <div className="diagnostic-list" role="alert">
+            <p className="diagnostic diagnostic-error">
+              <strong>INVALID_HASH</strong>: {linkError}
+            </p>
+          </div>
+        )}
+        {!result && !busy && (
+          <p className="muted-copy">
+            Enter a cron expression to explain it as you type, or select Explain and preview. The next runs are
+            worked out in this tab.
           </p>
-          {result.output.matches.length ? (
-            <ol>
-              {result.output.matches.map((m) => (
-                <li key={m.utc}>
-                  <time dateTime={m.utc}>{m.utc}</time>
-                  {' → '}
-                  <span>{m.local}</span>
-                </li>
-              ))}
-            </ol>
-          ) : (
-            <p>No matches in the preview horizon.</p>
-          )}
-          {result.output.notes.map((note) => (
-            <p key={note}>{note}</p>
-          ))}
-          {canExplainInAirflow(options.profile, expression) && (
-            <div className="button-row">
-              <button type="button" className="btn btn-subtle" onClick={sendToAirflow}>
-                Explain in Airflow logical_date Explainer <span aria-hidden="true">→</span>
-              </button>
+        )}
+        {result && !result.ok && (
+          <div role="alert" className="diagnostic-list">
+            {result.diagnostics.map((d) => (
+              <p key={d.code} className="diagnostic diagnostic-error">
+                <strong>{d.code}</strong>: {d.message}
+              </p>
+            ))}
+          </div>
+        )}
+        <StaleNotice stale={stale} />
+        {result?.ok && (
+          <>
+            {result.diagnostics.map((d) => (
+              <p key={d.code} className="result-note">
+                <strong>{d.code}</strong>: {d.message}
+              </p>
+            ))}
+            <div className="orc01-section">
+              <h3>Field interpretation</h3>
+              <p>{result.output.dayRule}</p>
+              <dl className="kv-list" data-field="fields">
+                {result.output.fields.map((f) => (
+                  <div key={f.name}>
+                    <dt>
+                      {f.name} <code className="mono">{f.source}</code>
+                    </dt>
+                    <dd>{f.meaning}</dd>
+                  </div>
+                ))}
+              </dl>
             </div>
-          )}
-        </section>
-      )}
+            <CadenceGrid cadence={result.output.cadence} timezone={options.timezone} />
+            <div className="orc01-section">
+              <h3>Next schedule matches</h3>
+              <p className="field-hint">
+                Strictly after {options.after}. Each row shows UTC and the local offset.
+              </p>
+              {result.output.matches.length ? (
+                <ol className="orc01-matches mono" data-field="matches">
+                  {result.output.matches.map((m) => (
+                    <li key={m.utc}>
+                      <time dateTime={m.utc}>{m.utc}</time>
+                      {' → '}
+                      <span>{m.local}</span>
+                    </li>
+                  ))}
+                </ol>
+              ) : (
+                <p>No matches in the preview horizon.</p>
+              )}
+            </div>
+            {result.output.notes.map((note) => (
+              <p key={note} className="result-note">
+                {note}
+              </p>
+            ))}
+            {canExplainInAirflow(options.profile, expression) && (
+              <div className="button-row">
+                <button type="button" className="btn btn-subtle" disabled={pendingRun || stale} onClick={sendToAirflow}>
+                  Explain in Airflow logical_date Explainer <span aria-hidden="true">→</span>
+                </button>
+              </div>
+            )}
+          </>
+        )}
+        <p className="toast-status" role="status" aria-live="polite">
+          {busy ? 'Calculating locally…' : message}
+        </p>
+      </section>
     </div>
   );
 }
