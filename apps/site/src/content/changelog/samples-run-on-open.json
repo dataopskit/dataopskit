@@ -1,0 +1,7 @@
+{
+  "id": "samples-run-on-open",
+  "published": "2026-12-16T08:25:00Z",
+  "title": "Eight more tools show their sample's result when you open them",
+  "detail": "The IPv4 classifier, CIDR planner, SLO calculator, epoch converter, date format translator, type mapper, Base64 encoder and JSON formatter now open with the sample already run, so the result sits next to the sample input instead of an empty panel. A shared link or a value sent from another tool still fills the form and waits for you to run it.",
+  "tools": ["NET-02", "NET-03", "OBS-03", "ORC-04", "SQL-12", "SQL-13", "SWE-01", "DAT-02"]
+}

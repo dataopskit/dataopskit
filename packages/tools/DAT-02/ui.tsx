@@ -62,6 +62,8 @@ export function Dat02ToolUi() {
   const [updating, setUpdating] = useState(false);
   /** The latest request: a reply to any other is dropped. */
   const request = useRef<{ id: number; mode: 'manual' | 'live' }>({ id: 0, mode: 'manual' });
+  /** A page opened with no link or hand-off runs the sample once the worker is ready. */
+  const runOnReady = useRef(false);
   const small = useMemo(() => liveSized(text), [text]);
   const liveValues = (t: string, o: JsonOptions) => [t, o.mode, o.indent, o.sortKeys];
   // Live results (#6): format in the worker once typing pauses, but only below 64 KiB. A blank
@@ -90,6 +92,7 @@ export function Dat02ToolUi() {
     if (decoded.input || decoded.options) {
       // Fill the form without a live run: the link waits for one explicit run (D-012, #6).
       live.pause();
+      runOnReady.current = false;
       request.current = { id: request.current.id + 1, mode: 'manual' };
       setUpdating(false);
       setFieldErrors([]);
@@ -112,7 +115,7 @@ export function Dat02ToolUi() {
         setText(handoff.handoff.input.text);
         setOptions(handoff.handoff.options);
         setMessage(`Filled in with ${handoff.handoff.what ?? 'a value from another tool'}. Select Format JSON to run it.`);
-      }
+      } else runOnReady.current = true;
     }
     // Another link pasted into this tab changes only the fragment, so the page doesn't reload (#172).
     return watchSharedLinks((hash) => {
@@ -120,6 +123,13 @@ export function Dat02ToolUi() {
       restoreLink(hash, () => stop('Loaded the settings from the new link. Nothing ran.'));
     });
   }, []);
+  useEffect(() => {
+    // No link and no hand-off: show the sample's result once the worker can format it, as a manual
+    // run so no live run follows. It runs what the box holds then, and nothing if it was cleared.
+    if (!ready || !runOnReady.current) return;
+    runOnReady.current = false;
+    if (text.trim()) format(text, options);
+  }, [ready]);
   useEffect(() => {
     setReady(false);
     const active = trustedWorker(workerUrl, { type: 'module' });

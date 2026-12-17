@@ -1,6 +1,7 @@
 /**
  * Shared #state= links never run a tool on their own (D-012, issue #146): NET-01 and ORC-03 fill
- * the form and say so, and a link that can't be read shows an error instead of the sample.
+ * the form and say so, and a link that can't be read shows an error instead of the sample. The
+ * tools that show their sample already run on a page opened with no link don't run it for a link.
  * Pasting another link into an open tab changes only the fragment: the form follows it, the old
  * result goes, and still nothing runs (#172).
  */
@@ -93,37 +94,45 @@ for (const tool of TOOLS) {
 /**
  * Every tool that reads #state= links reports one it can't read the same way: an INVALID_HASH
  * alert, and no "Loaded…" status, on page load and when the link is pasted into an open tab (#5).
+ * A tool that shows its sample already run when opened with no link (the third entry: its result
+ * region and the data-field its sample fills) runs nothing for such a link, not even the sample.
  */
-const LINK_TOOLS = [
-  ['DAT-02', 'json-formatter'],
-  ['NET-01', 'ipv4-cidr-calculator'],
-  ['NET-02', 'ipv4-address-classifier'],
-  ['NET-03', 'cidr-overlap-subnet-planner'],
-  ['OBS-03', 'slo-error-budget-calculator'],
+const LINK_TOOLS: ReadonlyArray<readonly [string, string, { region: string; field: string }?]> = [
+  ['DAT-02', 'json-formatter', { region: 'JSON formatting result', field: 'Parsed keys' }],
+  ['NET-01', 'ipv4-cidr-calculator', { region: 'Calculation result', field: 'network' }],
+  ['NET-02', 'ipv4-address-classifier', { region: 'IPv4 classification result', field: 'address' }],
+  ['NET-03', 'cidr-overlap-subnet-planner', { region: 'CIDR planner result', field: 'pairCount' }],
+  ['OBS-03', 'slo-error-budget-calculator', { region: 'SLO budget result', field: 'budgetPercent' }],
   ['ORC-01', 'scheduler-cron-lab'],
   ['ORC-02', 'airflow-logical-date-explainer'],
-  ['ORC-03', 'utc-timezone-converter'],
-  ['ORC-04', 'unix-epoch-converter'],
+  ['ORC-03', 'utc-timezone-converter', { region: 'Timezone conversion result', field: 'localIso' }],
+  ['ORC-04', 'unix-epoch-converter', { region: 'Epoch conversion result', field: 'isoUtc' }],
   ['SQL-04', 'sql-studio'],
-  ['SQL-12', 'date-format-translator'],
-  ['SQL-13', 'data-type-mapper'],
-  ['SWE-01', 'base64-url-encoder'],
-] as const;
+  ['SQL-12', 'date-format-translator', { region: 'Translated date formats', field: 'sourceSample' }],
+  ['SQL-13', 'data-type-mapper', { region: 'Mapped types', field: 'count-exact' }],
+  ['SWE-01', 'base64-url-encoder', { region: 'Codec result', field: 'text' }],
+];
 
 test.describe('links that cannot be read', () => {
-  for (const [id, slug] of LINK_TOOLS) {
+  for (const [id, slug, sample] of LINK_TOOLS) {
     test(`${id} shows an INVALID_HASH alert and never says Loaded`, async ({ page }) => {
       const invalidAlert = page.getByRole('alert').filter({ hasText: 'INVALID_HASH' });
       const loaded = page.getByRole('status').filter({ hasText: /Loaded|Opened the query/ });
+      const sampleResult = sample
+        ? page.getByRole('region', { name: sample.region, exact: true }).locator(`[data-field="${sample.field}"]`)
+        : null;
 
       await page.goto(`/tools/${slug}/#state=not-base64-json`, { waitUntil: 'networkidle' });
       await expect(invalidAlert).toHaveCount(1);
       await expect(invalidAlert).toContainText(/nothing was run|nothing ran/i);
       await expect(loaded).toHaveCount(0);
+      if (sampleResult) await expect(sampleResult).toHaveCount(0);
 
       // Pasted into the open tab: the fragment changes, the page doesn't reload.
       await page.goto(`/tools/${slug}/`, { waitUntil: 'networkidle' });
       await expect(invalidAlert).toHaveCount(0);
+      // With no link, the sample has run.
+      if (sampleResult) await expect(sampleResult).toBeVisible();
       await page.evaluate((hash) => {
         window.location.hash = hash;
       }, link({ tool: 'SOME-OTHER-TOOL' }));

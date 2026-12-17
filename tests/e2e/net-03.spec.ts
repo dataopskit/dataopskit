@@ -21,9 +21,9 @@ test.describe('NET-03 CIDR overlap and subnet planner', () => {
     await page.goto(PAGE, { waitUntil: 'networkidle' });
     await expect(page.getByRole('heading', { level: 1 })).toHaveText('CIDR Overlap and Subnet Planner');
     await expect(page.locator('.limits-box')).toContainText('Lists up to 2,000 lines');
-    // The page starts with the synthetic sample filled in and no result.
+    // The page starts with the synthetic sample filled in and already run.
     await expect(list(page)).toHaveValue(/vpc-prod/);
-    await expect(field(page, 'pairCount')).toHaveCount(0);
+    await expect(field(page, 'pairCount')).toHaveText('9');
     w.inputStarted();
 
     // Overlap on the sample.

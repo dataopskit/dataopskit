@@ -154,13 +154,13 @@ export function Sql13ToolUi() {
   /**
    * Fills the form from a #state= link. Never runs the tool (D-012). A link that can't be read
    * changes nothing and says so in an alert; `onValid` runs only once the link has been read, so
-   * nothing announces "Loaded" before then.
+   * nothing announces "Loaded" before then. Returns false when the page has no link state to restore.
    */
-  function restoreLink(hash: string, onValid?: () => void) {
+  function restoreLink(hash: string, onValid?: () => void): boolean {
     const decoded = decodeToolHash(sql13Tool, hash);
     if (!decoded.ok) {
       setLinkError(`${decoded.message} Nothing was loaded from it, and nothing ran.`);
-      return;
+      return true;
     }
     setLinkError('');
     onValid?.();
@@ -172,9 +172,11 @@ export function Sql13ToolUi() {
     }
     if (decoded.input) setTypes(decoded.input.types);
     if (decoded.options) setOptions(decoded.options);
+    return !!(decoded.input || decoded.options);
   }
   useEffect(() => {
-    restoreLink(location.hash);
+    // No link: show the sample's result, as a manual run so no live run follows.
+    if (!restoreLink(location.hash)) void mapNow(sql13Tool.sample.input.types, sql13Tool.sample.options);
     // Another link pasted into this tab changes only the fragment, so the page doesn't reload (#172).
     return watchSharedLinks((hash) => {
       restoreLink(hash, () => {
