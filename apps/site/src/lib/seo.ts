@@ -45,6 +45,7 @@ export const TOOL_TITLES: Readonly<Record<string, string>> = {
   'DBX-07': 'Delta Lake Log Explorer: _delta_log history, schema and small files',
   'DAT-19': 'CSV Validator and Load Doctor: encoding, delimiter, ragged rows',
   'DAT-23': 'File Manifest Checker: find missing partitions and files',
+  'DAT-24': 'SCD Type 2 Debugger: find gaps and overlapping versions',
   'DAT-18': 'Join Checker: find duplicate keys and row counts before you join',
   'SWE-04': 'SHA-256 Hash, UUID v7 and ULID Generator and Decoder',
   'SQL-24': 'dim_date & 4-5-4 Fiscal Calendar Generator: CSV and SQL',

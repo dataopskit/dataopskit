@@ -38,6 +38,7 @@ To work offline, choose **Offline → Make available offline**, wait for **Ready
 | DAT-12 | [Data quality rule generator](https://dataopskit.com/tools/data-quality-rule-generator/) (dbt tests, SodaCL, Great Expectations) | beta |
 | DAT-07 | [Data diff and reconciliation](https://dataopskit.com/tools/data-diff/) (CSV, Parquet, JSON) | beta |
 | DAT-23 | [File Manifest Checker](https://dataopskit.com/tools/file-manifest-checker/) | beta |
+| DAT-24 | [SCD Type 2 Debugger](https://dataopskit.com/tools/scd-type-2-debugger/) | beta |
 | DAT-18 | [Join checker](https://dataopskit.com/tools/join-checker/) (CSV, Parquet, JSON) | beta |
 | DAT-19 | [CSV file load doctor](https://dataopskit.com/tools/csv-file-load-doctor/) (UTF-8, UTF-16, Windows-1252; ragged records; mojibake) | beta |
 | SNF-01 | [Snowflake warehouse idle-credit report](https://dataopskit.com/tools/snowflake-warehouse-idle-credits/) (bring your own `WAREHOUSE_METERING_HISTORY` export) | beta |

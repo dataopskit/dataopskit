@@ -33,6 +33,7 @@ export const tools: Record<string, Sample> = {
   'json-flattener': { output: '[aria-label="Flattened rows"]' },
   'json-formatter': { output: '[data-field="Root type"]' },
   'file-manifest-checker': { output: '.dat23-results' },
+  'scd-type-2-debugger': { output: '.dat24-results' },
   'join-checker': { output: '[aria-label="Repeated keys"]', scrolls: true },
   'jwt-inspector': { output: '[data-field="claims"]' },
   'parquet-csv-json-viewer': { output: '.studio-preview [aria-label="All 6 records"]', scrolls: true },
