@@ -58,6 +58,7 @@ Start with [NET-01](packages/tools/NET-01/) and the [architecture overview](docs
 3. Register the workspace in [package.json](package.json) and its dependency in [apps/site/package.json](apps/site/package.json). Run `npm install` from the root and include the updated lockfile.
 4. Add the tool to the [registry](apps/site/src/lib/registry.ts) and create `apps/site/src/pages/tools/<slug>.astro`. Add a complete sentence ending in a period to [catalog-copy.ts](apps/site/src/lib/catalog-copy.ts) (85 characters maximum).
 5. Register the expected sample result in the [test harness](tests/e2e/harness/tool-samples.ts) and tests in [tests/e2e/](tests/e2e/). Follow the [layout checklist](docs/tool-layout-guide.md).
+   [Tool test selection](scripts/tool-tests.mjs) discovers `<id>.spec.ts` and `<id>-*.spec.ts` (lowercase). Add exceptions there and check them in [the mapping tests](tests/tool-tests.test.ts).
 6. Link the live tool in the [README](README.md#tools) and add release notes as described below.
 
 `npm test` checks that steps 3 to 6 registered the tool everywhere ([tool-contract.test.ts](apps/site/src/lib/tool-contract.test.ts), and [catalog-copy.test.ts](apps/site/src/lib/catalog-copy.test.ts) for the card sentence), and names the file for anything missing. It doesn't check your e2e tests.
