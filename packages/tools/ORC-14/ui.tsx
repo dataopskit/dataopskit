@@ -301,9 +301,10 @@ export function Orc14ToolUi() {
     if (mode === 'manual') {
       live.handled(liveValues(next));
       setPicked(null);
+      // Not on a live run: it would wipe "Link copied" when the copy comes right after an edit.
+      setMessage('');
     }
     const id = ++runId.current;
-    setMessage('');
     setLinkError('');
     const res = await executeTool(orc14Tool, { rows: next.rows }, toOptions(next, dialect));
     if (id !== runId.current) return;

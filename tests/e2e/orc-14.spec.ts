@@ -101,3 +101,19 @@ test('ORC-14 links carry the rows only when asked, and never run', async ({ page
   await button(opened, 'Simulate runs').click();
   await expect(field(opened, 'missed')).toHaveText('0');
 });
+
+test('ORC-14 keeps the copy message when a live run follows it', async ({ page, context, browserName }) => {
+  test.skip(browserName !== 'chromium', 'Clipboard permissions are Chromium-only.');
+  await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+  await page.clock.install();
+  await page.goto(PATH, { waitUntil: 'networkidle' });
+  await page.clock.pauseAt(new Date(Date.now() + 60_000));
+  const copied = page.getByText('Link copied without the rows.', { exact: true });
+  await rows(page).fill('7, 09:00');
+  await button(page, 'Copy share link').click();
+  await expect(copied).toBeVisible();
+  // The edit's live run comes 200 ms after typing, so after the copy.
+  await page.clock.runFor(250);
+  await expect(field(page, 'missed')).toHaveText('0');
+  await expect(copied).toBeVisible();
+});
