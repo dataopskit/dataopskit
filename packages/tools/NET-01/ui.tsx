@@ -290,9 +290,12 @@ export function Net01ToolUi() {
    * included. A live run that fails keeps the last valid result and shows the errors under the field.
    */
   async function runCalculation(nextCidr: string, nextBinary: boolean, mode: 'manual' | 'live' = 'manual') {
-    if (mode === 'manual') live.handled([nextCidr, nextBinary]);
+    if (mode === 'manual') {
+      live.handled([nextCidr, nextBinary]);
+      // Only here: a live run must not wipe "Link copied" when the copy comes right after an edit.
+      setCopyMessage('');
+    }
     const id = ++runId.current;
-    setCopyMessage('');
     setLinkNotice(null);
     const res = await executeTool(
       net01Tool,
@@ -454,7 +457,10 @@ export function Net01ToolUi() {
             type="text"
             className="text-input mono"
             value={cidr}
-            onChange={(e) => setCidr(e.target.value)}
+            onChange={(e) => {
+              setCidr(e.target.value);
+              setCopyMessage('');
+            }}
             aria-invalid={fieldErrors.length > 0 || undefined}
             aria-describedby={fieldErrors.length > 0 ? errorId : undefined}
             placeholder="10.42.5.17/24"
@@ -476,6 +482,7 @@ export function Net01ToolUi() {
             onChange={(e) => {
               const next = e.target.checked;
               setIncludeBinary(next);
+              setCopyMessage('');
               if (cidr.trim()) {
                 void runCalculation(cidr, next);
               }

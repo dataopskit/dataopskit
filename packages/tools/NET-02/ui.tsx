@@ -86,9 +86,12 @@ export function Net02ToolUi() {
    * fails keeps the last valid result and shows the errors under the field.
    */
   async function classify(next: string, mode: 'manual' | 'live' = 'manual') {
-    if (mode === 'manual') live.handled([next]);
+    if (mode === 'manual') {
+      live.handled([next]);
+      // Only here: a live run must not wipe "Link copied" when the copy comes right after an edit.
+      setMessage('');
+    }
     const id = ++runId.current;
-    setMessage('');
     setLinkError('');
     const res = await executeTool(net02Tool, { address: next }, {});
     if (id !== runId.current) return;

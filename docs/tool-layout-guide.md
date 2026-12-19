@@ -74,6 +74,8 @@ action to run. Examples include SQL Studio (SQL-04), Join checker (DAT-18) and H
 - While the result is updating or stale, turn off everything that copies or sends on its output:
   header copy buttons, per-value copies, `CodeBlock` (its `disabled` prop) and send-to buttons.
   Copy share link stays on: it copies the settings, not the result.
+- A live run leaves the toast message alone, so "Link copied" stays when the copy comes right after
+  an edit. Every edit and every manual run clears it, so an older message never lingers.
 - Run in the tool's worker where it has one, and ignore a reply to an older run. Turn live runs off
   (`enabled: false`) for input too large to run on every pause (DAT-02 above 64 KiB).
 

@@ -111,6 +111,7 @@ const LINK_TOOLS: ReadonlyArray<readonly [string, string, { region: string; fiel
   ['SQL-04', 'sql-studio'],
   ['SQL-12', 'date-format-translator', { region: 'Translated date formats', field: 'sourceSample' }],
   ['SQL-13', 'data-type-mapper', { region: 'Mapped types', field: 'count-exact' }],
+  ['SQL-24', 'dim-date-fiscal-calendar', { region: 'Generated calendar result', field: 'totalDays' }],
   ['SWE-01', 'base64-url-encoder', { region: 'Codec result', field: 'text' }],
 ];
 

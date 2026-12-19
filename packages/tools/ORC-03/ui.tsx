@@ -82,9 +82,12 @@ export function Orc03ToolUi() {
     nextOccurrence: Occurrence = 'earlier',
     mode: 'manual' | 'live' = 'manual',
   ) {
-    if (mode === 'manual') live.handled([nextInstant, nextZone, nextSource, nextOccurrence]);
+    if (mode === 'manual') {
+      live.handled([nextInstant, nextZone, nextSource, nextOccurrence]);
+      // Only here: a live run must not wipe "Link copied" when the copy comes right after an edit.
+      setCopyMessage('');
+    }
     const id = ++runId.current;
-    setCopyMessage('');
     setLinkNotice(null);
     const options = conversionOptions(nextZone, nextSource, nextOccurrence);
     const res = await executeTool(orc03Tool, { instant: nextInstant }, options);
@@ -228,7 +231,10 @@ export function Orc03ToolUi() {
             type="text"
             className="text-input mono"
             value={instant}
-            onChange={(e) => setInstant(e.target.value)}
+            onChange={(e) => {
+              setInstant(e.target.value);
+              setCopyMessage('');
+            }}
             aria-invalid={errorsFor('instant').length > 0 || undefined}
             aria-describedby={errorsFor('instant').length > 0 ? instantErrorId : undefined}
             placeholder="2026-12-02T18:30:00Z"
@@ -253,7 +259,10 @@ export function Orc03ToolUi() {
             list={zoneListId}
             className="text-input mono"
             value={sourceTimezone}
-            onChange={(e) => setSourceTimezone(e.target.value)}
+            onChange={(e) => {
+              setSourceTimezone(e.target.value);
+              setCopyMessage('');
+            }}
             aria-invalid={errorsFor('sourceTimezone').length > 0 || undefined}
             aria-describedby={errorsFor('sourceTimezone').length > 0 ? sourceErrorId : undefined}
             placeholder="America/New_York"
@@ -276,7 +285,10 @@ export function Orc03ToolUi() {
             name="occurrence"
             className="text-input"
             value={occurrence}
-            onChange={(e) => setOccurrence(e.target.value === 'later' ? 'later' : 'earlier')}
+            onChange={(e) => {
+              setOccurrence(e.target.value === 'later' ? 'later' : 'earlier');
+              setCopyMessage('');
+            }}
           >
             <option value="earlier">Use the earlier instant (before the clocks go back)</option>
             <option value="later">Use the later instant (after the clocks go back)</option>
@@ -294,7 +306,10 @@ export function Orc03ToolUi() {
             list={zoneListId}
             className="text-input mono"
             value={timezone}
-            onChange={(e) => setTimezone(e.target.value)}
+            onChange={(e) => {
+              setTimezone(e.target.value);
+              setCopyMessage('');
+            }}
             aria-invalid={errorsFor('timezone').length > 0 || undefined}
             aria-describedby={errorsFor('timezone').length > 0 ? zoneErrorId : undefined}
             placeholder="America/New_York"
