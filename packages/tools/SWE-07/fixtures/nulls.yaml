@@ -1,0 +1,6 @@
+database:
+  host: db.internal
+  replica_host: null
+  ports:
+    - 5432
+    - null

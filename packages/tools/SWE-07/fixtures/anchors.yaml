@@ -1,0 +1,10 @@
+# Shared defaults for pipelines
+defaults: &pipeline_defaults
+  retries: 3
+  timeout: 60
+
+ingest:
+  primary: *pipeline_defaults
+  secondary: *pipeline_defaults
+  200: ok
+  true: enabled

@@ -1,0 +1,3 @@
+service:
+  name: orders
+  ports: [8080, 8443

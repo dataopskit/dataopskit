@@ -31,6 +31,7 @@ const descriptions: Readonly<Record<string, string>> = {
   'SQL-24': 'Generate a dim_date table with 4-5-4 fiscal periods, CSV and SQL.',
   'SWE-01': 'Encode or decode text with Base64, Base64URL or URL encoding.',
   'SWE-04': 'Hash text or files and generate UUIDs and ULIDs.',
+  'SWE-07': 'Validate and convert YAML, JSON and TOML with lossy-conversion warnings.',
   'SWE-08': 'Find records and pagination in API responses, and catch repeated pages.',
 };
 

@@ -1,0 +1,89 @@
+// Loaded first, so its z.config({ jitless: true }) runs before the schemas below are built:
+// Zod otherwise probes `new Function` while building an object schema, which the CSP blocks.
+import '@dataopskit/core';
+import { z } from 'zod';
+import type { ToolDef } from '@dataopskit/core';
+import {
+  convertConfig,
+  MAX_INPUT_BYTES,
+  type ConverterInput,
+  type ConverterOptions,
+  type ConverterOutput,
+} from './logic.ts';
+
+const SAMPLE_YAML = `# Service deployment config (YAML 1.2 Core Schema)
+defaults: &service_defaults
+  retries: 3
+  timeout_seconds: 30
+
+service:
+  name: orders-ingest
+  account_id: 9007199254740993123
+  feature_flag: on
+  region: NO
+  runtime: *service_defaults
+  200: ok
+`;
+
+export const swe07Tool: ToolDef<ConverterInput, ConverterOptions, ConverterOutput> = {
+  id: 'SWE-07',
+  slug: 'yaml-json-toml-converter',
+  name: 'YAML, JSON & TOML Converter',
+  category: 'software',
+  roles: ['D', 'P', 'S'],
+  inputs: ['Text'],
+  outputs: ['Text', 'JSON'],
+  summary:
+    'Validate and convert YAML, JSON and TOML in your browser with line/column errors, exact large integers and explicit lossy-conversion warnings.',
+  keywords: [
+    'yaml',
+    'yml',
+    'json',
+    'toml',
+    'yaml to json',
+    'json to yaml',
+    'toml to json',
+    'json to toml',
+    'yaml to toml',
+    'toml to yaml',
+    'pyproject.toml',
+    'dbt_project.yml',
+    'databricks.yml',
+    'config converter',
+    'yaml validator',
+    'toml validator',
+  ],
+  status: 'beta',
+  shareInput: 'never',
+  network: 'assets-only',
+  inputSchema: z.object({
+    text: z.string(),
+  }),
+  optionsSchema: z.object({
+    sourceFormat: z.enum(['auto', 'yaml', 'json', 'toml']).default('auto'),
+    targetFormat: z.enum(['json', 'yaml', 'toml']).default('json'),
+    indent: z.union([z.literal(2), z.literal(4)]).default(2),
+  }),
+  sample: {
+    label: 'YAML config with anchor, comments, large ID and YAML 1.1 words',
+    input: { text: SAMPLE_YAML },
+    options: {
+      sourceFormat: 'auto',
+      targetFormat: 'json',
+      indent: 2,
+    },
+  },
+  limits: {
+    maxInputBytes: MAX_INPUT_BYTES,
+    notes: [
+      'Accepts up to 1 MiB of UTF-8 text; live conversion as you type pauses above 64 KiB until you click Convert locally.',
+      'YAML uses YAML 1.2 Core Schema only (no custom tags, no code execution); alias expansion is capped at 100 aliases and 200,000 values to guard against billion-laughs payloads.',
+      'Comments are dropped on conversion, YAML anchors and aliases are expanded in place, TOML rejects nulls and non-table roots, and integers above 2^53 stay exact in text but will be rounded by standard JSON.parse readers.',
+      'Config files often hold credentials: shared links are disabled (shareInput: "never") and nothing leaves this browser tab.',
+    ],
+  },
+  related: ['DAT-02', 'DAT-05', 'SWE-08'],
+  async run(input, options) {
+    return convertConfig(input, options);
+  },
+};

@@ -1,0 +1,7 @@
+{
+  "id": "yaml-json-toml-converter",
+  "published": "2026-12-19T00:00:00Z",
+  "title": "Convert YAML, JSON and TOML with explicit lossy warnings",
+  "detail": "Paste YAML, JSON or TOML to validate with line and column errors and convert between all three formats in your browser. Keeps integers above 2^53 exact across readers, warns on dropped comments, expanded anchors, non-string keys, unquoted YAML 1.1 yes/no/on/off words and TOML dates, and rejects duplicate keys, TOML nulls and billion-laughs alias bombs.",
+  "tools": ["SWE-07"]
+}
