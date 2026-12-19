@@ -12,6 +12,7 @@ const descriptions: Readonly<Record<string, string>> = {
   'DAT-18': 'Predict join row counts and spot unmatched keys and fan-out.',
   'DAT-19': 'Diagnose CSV loading problems and repair only the issues you choose.',
   'DAT-21': 'Compare two pasted lists, spot near-matches and copy as a SQL IN list.',
+  'DAT-22': 'Find repeated keys in a CSV, Parquet or JSON file and export deduplicated rows.',
   'DBX-07': 'Inspect Delta commits, schema changes and small files in the transaction log.',
   'IDN-01': 'Decode JWT claims and check expiry. Signatures are not verified.',
   'NET-01': 'Calculate IPv4 subnet ranges and masks, and see if a block is public or private.',
