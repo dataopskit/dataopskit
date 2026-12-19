@@ -60,3 +60,41 @@ it('escapes Markdown pipes and rejects merged HTML cells', () => {
   expect(convert('a\tb\n1\tx|y', { format: 'markdown' }).text).toContain('x\\|y');
   expect(() => convert('<table><tr><td colspan="2">x</td></tr></table>')).toThrow(/Unmerge/);
 });
+
+it.each([
+  'colspan="1" rowspan="1"',
+  "COLSPAN='1' rowspan=1",
+  'aria-colspan="2" data-rowspan="4" data-colspan="2"',
+  'title="colspan=2"',
+])('allows unmerged cells with %s', (attrs) => {
+  expect(
+    convert('<table><tr><th ' + attrs + '>a</th></tr><tr><td ' + attrs + '>1</td></tr></table>').preview,
+  ).toEqual([['1']]);
+});
+it.each(['rowspan="0"', "colspan='2'", 'ROWSPAN=no', 'colspan', 'data-x="1" colspan=3'])(
+  'rejects actual spans and malformed values %s',
+  (attrs) => {
+    expect(() => convert('<table><tr><th>a</th></tr><tr><td ' + attrs + '>1</td></tr></table>')).toThrow(
+      /Unmerge/,
+    );
+  },
+);
+it('distinguishes psql wraps from literal plus signs and keeps multiple continuation lines', () => {
+  expect(convert(' id | grade | lang\n----+-------+-----\n 1  | A+    | C++\n 2  | B     | Go').preview).toEqual([
+    ['1', 'A+', 'C++'],
+    ['2', 'B', 'Go'],
+  ]);
+  expect(convert(' id | grade\n----+------\n 1  | A+').preview).toEqual([['1', 'A+']]);
+  expect(convert('id | v\n---+----\n1  | a +\n   | b +\n   | c\n2  | 100+\n3  | UTC+').preview).toEqual([
+    ['1', 'a\nb\nc'],
+    ['2', '100+'],
+    ['3', 'UTC+'],
+  ]);
+});
+it('keeps empty Markdown cells with and without borders', () => {
+  expect(convert('a | b | c\n--- | --- | ---\n1 | 2 |').preview).toEqual([['1', '2', '']]);
+  expect(convert('| a | b |\n|---|---|\n| 1 | 2 |\n| 3 | |').preview).toEqual([
+    ['1', '2'],
+    ['3', ''],
+  ]);
+});

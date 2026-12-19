@@ -87,7 +87,7 @@ export function Dat20ToolUi() {
       if (!state.ok)
         setResult({ ok: false, diagnostics: [{ level: 'error', code: 'INVALID_HASH', message: state.message }] });
       else {
-        setInput(state.input ?? { text: '', table: 'orders' });
+        if (state.input) setInput(state.input);
         setOptions(state.options ?? sample.options);
         say('Settings loaded. Select Convert table to continue.');
       }

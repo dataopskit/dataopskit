@@ -4,6 +4,17 @@ import { detectTableFormat } from '@dataopskit/core/detect-text';
 export const sources = ['auto', 'terminal', 'markdown', 'html', 'tsv', 'lines'] as const;
 export type Source = (typeof sources)[number];
 
+// Consume whole attributes, including quoted values. Ignore data-* and ARIA
+// metadata and text such as title="colspan=2".
+function checkSpans(tag: string) {
+  const attrs = /([^\s"'=<>/]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>\x60]+)))?/g;
+  for (const [, name, double, single, bare] of tag.matchAll(attrs)) {
+    if (!/^(?:colspan|rowspan)$/i.test(name!)) continue;
+    const span = decodeHTML(double ?? single ?? bare ?? '').trim();
+    if (!/^0*1$/.test(span)) throw Error('Unmerge spanned cells before pasting.');
+  }
+}
+
 // Read only row and cell boundaries. Never construct a document, load an asset or interpret attributes.
 function htmlRows(text: string) {
   const rows: string[][] = [];
@@ -52,7 +63,7 @@ function htmlRows(text: string) {
     } else if (name === 'td' || name === 'th') {
       endCell();
       if (!close) {
-        if (/\b(?:rowspan|colspan)\s*=/i.test(s)) throw Error('Unmerge spanned cells before pasting.');
+        checkSpans(s);
         if (!row) throw Error('HTML cells need a table row.');
         cell = '';
       }
@@ -101,6 +112,7 @@ function tsv(text: string) {
 function markdown(line: string) {
   const row: string[] = [];
   let cell = '';
+  const outer = line.trimStart().startsWith('|');
   const s = line.trim().replace(/^\|/, '');
   for (let i = 0; i < s.length; i++) {
     const c = s[i]!;
@@ -110,7 +122,7 @@ function markdown(line: string) {
       cell = '';
     } else cell += c;
   }
-  if (cell || !row.length) row.push(cell.trim());
+  if (!outer || cell || !row.length) row.push(cell.trim());
   return row.map((v) => decodeHTML(v.replace(/<br\s*\/?>/gi, '\n')));
 }
 
@@ -130,8 +142,21 @@ function terminal(lines: string[]) {
     )
       continue;
     const inside = boxed ? s.replace(/^[|│┃║]/, '').replace(/[|│┃║]$/, '') : line;
-    const cells = inside.split(/[|│┃║]/).map((c) => c.trim());
-    const next = cells.map((c) => !boxed && c.endsWith('+'));
+    const raw = inside.split(/[|│┃║]/);
+    const cells = raw.map((c) => c.trim());
+    // Only consume a flush marker when the following physical row actually
+    // continues the same fields. A literal grade or language can end in '+'.
+    const next = raw.map((c) => !boxed && index > first && c.endsWith('+'));
+    if (next.some(Boolean)) {
+      const following = lines[index + 1]?.split(/[|│┃║]/);
+      if (
+        !following ||
+        following.length !== cells.length ||
+        next.every(Boolean) ||
+        following.some((v, i) => !next[i] && v.trim() !== '')
+      )
+        next.fill(false);
+    }
     const values = cells.map((c, i) => (next[i] ? c.slice(0, -1).trimEnd() : c));
     if (wrapped.some(Boolean)) {
       const prev = rows.at(-1)!;
@@ -143,7 +168,6 @@ function terminal(lines: string[]) {
     } else rows.push(values);
     wrapped = next;
   }
-  if (wrapped.some(Boolean)) throw Error('Missing the rest of a wrapped row.');
   return rows;
 }
 
