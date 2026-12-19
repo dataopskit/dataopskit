@@ -294,6 +294,9 @@ describe('search over the live registry (#187)', () => {
     ['combine files', 'SQL-04'],
     ['union', 'SQL-04'],
     ['primary key', 'DAT-12'],
+    ['compare two lists', 'DAT-21'],
+    ['list diff', 'DAT-21'],
+    ['sql in list', 'DAT-21'],
   ];
 
   it.each(queries)('quick-open puts the right tool first for "%s"', (query, id) => {
@@ -329,7 +332,7 @@ describe('search over the live registry (#187)', () => {
   });
 
   it('finds nothing for tasks no tool does yet, so the page offers "Suggest a tool" (#103)', () => {
-    for (const query of ['excel', 'xlsx', 'sql formatter', 'compare two lists']) {
+    for (const query of ['excel', 'xlsx', 'sql formatter']) {
       expect(home(query).matches, query).toEqual([]);
     }
   });

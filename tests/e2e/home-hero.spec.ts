@@ -130,12 +130,16 @@ test.describe('Homepage hero (#24)', () => {
     await search(page).press('Enter');
     await expect(page).toHaveURL(/\/tools\/sql-studio\/$/);
 
-    // "compare two files" → Data Diff.
+    // "compare two files" → Data Diff ranks first; "compare two lists" → List Comparator.
     await page.goto('/', { waitUntil: 'networkidle' });
     await search(page).fill('compare two files');
-    await expect(topMatches(page).getByRole('link')).toHaveText(['Data Diff and Reconciliation']);
+    await expect(topMatches(page).getByRole('link').first()).toHaveText('Data Diff and Reconciliation');
     await topMatches(page).getByRole('link', { name: 'Data Diff and Reconciliation' }).click();
     await expect(page).toHaveURL(/\/tools\/data-diff\/$/);
+
+    await page.goto('/', { waitUntil: 'networkidle' });
+    await search(page).fill('compare two lists');
+    await expect(topMatches(page).getByRole('link').first()).toHaveText('List Comparator');
 
     // "visualize SQL" → the SQL Crack link: labelled external, same URL whatever was typed.
     await page.goto('/', { waitUntil: 'networkidle' });
@@ -186,7 +190,7 @@ test.describe('Homepage hero (#24)', () => {
     await expect(sqlCrack(page)).toBeHidden();
     await expect(none).toBeHidden();
     await search(page).fill('compare two files');
-    await expect(topMatches(page).getByRole('link')).toHaveText(['Data Diff and Reconciliation']);
+    await expect(topMatches(page).getByRole('link').first()).toHaveText('Data Diff and Reconciliation');
     await expect(none).toBeHidden();
 
     // A search with nothing at all still says so, with the usual empty state.

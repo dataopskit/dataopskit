@@ -212,6 +212,17 @@ const LIVE_TOOLS: LiveTool[] = [
     },
   },
   {
+    id: 'DAT-21',
+    path: '/tools/compare-two-lists/',
+    shareLink: false,
+    field: 'List A (one value per line)',
+    run: 'Compare lists',
+    result: 'List comparison result',
+    shown: 'onlyA',
+    sample: '5',
+    valid: { value: 'ONLY_NEW_ITEM\n007', expected: '1' },
+  },
+  {
     id: 'IDN-01',
     path: '/tools/jwt-inspector/',
     shareLink: false,

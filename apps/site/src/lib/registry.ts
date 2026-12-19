@@ -24,6 +24,7 @@ import { dat19Tool } from '@dataopskit/tool-dat-19';
 import { dat23Tool } from '@dataopskit/tool-dat-23';
 import { dat24Tool } from '@dataopskit/tool-dat-24';
 import { dat18Tool } from '@dataopskit/tool-dat-18';
+import { dat21Tool } from '@dataopskit/tool-dat-21';
 import { dat22Tool } from '@dataopskit/tool-dat-22';
 import { swe04Tool } from '@dataopskit/tool-swe-04';
 import { dat05Tool } from '@dataopskit/tool-dat-05';
@@ -36,7 +37,7 @@ import { swe08Tool } from '@dataopskit/tool-swe-08';
  * Only working, tested tools appear in the public registry (D-006).
  * Planned ideas live in GitHub issues, never on the site.
  */
-export const LIVE_TOOLS = [net01Tool, idn01Tool, orc03Tool, snf01Tool, dat03Tool, dat01Tool, sql07Tool, sql04Tool, orc01Tool, dat02Tool, net02Tool, orc04Tool, obs03Tool, swe01Tool, dat12Tool, orc02Tool, net03Tool, sql12Tool, orc11Tool, dat07Tool, dbx07Tool, sql13Tool, dat19Tool, dat23Tool, dat24Tool, dat18Tool, dat22Tool, swe04Tool, dat04Tool, dat05Tool, sql24Tool, orc14Tool, swe08Tool] as const;
+export const LIVE_TOOLS = [net01Tool, idn01Tool, orc03Tool, snf01Tool, dat03Tool, dat01Tool, sql07Tool, sql04Tool, orc01Tool, dat02Tool, net02Tool, orc04Tool, obs03Tool, swe01Tool, dat12Tool, orc02Tool, net03Tool, sql12Tool, orc11Tool, dat07Tool, dbx07Tool, sql13Tool, dat19Tool, dat23Tool, dat24Tool, dat18Tool, dat21Tool, dat22Tool, swe04Tool, dat04Tool, dat05Tool, sql24Tool, orc14Tool, swe08Tool] as const;
 
 export const ROLE_LABELS = {
   D: 'Data engineer',
