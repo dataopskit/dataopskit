@@ -93,7 +93,10 @@ export function Dat22ToolUi({ createEngine = defaultEngine }: { createEngine?: E
   const [exporting, setExporting] = useState(false);
   const [status, setStatus] = useState('');
   const { percent: enginePercent, onProgress: onEngineProgress, clear: clearEngineProgress } = useEngineProgress(setStatus);
-  const [diagnostics, setDiagnostics] = useState<DataDiagnostic[]>([]);
+  /** File-level import warnings (e.g. PRECISION_LOSS, HEADER_RENAMED) stay visible until a new file is loaded or cleared. */
+  const [fileDiagnostics, setFileDiagnostics] = useState<DataDiagnostic[]>([]);
+  /** Run-level diagnostics (cleared whenever settings change before rerunning). */
+  const [analysisDiagnostics, setAnalysisDiagnostics] = useState<DataDiagnostic[]>([]);
   const [report, setReport] = useState<DuplicateReport | null>(null);
 
   const adoptEngine = useEngineOwner(() => {
@@ -135,6 +138,8 @@ export function Dat22ToolUi({ createEngine = defaultEngine }: { createEngine?: E
     runSeq.current += 1;
     setRunning(false);
     setReport(null);
+    setAnalysisDiagnostics([]);
+    setStatus('');
   }, []);
 
   const runAnalysis = useCallback(
@@ -144,7 +149,7 @@ export function Dat22ToolUi({ createEngine = defaultEngine }: { createEngine?: E
       const controller = new AbortController();
       runAbort.current = controller;
       setRunning(true);
-      setDiagnostics([]);
+      setAnalysisDiagnostics([]);
       setStatus('Checking for duplicates…');
       try {
         const outcome = await serial(async () => {
@@ -154,12 +159,12 @@ export function Dat22ToolUi({ createEngine = defaultEngine }: { createEngine?: E
         if (id !== runSeq.current) return;
         if (!outcome.ok) {
           setReport(null);
-          setDiagnostics(outcome.diagnostics);
+          setAnalysisDiagnostics(outcome.diagnostics);
           setStatus('');
           return;
         }
         setReport(outcome.report);
-        setDiagnostics(outcome.report.diagnostics);
+        setAnalysisDiagnostics(outcome.report.diagnostics);
         setStatus(
           outcome.report.duplicateGroups === 0
             ? `Checked ${count(outcome.report.totalRows)} rows — no duplicates found.`
@@ -168,7 +173,7 @@ export function Dat22ToolUi({ createEngine = defaultEngine }: { createEngine?: E
       } catch (e) {
         if (id !== runSeq.current) return;
         setReport(null);
-        setDiagnostics([engineDiagnostic(e, 'Checking for duplicates')]);
+        setAnalysisDiagnostics([engineDiagnostic(e, 'Checking for duplicates')]);
         setStatus('');
       } finally {
         if (id === runSeq.current) setRunning(false);
@@ -188,7 +193,8 @@ export function Dat22ToolUi({ createEngine = defaultEngine }: { createEngine?: E
       setFileName(input.name);
       const size = inputSize(input);
       setFileBytes(size);
-      setDiagnostics([]);
+      setFileDiagnostics([]);
+      setAnalysisDiagnostics([]);
       setStatus(size >= LARGE_FILE_BYTES ? `Reading ${input.name} (${formatSize(size)})…` : `Reading ${input.name}…`);
 
       try {
@@ -196,7 +202,7 @@ export function Dat22ToolUi({ createEngine = defaultEngine }: { createEngine?: E
         if (id !== loadSeq.current) return;
         if (!prepared.ok) {
           setTable(null);
-          setDiagnostics(prepared.diagnostics);
+          setAnalysisDiagnostics(prepared.diagnostics);
           setStatus('');
           return;
         }
@@ -208,12 +214,13 @@ export function Dat22ToolUi({ createEngine = defaultEngine }: { createEngine?: E
         if (id !== loadSeq.current) return;
         if (!imported.ok) {
           setTable(null);
-          setDiagnostics(imported.diagnostics);
+          setAnalysisDiagnostics(imported.diagnostics);
           setStatus('');
           return;
         }
         const loaded = imported.table;
         setTable(loaded);
+        setFileDiagnostics(loaded.diagnostics);
         const suggested = suggestKey(loaded);
         const nextOpts: DuplicateOptions = autoRunOptions ?? {
           ...DEFAULT_OPTIONS,
@@ -226,7 +233,7 @@ export function Dat22ToolUi({ createEngine = defaultEngine }: { createEngine?: E
       } catch (e) {
         if (id !== loadSeq.current) return;
         setTable(null);
-        setDiagnostics([scanFailure(e, size)]);
+        setAnalysisDiagnostics([scanFailure(e, size)]);
         setStatus('');
       } finally {
         if (id === loadSeq.current) setLoading(false);
@@ -248,7 +255,7 @@ export function Dat22ToolUi({ createEngine = defaultEngine }: { createEngine?: E
       try {
         const outcome = await serial(() => exportDuplicateResult(engine, report, kind, fmt));
         if (!outcome.ok) {
-          setDiagnostics((prev) => [...prev, ...outcome.diagnostics]);
+          setAnalysisDiagnostics((prev) => [...prev, ...outcome.diagnostics]);
           setStatus('Download failed.');
           return;
         }
@@ -276,7 +283,8 @@ export function Dat22ToolUi({ createEngine = defaultEngine }: { createEngine?: E
     setFileName('');
     setFileBytes(0);
     setOptions(DEFAULT_OPTIONS);
-    setDiagnostics([]);
+    setFileDiagnostics([]);
+    setAnalysisDiagnostics([]);
     setStatus('');
     if (fileInputRef.current) fileInputRef.current.value = '';
     if (prev && engineRef.current) {
@@ -317,6 +325,7 @@ export function Dat22ToolUi({ createEngine = defaultEngine }: { createEngine?: E
   }
 
   const busy = loading || running;
+  const diagnostics = [...fileDiagnostics, ...analysisDiagnostics];
 
   return (
     <div className="dat22 tool-stack" data-tool-id="DAT-22">
@@ -552,11 +561,17 @@ export function Dat22ToolUi({ createEngine = defaultEngine }: { createEngine?: E
                 <div className="dat22-downloads">
                   <div className="dat22-download-box">
                     <h3>Download deduplicated file</h3>
-                    <p className="field-hint" data-field="dedup-plan">
-                      Keeps <strong>{count(report.keptRows)}</strong> rows and removes{' '}
-                      <strong>{count(report.extraRows)}</strong> extra {report.extraRows === 1 ? 'row' : 'rows'} using{' '}
-                      <strong>{keepSummary(report.options)}</strong>.
-                    </p>
+                    {report.dedupBlockedReason ? (
+                      <p className="field-hint" data-field="dedup-blocked">
+                        {report.dedupBlockedReason}
+                      </p>
+                    ) : (
+                      <p className="field-hint" data-field="dedup-plan">
+                        Keeps <strong>{count(report.keptRows)}</strong> rows and removes{' '}
+                        <strong>{count(report.extraRows)}</strong> extra {report.extraRows === 1 ? 'row' : 'rows'} using{' '}
+                        <strong>{keepSummary(report.options)}</strong>.
+                      </p>
+                    )}
                     {engine && (
                       <div className="button-row">
                         {ENGINE_FORMATS.map((fmt) => (
@@ -564,7 +579,7 @@ export function Dat22ToolUi({ createEngine = defaultEngine }: { createEngine?: E
                             key={fmt}
                             type="button"
                             className="btn btn-subtle"
-                            disabled={exporting || busy}
+                            disabled={exporting || busy || Boolean(report.dedupBlockedReason)}
                             onClick={() => void handleDownload('deduplicated', fmt)}
                           >
                             Download deduplicated {FORMAT_LABELS[fmt]}

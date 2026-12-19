@@ -2,7 +2,8 @@
  * DAT-22 · Duplicate finder for one file (#107).
  *
  * Reuses DAT-03's file import (CSV/Parquet/JSON), scan worker, size limits, and DuckDB export
- * pipeline. Pure TypeScript, zero DOM access; all SQL identifiers go through quoteIdent.
+ * pipeline. Pure TypeScript, zero DOM access; all SQL identifiers go through quoteIdent and
+ * every internal SQL alias is allocated collision-free against user columns.
  */
 import type { QueryEngine } from '@dataopskit/core';
 import {
@@ -19,7 +20,13 @@ import {
   type PreparedImport,
   type PrepareOutcome,
 } from '@dataopskit/tool-dat-03/logic';
-import { cappedSelect, exportChecked, type ExportEngine, type ExportFormat, type ExportOutcome } from '@dataopskit/tool-dat-03/export';
+import {
+  cappedSelect,
+  exportChecked,
+  type ExportEngine,
+  type ExportFormat,
+  type ExportOutcome,
+} from '@dataopskit/tool-dat-03/export';
 import { displayType, quoteIdent, type TypeNode } from '@dataopskit/tool-dat-03/types';
 import { scanInProcess, type Scanner } from '@dataopskit/tool-dat-03/scan';
 
@@ -90,6 +97,10 @@ export interface DuplicateReport {
   nearMatchExamples: NearMatchExample[];
   groups: DuplicateGroup[];
   groupsTruncated: boolean;
+  /** Active key columns whose values were rounded by DuckDB's JSON reader (PRECISION_LOSS). */
+  roundedKeyColumns: string[];
+  /** Present when deduplicated exports are blocked to prevent silent data loss. */
+  dedupBlockedReason: string | null;
   diagnostics: DataDiagnostic[];
 }
 
@@ -100,6 +111,52 @@ const error = (code: string, message: string): DataDiagnostic => ({ level: 'erro
 
 function isTextType(type: TypeNode): boolean {
   return type.kind === 'scalar' && /^(VARCHAR|TEXT|STRING|CHAR|BPCHAR)$/i.test(type.name);
+}
+
+/**
+ * Allocates SQL aliases guaranteed not to collide (case-insensitively, as DuckDB matches)
+ * with any source column, the table's ordinal column, or any previously allocated alias.
+ */
+function makeAliasPool(table: Pick<ImportedTable, 'columns' | 'ordinal'>): (base: string) => string {
+  const taken = new Set(table.columns.map((c) => c.name.toLowerCase()));
+  taken.add(table.ordinal.toLowerCase());
+  return (base: string): string => {
+    let candidate = base;
+    while (taken.has(candidate.toLowerCase())) candidate += '_';
+    taken.add(candidate.toLowerCase());
+    return candidate;
+  };
+}
+
+/** Returns active key columns affected by JSON floating-point precision loss during import. */
+function findRoundedKeyColumns(table: ImportedTable, activeKeys: readonly string[]): string[] {
+  const rounded = table.rounded ?? [];
+  if (rounded.length === 0) return [];
+  const affected: string[] = [];
+  for (const key of activeKeys) {
+    const hit = rounded.some(
+      (entry) =>
+        entry.path === key ||
+        entry.path.startsWith(`${key}.`) ||
+        entry.path.startsWith(`${key}[`),
+    );
+    if (hit) affected.push(key);
+  }
+  return affected;
+}
+
+function formatTupleValue(value: unknown, composite: boolean): string {
+  if (value === null || value === undefined) return 'NULL';
+  const text = String(value);
+  if (composite && (text.includes(' | ') || text === 'NULL')) {
+    return JSON.stringify(text);
+  }
+  return text;
+}
+
+function formatKeyTuple(values: readonly unknown[]): string {
+  const composite = values.length > 1;
+  return values.map((v) => formatTupleValue(v, composite)).join(' | ');
 }
 
 /** Suggests an initial key column (id / *_id / *_key) or falls back to the first column. */
@@ -175,22 +232,33 @@ function keepOrderExpr(table: ImportedTable, options: DuplicateOptions): string 
 
 /** Builds the SELECT query returning all rows that belong to duplicate groups (in file order). */
 export function repeatedRowsSql(table: ImportedTable, activeKeys: readonly string[], nulls: NullMode): string {
+  const alloc = makeAliasPool(table);
+  const ordAlias = quoteIdent(alloc('__dok_dup_ord'));
+  const cntAlias = quoteIdent(alloc('__dok_dup_cnt'));
   const userCols = table.columns.map((c) => quoteIdent(c.name)).join(', ');
   const keyCols = activeKeys.map(quoteIdent).join(', ');
   const ord = quoteIdent(table.ordinal);
-  const whereNulls = nulls === 'distinct' ? `WHERE ${activeKeys.map((c) => `${quoteIdent(c)} IS NOT NULL`).join(' AND ')}` : '';
+  const whereNulls =
+    nulls === 'distinct' ? `WHERE ${activeKeys.map((c) => `${quoteIdent(c)} IS NOT NULL`).join(' AND ')}` : '';
   return (
     `WITH flagged AS (\n` +
-    `  SELECT ${userCols}, ${ord} AS __ord, count(*) OVER (PARTITION BY ${keyCols}) AS __cnt\n` +
+    `  SELECT ${userCols}, ${ord} AS ${ordAlias}, count(*) OVER (PARTITION BY ${keyCols}) AS ${cntAlias}\n` +
     `  FROM ${rowsSql(table)}\n` +
     `  ${whereNulls}\n` +
     `)\n` +
-    `SELECT ${userCols} FROM flagged WHERE __cnt > 1 ORDER BY __ord ASC`
+    `SELECT ${userCols} FROM flagged WHERE ${cntAlias} > 1 ORDER BY ${ordAlias} ASC`
   );
 }
 
 /** Builds the SELECT query returning deduplicated rows (in original file order). */
-export function deduplicatedRowsSql(table: ImportedTable, activeKeys: readonly string[], options: DuplicateOptions): string {
+export function deduplicatedRowsSql(
+  table: ImportedTable,
+  activeKeys: readonly string[],
+  options: DuplicateOptions,
+): string {
+  const alloc = makeAliasPool(table);
+  const ordAlias = quoteIdent(alloc('__dok_dup_ord'));
+  const rnAlias = quoteIdent(alloc('__dok_dup_rn'));
   const userCols = table.columns.map((c) => quoteIdent(c.name)).join(', ');
   const keyCols = activeKeys.map(quoteIdent).join(', ');
   const ord = quoteIdent(table.ordinal);
@@ -201,26 +269,26 @@ export function deduplicatedRowsSql(table: ImportedTable, activeKeys: readonly s
     const allNonNull = activeKeys.map((c) => `${quoteIdent(c)} IS NOT NULL`).join(' AND ');
     return (
       `WITH ranked AS (\n` +
-      `  SELECT ${userCols}, ${ord} AS __ord,\n` +
-      `    row_number() OVER (PARTITION BY ${keyCols} ORDER BY ${orderBy}) AS __rn\n` +
+      `  SELECT ${userCols}, ${ord} AS ${ordAlias},\n` +
+      `    row_number() OVER (PARTITION BY ${keyCols} ORDER BY ${orderBy}) AS ${rnAlias}\n` +
       `  FROM ${rowsSql(table)}\n` +
       `  WHERE ${allNonNull}\n` +
       `), kept AS (\n` +
-      `  SELECT ${userCols}, __ord FROM ranked WHERE __rn = 1\n` +
+      `  SELECT ${userCols}, ${ordAlias} FROM ranked WHERE ${rnAlias} = 1\n` +
       `  UNION ALL\n` +
-      `  SELECT ${userCols}, ${ord} AS __ord FROM ${rowsSql(table)} WHERE ${anyNull}\n` +
+      `  SELECT ${userCols}, ${ord} AS ${ordAlias} FROM ${rowsSql(table)} WHERE ${anyNull}\n` +
       `)\n` +
-      `SELECT ${userCols} FROM kept ORDER BY __ord ASC`
+      `SELECT ${userCols} FROM kept ORDER BY ${ordAlias} ASC`
     );
   }
 
   return (
     `WITH ranked AS (\n` +
-    `  SELECT ${userCols}, ${ord} AS __ord,\n` +
-    `    row_number() OVER (PARTITION BY ${keyCols} ORDER BY ${orderBy}) AS __rn\n` +
+    `  SELECT ${userCols}, ${ord} AS ${ordAlias},\n` +
+    `    row_number() OVER (PARTITION BY ${keyCols} ORDER BY ${orderBy}) AS ${rnAlias}\n` +
     `  FROM ${rowsSql(table)}\n` +
     `)\n` +
-    `SELECT ${userCols} FROM ranked WHERE __rn = 1 ORDER BY __ord ASC`
+    `SELECT ${userCols} FROM ranked WHERE ${rnAlias} = 1 ORDER BY ${ordAlias} ASC`
   );
 }
 
@@ -254,7 +322,13 @@ export async function analyzeDuplicates(
   const totalRows = toNumber(baseRes.rows[0]?.total_rows);
   const nullKeyRows = toNumber(baseRes.rows[0]?.null_key_rows);
 
-  // 2. Duplicate group totals and conflicting groups (where any non-key column varies within a group).
+  // 2. Duplicate group totals and conflicting groups (collision-free aliases).
+  const sumAlloc = makeAliasPool(table);
+  const sumN = quoteIdent(sumAlloc('__dok_n'));
+  const sumDiff = quoteIdent(sumAlloc('__dok_diff'));
+  const sumFirst = quoteIdent(sumAlloc('__dok_first'));
+  const sumKeyAliases = activeKeys.map((_, i) => quoteIdent(sumAlloc(`__dok_k${i}`)));
+
   const conflictChecks = nonKeyColumns.map((col) => {
     const q = quoteIdent(col);
     return `(count(DISTINCT ${q}) > 1 OR (count(${q}) > 0 AND count(${q}) < count(*)))`;
@@ -263,13 +337,13 @@ export async function analyzeDuplicates(
 
   const summarySql =
     `WITH grp AS (\n` +
-    `  SELECT ${keyList}, count(*) AS __n, (${conflictExpr}) AS __diff, min(${ord}) AS __first\n` +
+    `  SELECT ${keyCols.map((c, i) => `${c} AS ${sumKeyAliases[i]}`).join(', ')}, count(*) AS ${sumN}, (${conflictExpr}) AS ${sumDiff}, min(${ord}) AS ${sumFirst}\n` +
     `  FROM ${src}\n` +
     `  ${where}\n` +
     `  GROUP BY ${keyList}\n` +
     `  HAVING count(*) > 1\n` +
     `)\n` +
-    `SELECT count(*) AS dup_groups, coalesce(sum(__n), 0) AS dup_rows, coalesce(sum(CASE WHEN __diff THEN 1 ELSE 0 END), 0) AS conflict_groups FROM grp`;
+    `SELECT count(*) AS dup_groups, coalesce(sum(${sumN}), 0) AS dup_rows, coalesce(sum(CASE WHEN ${sumDiff} THEN 1 ELSE 0 END), 0) AS conflict_groups FROM grp`;
 
   const sumRes = await engine.query(summarySql, { ...qOpts, maxRows: 1 });
   const duplicateGroups = toNumber(sumRes.rows[0]?.dup_groups);
@@ -278,25 +352,31 @@ export async function analyzeDuplicates(
   const extraRows = Math.max(0, duplicateRows - duplicateGroups);
   const keptRows = totalRows - extraRows;
 
-  // 3. Ties check when keepRule is 'max' or 'min'.
+  // 3. Ties check when keepRule is 'max' or 'min' (collision-free aliases).
   let tiesCount = 0;
   if (duplicateGroups > 0 && (options.keepRule === 'max' || options.keepRule === 'min')) {
+    const tieAlloc = makeAliasPool(table);
+    const tieKeyNames = activeKeys.map((_, i) => quoteIdent(tieAlloc(`__dok_tk${i}`)));
+    const tieV = quoteIdent(tieAlloc('__dok_tv'));
+    const tieN = quoteIdent(tieAlloc('__dok_tn'));
+    const tieWin = quoteIdent(tieAlloc('__dok_twin'));
+    const tieWinCnt = quoteIdent(tieAlloc('__dok_twincnt'));
     const oc = quoteIdent(options.orderColumn);
-    const agg = options.keepRule === 'max' ? 'max(__v)' : 'min(__v)';
+    const agg = options.keepRule === 'max' ? `max(${tieV})` : `min(${tieV})`;
     const tieSql =
       `WITH dup_only AS (\n` +
-      `  SELECT ${keyList}, ${oc} AS __v, count(*) OVER (PARTITION BY ${keyList}) AS __n\n` +
+      `  SELECT ${keyCols.map((c, i) => `${c} AS ${tieKeyNames[i]}`).join(', ')}, ${oc} AS ${tieV}, count(*) OVER (PARTITION BY ${keyList}) AS ${tieN}\n` +
       `  FROM ${src}\n` +
       `  ${where}\n` +
       `), winners AS (\n` +
-      `  SELECT ${keyList}, ${agg} AS __win\n` +
-      `  FROM dup_only WHERE __n > 1 GROUP BY ${keyList}\n` +
+      `  SELECT ${tieKeyNames.join(', ')}, ${agg} AS ${tieWin}\n` +
+      `  FROM dup_only WHERE ${tieN} > 1 GROUP BY ${tieKeyNames.join(', ')}\n` +
       `), matched AS (\n` +
-      `  SELECT d.${keyCols[0]!}, count(*) AS __win_cnt\n` +
+      `  SELECT d.${tieKeyNames[0]!}, count(*) AS ${tieWinCnt}\n` +
       `  FROM dup_only d\n` +
-      `  JOIN winners w ON ${activeKeys.map((k) => `d.${quoteIdent(k)} IS NOT DISTINCT FROM w.${quoteIdent(k)}`).join(' AND ')}\n` +
-      `  WHERE d.__n > 1 AND d.__v IS NOT DISTINCT FROM w.__win\n` +
-      `  GROUP BY ${activeKeys.map((k) => `d.${quoteIdent(k)}`).join(', ')}\n` +
+      `  JOIN winners w ON ${tieKeyNames.map((k) => `d.${k} IS NOT DISTINCT FROM w.${k}`).join(' AND ')}\n` +
+      `  WHERE d.${tieN} > 1 AND d.${tieV} IS NOT DISTINCT FROM w.${tieWin}\n` +
+      `  GROUP BY ${tieKeyNames.map((k) => `d.${k}`).join(', ')}\n` +
       `  HAVING count(*) > 1\n` +
       `)\n` +
       `SELECT count(*) AS ties FROM matched`;
@@ -304,7 +384,7 @@ export async function analyzeDuplicates(
     tiesCount = toNumber(tieRes.rows[0]?.ties);
   }
 
-  // 4. Near-match check on VARCHAR key columns (case / surrounding whitespace differences).
+  // 4. Near-match check on VARCHAR key columns using typed tuples (no delimiter conflation, NULL preserved).
   let nearMatchGroups = 0;
   const nearMatchExamples: NearMatchExample[] = [];
   const textKeys = activeKeys.filter((k) => {
@@ -312,75 +392,127 @@ export async function analyzeDuplicates(
     return col ? isTextType(col.type) : false;
   });
   if (textKeys.length > 0 && options.keyMode === 'columns') {
-    const exactConcat = activeKeys
-      .map((k) => `coalesce(CAST(${quoteIdent(k)} AS VARCHAR), '<NULL>')`)
-      .join(` || ' | ' || `);
-    const normConcat = activeKeys
-      .map((k) => {
-        const col = table.columns.find((c) => c.name === k);
-        const expr = `coalesce(CAST(${quoteIdent(k)} AS VARCHAR), '<NULL>')`;
-        return col && isTextType(col.type) ? `lower(trim(${expr}))` : expr;
-      })
-      .join(` || ' | ' || `);
-    const nmWhere = options.nulls === 'distinct' ? `WHERE ${activeKeys.map((c) => `${quoteIdent(c)} IS NOT NULL`).join(' AND ')}` : '';
+    const nmAlloc = makeAliasPool(table);
+    const nkNames = activeKeys.map((_, i) => nmAlloc(`__dok_nk${i}`));
+    const ekNames = activeKeys.map((_, i) => nmAlloc(`__dok_ek${i}`));
+    const nkCols = nkNames.map(quoteIdent);
+    const ekCols = ekNames.map(quoteIdent);
+    const varName = nmAlloc('__dok_vars');
+    const rowsName = nmAlloc('__dok_rows');
+    const gidName = nmAlloc('__dok_ngid');
+    const varCol = quoteIdent(varName);
+    const rowsCol = quoteIdent(rowsName);
+    const gidCol = quoteIdent(gidName);
+
+    const normExprs = activeKeys.map((k, i) => {
+      const col = table.columns.find((c) => c.name === k);
+      const q = quoteIdent(k);
+      const expr = col && isTextType(col.type) ? `lower(trim(${q}))` : q;
+      return `${expr} AS ${nkCols[i]}`;
+    });
+    const exactExprs = activeKeys.map((k, i) => `${quoteIdent(k)} AS ${ekCols[i]}`);
+    const exactStruct = `struct_pack(${ekCols.map((c, i) => `k${i} := ${c}`).join(', ')})`;
+    const nmWhere =
+      options.nulls === 'distinct' ? `WHERE ${activeKeys.map((c) => `${quoteIdent(c)} IS NOT NULL`).join(' AND ')}` : '';
+
     const nmBase =
       `WITH pairs AS (\n` +
-      `  SELECT ${normConcat} AS __norm, ${exactConcat} AS __exact\n` +
+      `  SELECT ${normExprs.join(', ')}, ${exactExprs.join(', ')}\n` +
       `  FROM ${src}\n` +
       `  ${nmWhere}\n` +
       `), near AS (\n` +
-      `  SELECT __norm, count(DISTINCT __exact) AS __variants, count(*) AS __rows,\n` +
-      `    string_agg(DISTINCT __exact, ' ↔ ' ORDER BY __exact) AS __list\n` +
+      `  SELECT ${nkCols.join(', ')},\n` +
+      `    count(DISTINCT ${exactStruct}) AS ${varCol},\n` +
+      `    count(*) AS ${rowsCol}\n` +
       `  FROM pairs\n` +
-      `  GROUP BY __norm\n` +
-      `  HAVING count(DISTINCT __exact) > 1\n` +
+      `  GROUP BY ${nkCols.join(', ')}\n` +
+      `  HAVING count(DISTINCT ${exactStruct}) > 1\n` +
       `)`;
+
     const nmCountRes = await engine.query(`${nmBase} SELECT count(*) AS n FROM near`, { ...qOpts, maxRows: 1 });
     nearMatchGroups = toNumber(nmCountRes.rows[0]?.n);
+
     if (nearMatchGroups > 0) {
-      const nmExRes = await engine.query(
-        `${nmBase} SELECT __norm, __list, __rows FROM near ORDER BY __rows DESC, __norm ASC LIMIT ${MAX_NEAR_MATCH_EXAMPLES}`,
-        { ...qOpts, maxRows: MAX_NEAR_MATCH_EXAMPLES },
-      );
+      const topOrder = `${rowsCol} DESC, ${nkCols.map((c) => `${c} ASC NULLS LAST`).join(', ')}`;
+      const nmExSql =
+        `${nmBase},\n` +
+        `top_near AS (\n` +
+        `  SELECT ${nkCols.join(', ')}, ${rowsCol}, row_number() OVER (ORDER BY ${topOrder}) AS ${gidCol}\n` +
+        `  FROM near\n` +
+        `  ORDER BY ${topOrder}\n` +
+        `  LIMIT ${MAX_NEAR_MATCH_EXAMPLES}\n` +
+        `)\n` +
+        `SELECT DISTINCT t.${gidCol}, t.${rowsCol}, ${nkCols.map((c) => `t.${c}`).join(', ')}, ${ekCols.map((c) => `p.${c}`).join(', ')}\n` +
+        `FROM top_near t\n` +
+        `JOIN pairs p ON ${nkCols.map((c) => `t.${c} IS NOT DISTINCT FROM p.${c}`).join(' AND ')}\n` +
+        `ORDER BY t.${gidCol} ASC, ${ekCols.map((c) => `p.${c} ASC NULLS LAST`).join(', ')}`;
+
+      const nmExRes = await engine.query(nmExSql, { ...qOpts, maxRows: MAX_NEAR_MATCH_EXAMPLES * 20 });
+      const grouped = new Map<number, NearMatchExample>();
       for (const r of nmExRes.rows) {
-        const list = String(r.__list ?? '');
-        nearMatchExamples.push({
-          normalized: String(r.__norm ?? ''),
-          variants: list ? list.split(' ↔ ') : [],
-          rowCount: toNumber(r.__rows),
-        });
+        const gid = toNumber(r[gidName]);
+        const variantLabel = formatKeyTuple(ekNames.map((name) => r[name]));
+        const existing = grouped.get(gid);
+        if (existing) {
+          existing.variants.push(variantLabel);
+        } else {
+          grouped.set(gid, {
+            normalized: formatKeyTuple(nkNames.map((name) => r[name])),
+            variants: [variantLabel],
+            rowCount: toNumber(r[rowsName]),
+          });
+        }
       }
+      nearMatchExamples.push(...grouped.values());
     }
   }
 
-  // 5. Top repeated groups + side-by-side rows and differing columns.
+  // 5. Top repeated groups + side-by-side rows and differing columns (collision-free aliases, 1-based ordinal).
   const groups: DuplicateGroup[] = [];
   if (duplicateGroups > 0) {
+    const detAlloc = makeAliasPool(table);
+    const kNames = activeKeys.map((_, i) => detAlloc(`__dok_k${i}`));
+    const dNames = nonKeyColumns.map((_, i) => detAlloc(`__dok_d${i}`));
+    const cNames = table.columns.map((_, i) => detAlloc(`__dok_c${i}`));
+    const nName = detAlloc('__dok_n');
+    const firstName = detAlloc('__dok_first');
+    const gidName = detAlloc('__dok_gid');
+    const ordName = detAlloc('__dok_ord');
+    const rnName = detAlloc('__dok_rn');
+
+    const kCols = kNames.map(quoteIdent);
+    const dCols = dNames.map(quoteIdent);
+    const cCols = cNames.map(quoteIdent);
+    const nCol = quoteIdent(nName);
+    const firstCol = quoteIdent(firstName);
+    const gidCol = quoteIdent(gidName);
+    const ordCol = quoteIdent(ordName);
+    const rnCol = quoteIdent(rnName);
+
     const diffFlags = nonKeyColumns.map((col, i) => {
       const q = quoteIdent(col);
-      return `(count(DISTINCT ${q}) > 1 OR (count(${q}) > 0 AND count(${q}) < count(*))) AS __d${i}`;
+      return `(count(DISTINCT ${q}) > 1 OR (count(${q}) > 0 AND count(${q}) < count(*))) AS ${dCols[i]}`;
     });
     const topSql =
-      `SELECT ${keyCols.map((c, i) => `${c} AS __k${i}`).join(', ')}, count(*) AS __n, min(${ord}) AS __first` +
+      `SELECT ${keyCols.map((c, i) => `${c} AS ${kCols[i]}`).join(', ')}, count(*) AS ${nCol}, min(${ord}) AS ${firstCol}` +
       (diffFlags.length ? `, ${diffFlags.join(', ')}` : '') +
-      ` FROM ${src} ${where} GROUP BY ${keyList} HAVING count(*) > 1 ORDER BY __n DESC, __first ASC LIMIT ${MAX_GROUPS_PREVIEW}`;
+      ` FROM ${src} ${where} GROUP BY ${keyList} HAVING count(*) > 1 ORDER BY ${nCol} DESC, ${firstCol} ASC LIMIT ${MAX_GROUPS_PREVIEW}`;
     const topRes = await engine.query(topSql, { ...qOpts, maxRows: MAX_GROUPS_PREVIEW });
 
-    // Fetch up to MAX_ROWS_PER_GROUP rows for all top groups in a single query.
-    const allCols = table.columns.map((c, i) => `s.${quoteIdent(c.name)} AS __c${i}`).join(', ');
-    const joinCond = activeKeys.map((k, i) => `s.${quoteIdent(k)} IS NOT DISTINCT FROM t.__k${i}`).join(' AND ');
+    const allCols = table.columns.map((c, i) => `s.${quoteIdent(c.name)} AS ${cCols[i]}`).join(', ');
+    const joinCond = activeKeys.map((k, i) => `s.${quoteIdent(k)} IS NOT DISTINCT FROM t.${kCols[i]}`).join(' AND ');
     const detailSql =
       `WITH top_grp AS (\n` +
-      `  SELECT ${keyCols.map((c, i) => `${c} AS __k${i}`).join(', ')}, count(*) AS __n, min(${ord}) AS __first,\n` +
-      `    row_number() OVER (ORDER BY count(*) DESC, min(${ord}) ASC) AS __gid\n` +
+      `  SELECT ${keyCols.map((c, i) => `${c} AS ${kCols[i]}`).join(', ')}, count(*) AS ${nCol}, min(${ord}) AS ${firstCol},\n` +
+      `    row_number() OVER (ORDER BY count(*) DESC, min(${ord}) ASC) AS ${gidCol}\n` +
       `  FROM ${src} ${where} GROUP BY ${keyList} HAVING count(*) > 1\n` +
-      `  ORDER BY __n DESC, __first ASC LIMIT ${MAX_GROUPS_PREVIEW}\n` +
+      `  ORDER BY ${nCol} DESC, ${firstCol} ASC LIMIT ${MAX_GROUPS_PREVIEW}\n` +
       `), matched AS (\n` +
-      `  SELECT t.__gid, s.${ord} AS __ord, ${allCols},\n` +
-      `    row_number() OVER (PARTITION BY t.__gid ORDER BY s.${ord} ASC) AS __rn\n` +
+      `  SELECT t.${gidCol}, s.${ord} AS ${ordCol}, ${allCols},\n` +
+      `    row_number() OVER (PARTITION BY t.${gidCol} ORDER BY s.${ord} ASC) AS ${rnCol}\n` +
       `  FROM ${src} s JOIN top_grp t ON ${joinCond}\n` +
       `)\n` +
-      `SELECT * FROM matched WHERE __rn <= ${MAX_ROWS_PER_GROUP} ORDER BY __gid ASC, __ord ASC`;
+      `SELECT * FROM matched WHERE ${rnCol} <= ${MAX_ROWS_PER_GROUP} ORDER BY ${gidCol} ASC, ${ordCol} ASC`;
 
     const detailRes = await engine.query(detailSql, {
       ...qOpts,
@@ -389,12 +521,13 @@ export async function analyzeDuplicates(
 
     const rowsByGid = new Map<number, DuplicateGroupRow[]>();
     for (const r of detailRes.rows) {
-      const gid = toNumber(r.__gid);
+      const gid = toNumber(r[gidName]);
       const values: Record<string, unknown> = {};
       table.columns.forEach((col, i) => {
-        values[col.name] = r[`__c${i}`];
+        values[col.name] = r[cNames[i]!];
       });
-      const entry: DuplicateGroupRow = { rowNumber: toNumber(r.__ord) + 1, values };
+      // DAT-03's table.ordinal (WITH ORDINALITY) is already 1-based across CSV, Parquet, and JSON.
+      const entry: DuplicateGroupRow = { rowNumber: toNumber(r[ordName]), values };
       const bucket = rowsByGid.get(gid);
       if (bucket) bucket.push(entry);
       else rowsByGid.set(gid, [entry]);
@@ -403,13 +536,13 @@ export async function analyzeDuplicates(
     topRes.rows.forEach((r, idx) => {
       const keyValues: Record<string, unknown> = {};
       activeKeys.forEach((k, i) => {
-        keyValues[k] = r[`__k${i}`];
+        keyValues[k] = r[kNames[i]!];
       });
       const differingColumns: string[] = [];
       nonKeyColumns.forEach((col, i) => {
-        if (Boolean(r[`__d${i}`])) differingColumns.push(col);
+        if (Boolean(r[dNames[i]!])) differingColumns.push(col);
       });
-      const groupCount = toNumber(r.__n);
+      const groupCount = toNumber(r[nName]);
       const groupRows = rowsByGid.get(idx + 1) ?? [];
       groups.push({
         keyValues,
@@ -422,8 +555,17 @@ export async function analyzeDuplicates(
     });
   }
 
-  // Diagnostics
+  // 6. Diagnostics & JSON precision-loss guard on selected keys.
   const diagnostics: DataDiagnostic[] = [];
+  const roundedKeyColumns = findRoundedKeyColumns(table, activeKeys);
+  let dedupBlockedReason: string | null = null;
+
+  if (roundedKeyColumns.length > 0) {
+    const colList = roundedKeyColumns.map((c) => `"${c}"`).join(', ');
+    dedupBlockedReason = `Deduplicated export is disabled because JSON import rounded numbers in key ${roundedKeyColumns.length === 1 ? 'column' : 'columns'} ${colList}, which can merge distinct IDs into false duplicates. Quote long numeric IDs as strings in the source JSON (or use CSV/Parquet) before deduplicating.`;
+    diagnostics.push(warning('PRECISION_LOSS_KEY', dedupBlockedReason));
+  }
+
   if (conflictingGroups > 0) {
     diagnostics.push(
       warning(
@@ -476,6 +618,8 @@ export async function analyzeDuplicates(
       nearMatchExamples,
       groups,
       groupsTruncated: duplicateGroups > groups.length,
+      roundedKeyColumns,
+      dedupBlockedReason,
       diagnostics,
     },
   };
@@ -489,6 +633,12 @@ export async function exportDuplicateResult(
   format: ExportFormat,
   signal?: AbortSignal,
 ): Promise<ExportOutcome> {
+  if (kind === 'deduplicated' && report.dedupBlockedReason) {
+    return {
+      ok: false,
+      diagnostics: [error('PRECISION_LOSS_KEY', report.dedupBlockedReason)],
+    };
+  }
   const rawSql =
     kind === 'repeated'
       ? repeatedRowsSql(report.table, report.activeKeys, report.options.nulls)

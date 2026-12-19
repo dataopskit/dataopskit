@@ -134,6 +134,12 @@
   overflow-x: auto;
 }
 
+.dat22 .studio-table th,
+.dat22 .studio-table td {
+  overflow-wrap: normal;
+  white-space: nowrap;
+}
+
 .dat22 .dat22-diff-head {
   color: var(--warn-ink);
 }

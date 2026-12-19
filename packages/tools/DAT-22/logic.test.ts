@@ -161,4 +161,125 @@ describe('DAT-22 Duplicate Finder (DuckDB)', () => {
     });
     await releaseTable(engine, report.table);
   });
+
+  it('handles source columns colliding with internal SQL aliases (__rn, __cnt, __n, uppercase) across all 4 export formats and both NULL modes', async () => {
+    const enc = new TextEncoder();
+
+    // Case 1: id,__rn (keep first) across equal and distinct NULL modes and all 4 export formats
+    const rnCsv = 'id,__rn\na,2\na,1\nb,3\n';
+    for (const nulls of ['equal', 'distinct'] as const) {
+      const report = await runOn(`rn-${nulls}.csv`, enc.encode(rnCsv), {
+        keys: ['id'],
+        nulls,
+        keepRule: 'first',
+      });
+      expect(report).toMatchObject({ totalRows: 3, duplicateGroups: 1, duplicateRows: 2, extraRows: 1, keptRows: 2 });
+
+      const csvOut = await exportDuplicateResult(engine, report, 'deduplicated', 'csv');
+      expect(csvOut.ok).toBe(true);
+      if (csvOut.ok) {
+        expect(new TextDecoder().decode(csvOut.file.bytes).trim().split(/\r?\n/)).toEqual(['id,__rn', 'a,2', 'b,3']);
+      }
+
+      const jsonOut = await exportDuplicateResult(engine, report, 'deduplicated', 'json');
+      expect(jsonOut.ok).toBe(true);
+      if (jsonOut.ok) {
+        expect(JSON.parse(new TextDecoder().decode(jsonOut.file.bytes))).toEqual([
+          { id: 'a', __rn: 2 },
+          { id: 'b', __rn: 3 },
+        ]);
+      }
+
+      const ndjsonOut = await exportDuplicateResult(engine, report, 'deduplicated', 'ndjson');
+      expect(ndjsonOut.ok).toBe(true);
+      if (ndjsonOut.ok) {
+        const rows = new TextDecoder()
+          .decode(ndjsonOut.file.bytes)
+          .trim()
+          .split(/\r?\n/)
+          .map((l) => JSON.parse(l));
+        expect(rows).toEqual([
+          { id: 'a', __rn: 2 },
+          { id: 'b', __rn: 3 },
+        ]);
+      }
+
+      const pqOut = await exportDuplicateResult(engine, report, 'deduplicated', 'parquet');
+      expect(pqOut.ok).toBe(true);
+      await releaseTable(engine, report.table);
+
+      if (pqOut.ok) {
+        // Re-import the exported Parquet file to confirm exact surviving rows and column names.
+        const rePrep = await prepareFile({ name: 'dedup.parquet', bytes: pqOut.file.bytes });
+        expect(rePrep.ok).toBe(true);
+        if (rePrep.ok) {
+          const reImp = await importSource(engine, { name: 'dedup.parquet', bytes: pqOut.file.bytes }, rePrep.prepared);
+          expect(reImp.ok).toBe(true);
+          if (reImp.ok) {
+            const q = await engine.query(`SELECT id, "__rn" FROM "__dok_rows_dup_source" ORDER BY "${reImp.table.ordinal}"`);
+            expect(q.rows.map((r) => ({ id: r.id, __rn: Number(r.__rn) }))).toEqual([
+              { id: 'a', __rn: 2 },
+              { id: 'b', __rn: 3 },
+            ]);
+            await releaseTable(engine, reImp.table);
+          }
+        }
+      }
+    }
+
+    // Case 2: id,__cnt repeated rows export (and uppercase __CNT)
+    const cntCsv = 'id,__cnt\na,1\na,1\nb,2\n';
+    const cntReport = await runOn('cnt.csv', enc.encode(cntCsv), { keys: ['id'], keepRule: 'first' });
+    const repCsv = await exportDuplicateResult(engine, cntReport, 'repeated', 'csv');
+    expect(repCsv.ok).toBe(true);
+    if (repCsv.ok) {
+      expect(new TextDecoder().decode(repCsv.file.bytes).trim().split(/\r?\n/)).toEqual(['id,__cnt', 'a,1', 'a,1']);
+    }
+    await releaseTable(engine, cntReport.table);
+
+    // Case 3: grouping on column named __n (values 10, 10, 20) must report keptRows=2, not -6
+    const nCsv = '__n,__N_other\n10,x\n10,y\n20,z\n';
+    const nReport = await runOn('n.csv', enc.encode(nCsv), { keys: ['__n'], keepRule: 'first' });
+    expect(nReport).toMatchObject({ totalRows: 3, duplicateGroups: 1, duplicateRows: 2, extraRows: 1, keptRows: 2 });
+    await releaseTable(engine, nReport.table);
+  });
+
+  it('surfaces JSON precision loss on key columns and blocks deduplicated export to prevent silent data loss', async () => {
+    const json = '[{"id":9007199254740992},{"id":9007199254740993},{"id":1.5}]';
+    const report = await runOn('rounded.json', new TextEncoder().encode(json), { keys: ['id'] });
+    expect(report.table.diagnostics.some((d) => d.code === 'PRECISION_LOSS')).toBe(true);
+    expect(report.roundedKeyColumns).toEqual(['id']);
+    expect(report.dedupBlockedReason).toBeTruthy();
+    expect(report.diagnostics.some((d) => d.code === 'PRECISION_LOSS_KEY')).toBe(true);
+
+    const blocked = await exportDuplicateResult(engine, report, 'deduplicated', 'csv');
+    expect(blocked.ok).toBe(false);
+    if (!blocked.ok) {
+      expect(blocked.diagnostics[0]?.code).toBe('PRECISION_LOSS_KEY');
+    }
+    await releaseTable(engine, report.table);
+  });
+
+  it('groups composite near-matches by typed tuples without delimiter conflation and preserves NULL', async () => {
+    const enc = new TextEncoder();
+    // ("A | b", "c") vs ("a", "b | c") must NOT collide into a false near-match group.
+    const delimCsv = 'a,b\n"A | b",c\na,"b | c"\n';
+    const delimReport = await runOn('delim.csv', enc.encode(delimCsv), { keys: ['a', 'b'] });
+    expect(delimReport.nearMatchGroups).toBe(0);
+    await releaseTable(engine, delimReport.table);
+
+    // ("a", NULL) vs ("a", "<NULL>") must NOT collide, while ("Alice", NULL) vs ("alice", NULL) DOES near-match.
+    const nullCsv = 'a,b\na,\na,<NULL>\nAlice,\nalice,\n';
+    const nullReport = await runOn('null-tuple.csv', enc.encode(nullCsv), { keys: ['a', 'b'], nulls: 'equal' });
+    expect(nullReport.nearMatchGroups).toBe(1);
+    expect(nullReport.nearMatchExamples[0]?.normalized).toBe('alice | NULL');
+    await releaseTable(engine, nullReport.table);
+  });
+
+  it('uses consistent 1-based record numbers across JSON and CSV', async () => {
+    const json = '[{"id":1,"name":"a"},{"id":1,"name":"a"}]';
+    const report = await runOn('dups.json', new TextEncoder().encode(json), { keys: ['id'] });
+    expect(report.groups[0]?.rows.map((r) => r.rowNumber)).toEqual([1, 2]);
+    await releaseTable(engine, report.table);
+  });
 });

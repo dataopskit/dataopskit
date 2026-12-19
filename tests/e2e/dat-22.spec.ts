@@ -25,10 +25,29 @@ test('DAT-22 finds repeated keys, highlights conflicts, exports deduplicated CSV
   expect(dedup.text).toContain('1002,CUST-10,paid,18.00,2026-12-03');
   expect(dedup.text).not.toContain('1002,CUST-10,pending,18.00,2026-12-01');
 
-  // Switch NULL handling to distinct and re-run: NULL group disappears (2 duplicate groups left).
+  // Switch NULL handling to distinct: stale NULL_KEYS warning and status clear immediately before rerun.
+  await expect(page.locator('.result-panel')).toContainText('NULL_KEYS');
   await page.getByLabel('NULL key values', { exact: true }).selectOption('distinct');
+  await expect(page.locator('.result-panel')).not.toContainText('NULL_KEYS');
+  await expect(page.locator('.toast-status')).toHaveText('');
   await page.getByRole('button', { name: 'Find duplicates', exact: true }).click();
   await expect(page.locator('[data-field="duplicateGroups"]')).toHaveText('2');
+
+  // Upload a JSON file with PRECISION_LOSS on key id: keep warning visible and disable deduplicated download.
+  const roundedJson = '[{"id":9007199254740992},{"id":9007199254740993},{"id":1.5}]';
+  await page.locator('input[type="file"]').setInputFiles({
+    name: 'rounded.json',
+    mimeType: 'application/json',
+    buffer: Buffer.from(roundedJson),
+  });
+  await expect(page.locator('[data-field="totalRows"]')).toHaveText('3', { timeout: 15_000 });
+  await expect(page.locator('.result-panel')).toContainText('PRECISION_LOSS');
+  await expect(page.locator('.result-panel')).toContainText('PRECISION_LOSS_KEY');
+  await expect(page.getByRole('button', { name: 'Download deduplicated CSV', exact: true })).toBeDisabled();
+  // Changing a setting clears analysis warnings while retaining the file-level PRECISION_LOSS warning.
+  await page.getByLabel('NULL key values', { exact: true }).selectOption('distinct');
+  await expect(page.locator('.result-panel')).toContainText('PRECISION_LOSS');
+  await expect(page.locator('.result-panel')).not.toContainText('PRECISION_LOSS_KEY');
 
   // Upload a custom CSV with private token & case/space near-matches; verify near-match warning and clean network.
   const privateCsv = 'code,amount\nPRIVATE_KEY,10\nprivate_key,20\nPRIVATE_KEY ,30\n';
