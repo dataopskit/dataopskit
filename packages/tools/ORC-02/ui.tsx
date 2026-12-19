@@ -334,10 +334,12 @@ export function Orc02ToolUi() {
     stop();
     setLinkError('');
     const id = latest.current;
-    if (mode === 'manual') setResult(null);
-    setMessage('');
-    if (mode === 'manual') setBusy(true);
-    else setUpdating(true);
+    if (mode === 'manual') {
+      setResult(null);
+      // Only here: a live run must not wipe "Link copied" when the copy comes right after an edit.
+      setMessage('');
+      setBusy(true);
+    } else setUpdating(true);
     let active: Worker;
     try {
       active = trustedWorker(workerUrl, { type: 'module' });

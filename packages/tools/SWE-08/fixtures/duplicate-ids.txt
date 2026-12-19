@@ -1,0 +1,2 @@
+{ "records": [{ "id": 9007199254740992, "state": "new" }, { "id": 9007199254740993, "state": "new" }], "page": 1, "total_pages": 2 }
+{ "records": [{ "id": 9007199254740993, "state": "done" }, { "id": 9007199254740994, "state": "new" }], "page": 2, "total_pages": 2 }

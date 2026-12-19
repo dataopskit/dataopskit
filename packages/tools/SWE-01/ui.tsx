@@ -76,9 +76,12 @@ export function Swe01ToolUi() {
    * live run that fails keeps the last valid result and shows the errors under the field.
    */
   async function transform(next = text, opt = options, mode: 'manual' | 'live' = 'manual') {
-    if (mode === 'manual') live.handled(liveValues(next, opt));
+    if (mode === 'manual') {
+      live.handled(liveValues(next, opt));
+      // Only here: a live run must not wipe "Link copied" when the copy comes right after an edit.
+      setMessage('');
+    }
     const id = ++runId.current;
-    setMessage('');
     setLinkError('');
     const res = await executeTool(swe01Tool, { text: next }, opt);
     if (id !== runId.current) return;

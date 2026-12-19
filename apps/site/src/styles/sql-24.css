@@ -1,0 +1,91 @@
+/* SQL-24 dim_date and fiscal calendar generator. Theme tokens from global.css; no inline styles (CSP). */
+.sql24 {
+  min-width: 0;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+
+.sql24 .tool-panel,
+.sql24 .result-content {
+  min-width: 0;
+  max-width: 100%;
+}
+
+.sql24 .studio-table-wrap {
+  max-width: 100%;
+  overflow-x: auto;
+}
+
+.sql24-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+  gap: 12px 16px;
+}
+
+.sql24-fieldset {
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  padding: 12px 14px;
+  margin: 0;
+  min-width: 0;
+  display: grid;
+  gap: 10px;
+}
+
+.sql24-fieldset > legend {
+  padding: 0 6px;
+  font-weight: 600;
+}
+
+.sql24-checks {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: 8px 16px;
+}
+
+.sql24-check {
+  align-items: flex-start;
+}
+
+.sql24-check-detail {
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.sql24-section {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.sql24 .code-box,
+.sql24 .code-block {
+  min-width: 0;
+  max-width: 100%;
+}
+
+.sql24-section h3 {
+  margin: 0;
+  font-size: 1rem;
+}
+
+.sql24-badge-53 {
+  display: inline-block;
+  font-size: 12px;
+  font-weight: 600;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--warn-bg);
+  color: var(--warn-ink);
+  border: 1px solid var(--warn-border);
+  white-space: nowrap;
+}
+
+@media (max-width: 480px) {
+  .sql24-grid,
+  .sql24-checks {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

@@ -13,11 +13,13 @@ export const sampleActions = (tool: Sample): readonly string[] => tool.actions ?
 
 export const tools: Record<string, Sample> = {
   'airflow-logical-date-explainer': { output: '.orc02-table-wrap', scrolls: true },
+  'api-response-inspector': { output: '[aria-label="Pages table"]', scrolls: true },
   'base64-url-encoder': { output: '[data-field="text"]' },
   'cidr-overlap-subnet-planner': { output: '[aria-label="Overlapping pairs table"]', scrolls: true },
   'column-profiler': { output: '[aria-label="Column profile"]' },
   'date-format-translator': { output: '[data-target="spark"] [data-field="pattern"]' },
   'data-type-mapper': { output: '[aria-label="Mapped types table"]', scrolls: true },
+  'dim-date-fiscal-calendar': { output: '[aria-label="Calendar preview table"]', scrolls: true },
   'csv-json-parquet-converter': { output: '.studio-convert [aria-label="Schema"]' },
   'data-diff': { output: '[aria-label="Changed rows"]', scrolls: true },
   'csv-file-load-doctor': { output: '[aria-label="Ragged records"]' },
@@ -25,6 +27,7 @@ export const tools: Record<string, Sample> = {
   'dbt-artifact-analyzer': { output: '[aria-label="Failures and warnings table"]' },
   'data-quality-rule-generator': { output: '.studio-rules textarea' },
   'hash-uuid-workbench': { output: '[data-field="sha256-hex"]' },
+  'incremental-load-simulator': { output: '.orc14-stage', scrolls: true },
   'ipv4-address-classifier': { output: '[data-field="address"]' },
   'ipv4-cidr-calculator': { output: '[data-field="network"]' },
   'json-flattener': { output: '[aria-label="Flattened rows"]' },

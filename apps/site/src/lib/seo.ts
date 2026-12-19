@@ -38,6 +38,7 @@ export const TOOL_TITLES: Readonly<Record<string, string>> = {
   'ORC-02': 'Airflow logical_date and Data Interval Explainer',
   'NET-03': 'CIDR Overlap Checker and VPC Subnet Planner for IPv4 and IPv6',
   'SQL-12': 'Date Format Converter: Snowflake, Spark, Python, BigQuery, Java',
+  'ORC-14': 'Incremental Load Simulator: updated_at cursor and lookback',
   'ORC-11': 'dbt Manifest Viewer and Analyzer: failures, slow models, lineage',
   'DAT-07': 'Data Diff: compare two CSV, Parquet or JSON files by key',
   'SQL-13': 'Data Type Mapper: Snowflake, Databricks, BigQuery, Postgres',
@@ -46,6 +47,8 @@ export const TOOL_TITLES: Readonly<Record<string, string>> = {
   'DAT-23': 'File Manifest Checker: find missing partitions and files',
   'DAT-18': 'Join Checker: find duplicate keys and row counts before you join',
   'SWE-04': 'SHA-256 Hash, UUID v7 and ULID Generator and Decoder',
+  'SQL-24': 'dim_date & 4-5-4 Fiscal Calendar Generator: CSV and SQL',
+  'SWE-08': 'API Pagination Inspector: cursors, repeated pages, duplicate IDs',
 };
 
 /** The part of a tool definition this module reads. */

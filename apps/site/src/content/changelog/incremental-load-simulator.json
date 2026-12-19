@@ -1,0 +1,7 @@
+{
+  "id": "incremental-load-simulator",
+  "published": "2026-12-19T00:17:00Z",
+  "title": "Simulate an incremental load and see the rows it misses",
+  "detail": "Set the run times, the cursor, > or >= and a lookback window, then watch each run on a timeline: which rows it reads, which it reads again and which it never loads. It explains every miss, works out the lookback that would have caught it, and writes the WHERE clause for five SQL dialects.",
+  "tools": ["ORC-14"]
+}

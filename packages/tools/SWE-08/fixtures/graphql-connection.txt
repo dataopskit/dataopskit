@@ -1,0 +1,23 @@
+--- first: 2
+{
+  "data": {
+    "orders": {
+      "edges": [
+        { "cursor": "b3JkZXI6MQ==", "node": { "id": "gid://shop/Order/1", "total": "42.50", "currency": "EUR" } },
+        { "cursor": "b3JkZXI6Mg==", "node": { "id": "gid://shop/Order/2", "total": "18.00", "currency": "EUR" } }
+      ],
+      "pageInfo": { "hasNextPage": true, "endCursor": "b3JkZXI6Mg==" }
+    }
+  }
+}
+--- first: 2, after: b3JkZXI6Mg==
+{
+  "data": {
+    "orders": {
+      "edges": [
+        { "cursor": "b3JkZXI6Mw==", "node": { "id": "gid://shop/Order/3", "total": "7.25", "currency": "USD" } }
+      ],
+      "pageInfo": { "hasNextPage": false, "endCursor": "b3JkZXI6Mw==" }
+    }
+  }
+}

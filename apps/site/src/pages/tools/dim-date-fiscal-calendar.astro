@@ -1,0 +1,18 @@
+---
+import { createElement } from 'react';
+import { renderToString } from 'react-dom/server';
+import { sql24Tool } from '@dataopskit/tool-sql-24';
+import { Sql24ToolUi } from '@dataopskit/tool-sql-24/ui';
+import { Content as GuideContent } from '../../../../../packages/tools/SQL-24/guide.md';
+import ToolLayout from '../../layouts/ToolLayout.astro';
+import '../../styles/data-studio.css';
+import '../../styles/sql-24.css';
+
+const initialHtml = renderToString(createElement(Sql24ToolUi));
+---
+<ToolLayout tool={sql24Tool} fullWidth>
+  <div id="sql-24-root" slot="tool" set:html={initialHtml} />
+  <GuideContent slot="guide" />
+</ToolLayout>
+
+<script src="../../scripts/mount-sql-24.ts"></script>
