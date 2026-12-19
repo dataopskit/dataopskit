@@ -38,6 +38,7 @@ The first build or engine test needs network access to download DuckDB extension
 |---|---|---|
 | Edit pages and UI | `npm run dev` | Astro hot reload at http://localhost:4321 |
 | Test imports, SQL, security headers or offline use | `npm run build && npm --workspace @dataopskit/site run preview` | Local Worker at http://127.0.0.1:8787 without a Cloudflare account |
+| Check one tool | `npm run verify:tool -- DAT-21` | Typecheck, tool and contract tests, a fresh build, selected browser journeys, registration, markup, light and dark reflow, network and security checks |
 | Verify before pushing | `npm run check` | Typecheck, unit tests, build and Playwright, including network and offline checks |
 
 ### Local troubleshooting
@@ -46,7 +47,7 @@ The first build or engine test needs network access to download DuckDB extension
 - **Old page after a rebuild.** Choose **Offline → Remove offline copy** on that origin and reload.
 - **React preamble error in development.** Import `@vitejs/plugin-react/preamble` first in any script that mounts React.
 - **No Chrome installed.** Run `npx playwright install chromium` once, then `PW_USE_BUNDLED=1 npm run check`.
-- **More than one worktree.** Playwright reuses a server that is already on port 8787, which may be another checkout's build. Give each worktree its own port, such as `PW_PORT=8797 npm run check`: the tests then start their own server there and never reuse one.
+- **More than one worktree.** Playwright starts its own Worker preview on a free loopback port. To choose a port, use `PW_PORT=8797 npm run verify:tool -- DAT-21`. An occupied port fails the run. The manual preview stays on 8787. Run `npm run check` before pushing for the full suite.
 - **Cross-browser testing.** After building, run `npx playwright install firefox webkit` and `PW_BROWSERS=all npm run test:e2e:smoke`. Reserve `@smoke` for core journeys that work across all three browsers. If a check relies on a Chromium-only Playwright feature, isolate it in a separate test and use `test.skip(browserName !== 'chromium', 'Explain why this requires Chromium')` there.
 
 ### Adding a tool

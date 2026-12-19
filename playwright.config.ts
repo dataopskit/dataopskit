@@ -1,3 +1,4 @@
+import { previewPort } from './tests/preview-port.ts';
 import { defineConfig, devices } from '@playwright/test';
 
 // Installed Google Chrome by default, locally and in CI: GitHub's Ubuntu runners ship it, so CI
@@ -11,14 +12,11 @@ const useSystemChrome = process.env.PW_USE_BUNDLED !== '1';
 // themselves elsewhere.
 const allBrowsers = process.env.PW_BROWSERS === 'all';
 
-// PW_PORT=8797 runs the tests on their own port, against a server started for this run. The default
-// port reuses a server that is already up, which is handy with one checkout; with two worktrees it
-// can silently test the other one's build. Any free port works.
-const ownPort = process.env.PW_PORT;
-if (ownPort !== undefined && !(/^\d+$/.test(ownPort) && Number(ownPort) >= 1024 && Number(ownPort) <= 65535)) {
-  throw new Error(`PW_PORT must be a port number from 1024 to 65535, not "${ownPort}".`);
-}
-const origin = `http://127.0.0.1:${ownPort ?? 8787}`;
+// Workers reload this config. Inherit the coordinator's choice so all tests
+// use this worktree's Wrangler. Fail closed if another listener wins the port.
+const port = await previewPort(process.env.PW_PORT);
+process.env.PW_PORT = port;
+const origin = `http://127.0.0.1:${port}`;
 
 export default defineConfig({
   testDir: './tests/e2e',
@@ -43,11 +41,9 @@ export default defineConfig({
       : []),
   ],
   webServer: {
-    command: ownPort
-      ? `npm --workspace @dataopskit/site exec -- wrangler dev --port ${ownPort} --ip 127.0.0.1 --no-show-interactive-dev-session`
-      : 'npm --workspace @dataopskit/site run preview',
+    command: `npm --workspace @dataopskit/site exec -- wrangler dev --port ${port} --ip 127.0.0.1 --no-show-interactive-dev-session`,
     url: `${origin}/`,
-    reuseExistingServer: !process.env.CI && !ownPort,
+    reuseExistingServer: false,
     timeout: 60_000,
     stdout: 'pipe',
     stderr: 'pipe',

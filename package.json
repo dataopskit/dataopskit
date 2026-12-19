@@ -55,6 +55,7 @@
     "build": "npm --workspace @dataopskit/site run build",
     "typecheck": "tsc --noEmit && tsc -p tsconfig.logic.json && tsc -p tsconfig.workers.json && npm --workspace @dataopskit/site run check",
     "test": "vitest run",
+    "verify:tool": "node scripts/verify-tool.mjs",
     "test:watch": "vitest",
     "test:e2e": "playwright test",
     "test:e2e:smoke": "playwright test --grep @smoke",
