@@ -1,0 +1,7 @@
+{
+  "id": "dim-date-fiscal-calendar",
+  "published": "2026-12-19T00:15:00Z",
+  "title": "New tool: dim_date & Fiscal Calendar Generator",
+  "detail": "Generate a warehouse dim_date table with 4-5-4, 4-4-5, 5-4-4 or calendar-month fiscal periods, 53-week years marked, ISO and US week columns, CSV download and CREATE TABLE + INSERT SQL for Snowflake, Databricks, BigQuery, PostgreSQL and DuckDB.",
+  "tools": ["SQL-24"]
+}
