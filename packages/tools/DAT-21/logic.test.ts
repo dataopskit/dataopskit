@@ -113,7 +113,8 @@ describe('DAT-21 compareLists', () => {
     if (!res.ok) return;
     expect(res.output.onlyA).toHaveLength(17_998);
     expect(res.output.sqlResult.resolvedType).toBe('number');
-    expect(res.diagnostics.some((d) => d.code === 'IN_LIST_LIMIT_EXCEEDED')).toBe(true);
+    expect(res.diagnostics.some((d) => d.code === 'IN_LIST_LIMIT_EXCEEDED')).toBe(false);
+    expect(res.diagnostics.some((d) => d.code === 'LONG_IN_LIST')).toBe(true);
     expect(groupValues(res.output, 'onlyA')).toHaveLength(17_998);
   });
 
