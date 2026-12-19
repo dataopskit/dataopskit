@@ -1,0 +1,16 @@
+{
+  "name": "@dataopskit/config-io",
+  "version": "0.1.0",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "exports": {
+    "./types": "./types.ts",
+    "./yaml-io": "./yaml-io.ts",
+    "./json-exact": "./json-exact.ts"
+  },
+  "dependencies": {
+    "yaml": "2.9.1",
+    "smol-toml": "1.9.1"
+  }
+}
