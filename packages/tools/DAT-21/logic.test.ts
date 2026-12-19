@@ -178,6 +178,7 @@ describe('DAT-21 buildSqlList', () => {
       }
     }
 
+    expect(SNOWFLAKE_IN_LIMIT).toBe(200_000);
     const tooLong = buildSqlList(
       Array.from({ length: SNOWFLAKE_IN_LIMIT + 1 }, (_, i) => String(i + 1)),
       sqlOpts({ dialect: 'snowflake', format: 'in' }),

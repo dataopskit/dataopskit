@@ -51,8 +51,8 @@ export interface SqlListResult {
   diagnostics: Diagnostic[];
 }
 
-/** Snowflake documents a hard cap of 16,384 expressions in an IN list. */
-export const SNOWFLAKE_IN_LIMIT = 16_384;
+/** Snowflake documents a hard cap of 200,000 expressions in an IN list. */
+export const SNOWFLAKE_IN_LIMIT = 200_000;
 /** Operational warning threshold for dialects without a fixed documented IN element limit. */
 export const LONG_IN_LIST_THRESHOLD = 10_000;
 /** BigQuery documents a 1 MB unresolved query length limit; warn past 500 KB of generated SQL. */
@@ -172,7 +172,7 @@ export function buildSqlList(rawValues: readonly string[], options: SqlListOptio
     diagnostics.push({
       level: 'warning',
       code: 'NULLS_SKIPPED',
-      message: `Skipped ${skippedNulls} NULL ${skippedNulls === 1 ? 'value' : 'values'}. A NULL inside NOT IN (...) evaluates to UNKNOWN and makes the query match zero rows.`,
+      message: `Skipped ${skippedNulls} NULL ${skippedNulls === 1 ? 'value' : 'values'}. A NULL inside NOT IN (...) prevents a WHERE filter from matching any rows.`,
     });
   }
   if (skippedNonNumeric > 0) {
