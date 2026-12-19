@@ -87,9 +87,12 @@ export function Orc04ToolUi() {
    * fails keeps the last valid result and shows the errors under the field.
    */
   async function convert(next = value, opt = options, mode: 'manual' | 'live' = 'manual') {
-    if (mode === 'manual') live.handled([next, opt.direction, opt.unit]);
+    if (mode === 'manual') {
+      live.handled([next, opt.direction, opt.unit]);
+      // Only here: a live run must not wipe "Link copied" when the copy comes right after an edit.
+      setMessage('');
+    }
     const id = ++runId.current;
-    setMessage('');
     setLinkError('');
     const res = await executeTool(orc04Tool, { value: next }, opt);
     if (id !== runId.current) return;
@@ -151,6 +154,7 @@ export function Orc04ToolUi() {
                 ...options,
                 direction: e.target.value as EpochOptions['direction'],
               });
+              setMessage('');
             }}
           >
             <option value="epoch-to-iso">Epoch → ISO UTC</option>
@@ -195,6 +199,7 @@ export function Orc04ToolUi() {
                 ...options,
                 unit: e.target.value as EpochOptions['unit'],
               });
+              setMessage('');
             }}
           >
             {[

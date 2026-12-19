@@ -1,0 +1,10 @@
+HTTP/2 200
+content-type: application/json; charset=utf-8
+link: <https://api.example.com/repos?page=2&q=a,b>; rel="next", <https://api.example.com/repos?page=3&q=a,b>; rel="last"
+
+[{ "id": 11, "name": "etl" }, { "id": 12, "name": "dbt" }]
+HTTP/2 200
+content-type: application/json; charset=utf-8
+link: <https://api.example.com/repos?page=1&q=a,b>; rel="prev"
+
+[{ "id": 13, "name": "infra" }]

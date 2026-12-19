@@ -241,11 +241,13 @@ export function Orc01ToolUi() {
   function run(expression: string, options: CronOptions, mode: 'manual' | 'live' = 'manual') {
     if (mode === 'manual') live.handled([expression, options.profile, options.timezone, options.after]);
     cancel();
-    if (mode === 'manual') setResult(null);
-    setMessage('');
     setLinkError('');
-    if (mode === 'manual') setBusy(true);
-    else setUpdating(true);
+    if (mode === 'manual') {
+      setResult(null);
+      // Only here: a live run must not wipe "Link copied" when the copy comes right after an edit.
+      setMessage('');
+      setBusy(true);
+    } else setUpdating(true);
     // A worker that cannot be created (or fails to load) clears the busy state and says so,
     // rather than leaving the button disabled with "Calculating locally…" (#5).
     worker.current = startPreview<ToolResult<CronReport>, Worker>(
@@ -325,6 +327,7 @@ export function Orc01ToolUi() {
             onChange={(e) => {
               cancel();
               setOptions({ ...options, profile: e.target.value as Profile });
+              setMessage('');
             }}
           >
             {Object.entries(PROFILE_LABELS).map(([key, label]) => (
@@ -345,6 +348,7 @@ export function Orc01ToolUi() {
             onChange={(e) => {
               cancel();
               setExpression(e.target.value);
+              setMessage('');
             }}
             maxLength={1024}
             autoComplete="off"
@@ -364,6 +368,7 @@ export function Orc01ToolUi() {
             onChange={(e) => {
               cancel();
               setOptions({ ...options, timezone: e.target.value });
+              setMessage('');
             }}
             maxLength={128}
             autoComplete="off"
@@ -383,6 +388,7 @@ export function Orc01ToolUi() {
             onChange={(e) => {
               cancel();
               setOptions({ ...options, after: e.target.value });
+              setMessage('');
             }}
             maxLength={80}
             autoComplete="off"

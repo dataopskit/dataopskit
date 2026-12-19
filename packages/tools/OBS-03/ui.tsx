@@ -150,9 +150,12 @@ export function Obs03ToolUi() {
    * A live run that fails keeps the last valid result and shows the errors under their fields.
    */
   async function calculate(next = input, opt = options, mode: 'manual' | 'live' = 'manual') {
-    if (mode === 'manual') live.handled([next.target, next.customDays, next.totalEvents, next.burnRate, opt.window]);
+    if (mode === 'manual') {
+      live.handled([next.target, next.customDays, next.totalEvents, next.burnRate, opt.window]);
+      // Only here: a live run must not wipe "Link copied" when the copy comes right after an edit.
+      setMessage('');
+    }
     const id = ++runId.current;
-    setMessage('');
     setLinkError('');
     const res = await executeTool(obs03Tool, next, opt);
     if (id !== runId.current) return;
@@ -245,7 +248,10 @@ export function Obs03ToolUi() {
             id={windowId}
             className="text-input"
             value={options.window}
-            onChange={(e) => setOptions({ window: e.target.value as SloOptions['window'] })}
+            onChange={(e) => {
+              setOptions({ window: e.target.value as SloOptions['window'] });
+              setMessage('');
+            }}
           >
             {['7d', '28d', '30d', '90d', '365d', 'custom'].map((w) => (
               <option key={w} value={w}>

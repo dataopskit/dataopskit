@@ -1,0 +1,171 @@
+/**
+ * SWE-08 API response and pagination inspector (#177): pasted and opened responses only, live
+ * results in a worker, corrections to the path and key, exports and the hand-off to DAT-05.
+ */
+import { readFileSync } from 'node:fs';
+import { expect, test, type Page } from '@playwright/test';
+import { cspViolations, downloadFrom, dropFile, expectCleanNetwork, watch } from './data-studio.ts';
+
+const path = '/tools/api-response-inspector/';
+const fixture = (name: string) => readFileSync(new URL(`../../packages/tools/SWE-08/fixtures/${name}`, import.meta.url));
+const box = (page: Page) => page.getByLabel('API responses', { exact: true });
+const field = (page: Page, name: string) => page.locator(`[data-field="${name}"]`);
+const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true });
+const row = (page: Page, n: number) => page.getByRole('region', { name: 'Pages table' }).locator(`[data-page="${n}"]`);
+
+test('SWE-08 checks pages with zero input-carrying requests, and renders them as text @smoke', async ({ page, context, request, baseURL }) => {
+  const network = await watch(page, context);
+  await page.goto(path, { waitUntil: 'networkidle' });
+  // The page opens with the sample's result.
+  await expect(field(page, 'summary')).toHaveText('3 pages, 6 records. Found 1 cursor loop, 1 duplicate key, 2 changed fields.');
+  network.inputStarted();
+
+  // URLs in a response are shown, never requested or linked.
+  const next = 'https://private-host.example/v1/orders?token=PRIVATE_TOKEN';
+  await box(page).fill(`{"items":[{"id":"<img src=x onerror=alert(1)>PRIVATE_ID"}],"next":"${next}"}\n{"items":[{"id":"b"}],"next":"${next}"}`);
+  await button(page, 'Inspect responses').click();
+  await expect(row(page, 1)).toContainText(next);
+  await expect(row(page, 2)).toContainText('Loop: same next page as page 1');
+  await expect(field(page, 'ndjson')).toContainText('<img src=x onerror=alert(1)>PRIVATE_ID');
+  await expect(page.locator('.swe08 img')).toHaveCount(0);
+  await expect(page.locator('.swe08 a[href*="private-host"]')).toHaveCount(0);
+
+  await page.locator('input[type=file]').setInputFiles([
+    { name: 'PRIVATE_FILE-10.json', mimeType: 'application/json', buffer: Buffer.from('{"items":[{"id":3}],"next":null}') },
+    { name: 'PRIVATE_FILE-2.json', mimeType: 'application/json', buffer: Buffer.from('{"items":[{"id":2}],"next":"/p3"}') },
+  ]);
+  await expect(row(page, 1)).toContainText('PRIVATE_FILE-2.json');
+  await expect(row(page, 2)).toContainText('PRIVATE_FILE-10.json');
+  expect((await downloadFrom(page, 'NDJSON')).text).toBe('{"id":2}\n{"id":3}\n');
+
+  await expectCleanNetwork(request, baseURL, network, ['PRIVATE_TOKEN', 'private-host', 'PRIVATE_ID', 'PRIVATE_FILE']);
+  expect(await cspViolations(page)).toEqual([]);
+  expect(network.consoleErrors).toEqual([]);
+  // No field that could take a URL to fetch, and nothing to share.
+  await expect(page.locator('.swe08 input:not([type=file])')).toHaveCount(0);
+  await expect(button(page, 'Copy share link')).toHaveCount(0);
+});
+
+test('SWE-08 reports errors: an alert on request, and politely under the field while typing', async ({ page }) => {
+  await page.goto(path);
+  await expect(field(page, 'summary')).toBeVisible();
+  // A live run keeps the last valid result, marked, with its output locked.
+  await box(page).fill('{"items": [{"id": 1}]}\n{"items": [');
+  await expect(field(page, 'field-error')).toContainText('INVALID_JSON: Page 2 is not valid JSON at line 2, column 12: the text ends too early.');
+  await expect(field(page, 'stale-notice')).toBeVisible();
+  await expect(page.getByRole('alert')).toHaveCount(0);
+  for (const name of ['Download NDJSON', 'Copy NDJSON', 'Send to JSON Flattener']) await expect(button(page, name)).toBeDisabled();
+
+  await box(page).press('ControlOrMeta+Enter');
+  await expect(page.getByRole('alert')).toContainText('INVALID_JSON');
+  await expect(field(page, 'summary')).toHaveCount(0);
+  await expect(box(page)).toBeFocused();
+
+  await button(page, 'Clear').click();
+  await expect(box(page)).toHaveValue('');
+  await expect(page.getByRole('alert')).toHaveCount(0);
+  await button(page, 'Inspect responses').click();
+  await expect(page.getByRole('alert')).toContainText('EMPTY_INPUT');
+
+  await page.locator('input[type=file]').setInputFiles({ name: 'latin.json', mimeType: 'application/json', buffer: Buffer.from([0x22, 0xe9, 0x22]) });
+  await expect(page.getByRole('alert')).toContainText('FILE_UNREADABLE: latin.json could not be read as UTF-8 text.');
+  await box(page).fill('{"items":[{"id":1}]}');
+  await expect(field(page, 'records')).toHaveText('1');
+});
+
+test('SWE-08 lets the records path and key be corrected', async ({ page }) => {
+  await page.goto(path);
+  await button(page, 'Try a GraphQL sample').click();
+  const records = page.getByLabel('Records path');
+  const key = page.getByLabel('Key for duplicates');
+  await expect(records).toHaveValue('data.orders.edges[].node');
+  await expect(field(page, 'paging')).toContainText('GraphQL connection in data.orders.pageInfo.endCursor');
+  await expect(row(page, 2)).toContainText('None: the end');
+
+  await key.selectOption('currency');
+  await expect(field(page, 'duplicates')).toHaveText('1');
+  await expect(page.getByRole('region', { name: 'Duplicates table' })).toContainText('"EUR"');
+  // A new path detects its own key again.
+  await records.selectOption('data.orders.edges');
+  await expect(key).toHaveValue('node.id');
+
+  await records.selectOption({ label: 'Another path…' });
+  const typed = page.getByLabel('Path to the records');
+  await typed.fill('data.orders.edges[].nope');
+  await typed.press('Enter');
+  await expect(page.locator('[data-code="PATH_NOT_FOUND"]')).toContainText('Nothing is at “data.orders.edges[].nope” on any page.');
+  // Choosing a key keeps the path on screen, not the one that was not found.
+  await key.selectOption('currency');
+  await expect(key).toHaveValue('currency');
+  await expect(page.locator('[data-code="PATH_NOT_FOUND"]')).toHaveCount(0);
+  await records.selectOption({ label: 'Another path…' });
+  await typed.fill('data.orders.edges[].cursor');
+  await button(page, 'Use this path').click();
+  await expect(records).toHaveValue('data.orders.edges[].cursor');
+  await expect(field(page, 'ndjson')).toHaveText('"b3JkZXI6MQ=="\n"b3JkZXI6Mg=="\n"b3JkZXI6Mw=="');
+});
+
+test('SWE-08 reads dropped curl output and waits for Inspect above 64 KiB', async ({ page }) => {
+  await page.goto(path);
+  await expect(field(page, 'summary')).toBeVisible();
+  await dropFile(page, '.swe08-drop', 'curl.txt', fixture('link-header.txt'), 'text/plain');
+  await expect(field(page, 'paging')).toContainText('Link header');
+  await expect(row(page, 1)).toContainText('https://api.example.com/repos?page=2&q=a,b');
+  await expect(row(page, 1)).toContainText('HTTP 200');
+
+  const items = Array.from({ length: 2_000 }, (_, id) => ({ id, name: 'x'.repeat(40) }));
+  await box(page).fill(JSON.stringify({ items }));
+  await expect(page.getByText('Over 64 KiB, it runs only when you select Inspect responses.')).toBeVisible();
+  await expect(field(page, 'summary')).toHaveCount(0);
+  await button(page, 'Inspect responses').click();
+  await expect(field(page, 'records')).toHaveText('2,000');
+  // Too large for the 16 KiB hand-off: it says what to do, and stays on the page.
+  await button(page, 'Send to JSON Flattener').click();
+  await expect(page.locator('.swe08 .toast-status')).toContainText('over 16 KiB');
+  expect(new URL(page.url()).pathname).toBe(path);
+});
+
+test('SWE-08 sends its combined records to JSON Flattener, which fills in once and runs on request', async ({ page, context, request, baseURL }) => {
+  const network = await watch(page, context);
+  await page.goto(path, { waitUntil: 'networkidle' });
+  await expect(field(page, 'summary')).toBeVisible();
+  await button(page, 'Send to JSON Flattener').click();
+  await page.waitForURL('**/tools/json-flattener/');
+  expect(new URL(page.url()).search + new URL(page.url()).hash).toBe('');
+  expect(await page.evaluate(() => sessionStorage.getItem('dok:handoff'))).toBeNull();
+  await expect(page.locator('.toast-status')).toHaveText('Filled in with 6 combined records from API Response and Pagination Inspector. Select Flatten to start.');
+  await expect(page.getByLabel('JSON or NDJSON', { exact: true })).toHaveValue(/^\{"id":5001,.*"amount":42\.50/);
+  await expect(page.getByRole('region', { name: 'Flattened rows' })).toHaveCount(0);
+  await button(page, 'Flatten').click();
+  await expect(page.locator('.result-panel').getByText('6 rows × 6 columns', { exact: true })).toBeVisible();
+  // One-time: a reload starts empty.
+  await page.reload();
+  await expect(page.getByLabel('JSON or NDJSON', { exact: true })).toHaveValue('');
+  await expectCleanNetwork(request, baseURL, network, ['5001', 'c_5003', 'JUNE']);
+  expect(await cspViolations(page)).toEqual([]);
+});
+
+test('SWE-08 downloads NDJSON that Schema to DDL opens', async ({ page }) => {
+  await page.goto(path);
+  await button(page, 'Try a GraphQL sample').click();
+  await expect(field(page, 'paging')).toContainText('GraphQL');
+  const file = await downloadFrom(page, 'NDJSON');
+  expect(file.fileName).toBe('combined-records.ndjson');
+  await page.getByRole('link', { name: 'Schema to DDL', exact: true }).first().click();
+  await page.waitForURL('**/tools/schema-to-ddl/');
+  await dropFile(page, '.studio-dropzone', file.fileName, file.bytes);
+  await expect(page.locator('.studio-ddl textarea')).toHaveValue(/CREATE TABLE combined_records[\s\S]*currency/i, { timeout: 30_000 });
+});
+
+test('SWE-08 wraps long names, cursors and fields at 320 px (#148)', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 800 });
+  await page.goto(path);
+  const long = 'a'.repeat(70);
+  const body = (id: number, extra: object) => JSON.stringify({ [long]: { items: [{ id, ...extra }] }, next_cursor: 'c'.repeat(400) });
+  await page.locator('input[type=file]').setInputFiles([
+    { name: `${long}1.json`, mimeType: 'application/json', buffer: Buffer.from(body(1, { [long]: 1 })) },
+    { name: `${long}2.json`, mimeType: 'application/json', buffer: Buffer.from(body(1, { [long]: 'x' })) },
+  ]);
+  await expect(page.getByRole('region', { name: 'Changed fields table' })).toContainText(long);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBe(0);
+});

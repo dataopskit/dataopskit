@@ -22,6 +22,7 @@
     "@dataopskit/tool-dat-03": "*",
     "@dataopskit/tool-dat-04": "*",
     "@dataopskit/tool-dat-05": "*",
+    "@dataopskit/tool-orc-14": "*",
     "@dataopskit/tool-dat-07": "*",
     "@dataopskit/tool-dat-12": "*",
     "@dataopskit/tool-idn-01": "*",
@@ -48,7 +49,9 @@
     "@dataopskit/tool-dat-19": "*",
     "@dataopskit/tool-dat-24": "*",
     "@dataopskit/tool-dat-18": "*",
-    "@dataopskit/tool-swe-04": "*"
+    "@dataopskit/tool-swe-04": "*",
+    "@dataopskit/tool-sql-24": "*",
+    "@dataopskit/tool-swe-08": "*"
   },
   "devDependencies": {
     "@astrojs/check": "0.9.12",

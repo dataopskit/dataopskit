@@ -1,0 +1,7 @@
+{
+  "id": "api-response-inspector",
+  "published": "2026-12-19T00:00:00Z",
+  "title": "Check API pages before you write the extract",
+  "detail": "Paste a few pages of a REST or GraphQL response to see where the records are and how the endpoint pages. It finds repeated pages, cursor loops, duplicate IDs and fields that change between pages, then exports the combined records or sends them to JSON Flattener. It never calls the API.",
+  "tools": ["SWE-08"]
+}

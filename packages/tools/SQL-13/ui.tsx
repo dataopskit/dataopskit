@@ -198,7 +198,8 @@ export function Sql13ToolUi() {
     const r = await executeTool(sql13Tool, { types: next }, opt);
     if (id !== runId.current) return;
     if (mode === 'live') {
-      setMessage('');
+      // The message stays: it may be "Link copied" from a copy right after the edit. The edit itself
+      // cleared any older one.
       if (r.ok) {
         setFieldErrors([]);
         setResult(r);
@@ -278,7 +279,10 @@ export function Sql13ToolUi() {
             value={types}
             spellCheck={false}
             autoComplete="off"
-            onChange={(e) => setTypes(e.target.value)}
+            onChange={(e) => {
+              setTypes(e.target.value);
+              setMessage('');
+            }}
             aria-invalid={fieldErrors.length > 0 || undefined}
             aria-describedby={fieldErrors.length > 0 ? errorId : undefined}
           />

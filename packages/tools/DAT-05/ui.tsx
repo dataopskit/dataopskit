@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState } from 'react';
-import { decodeToolHash, encodeToolHash, watchSharedLinks, type ToolResult } from '@dataopskit/core';
+import { decodeToolHash, encodeToolHash, sessionStore, takeHandoff, watchSharedLinks, type ToolResult } from '@dataopskit/core';
 import { trustedWorker } from '@dataopskit/core/trusted-types';
 import { MAX_BYTES, TIMEOUT_MS, type Cell, type Options, type Table } from './logic.ts';
 import { dat05Tool } from './tool.ts';
@@ -68,7 +68,19 @@ export function Dat05ToolUi({ initialFile }: { initialFile?: File }) {
     let unsubscribe = () => {};
     if (initialFile) void open(initialFile);
     else {
+      // Records sent from another tool (SWE-08) are read once and deleted; a #state= link wins over
+      // them. They fill the form and wait for Flatten, as a link does.
+      const sent = takeHandoff(sessionStore(), dat05Tool);
+      const link = decodeToolHash(dat05Tool, location.hash);
       restore(location.hash);
+      if (link.ok && !link.input && !link.options) {
+        if (!sent.ok) setError(`${sent.code} — ${sent.message}`);
+        else if (sent.handoff) {
+          setText(sent.handoff.input.text);
+          setOptions(sent.handoff.options);
+          setMessage(`Filled in with ${sent.handoff.what ?? 'records from another tool'}. Select Flatten to start.`);
+        }
+      }
       unsubscribe = watchSharedLinks(restore);
     }
     return () => {
