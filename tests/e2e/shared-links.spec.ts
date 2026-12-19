@@ -107,6 +107,7 @@ const LINK_TOOLS: ReadonlyArray<readonly [string, string, { region: string; fiel
   ['ORC-02', 'airflow-logical-date-explainer'],
   ['ORC-03', 'utc-timezone-converter', { region: 'Timezone conversion result', field: 'localIso' }],
   ['ORC-04', 'unix-epoch-converter', { region: 'Epoch conversion result', field: 'isoUtc' }],
+  ['ORC-14', 'incremental-load-simulator', { region: 'Simulated runs', field: 'verdict' }],
   ['SQL-04', 'sql-studio'],
   ['SQL-12', 'date-format-translator', { region: 'Translated date formats', field: 'sourceSample' }],
   ['SQL-13', 'data-type-mapper', { region: 'Mapped types', field: 'count-exact' }],

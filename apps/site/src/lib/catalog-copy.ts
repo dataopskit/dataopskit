@@ -20,6 +20,7 @@ const descriptions: Readonly<Record<string, string>> = {
   'ORC-03': 'Convert times across zones and spot skipped or repeated hours.',
   'ORC-04': 'Convert Unix timestamps to ISO dates and back with nanosecond precision.',
   'ORC-11': 'Explore dbt failures, slow models, test coverage and lineage.',
+  'ORC-14': 'See which rows an incremental load misses or reads twice, run by run.',
   'SNF-01': 'Find idle compute credits in your Snowflake metering export.',
   'SQL-04': 'Run read-only SQL queries on local CSV, JSON and Parquet files.',
   'SQL-07': 'Generate an editable CREATE TABLE statement from a file’s schema.',
