@@ -8,6 +8,7 @@ import {
   generateRows,
   isoWeekInfo,
   parseIsoDate,
+  quoteTableName,
   toEpochDay,
   usWeekNumber,
   type DimDateOptions,
@@ -195,8 +196,64 @@ describe('SQL-24 logic', () => {
       const res = generateDimDate(opts({ startDate: '2023-01-01', endDate: '2024-02-10', dialect, tableName: 'analytics.dim_date' }));
       expect(res.ok, dialect).toBe(true);
       if (!res.ok) continue;
-      expect(res.output.sql, dialect).toContain('analytics.dim_date');
+      const quoted = quoteTableName(dialect, 'analytics.dim_date');
+      expect(res.output.sql, dialect).toContain(`CREATE TABLE ${quoted}`);
+      expect(res.output.sql, dialect).not.toContain('CREATE OR REPLACE');
+      expect(res.output.sql, dialect).not.toContain('DROP TABLE');
+      expect(res.output.sql, dialect).toContain(`WHERE NOT EXISTS (SELECT 1 FROM ${quoted})`);
       expect(res.output.sql, dialect).toContain('-- 53-week year');
+
+      const destructive = generateDimDate(
+        opts({ startDate: '2023-01-01', endDate: '2024-02-10', dialect, tableName: 'analytics.dim_date', replaceExisting: true }),
+      );
+      expect(destructive.ok, dialect).toBe(true);
+      if (!destructive.ok) continue;
+      expect(destructive.diagnostics.some((d) => d.level === 'warning' && d.code === 'REPLACE_EXISTING_TABLE')).toBe(true);
+      if (dialect === 'postgres') {
+        expect(destructive.output.sql).toContain(`DROP TABLE IF EXISTS ${quoted};`);
+        expect(destructive.output.sql).toContain(`CREATE TABLE ${quoted}`);
+      } else {
+        expect(destructive.output.sql).toContain(`CREATE OR REPLACE TABLE ${quoted}`);
+      }
+      expect(destructive.output.sql).not.toContain('WHERE NOT EXISTS');
+    }
+  });
+
+  it('uses nominal anchor-year labels consistently across New Year without duplicate FY numbers', () => {
+    // Jan 1 retail anchor (Sunday start, nearest, 4-5-4): 2024-12-29..2026-01-03 is a 53-week year
+    // whose nominal range is Jan 1..Dec 31 2025, so both conventions label it FY2025 and every year stays unique.
+    for (const label of ['start-year', 'end-year'] as const) {
+      const res = generateDimDate(
+        opts({
+          startDate: '2023-01-01',
+          endDate: '2029-12-31',
+          fiscalMode: '4-5-4',
+          fiscalStartMonth: 1,
+          fiscalStartDay: 1,
+          weekStart: 0,
+          rule53: 'nearest',
+          fiscalYearLabel: label,
+        }),
+      );
+      expect(res.ok, label).toBe(true);
+      if (!res.ok) continue;
+      const fy2025 = res.output.fiscalYears.find((fy) => fy.startDate === '2024-12-29');
+      expect(fy2025, label).toMatchObject({ fiscalYear: 2025, startDate: '2024-12-29', endDate: '2026-01-03', days: 371, is53WeekYear: true });
+      const labels = res.output.fiscalYears.map((fy) => fy.fiscalYear);
+      expect(new Set(labels).size, label).toBe(labels.length);
+    }
+
+    // Cross-New-Year anchors (e.g. Feb 1 NRF and Dec 1 retail) differ by 1 between nominal start-year and end-year.
+    for (const fiscalStartMonth of [2, 12] as const) {
+      const startRes = generateDimDate(
+        opts({ startDate: '2025-06-01', endDate: '2025-06-01', fiscalMode: '4-5-4', fiscalStartMonth, fiscalYearLabel: 'start-year' }),
+      );
+      const endRes = generateDimDate(
+        opts({ startDate: '2025-06-01', endDate: '2025-06-01', fiscalMode: '4-5-4', fiscalStartMonth, fiscalYearLabel: 'end-year' }),
+      );
+      expect(startRes.ok && endRes.ok).toBe(true);
+      if (!startRes.ok || !endRes.ok) continue;
+      expect(endRes.output.fiscalYears[0]!.fiscalYear - startRes.output.fiscalYears[0]!.fiscalYear).toBe(1);
     }
   });
 
@@ -265,6 +322,69 @@ describe('SQL-24 logic', () => {
             expect(got, `${sc.tableName} row ${i} (${expRow.full_date}) col ${key}`).toEqual(expRow[key]);
           }
         }
+      }
+    } finally {
+      await engine.close();
+    }
+  });
+
+  it('protects pre-existing tables by default and supports quoted reserved and qualified names in DuckDB', async () => {
+    const engine = new NodeDuckDBEngine();
+    await engine.ready();
+    try {
+      const splitSql = (sql: string) =>
+        sql
+          .split(/;\s*\n/)
+          .map((s) => s.trim())
+          .filter((s) => s.length > 0);
+
+      // 1. Pre-existing table with sentinel row: default SQL must refuse CREATE and skip INSERT.
+      await engine.query(
+        'CREATE TABLE "dim_existing" (date_key INTEGER NOT NULL, full_date DATE NOT NULL PRIMARY KEY, is_weekend BOOLEAN NOT NULL)',
+      );
+      await engine.query(`INSERT INTO "dim_existing" VALUES (19990101, DATE '1999-01-01', FALSE)`);
+
+      const safeOpts = opts({
+        startDate: '2026-01-01',
+        endDate: '2026-01-03',
+        dialect: 'duckdb',
+        tableName: 'dim_existing',
+        fiscalMode: 'none',
+        columns: { dateKey: true, calendar: false, dayOfWeek: false, weekend: true, isoWeek: false, usWeek: false },
+      });
+      const safeRes = generateDimDate(safeOpts);
+      expect(safeRes.ok).toBe(true);
+      if (!safeRes.ok) return;
+
+      const [createStmt, insertStmt] = splitSql(safeRes.output.sql);
+      await expect(engine.query(createStmt!)).rejects.toThrow(/already exists/i);
+      // Running only the INSERT statement against the populated existing table must insert 0 rows.
+      await engine.query(insertStmt!);
+      const preserved = await engine.query('SELECT date_key FROM "dim_existing" ORDER BY full_date');
+      expect(preserved.rows).toEqual([{ date_key: 19990101 }]);
+
+      // Opt-in destructive replacement explicitly replaces the table and loads the 3 new rows.
+      const replaceRes = generateDimDate({ ...safeOpts, replaceExisting: true });
+      expect(replaceRes.ok).toBe(true);
+      if (!replaceRes.ok) return;
+      for (const stmt of splitSql(replaceRes.output.sql)) {
+        await engine.query(stmt);
+      }
+      const replaced = await engine.query('SELECT date_key FROM "dim_existing" ORDER BY full_date');
+      expect(replaced.rows).toEqual([{ date_key: 20260101 }, { date_key: 20260102 }, { date_key: 20260103 }]);
+
+      // 2. Reserved keyword table name (`order`) and qualified reserved name (`select.order`).
+      await engine.query('CREATE SCHEMA "select"');
+      for (const tableName of ['order', 'select.order']) {
+        const res = generateDimDate({ ...safeOpts, tableName });
+        expect(res.ok, tableName).toBe(true);
+        if (!res.ok) continue;
+        for (const stmt of splitSql(res.output.sql)) {
+          await engine.query(stmt);
+        }
+        const quoted = quoteTableName('duckdb', tableName);
+        const check = await engine.query(`SELECT COUNT(*) AS n FROM ${quoted}`);
+        expect(Number(check.rows[0]?.n), tableName).toBe(3);
       }
     } finally {
       await engine.close();

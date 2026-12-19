@@ -56,6 +56,7 @@ function optionsKey(o: DimDateOptions): unknown[] {
     o.weekStart,
     o.rule53,
     o.fiscalYearLabel,
+    o.replaceExisting,
   ];
 }
 
@@ -100,7 +101,11 @@ export function Sql24ToolUi() {
 
   const live = useLiveRun(() => {
     if (!options.startDate.trim() && !options.endDate.trim()) {
+      runSeq.current++;
+      setResult(null);
+      setLastValidOptions(null);
       setFieldErrors([]);
+      setMessage('');
       return;
     }
     void runGenerate(options, 'live');
@@ -108,6 +113,7 @@ export function Sql24ToolUi() {
 
   const retail = isRetailMode(options.fiscalMode);
   const hasFiscal = options.fiscalMode !== 'none';
+  const jan1Anchor = options.fiscalStartMonth === 1 && options.fiscalStartDay === 1;
   const stale = Boolean(result?.ok && fieldErrors.length > 0);
   const updating = live.pending;
   const outputLocked = updating || stale;
@@ -185,6 +191,7 @@ export function Sql24ToolUi() {
   }
 
   function handleClear() {
+    runSeq.current++;
     live.handled(optionsKey(EMPTY_OPTIONS));
     setOptions(EMPTY_OPTIONS);
     setResult(null);
@@ -218,7 +225,8 @@ export function Sql24ToolUi() {
   }
 
   const out = result?.ok ? result.output : null;
-  const infoNotes = result?.ok ? result.diagnostics.filter((d) => d.level !== 'error') : [];
+  const warningNotes = result?.ok ? result.diagnostics.filter((d) => d.level === 'warning') : [];
+  const infoNotes = result?.ok ? result.diagnostics.filter((d) => d.level === 'info') : [];
   const manualErrors = result && !result.ok ? result.diagnostics : [];
 
   return (
@@ -303,9 +311,29 @@ export function Sql24ToolUi() {
               aria-describedby={tableErrors.length > 0 ? tableErrId : undefined}
               onChange={(e) => setOptions((prev) => ({ ...prev, tableName: e.target.value }))}
             />
-            <p className="field-hint">Optional schema prefix, e.g. analytics.dim_date</p>
+            <p className="field-hint">Optional schema prefix, e.g. analytics.dim_date. Components are quoted for the chosen SQL dialect.</p>
             <FieldError id={tableErrId} problems={tableErrors} />
           </div>
+        </div>
+
+        <div className="field-group">
+          <label className="checkbox-row">
+            <input
+              type="checkbox"
+              checked={options.replaceExisting}
+              onChange={(e) => setOptions((prev) => ({ ...prev, replaceExisting: e.target.checked }))}
+            />
+            <span>Replace existing table in generated SQL (destructive)</span>
+          </label>
+          {options.replaceExisting ? (
+            <p className="diagnostic diagnostic-warning">
+              Warning: generated SQL will drop or replace any existing table with this name and discard its current data.
+            </p>
+          ) : (
+            <p className="field-hint">
+              By default, generated SQL uses CREATE TABLE (fails if the table exists) and guards INSERT so existing rows are not overwritten.
+            </p>
+          )}
         </div>
 
         <fieldset className="sql24-fieldset">
@@ -377,11 +405,19 @@ export function Sql24ToolUi() {
                     id={fyLabelId}
                     className="text-input"
                     value={options.fiscalYearLabel}
+                    disabled={jan1Anchor}
                     onChange={(e) => setOptions((prev) => ({ ...prev, fiscalYearLabel: e.target.value as FiscalYearLabel }))}
                   >
-                    <option value="start-year">Start calendar year (NRF: Feb 2026 → FY2026)</option>
-                    <option value="end-year">End calendar year (Feb 2026 → FY2027)</option>
+                    <option value="start-year">Nominal start year (NRF: Feb 2026 – Jan 2027 → FY2026)</option>
+                    <option value="end-year">Nominal end year (Feb 2026 – Jan 2027 → FY2027)</option>
                   </select>
+                  <p className="field-hint">
+                    {jan1Anchor
+                      ? retail
+                        ? 'A Jan 1 anchor starts and ends in the same nominal calendar year, so both conventions use the anchor year (e.g. 2024-12-29 to 2026-01-03 is FY2025) to prevent duplicate FY numbers across ±3-day week snaps.'
+                        : 'A Jan 1 calendar fiscal year starts and ends in the same calendar year, so FY matches the calendar year.'
+                      : 'Based on the nominal fiscal start/end anchor (ignoring ±3-day retail week snaps across New Year so every fiscal year keeps a unique number).'}
+                  </p>
                 </div>
               </>
             )}
@@ -545,6 +581,12 @@ export function Sql24ToolUi() {
                 </dd>
               </div>
             </dl>
+
+            {warningNotes.map((w) => (
+              <p key={w.code} className="diagnostic diagnostic-warning">
+                <strong>{w.code}</strong>: {w.message}
+              </p>
+            ))}
 
             {infoNotes.map((n) => (
               <p key={n.code} className="result-note">

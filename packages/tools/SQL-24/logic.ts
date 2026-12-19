@@ -84,8 +84,10 @@ export interface DimDateOptions {
   weekStart: WeekStart;
   /** 53-week year rule for 4-5-4 / 4-4-5 / 5-4-4 calendars. */
   rule53: Rule53Mode;
-  /** Whether FY is named after its start year (NRF: Feb 2026 -> FY2026) or end year (FY2027). */
+  /** Whether FY is named after its nominal start year (NRF: Feb 2026 -> FY2026) or nominal end year (FY2027). */
   fiscalYearLabel: FiscalYearLabel;
+  /** Opt-in destructive SQL mode: emit CREATE OR REPLACE / DROP+CREATE instead of non-replacing CREATE TABLE. */
+  replaceExisting: boolean;
 }
 
 export interface DimDateRow {
@@ -278,6 +280,14 @@ function retailYearEndEpoch(
   return back <= 3 ? anchor - back : anchor + (7 - back);
 }
 
+/**
+ * Computes the fiscal year number from its nominal anchor range:
+ * (startCalYear, startMonth, startDay) through the day before (startCalYear + 1, startMonth, startDay).
+ *
+ * When startMonth = 1 and startDay = 1, the nominal fiscal year starts and ends in startCalYear
+ * (Jan 1 – Dec 31), so both conventions return startCalYear even when a 52/53-week retail boundary
+ * snaps a few days into late December or early January — preventing duplicate fiscal year numbers.
+ */
 function fiscalLabel(startCalYear: number, startMonth: number, startDay: number, labelRule: FiscalYearLabel): number {
   if (startMonth === 1 && startDay === 1) return startCalYear;
   return labelRule === 'start-year' ? startCalYear : startCalYear + 1;
@@ -602,6 +612,19 @@ export function buildCsv(options: DimDateOptions): string {
 
 /* ── SQL generation across Snowflake, Databricks, BigQuery, PostgreSQL & DuckDB ── */
 
+/**
+ * Quotes each dot-separated identifier component for the target SQL dialect so reserved words
+ * such as `order` or `select.order` always produce valid SQL.
+ * Callers must pass a validated tableName (ASCII letters, digits, underscores and dots only).
+ */
+export function quoteTableName(dialect: SqlDialect, tableName: string): string {
+  const q = dialect === 'bigquery' || dialect === 'databricks' ? '`' : '"';
+  return tableName
+    .split('.')
+    .map((part) => `${q}${part}${q}`)
+    .join('.');
+}
+
 function sqlType(dialect: SqlDialect, type: ColumnDef['type']): string {
   switch (type) {
     case 'int':
@@ -796,6 +819,8 @@ export function generateSql(
   const f = sqlBaseFields(d);
   const intType = d === 'bigquery' ? 'INT64' : 'INTEGER';
 
+  const quotedTable = quoteTableName(d, tableName);
+
   const ddlCols = cols
     .map((c) => {
       const pk = c.name === 'full_date' && d !== 'bigquery' && d !== 'databricks' ? ' PRIMARY KEY' : '';
@@ -803,10 +828,11 @@ export function generateSql(
     })
     .join(',\n');
 
-  const createHeader =
-    d === 'postgres'
-      ? `CREATE TABLE IF NOT EXISTS ${tableName} (\n${ddlCols}\n);`
-      : `CREATE OR REPLACE TABLE ${tableName} (\n${ddlCols}\n);`;
+  const createHeader = options.replaceExisting
+    ? d === 'postgres'
+      ? `-- WARNING: Replaces any existing ${quotedTable} table and discards its current data.\nDROP TABLE IF EXISTS ${quotedTable};\nCREATE TABLE ${quotedTable} (\n${ddlCols}\n);`
+      : `-- WARNING: Replaces any existing ${quotedTable} table and discards its current data.\nCREATE OR REPLACE TABLE ${quotedTable} (\n${ddlCols}\n);`
+    : `CREATE TABLE ${quotedTable} (\n${ddlCols}\n);`;
 
   const ctes: string[] = [sqlDateSpine(d, startIso, endIso, totalDays)];
 
@@ -947,18 +973,24 @@ export function generateSql(
     }
   }
 
+  const labelDesc =
+    options.fiscalStartMonth === 1 && options.fiscalStartDay === 1
+      ? 'nominal anchor year'
+      : `nominal ${options.fiscalYearLabel}`;
+
   const headerComment = [
     `-- ${DIALECT_LABELS[d]} dim_date (${startIso} to ${endIso}, ${totalDays.toLocaleString('en-US')} days)`,
     options.fiscalMode === 'none'
       ? '-- Calendar year only (ISO 8601 week = Mon start, US week = Sun start with Jan 1 in week 1)'
       : options.fiscalMode === 'calendar'
-        ? `-- Fiscal calendar: calendar months starting ${MONTH_NAMES[options.fiscalStartMonth - 1]} ${options.fiscalStartDay} (${options.fiscalYearLabel})`
-        : `-- Fiscal calendar: ${options.fiscalMode} retail, anchor ${MONTH_NAMES[options.fiscalStartMonth - 1]} ${options.fiscalStartDay}, ${options.weekStart === 0 ? 'Sun–Sat' : 'Mon–Sun'} weeks, 53-week rule: ${options.rule53} (${options.fiscalYearLabel})`,
+        ? `-- Fiscal calendar: calendar months starting ${MONTH_NAMES[options.fiscalStartMonth - 1]} ${options.fiscalStartDay} (${labelDesc})`
+        : `-- Fiscal calendar: ${options.fiscalMode} retail, anchor ${MONTH_NAMES[options.fiscalStartMonth - 1]} ${options.fiscalStartDay}, ${options.weekStart === 0 ? 'Sun–Sat' : 'Mon–Sun'} weeks, 53-week rule: ${options.rule53} (${labelDesc})`,
   ].join('\n');
 
-  const insertBody = `WITH\n${ctes.join(',\n')}\nSELECT\n${finalCols.join(',\n')}\nFROM ${finalFrom}\nORDER BY full_date;`;
+  const insertGuard = options.replaceExisting ? '' : `\nWHERE NOT EXISTS (SELECT 1 FROM ${quotedTable})`;
+  const insertBody = `WITH\n${ctes.join(',\n')}\nSELECT\n${finalCols.join(',\n')}\nFROM ${finalFrom}${insertGuard}\nORDER BY full_date;`;
 
-  return `${headerComment}\n${createHeader}\n\nINSERT INTO ${tableName}\n${insertBody}\n`;
+  return `${headerComment}\n${createHeader}\n\nINSERT INTO ${quotedTable}\n${insertBody}\n`;
 }
 
 export function generateDimDate(options: DimDateOptions): ToolResult<DimDateOutput> {
@@ -1011,6 +1043,13 @@ export function generateDimDate(options: DimDateOptions): ToolResult<DimDateOutp
   const sql = generateSql(options, startIso, endIso, totalDays, tableName, spans);
 
   const diagnostics: Diagnostic[] = [];
+  if (options.replaceExisting) {
+    diagnostics.push({
+      level: 'warning',
+      code: 'REPLACE_EXISTING_TABLE',
+      message: `Generated SQL will replace any existing ${quoteTableName(options.dialect, tableName)} table and discard its current data.`,
+    });
+  }
   if (fiftyThreeWeekYears.length > 0) {
     diagnostics.push({
       level: 'info',

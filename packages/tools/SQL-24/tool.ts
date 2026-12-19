@@ -34,6 +34,7 @@ export const DEFAULT_OPTIONS: DimDateOptions = {
   weekStart: 0,
   rule53: 'nearest',
   fiscalYearLabel: 'start-year',
+  replaceExisting: false,
 };
 
 export const sql24Tool: ToolDef<Record<string, never>, DimDateOptions, DimDateOutput> = {
@@ -85,6 +86,7 @@ export const sql24Tool: ToolDef<Record<string, never>, DimDateOptions, DimDateOu
       weekStart: z.union([z.literal(0), z.literal(1)]),
       rule53: z.enum(RULE_53_MODES),
       fiscalYearLabel: z.enum(FISCAL_YEAR_LABELS),
+      replaceExisting: z.boolean().default(false),
     })
     .strict(),
   limits: {

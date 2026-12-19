@@ -31,8 +31,17 @@ test('SQL-24 shows the NRF 4-5-4 sample on load, exports CSV and SQL, handles er
   await page.getByRole('button', { name: 'Generate calendar', exact: true }).click();
 
   await expect(page.locator('[data-field="totalDays"]')).toHaveText('3');
-  await expect(page.locator('[data-field="sql"]')).toContainText('PRIVATE_SCHEMA.dim_uk_tax');
+  await expect(page.locator('[data-field="sql"]')).toContainText('CREATE TABLE "PRIVATE_SCHEMA"."dim_uk_tax"');
+  await expect(page.locator('[data-field="sql"]')).toContainText('WHERE NOT EXISTS (SELECT 1 FROM "PRIVATE_SCHEMA"."dim_uk_tax")');
   await expect(page.locator('[data-field="sql"]')).toContainText('generate_series');
+
+  // Opt-in destructive SQL toggle warns visibly and switches to CREATE OR REPLACE TABLE.
+  const replaceBox = page.getByLabel('Replace existing table in generated SQL (destructive)');
+  await replaceBox.check();
+  await expect(page.locator('[data-field="sql"]')).toContainText('CREATE OR REPLACE TABLE "PRIVATE_SCHEMA"."dim_uk_tax"');
+  await expect(page.locator('.result-panel')).toContainText('REPLACE_EXISTING_TABLE');
+  await replaceBox.uncheck();
+  await expect(page.locator('[data-field="sql"]')).not.toContainText('CREATE OR REPLACE');
 
   const csv = await downloadFrom(page, 'CSV (3 rows)');
   expect(csv.text).toContain('2025-04-05');
@@ -48,6 +57,23 @@ test('SQL-24 shows the NRF 4-5-4 sample on load, exports CSV and SQL, handles er
   await expectCleanNetwork(request, baseURL, network, ['PRIVATE_SCHEMA', 'dim_uk_tax']);
   expect(await cspViolations(page)).toEqual([]);
   expect(network.consoleErrors).toEqual([]);
+});
+
+test('SQL-24 clears stale output instead of re-enabling downloads when both date fields are emptied', async ({ page }) => {
+  await page.goto(PAGE, { waitUntil: 'networkidle' });
+  await expect(page.locator('[data-field="totalDays"]')).toHaveText('2,557');
+
+  // Emptying Start date marks the sample result stale and locks output actions.
+  await page.getByLabel('Start date').fill('');
+  await expect(page.locator('.result-panel')).toHaveAttribute('data-live', 'stale');
+  await expect(page.getByRole('button', { name: /Download CSV/ })).toBeDisabled();
+  await expect(page.getByRole('button', { name: 'Copy SQL', exact: true })).toBeDisabled();
+
+  // Emptying End date too must clear the stale result rather than re-enabling downloads.
+  await page.getByLabel('End date').fill('');
+  await expect(page.locator('[data-field="totalDays"]')).toHaveCount(0);
+  await expect(page.getByRole('button', { name: /Download CSV/ })).toHaveCount(0);
+  await expect(page.locator('.result-panel')).not.toHaveAttribute('data-live', 'stale');
 });
 
 test('SQL-24 shares full calendar settings in the URL hash without auto-running', async ({ page, context, browserName }) => {
