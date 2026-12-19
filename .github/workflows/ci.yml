@@ -91,9 +91,10 @@ jobs:
       && (github.event_name != 'pull_request' || !github.event.pull_request.draft)
       && (github.event_name != 'schedule' || needs.changed.outputs.run == 'true')
     runs-on: ubuntu-latest
-    # Passing runs take 10-13 min and grow with the e2e suite; 15 cut off a healthy run (#154).
+    # The full e2e suite runs one test at a time and grows with every tool. 15 min cut off a healthy
+    # run (#154), and 25 cut off two more on 2026-12-17 and 18, about 420 tests into 458.
     # The limit only stops a hung job, so a higher one costs nothing on a normal run.
-    timeout-minutes: 25
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
