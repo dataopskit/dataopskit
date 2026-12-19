@@ -520,7 +520,10 @@ function Report({ out, notes, id, stale, locked, typedPath, onTypePath, onChoose
         </div>
         <div className="field-group">
           <label className="field-label" htmlFor={`${id}key`}>Key for duplicates</label>
-          <select id={`${id}key`} className="text-input mono" value={out.key} disabled={stale} onChange={(event) => onChoose({ key: event.target.value })}>
+          <select id={`${id}key`} className="text-input mono" value={out.key} disabled={stale} onChange={(event) =>
+            // The path on screen, which is not the one asked for when that was not found.
+            onChoose({ recordsPath: out.recordsPath === out.recordsPathDetected ? null : out.recordsPath, key: event.target.value })
+          }>
             <option value="">Whole record{out.keyDetected === '' ? ' (no key detected)' : ''}</option>
             {out.keyChoices.map((path) => (
               <option key={path} value={path}>{short(path, 80)}{path === out.keyDetected ? ' (detected)' : ''}</option>

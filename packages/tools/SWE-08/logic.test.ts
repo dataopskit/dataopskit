@@ -137,6 +137,12 @@ describe('pagination styles', () => {
     expect(next(out)).toEqual(['U']);
   });
 
+  it('does not take data.orders for part of data.order', () => {
+    const out = run(pages({ data: { orders: { next_cursor: 'WRONG' }, order: { items: rows, next_cursor: 'RIGHT' } } }));
+    expect(out.recordsPath).toBe('data.order.items');
+    expect(next(out)).toEqual(['RIGHT']);
+  });
+
   it('says when a connection has more pages and no cursor', () => {
     const out = run(pages({ data: { users: { nodes: rows, pageInfo: { hasNextPage: true, endCursor: null } } } }));
     expect(out.pages[0]!.next).toEqual({ state: 'more', value: null });
@@ -164,6 +170,10 @@ describe('Link headers (RFC 8288)', () => {
     expect(header('<https://x.test/?a=1,2;b>; rel=next')).toBe('https://x.test/?a=1,2;b');
     expect(header('</a>; title="x, rel=next"; rel="prev", </b>; REL="last NEXT"')).toBe('/b');
     expect(header('</a>; rel="prev"')).toBeNull();
+    // rel= inside another quoted parameter is text, not the link's relation.
+    expect(header('</a>; title="x; rel=next"; rel="prev"')).toBeNull();
+    expect(header('</a>; title="x; rel=prev"; rel="next"')).toBe('/a');
+    expect(header('</a>; title="a \\"; rel=prev"; rel="next"')).toBe('/a');
     expect(nextLink([['etag', 'x']])).toBeUndefined();
     expect(nextLink([['link', '</a>; rel="prev"'], ['link', '</b>; rel="next"']])).toBe('/b');
   });
@@ -250,6 +260,13 @@ describe('correcting the path and key', () => {
   });
   it('picks the most distinct *_id field when there is no id', () => {
     expect(run(pages({ items: [{ customer_id: 1, order_id: 1 }, { customer_id: 1, order_id: 2 }] })).key).toBe('order_id');
+  });
+  it('lists the key in use and the detected one past the 200-field cut', () => {
+    const wide = { ...Object.fromEntries(Array.from({ length: 300 }, (_, i) => [`f${i}`, i])), id: 7 };
+    const out = run(pages({ items: [wide] }), { key: 'f250' });
+    expect(out).toMatchObject({ key: 'f250', keyDetected: 'id' });
+    expect(out.keyChoices).toHaveLength(202);
+    expect(out.keyChoices).toEqual(expect.arrayContaining(['f250', 'id']));
   });
   it('round-trips paths', () => {
     for (const path of ['$', 'a', 'a.b[].c', '["a b"].c', 'a["x\\"y"].z', '$[].items', '["$ref"]', '@odata.x']) {

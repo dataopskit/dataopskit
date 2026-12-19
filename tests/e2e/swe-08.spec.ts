@@ -94,6 +94,10 @@ test('SWE-08 lets the records path and key be corrected', async ({ page }) => {
   await typed.fill('data.orders.edges[].nope');
   await typed.press('Enter');
   await expect(page.locator('[data-code="PATH_NOT_FOUND"]')).toContainText('Nothing is at “data.orders.edges[].nope” on any page.');
+  // Choosing a key keeps the path on screen, not the one that was not found.
+  await key.selectOption('currency');
+  await expect(key).toHaveValue('currency');
+  await expect(page.locator('[data-code="PATH_NOT_FOUND"]')).toHaveCount(0);
   await records.selectOption({ label: 'Another path…' });
   await typed.fill('data.orders.edges[].cursor');
   await button(page, 'Use this path').click();

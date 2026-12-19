@@ -312,12 +312,16 @@ export function nextLink(headers: readonly (readonly [string, string])[]): strin
     if (name !== 'link') continue;
     seen = true;
     for (const [, target, params] of value.matchAll(/<([^>]*)>((?:[^,"]|"(?:[^"\\]|\\.)*")*)/g)) {
-      const rel = /;\s*rel\s*=\s*(?:"([^"]*)"|([^\s;,"]+))/i.exec(params!);
-      if ((rel?.[1] ?? rel?.[2] ?? '').toLowerCase().split(/\s+/).includes('next')) return target!;
+      // Whole parameters at a time, so a quoted title that says "; rel=next" is not read as one.
+      const rel = [...params!.matchAll(/;\s*([^\s=;,"]+)(?:\s*=\s*(?:"((?:[^"\\]|\\.)*)"|([^\s;,"]*)))?/g)].find(([, name]) => name!.toLowerCase() === 'rel');
+      if ((rel?.[2] ?? rel?.[3] ?? '').toLowerCase().split(/\s+/).includes('next')) return target!;
     }
   }
   return seen ? null : undefined;
 }
+
+/** True when a formatted path is `outer` or inside it. `data.orders` is not inside `data.order`. */
+const within = (path: string, outer: string) => outer === ROOT || path === outer || path.startsWith(`${outer}.`) || path.startsWith(`${outer}[`);
 
 /** Every single value outside the records: the response's own fields. */
 function envelope(body: Json | undefined, path: string): { fields: Field[]; links: Field[] } {
@@ -367,15 +371,14 @@ function signals(page: RawPage, path: string, container: string, recordCount: nu
   let moreWhere = '';
   for (const [parent, group] of groups) {
     const pick = (names: ReadonlySet<string>) => group.find((field) => names.has(field.name));
-    const near = parent === ROOT || container === parent || container.startsWith(parent) || parent.startsWith(container);
+    const near = within(container, parent) || within(parent, container);
     const flag = pick(MORE_NAMES);
     const endCursor = group.find((field) => field.name === 'endcursor');
     if (endCursor && flag && typeof flag.value === 'boolean') {
       const cursor = token(endCursor.value);
       const next = !flag.value ? END : cursor === null ? MORE : nextOf(cursor);
       // A response can hold several connections: the one the records come from wins.
-      const own = container !== ROOT && parent.startsWith(container + '.');
-      add(formatPath(endCursor.steps), 'graphql', RANK.graphql, false, next, own);
+      add(formatPath(endCursor.steps), 'graphql', RANK.graphql, false, next, within(parent, container));
       continue;
     }
     if (flag && typeof flag.value === 'boolean' && more === null) {
@@ -773,7 +776,8 @@ export function inspect({ text }: InspectInput, options: InspectOptions): ToolRe
       }),
       key,
       keyDetected,
-      keyChoices: keyFields.slice(0, MAX_LISTED).map((field) => field.path),
+      // The key in use and the detected one are always listed, so the list can show them.
+      keyChoices: keyFields.filter((field, i) => i < MAX_LISTED || field.path === key || field.path === keyDetected).map((field) => field.path),
       paging,
       records: records.length,
       distinct: groups.size,
