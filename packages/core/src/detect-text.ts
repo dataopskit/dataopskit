@@ -369,13 +369,18 @@ export function detectTableFormat(pasted: string): 'html' | 'tsv' | 'markdown' |
   const text = pasted.slice(0, 8192).replace(/\r\n?/g, '\n');
   if (/<(?:table|tr)\b/i.test(text) && text.trimStart().startsWith('<')) return 'html';
   const lines = text.split('\n').filter(line => line.trim());
-  if (lines[0]?.includes('\t')) return 'tsv';
+  // A single tab or a run of leading tabs can be indentation. Require a second
+  // row and at least one delimiter after a nonempty field. Keep empty edge cells.
+  if (lines.length >= 2 && lines[0]?.includes('\t') && lines.some(line => /[^\t]\t/.test(line))) return 'tsv';
   const second = lines[1]?.trim() ?? '';
   if (lines[0]?.includes('|') && second.includes('|') &&
     second.replace(/^\||\|$/g, '').split('|').every(cell => /^:?-{1,}:?$/.test(cell.trim()))) return 'markdown';
   if (lines.some(line => /^\s*[+┌╔╭┏][-─═━+┬┳╦]+[+┐╗╮┓]\s*$/.test(line)) ||
       (second.includes('+') && /^[-+]+$/.test(second)) ||
-      (/^---+$/.test(second) && lines.length > 2)) return 'terminal';
+      // A dash-only underline also introduces YAML documents and Markdown headings.
+      (/^-{3,}$/.test(second) && lines.length > 2 &&
+        (/^\(\d+ rows?\)$/i.test(lines.at(-1)!.trim()) ||
+          (second.length >= 4 && /^ .+ $/.test(lines[0]!) && lines[0]!.length === second.length)))) return 'terminal';
   return null;
 }
 

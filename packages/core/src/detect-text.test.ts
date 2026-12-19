@@ -337,3 +337,21 @@ it('detects tables for DAT-20 without trimming empty edge cells', () => {
     expect(detectPaste(raw)).toMatchObject({snippet: 'table', candidates: [{id:'DAT-20',handoff:{input:{text:raw}}}]});
   }
 });
+
+it.each([
+  'a: 1\n---\nb: 2',
+  'Heading\n---\nBody',
+  'Heading\n-------\nBody',
+  '\tconst x = 1;',
+  'one\ttwo',
+  '\tfoo()\n\tbar()',
+  '\t\tfoo()\n\t\tbar()',
+])('does not offer DAT-20 for non-table text %j', text => {
+  expect(detectPaste(text)).toMatchObject({ kind: 'unknown' });
+});
+
+it.each(['code\n-----\nabc\n(1 row)', ' id \n----\n 42', 'a\tb\n\tb\n', '\tb\na\tb'])(
+  'retains single-column psql and empty TSV fields %j', text => {
+    expect(detectPaste(text)).toMatchObject({ snippet: 'table' });
+  },
+);
