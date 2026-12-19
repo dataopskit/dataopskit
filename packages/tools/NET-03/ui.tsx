@@ -574,9 +574,10 @@ export function Net03ToolUi() {
   async function run(nextInput = input, nextForm = form, mode: 'manual' | 'live' = 'manual') {
     if (mode === 'manual') {
       live.handled([nextInput.list, nextInput.block, nextInput.hosts, nextForm.mode, nextForm.splitBy, nextForm.count, nextForm.prefix, nextForm.cloud, nextForm.strictHostBits]);
+      // Only here: a live run must not wipe "Link copied" when the copy comes right after an edit.
+      setMessage('');
     }
     const id = ++runId.current;
-    setMessage('');
     setLinkError('');
     const res = await executeTool(net03Tool, nextInput, toOptions(nextForm));
     if (id !== runId.current) return;

@@ -134,7 +134,8 @@ export function Sql12ToolUi() {
     const r = await executeTool(sql12Tool, { pattern: next }, opt);
     if (id !== runId.current) return;
     if (mode === 'live') {
-      setMessage('');
+      // The message stays: it may be "Link copied" from a copy right after the edit. The edit itself
+      // cleared any older one.
       if (r.ok) {
         setFieldErrors([]);
         setResult(r);
@@ -216,7 +217,10 @@ export function Sql12ToolUi() {
             id={fromId}
             className="text-input"
             value={options.from}
-            onChange={(e) => setOptions({ from: e.target.value as Source })}
+            onChange={(e) => {
+              setOptions({ from: e.target.value as Source });
+              setMessage('');
+            }}
           >
             {SOURCES.map((d) => (
               <option key={d} value={d}>
