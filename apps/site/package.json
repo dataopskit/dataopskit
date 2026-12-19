@@ -47,6 +47,7 @@
     "@dataopskit/tool-dbx-07": "*",
     "@dataopskit/tool-sql-13": "*",
     "@dataopskit/tool-dat-19": "*",
+    "@dataopskit/tool-dat-24": "*",
     "@dataopskit/tool-dat-18": "*",
     "@dataopskit/tool-swe-04": "*",
     "@dataopskit/tool-sql-24": "*",

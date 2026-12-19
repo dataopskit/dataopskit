@@ -1,0 +1,50 @@
+.dat24 {
+  display: grid;
+  gap: 1rem;
+  grid-template-columns: minmax(0, 1fr);
+  overflow-wrap: anywhere;
+}
+.dat24 .fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr));
+  gap: 1rem;
+  margin-block: 1rem;
+}
+.dat24 .scroll {
+  overflow: auto;
+  max-height: 28rem;
+}
+.dat24 table {
+  width: 100%;
+  text-align: left;
+  border-collapse: collapse;
+}
+.dat24 :is(td, th) {
+  padding: 0.5rem;
+  border-bottom: 1px solid var(--border, currentColor);
+  white-space: nowrap;
+}
+.dat24 input,
+.dat24 select {
+  max-width: 100%;
+  min-width: 0;
+}
+.dat24 .field-group {
+  min-width: 0;
+}
+.dat24 pre {
+  overflow: auto;
+  padding: 0.75rem;
+}
+.dat24 fieldset {
+  min-width: 0;
+  max-height: 12rem;
+  overflow: auto;
+}
+.dat24 svg {
+  display: block;
+  max-width: 32rem;
+}
+.dat24 details {
+  margin-block: 1rem;
+}
