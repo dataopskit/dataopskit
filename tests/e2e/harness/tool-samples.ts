@@ -14,6 +14,7 @@ export const sampleActions = (tool: Sample): readonly string[] => tool.actions ?
 export const tools: Record<string, Sample> = {
   'airflow-logical-date-explainer': { output: '.orc02-table-wrap', scrolls: true },
   'api-response-inspector': { output: '[aria-label="Pages table"]', scrolls: true },
+  'aws-arn-builder': { output: '[data-field="arn"]' },
   'base64-url-encoder': { output: '[data-field="text"]' },
   'cidr-overlap-subnet-planner': { output: '[aria-label="Overlapping pairs table"]', scrolls: true },
   'column-profiler': { output: '[aria-label="Column profile"]' },
@@ -48,5 +49,6 @@ export const tools: Record<string, Sample> = {
   'sql-studio': { output: '.studio-sql .studio-table-wrap', actions: ['Load sample data', 'Run'] },
   'unix-epoch-converter': { output: '[data-field="isoUtc"]' },
   'utc-timezone-converter': { output: '[data-field="localIso"]' },
+  'text-json-yaml-diff': { output: '[data-field="diff"]' },
   'yaml-json-toml-converter': { output: '[data-field="summary"]' },
 };

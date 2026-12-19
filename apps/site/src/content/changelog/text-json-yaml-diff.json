@@ -1,0 +1,9 @@
+{
+  "id": "text-json-yaml-diff",
+  "published": "2026-12-19T15:00:00Z",
+  "title": "Compare text lines or find changed keys in JSON and YAML",
+  "detail": "Compare two versions of a config by key path, or review inserted and removed text lines. See value and type changes locally.",
+  "tools": [
+    "SWE-03"
+  ]
+}

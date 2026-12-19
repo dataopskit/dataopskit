@@ -294,6 +294,8 @@ describe('search over the live registry (#187)', () => {
     ['combine files', 'SQL-04'],
     ['union', 'SQL-04'],
     ['primary key', 'DAT-12'],
+    ['json diff', 'SWE-03'],
+    ['yaml diff', 'SWE-03'],
     ['compare two lists', 'DAT-21'],
     ['list diff', 'DAT-21'],
     ['sql in list', 'DAT-21'],

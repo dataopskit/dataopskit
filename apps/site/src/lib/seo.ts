@@ -25,6 +25,7 @@ export const TOOL_TITLES: Readonly<Record<string, string>> = {
   'DAT-03': 'Parquet, CSV and JSON Viewer: schema, metadata and rows',
   'DAT-05': 'JSON Flattener: Convert Nested JSON and NDJSON to CSV',
   'DAT-04': 'CSV, JSON and Parquet Converter: Parquet to CSV, CSV to JSON',
+  'CLD-03': 'AWS ARN Builder and Parser – check resource paths',
   'DAT-01': 'Column Profiler: find missing values in CSV, Parquet and JSON',
   'SQL-07': 'Schema to DDL: CREATE TABLE from CSV, Parquet or JSON',
   'SQL-04': 'Run SQL on CSV, Parquet and JSON files in your browser',
@@ -52,6 +53,7 @@ export const TOOL_TITLES: Readonly<Record<string, string>> = {
   'DAT-22': 'Duplicate Finder: find repeated keys in CSV, Parquet or JSON',
   'SWE-04': 'SHA-256 Hash, UUID v7 and ULID Generator and Decoder',
   'SQL-24': 'dim_date & 4-5-4 Fiscal Calendar Generator: CSV and SQL',
+  'SWE-03': 'Text, JSON and YAML Diff – compare configs by key',
   'SWE-07': 'YAML, JSON & TOML Converter: validate and convert locally',
   'SWE-08': 'API Pagination Inspector: cursors, repeated pages, duplicate IDs',
 };
