@@ -41,6 +41,7 @@ To work offline, choose **Offline → Make available offline**, wait for **Ready
 | DAT-24 | [SCD Type 2 Debugger](https://dataopskit.com/tools/scd-type-2-debugger/) | beta |
 | DAT-18 | [Join checker](https://dataopskit.com/tools/join-checker/) (CSV, Parquet, JSON) | beta |
 | DAT-19 | [CSV file load doctor](https://dataopskit.com/tools/csv-file-load-doctor/) (UTF-8, UTF-16, Windows-1252; ragged records; mojibake) | beta |
+| DAT-22 | [Duplicate finder](https://dataopskit.com/tools/duplicate-finder/) (CSV, Parquet, JSON; conflicting columns, near-matches, deduplicated export) | beta |
 | SNF-01 | [Snowflake warehouse idle-credit report](https://dataopskit.com/tools/snowflake-warehouse-idle-credits/) (bring your own `WAREHOUSE_METERING_HISTORY` export) | beta |
 | ORC-01 | [Scheduler-aware cron lab](https://dataopskit.com/tools/scheduler-cron-lab/) (Unix, Quartz, Airflow, Snowflake Tasks) | beta |
 | ORC-02 | [Airflow `logical_date` and data-interval explainer](https://dataopskit.com/tools/airflow-logical-date-explainer/) | beta |
