@@ -32,6 +32,9 @@ export const MAX_RUNS_TEXT = 400;
 const MAX_LINE_ERRORS = 5;
 const MINUTE_US = 60_000_000;
 const DAY_US = 1440 * MINUTE_US;
+const MAX_YEAR = 2254;
+/** The end of 2254. Whole microseconds stop being exact in a JS number during 2255-06-05. */
+const END_US = Date.UTC(MAX_YEAR + 1, 0, 1) * 1000;
 
 export interface SimulatorInput {
   /** One row version a line: `id, updated_at, visible_at`. */
@@ -133,9 +136,8 @@ function parseTime(raw: string): ParsedTime {
   if (y) {
     const ms = Date.UTC(Number(y), Number(mo) - 1, Number(d));
     const back = new Date(ms);
-    if (Number(y) < 1970 || back.getUTCMonth() !== Number(mo) - 1 || back.getUTCDate() !== Number(d)) {
-      throw new InputError('That date does not exist, or is before 1970.');
-    }
+    if (Number(y) < 1970 || Number(y) > MAX_YEAR) throw new InputError(`Use a year from 1970 to ${MAX_YEAR}.`);
+    if (back.getUTCMonth() !== Number(mo) - 1 || back.getUTCDate() !== Number(d)) throw new InputError('That date does not exist.');
     days = ms / 86_400_000;
   }
   const us = days * DAY_US + ((hour * 60 + minute) * 60 + second) * 1_000_000 + Number(frac.padEnd(6, '0'));
@@ -209,6 +211,8 @@ function parseAll(input: SimulatorInput, options: SimulatorOptions): { ok: true;
         dated.rows.add(parsed.dated);
         visible = parsed.us;
       }
+      // A delay can pass the last year a typed date may have.
+      if (visible >= END_US) throw new InputError(`The delay makes the row visible after ${MAX_YEAR}.`);
       versions.push({ index: versions.length, line: i + 1, id, updated: updated.us, visible });
     } catch (e) {
       if (!(e instanceof InputError)) throw e;

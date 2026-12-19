@@ -57,7 +57,7 @@ export const orc14Tool: ToolDef<SimulatorInput, SimulatorOptions, Simulation> = 
     notes: [
       `A model of the filter, not a connection to your database. Up to ${MAX_ROWS} row versions and ${MAX_RUNS} runs, with whole-number ids.`,
       'Each run reads everything the filter lets through at one instant, succeeds, and saves the largest value it has read so far. Batch limits, failed runs, and loads that save the clock time instead are not simulated.',
-      'Times are UTC, to the microsecond. Offsets, NULL cursor values and deletes are not read.',
+      'Times are UTC, to the microsecond, with dates from 1970 to 2254. Offsets, NULL cursor values and deletes are not read.',
       'The WHERE clauses assume columns named updated_at and id. They are templates: check the types and the plan on your own database.',
     ],
   },

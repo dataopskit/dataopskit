@@ -233,6 +233,24 @@ describe('ORC-14 input', () => {
     expect(s.rows[1]!.visibleAt.text).toBe('00:10 (+1 d)');
   });
 
+  it('refuses years whose microseconds a number cannot hold exactly, typed or reached by a delay', () => {
+    const messages = (rows: string, options: Partial<SimulatorOptions> = {}) => {
+      const r = simulate({ rows }, { ...base, runs: '2254-12-31 00:00', ...options });
+      return r.ok ? [] : r.diagnostics.map((d) => `${d.code} ${d.message}`);
+    };
+    const range = 'Use a year from 1970 to 2254.';
+    const delayed = 'INVALID_ROW Line 1: The delay makes the row visible after 2254.';
+    expect(messages('1, 2255-01-01 00:00')).toEqual([`INVALID_ROW Line 1: ${range}`]);
+    expect(messages('1, 1969-12-31 23:59')).toEqual([`INVALID_ROW Line 1: ${range}`]);
+    expect(messages('1, 2254-01-01 00:00', { runs: '2300-01-01 00:00' })).toEqual([`INVALID_RUN_TIME "2300-01-01 00:00": ${range}`]);
+    expect(messages('1, 2200-01-01 00:00, +999999h')).toEqual([delayed]);
+    expect(messages('1, 2254-12-31 23:00, late', { lateMinutes: 60 })).toEqual([delayed]);
+    // The last microsecond allowed is still exact.
+    const last = sim('1, 2254-12-31 23:59:59.999999', { runs: '2254-12-31 00:00' }).rows[0]!.updatedAt;
+    expect(last.text).toBe('2254-12-31 23:59:59.999999');
+    expect(Number.isSafeInteger(last.us)).toBe(true);
+  });
+
   it('names the line of a bad row, and stops listing after five', () => {
     const r = simulate({ rows: '1, 09:00\nx, 09:00' }, base);
     expect(r.ok ? [] : r.diagnostics.map((d) => d.message)).toEqual(['Line 2: "x" is not a whole-number id.']);
