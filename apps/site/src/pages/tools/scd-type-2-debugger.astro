@@ -1,0 +1,19 @@
+---
+import { createElement } from 'react';
+import { renderToString } from 'react-dom/server';
+import { dat24Tool } from '@dataopskit/tool-dat-24';
+import { Dat24ToolUi } from '@dataopskit/tool-dat-24/ui';
+import { Content as GuideContent } from '../../../../../packages/tools/DAT-24/guide.md';
+import ToolLayout from '../../layouts/ToolLayout.astro';
+import '../../styles/data-studio.css';
+import '../../styles/dat-24.css';
+
+// Build-time SSR of the empty page (no input); hydrated by an external script.
+const initialHtml = renderToString(createElement(Dat24ToolUi));
+---
+<ToolLayout tool={dat24Tool}>
+  <div id="dat-24-root" slot="tool" set:html={initialHtml} />
+  <GuideContent slot="guide" />
+</ToolLayout>
+
+<script src="../../scripts/mount-dat-24.ts"></script>

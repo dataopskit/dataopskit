@@ -1,0 +1,7 @@
+{
+  "id": "scd-type-2-debugger",
+  "published": "2026-12-19T00:09:53Z",
+  "title": "New: SCD Type 2 Debugger",
+  "detail": "Find overlaps, gaps and conflicting current rows in dimension history. Inspect timelines for each key and download problem rows from a CSV, JSON or Parquet file.",
+  "tools": ["DAT-24"]
+}

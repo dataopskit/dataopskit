@@ -1,0 +1,332 @@
+import { useState, useRef, useEffect, useId } from 'react';
+import { isSampleHash } from '@dataopskit/core';
+import type { DuckDBEngine } from '@dataopskit/engines';
+import { importFile, prepareImport, type InputFile, type ImportedTable } from '@dataopskit/tool-dat-03/logic';
+import { workerScanner } from '@dataopskit/tool-dat-03/scan-client';
+import { analyze, defaults, type Options, type Version } from './logic.ts';
+import { sample } from './tool.ts';
+function download(rows: unknown[][]) {
+  const csv = rows
+    .map((row) =>
+      row
+        .map((value) => {
+          const text = String(value ?? '');
+          return '"' + (/^\s*[=+@-]/.test(text) ? "'" : '') + text.replaceAll('"', '""') + '"';
+        })
+        .join(','),
+    )
+    .join('\r\n');
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv' }));
+  a.download = 'findings.csv';
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 30000);
+}
+function Timeline({ versions }: { versions: Version[] }) {
+  const dates = versions.map((v) => [v.startMs, v.open ? NaN : v.endMs] as const);
+  const finite = dates.flat().filter(Number.isFinite);
+  if (!finite.length) return null;
+  const min = Math.min(...finite),
+    span = Math.max(1, Math.max(...finite) - min);
+  const x = (t: number) => ((t - min) * 280) / span;
+  return (
+    <svg
+      viewBox={'0 0 300 ' + versions.length * 10}
+      role="img"
+      aria-label="Validity windows in table order"
+      width="100%"
+    >
+      {dates.map(([start, end], i) =>
+        Number.isFinite(start) && (versions[i]?.open || Number.isFinite(end)) ? (
+          <rect
+            key={i}
+            x={x(start)}
+            width={Math.max(2, (versions[i]?.open ? 300 : x(end)) - x(start))}
+            y={10 * i}
+            height="6"
+            fill="currentColor"
+          >
+            <title>
+              {versions[i]?.start} to {versions[i]?.end}
+            </title>
+          </rect>
+        ) : null,
+      )}
+    </svg>
+  );
+}
+export function Dat24ToolUi() {
+  const id = useId();
+  const [table, setTable] = useState<ImportedTable>();
+  const [name, setName] = useState('');
+  const [o, setO] = useState(defaults);
+  const [report, setReport] = useState<Awaited<ReturnType<typeof analyze>>>();
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState('');
+  const engine = useRef<DuckDBEngine | null>(null);
+  const controller = useRef<AbortController | null>(null);
+  function stop() {
+    controller.current?.abort();
+    void engine.current?.close();
+    engine.current = null;
+  }
+  function clear() {
+    stop();
+    setTable(undefined);
+    setName('');
+    setReport(undefined);
+    setError('');
+    setBusy('');
+    setO(defaults);
+  }
+  async function execute(input?: InputFile, demo = false) {
+    if (input) clear();
+    setReport(undefined);
+    setError('');
+    const job = new AbortController();
+    controller.current = job;
+    const { signal } = job;
+    try {
+      let db = engine.current,
+        t = table,
+        options = o;
+      if (input) {
+        setBusy('Opening history…');
+        const prep = await prepareImport(input, { signal }, workerScanner);
+        if (!prep.ok) throw Error(prep.diagnostics.map((d) => d.message).join(' '));
+        const { DuckDBEngine } = await import('@dataopskit/engines');
+        signal.throwIfAborted();
+        db = new DuckDBEngine();
+        engine.current = db;
+        await db.ready();
+        const result = await importFile(db, input, { signal, prepared: prep.prepared });
+        signal.throwIfAborted();
+        if (!result.ok) throw Error(result.diagnostics.map((d) => d.message).join(' '));
+        t = result.table;
+        setTable(t);
+        setName(input.name);
+        const cols = t.columns.map((c) => c.name);
+        const find = (s: string) => cols.find((c) => c.toLowerCase() === s) ?? '';
+        options = {
+          ...defaults,
+          keys: find('id') ? [find('id')] : [],
+          from: find('valid_from'),
+          to: find('valid_to'),
+          current: find('is_current'),
+        };
+        setO(options);
+        if (!demo) return;
+      }
+      if (!t || !db) throw Error('Choose a file first.');
+      setBusy('Checking versions…');
+      const r = await analyze(db, t, options, signal);
+      if (!signal.aborted) setReport(r);
+    } catch (e) {
+      if (!signal.aborted) setError(String(e));
+    } finally {
+      if (!signal.aborted) setBusy('');
+    }
+  }
+  useEffect(() => {
+    if (isSampleHash(location.hash)) void execute(sample, true);
+    return stop;
+  }, []);
+  function change(p: Partial<Options>) {
+    setO({ ...o, ...p });
+    setReport(undefined);
+    setError('');
+  }
+  return (
+    <form
+      className="dat24"
+      aria-busy={!!busy}
+      onSubmit={(e) => {
+        e.preventDefault();
+        void execute();
+      }}
+    >
+      <section className="tool-panel">
+        <label className="field-label" htmlFor={id}>
+          History file (CSV, Parquet or JSON)
+        </label>
+        <input
+          id={id}
+          className="text-input"
+          type="file"
+          disabled={!!busy}
+          onChange={(e) => {
+            const file = e.target.files?.[0];
+            if (file) void execute({ name: file.name, file });
+            e.target.value = '';
+          }}
+        />
+        {table && (
+          <>
+            <p>
+              {name} · {table.rowCount} versions
+            </p>
+            {table.diagnostics.map((d, i) => (
+              <p key={i}>{d.message}</p>
+            ))}
+            <fieldset disabled={!!busy}>
+              <legend>Business key columns</legend>
+              {table.columns.map(({ name: k }) => (
+                <label key={k}>
+                  <input
+                    type="checkbox"
+                    checked={o.keys.includes(k)}
+                    onChange={(e) =>
+                      change({ keys: e.target.checked ? [...o.keys, k] : o.keys.filter((v) => v !== k) })
+                    }
+                  />
+                  {k}{' '}
+                </label>
+              ))}
+            </fieldset>
+            <div className="fields">
+              {(['from', 'to', 'current'] as const).map((k) => (
+                <div key={k} className="field-group">
+                  <label className="field-label" htmlFor={id + k}>
+                    {{ from: 'Valid from', to: 'Valid to', current: 'Current flag (optional)' }[k]}
+                  </label>
+                  <select
+                    id={id + k}
+                    disabled={!!busy}
+                    className="text-input"
+                    value={o[k]}
+                    onChange={(e) => change({ [k]: e.target.value })}
+                  >
+                    <option value="">{k === 'current' ? 'Infer from open end' : 'Choose column'}</option>
+                    {table.columns.map((c) => (
+                      <option key={c.name}>{c.name}</option>
+                    ))}
+                  </select>
+                </div>
+              ))}
+              <label className="field-group">
+                Open end date (plus NULL)
+                <input
+                  className="text-input"
+                  disabled={!!busy}
+                  type="date"
+                  value={o.sentinel}
+                  onChange={(e) => change({ sentinel: e.target.value })}
+                />
+              </label>
+              <label className="field-group">
+                Window convention
+                <select
+                  className="text-input"
+                  disabled={!!busy}
+                  value={String(o.inclusive)}
+                  onChange={(e) => change({ inclusive: e.target.value === 'true' })}
+                >
+                  <option value="false">[from, to)</option>
+                  <option value="true">[from, to]</option>
+                </select>
+              </label>
+            </div>
+          </>
+        )}
+        <div className="button-row">
+          <button type="submit" disabled={!table || !!busy} className="btn btn-primary">
+            Check history
+          </button>
+          <button type="button" disabled={!!busy} className="btn" onClick={() => void execute(sample, true)}>
+            Try a sample
+          </button>
+          <button type="button" className="btn" onClick={clear}>
+            {busy ? 'Cancel' : 'Clear'}
+          </button>
+        </div>
+      </section>
+      <section className="tool-panel result-panel" aria-label="History report">
+        <h2 className="panel-title">History checks</h2>
+        {busy ? (
+          <p role="status">{busy}</p>
+        ) : error ? (
+          <div className="diagnostic-list" role="alert">
+            {error}
+          </div>
+        ) : report ? (
+          <div className="dat24-results">
+            <p role="status">
+              {report.problems} flagged {report.problems === 1 ? 'row' : 'rows'} · {report.ranked.length} of{' '}
+              {report.keys} keys affected
+            </p>
+            <ul>
+              {Array.from(report.counts, ([k, v]) => (
+                <li key={k}>
+                  {k}: {v} {['No current', 'Multiple current'].includes(k) ? 'key' : 'row'}
+                  {v === 1 ? '' : 's'}
+                </li>
+              ))}
+            </ul>
+            <button
+              type="button"
+              className="btn"
+              disabled={!report.problems}
+              onClick={() =>
+                download([
+                  ['Source row', 'Issues', ...report.names],
+                  ...report.ranked.flatMap((g) =>
+                    g.versions.filter((v) => v.issues.length).map((v) => [v.id, v.issues.join(', '), ...v.values]),
+                  ),
+                ])
+              }
+            >
+              Download problem rows
+            </button>
+            <details>
+              <summary>DuckDB SQL for all checks</summary>
+              <pre>{report.sql}</pre>
+            </details>
+            <details>
+              <summary>Warehouse SQL draft</summary>
+              <p>
+                Replace history_table and source_row_id. Adapt casts, time zone, identifier quoting and window syntax
+                for your warehouse.
+              </p>
+              <pre>{report.draft}</pre>
+            </details>
+            {report.ranked.slice(0, 20).map(({ versions, bad }) => (
+              <article key={versions[0]!.id}>
+                <h3>
+                  {versions[0]!.key} · {bad} flagged
+                </h3>
+                <Timeline versions={versions.slice(0, 50)} />
+                <div className="scroll" tabIndex={0}>
+                  <table>
+                    <thead>
+                      <tr>
+                        <th>Row</th>
+                        <th>From</th>
+                        <th>To</th>
+                        <th>Findings</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {versions.slice(0, 50).map((v) => (
+                        <tr key={v.id}>
+                          <td>{v.id}</td>
+                          <td>{v.start}</td>
+                          <td>
+                            {v.end}
+                            {v.open ? ' (open)' : ''}
+                          </td>
+                          <td>{v.issues.join(', ') || '—'}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </article>
+            ))}
+          </div>
+        ) : (
+          <p className="muted-copy">Choose a history file or try the customer sample.</p>
+        )}
+      </section>
+    </form>
+  );
+}
