@@ -72,6 +72,7 @@ export function Dat21ToolUi() {
   const [result, setResult] = useState<ToolResult<CompareListsOutput> | null>(null);
   const [fieldErrors, setFieldErrors] = useState<Diagnostic[]>([]);
   const [message, setMessage] = useState('');
+  const [busy, setBusy] = useState(false);
   const runSeq = useRef(0);
 
   const canLive = liveSized(input.listA, input.listB);
@@ -90,7 +91,7 @@ export function Dat21ToolUi() {
   );
 
   const stale = Boolean(result?.ok && fieldErrors.length > 0);
-  const updating = live.pending;
+  const updating = live.pending || busy;
   const outputLocked = updating || stale;
 
   async function runCompare(
@@ -101,21 +102,28 @@ export function Dat21ToolUi() {
     if (mode === 'manual') {
       live.handled(liveDeps(nextInput, nextOptions));
       setMessage('');
+      setBusy(true);
     }
     const seq = ++runSeq.current;
-    const res = await executeTool(dat21Tool, nextInput, nextOptions);
-    if (seq !== runSeq.current) return;
-    if (res.ok) {
+    try {
+      const res = await executeTool(dat21Tool, nextInput, nextOptions);
+      if (seq !== runSeq.current) return;
+      if (res.ok) {
+        setResult(res);
+        setFieldErrors([]);
+        return;
+      }
+      if (mode === 'live' && result?.ok) {
+        setFieldErrors(res.diagnostics);
+        return;
+      }
       setResult(res);
       setFieldErrors([]);
-      return;
+    } finally {
+      if (seq === runSeq.current && mode === 'manual') {
+        setBusy(false);
+      }
     }
-    if (mode === 'live' && result?.ok) {
-      setFieldErrors(res.diagnostics);
-      return;
-    }
-    setResult(res);
-    setFieldErrors([]);
   }
 
   useEffect(() => {
@@ -134,8 +142,22 @@ export function Dat21ToolUi() {
   }
 
   function editOptions(change: Partial<CompareListsOptions>) {
-    setOptions((prev) => ({ ...prev, ...change }));
+    const nextOptions: CompareListsOptions = { ...options, ...change };
+    setOptions(nextOptions);
     setMessage('');
+    if (!liveSized(input.listA, input.listB)) {
+      const comparisonChanged =
+        change.ignoreCase !== undefined || change.trimWhitespace !== undefined;
+      if (comparisonChanged) {
+        runSeq.current++;
+        setBusy(false);
+        setResult(null);
+        setFieldErrors([]);
+      } else if (result?.ok) {
+        // Regenerate SQL immediately for SQL option changes so Copy SQL never serves stale output.
+        void runCompare(input, nextOptions, 'manual');
+      }
+    }
   }
 
   function handleSubmit(e: FormEvent) {

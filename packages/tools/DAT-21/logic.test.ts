@@ -205,4 +205,50 @@ describe('DAT-21 buildSqlList', () => {
       await engine.close();
     }
   });
+
+  it('deduplicates SQL values using comparison keys when ignoreCase is enabled and keeps full sequence when off', () => {
+    const deduped = compareLists(
+      { listA: 'Alice\n', listB: 'alice\n' },
+      opts({ ignoreCase: true, sqlGroup: 'both', sqlFormat: 'values', sqlDeduplicate: true }),
+    );
+    expect(deduped.ok).toBe(true);
+    if (deduped.ok) {
+      expect(deduped.output.both).toEqual(['Alice']);
+      expect(deduped.output.sqlResult.itemCount).toBe(1);
+      expect(deduped.output.sqlResult.removedDuplicates).toBe(1);
+      expect(deduped.output.sqlResult.sql).toContain("('Alice')");
+      expect(deduped.output.sqlResult.sql).not.toContain("('alice')");
+    }
+
+    const keptAll = compareLists(
+      { listA: 'Alice\n', listB: 'alice\n' },
+      opts({ ignoreCase: true, sqlGroup: 'both', sqlFormat: 'values', sqlDeduplicate: false }),
+    );
+    expect(keptAll.ok).toBe(true);
+    if (keptAll.ok) {
+      expect(keptAll.output.sqlResult.itemCount).toBe(2);
+      expect(keptAll.output.sqlResult.removedDuplicates).toBe(0);
+      expect(keptAll.output.sqlResult.sql).toContain("('Alice')");
+      expect(keptAll.output.sqlResult.sql).toContain("('alice')");
+    }
+  });
+
+  it('counts millions of near-match pairs in linear time while capping preview examples at 500', () => {
+    // 12-letter base word gives 2^12 = 4,096 distinct case variants: 2,048 disjoint in A, 2,048 in B.
+    const base = 'abcdefghijkl';
+    const variant = (mask: number) =>
+      Array.from(base, (ch, i) => ((mask >> i) & 1 ? ch.toUpperCase() : ch)).join('');
+    const listA = Array.from({ length: 2048 }, (_, i) => variant(i)).join('\n');
+    const listB = Array.from({ length: 2048 }, (_, i) => variant(2048 + i)).join('\n');
+
+    const start = Date.now();
+    const res = compareLists({ listA, listB }, opts({ ignoreCase: false, trimWhitespace: false }));
+    const elapsedMs = Date.now() - start;
+
+    expect(res.ok).toBe(true);
+    if (!res.ok) return;
+    expect(res.output.nearMatchCount).toBe(2048 * 2048);
+    expect(res.output.nearMatches).toHaveLength(500);
+    expect(elapsedMs).toBeLessThan(1500);
+  });
 });

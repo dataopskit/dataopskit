@@ -303,12 +303,14 @@ export function compareLists(input: CompareListsInput, options: CompareListsOpti
     for (const a of onlyA) {
       const bucket = looseB.get(a.trim().toLowerCase());
       if (!bucket) continue;
-      for (const b of bucket) {
-        const sameTrimmed = a.trim() === b.trim();
-        const sameLower = a.toLowerCase() === b.toLowerCase();
-        const reason: NearMatchReason = sameTrimmed ? 'spaces' : sameLower ? 'case' : 'case-and-spaces';
-        nearMatchCount++;
-        if (nearMatches.length < MAX_NEAR_MATCHES) {
+      nearMatchCount += bucket.length;
+      if (nearMatches.length < MAX_NEAR_MATCHES) {
+        const limit = Math.min(bucket.length, MAX_NEAR_MATCHES - nearMatches.length);
+        for (let i = 0; i < limit; i++) {
+          const b = bucket[i]!;
+          const sameTrimmed = a.trim() === b.trim();
+          const sameLower = a.toLowerCase() === b.toLowerCase();
+          const reason: NearMatchReason = sameTrimmed ? 'spaces' : sameLower ? 'case' : 'case-and-spaces';
           nearMatches.push({ valueA: a, valueB: b, reason });
         }
       }
@@ -387,6 +389,7 @@ export function compareLists(input: CompareListsInput, options: CompareListsOpti
     valueType: options.sqlValueType,
     deduplicate: options.sqlDeduplicate,
     skipNullLiterals: options.sqlSkipNulls,
+    dedupKey: (raw) => normalize(raw, options),
   });
 
   diagnostics.push(...sqlResult.diagnostics);

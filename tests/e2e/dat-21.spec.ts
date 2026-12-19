@@ -66,3 +66,30 @@ test('DAT-21 fits 320 px viewport without horizontal overflow in light and dark 
     expect(overflow, `${theme} theme overflow`).toBe(0);
   }
 });
+
+test('DAT-21 never leaves stale SQL copyable after option edits on large (>128 KiB) inputs', async ({ page }) => {
+  await page.goto(PAGE, { waitUntil: 'networkidle' });
+  const bigA = ['ALPHA', ...Array.from({ length: 1000 }, () => 'A'.repeat(140))].join('\n');
+  await page.getByLabel('List A (one value per line)').fill(bigA);
+  await page.getByLabel('List B (one value per line)').fill('BETA');
+
+  // Above 128 KiB, live mode is off: old result is cleared immediately until Compare lists is clicked.
+  await expect(page.locator('[data-field="sql"]')).toHaveCount(0);
+  await page.getByRole('button', { name: 'Compare lists', exact: true }).click();
+  await expect(page.locator('[data-field="sql"]')).toContainText("'ALPHA'");
+
+  // Changing SQL options (Group -> Only in B, Format -> VALUES) regenerates SQL immediately instead of leaving stale IN ('ALPHA', ...).
+  await page.getByLabel('Group', { exact: true }).selectOption('onlyB');
+  await page.getByLabel('Output format', { exact: true }).selectOption('values');
+  await expect(page.locator('[data-field="sql"]')).toContainText("('BETA')");
+  await expect(page.locator('[data-field="sql"]')).not.toContainText("'ALPHA'");
+
+  // Changing a comparison option (Ignore case) clears stale results in manual mode so nothing stale can be copied.
+  await page.getByLabel('Ignore case (A = a)').check();
+  await expect(page.locator('[data-field="sql"]')).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Copy SQL list', exact: true })).toHaveCount(0);
+
+  // Clicking Compare lists runs with the updated comparison options.
+  await page.getByRole('button', { name: 'Compare lists', exact: true }).click();
+  await expect(page.locator('[data-field="sql"]')).toContainText("('BETA')");
+});

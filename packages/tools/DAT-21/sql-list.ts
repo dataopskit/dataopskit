@@ -35,6 +35,8 @@ export interface SqlListOptions {
   valueType: SqlValueType;
   deduplicate: boolean;
   skipNullLiterals: boolean;
+  /** Optional key function for deduplication (defaults to exact raw string). */
+  dedupKey?: (value: string) => string;
 }
 
 export interface SqlListResult {
@@ -120,11 +122,12 @@ export function buildSqlList(rawValues: readonly string[], options: SqlListOptio
       continue;
     }
     if (options.deduplicate) {
-      if (seen.has(raw)) {
+      const key = options.dedupKey ? options.dedupKey(raw) : raw;
+      if (seen.has(key)) {
         removedDuplicates++;
         continue;
       }
-      seen.add(raw);
+      seen.add(key);
     }
     filtered.push(raw);
   }
