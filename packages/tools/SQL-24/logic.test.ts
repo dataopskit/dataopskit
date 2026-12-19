@@ -386,6 +386,33 @@ describe('SQL-24 logic', () => {
         const check = await engine.query(`SELECT COUNT(*) AS n FROM ${quoted}`);
         expect(Number(check.rows[0]?.n), tableName).toBe(3);
       }
+
+      // 3. Table names colliding with internal CTE names (including case-insensitive matches) must still
+      // insert all rows into fresh tables and must not shadow the WHERE NOT EXISTS destination check.
+      const fiscalOpts = opts({
+        startDate: '2024-01-01',
+        endDate: '2024-01-03',
+        dialect: 'duckdb',
+        fiscalMode: '4-5-4',
+        replaceExisting: false,
+      });
+      for (const tableName of ['date_spine', 'DATE_SPINE', 'enriched', 'fiscal_years', 'with_fiscal']) {
+        const res = generateDimDate({ ...fiscalOpts, tableName });
+        expect(res.ok, tableName).toBe(true);
+        if (!res.ok) continue;
+        const quoted = quoteTableName('duckdb', tableName);
+        await engine.query(`DROP TABLE IF EXISTS ${quoted}`);
+        for (const stmt of splitSql(res.output.sql)) {
+          await engine.query(stmt);
+        }
+        const check = await engine.query(`SELECT COUNT(*) AS n FROM ${quoted}`);
+        expect(Number(check.rows[0]?.n), tableName).toBe(3);
+        // Running the INSERT a second time on the now-populated table must still insert 0 rows.
+        const [, secondInsert] = splitSql(res.output.sql);
+        await engine.query(secondInsert!);
+        const afterSecond = await engine.query(`SELECT COUNT(*) AS n FROM ${quoted}`);
+        expect(Number(afterSecond.rows[0]?.n), `${tableName} second insert`).toBe(3);
+      }
     } finally {
       await engine.close();
     }

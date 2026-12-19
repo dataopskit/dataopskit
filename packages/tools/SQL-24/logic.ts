@@ -669,38 +669,48 @@ function sqlDateDiff(dialect: SqlDialect, laterExpr: string, earlierExpr: string
   }
 }
 
-function sqlDateSpine(dialect: SqlDialect, startIso: string, endIso: string, totalDays: number): string {
+function pickCteName(base: string, blocked: ReadonlySet<string>): string {
+  let name = base;
+  let suffix = 1;
+  while (blocked.has(name.toLowerCase())) {
+    name = `${base}_cte${suffix === 1 ? '' : suffix}`;
+    suffix++;
+  }
+  return name;
+}
+
+function sqlDateSpine(dialect: SqlDialect, cteName: string, startIso: string, endIso: string, totalDays: number): string {
   switch (dialect) {
     case 'snowflake':
       return (
-        `date_spine AS (\n` +
+        `${cteName} AS (\n` +
         `  SELECT DATEADD(day, ROW_NUMBER() OVER (ORDER BY SEQ4()) - 1, DATE '${startIso}') AS full_date\n` +
         `  FROM TABLE(GENERATOR(ROWCOUNT => ${totalDays}))\n` +
         `)`
       );
     case 'databricks':
       return (
-        `date_spine AS (\n` +
+        `${cteName} AS (\n` +
         `  SELECT EXPLODE(SEQUENCE(DATE '${startIso}', DATE '${endIso}', INTERVAL 1 DAY)) AS full_date\n` +
         `)`
       );
     case 'bigquery':
       return (
-        `date_spine AS (\n` +
+        `${cteName} AS (\n` +
         `  SELECT full_date\n` +
         `  FROM UNNEST(GENERATE_DATE_ARRAY(DATE '${startIso}', DATE '${endIso}', INTERVAL 1 DAY)) AS full_date\n` +
         `)`
       );
     case 'postgres':
       return (
-        `date_spine AS (\n` +
+        `${cteName} AS (\n` +
         `  SELECT gs::DATE AS full_date\n` +
         `  FROM generate_series(DATE '${startIso}', DATE '${endIso}', INTERVAL '1 day') AS gs\n` +
         `)`
       );
     case 'duckdb':
       return (
-        `date_spine AS (\n` +
+        `${cteName} AS (\n` +
         `  SELECT CAST(gs AS DATE) AS full_date\n` +
         `  FROM generate_series(DATE '${startIso}', DATE '${endIso}', INTERVAL 1 DAY) AS t(gs)\n` +
         `)`
@@ -834,7 +844,18 @@ export function generateSql(
       : `-- WARNING: Replaces any existing ${quotedTable} table and discards its current data.\nCREATE OR REPLACE TABLE ${quotedTable} (\n${ddlCols}\n);`
     : `CREATE TABLE ${quotedTable} (\n${ddlCols}\n);`;
 
-  const ctes: string[] = [sqlDateSpine(d, startIso, endIso, totalDays)];
+  // Ensure generated CTE names never collide case-insensitively with the destination table name,
+  // otherwise WHERE NOT EXISTS (SELECT 1 FROM <table>) would read the CTE instead of the target table.
+  const blockedCteNames = new Set(tableName.toLowerCase().split('.'));
+  const spineCte = pickCteName('date_spine', blockedCteNames);
+  blockedCteNames.add(spineCte.toLowerCase());
+  const fiscalCte = pickCteName('fiscal_years', blockedCteNames);
+  blockedCteNames.add(fiscalCte.toLowerCase());
+  const enrichedCte = pickCteName('enriched', blockedCteNames);
+  blockedCteNames.add(enrichedCte.toLowerCase());
+  const withFiscalCte = pickCteName('with_fiscal', blockedCteNames);
+
+  const ctes: string[] = [sqlDateSpine(d, spineCte, startIso, endIso, totalDays)];
 
   if (options.fiscalMode !== 'none' && spans.length > 0) {
     const unionRows = spans
@@ -845,7 +866,7 @@ export function generateSql(
         return `  SELECT ${s.fiscalYear} AS fiscal_year, ${s.startCalendarYear} AS fy_start_cal_year, DATE '${startStr}' AS fy_start_date, DATE '${endStr}' AS fy_end_date, ${s.is53WeekYear ? 'TRUE' : 'FALSE'} AS is_53_week_year${note}`;
       })
       .join('\n  UNION ALL\n');
-    ctes.push(`fiscal_years AS (\n${unionRows}\n)`);
+    ctes.push(`${fiscalCte} AS (\n${unionRows}\n)`);
   }
 
   const baseSelect: string[] = ['  ds.full_date'];
@@ -882,13 +903,13 @@ export function generateSql(
 
   const joinClause =
     options.fiscalMode !== 'none' && spans.length > 0
-      ? '\n  JOIN fiscal_years AS fy ON ds.full_date BETWEEN fy.fy_start_date AND fy.fy_end_date'
+      ? `\n  JOIN ${fiscalCte} AS fy ON ds.full_date BETWEEN fy.fy_start_date AND fy.fy_end_date`
       : '';
 
-  ctes.push(`enriched AS (\nSELECT\n${baseSelect.join(',\n')}\nFROM date_spine AS ds${joinClause}\n)`);
+  ctes.push(`${enrichedCte} AS (\nSELECT\n${baseSelect.join(',\n')}\nFROM ${spineCte} AS ds${joinClause}\n)`);
 
   // Compute fiscal_month and fiscal_week once in a second lightweight CTE if fiscal columns are active.
-  let finalFrom = 'enriched';
+  let finalFrom = enrichedCte;
   if (options.fiscalMode !== 'none' && spans.length > 0) {
     const fiscalWeekExpr = `${sqlFloorDiv(d, 'fy_day_offset', 7)} + 1`;
     let fiscalMonthExpr: string;
@@ -899,9 +920,9 @@ export function generateSql(
       fiscalMonthExpr = sqlFiscalMonthCase(options.fiscalMode, `${sqlFloorDiv(d, 'fy_day_offset', 7)} + 1`);
     }
     ctes.push(
-      `with_fiscal AS (\n  SELECT\n    e.*,\n    ${fiscalWeekExpr} AS fiscal_week,\n    ${fiscalMonthExpr} AS fiscal_month\n  FROM enriched AS e\n)`,
+      `${withFiscalCte} AS (\n  SELECT\n    e.*,\n    ${fiscalWeekExpr} AS fiscal_week,\n    ${fiscalMonthExpr} AS fiscal_month\n  FROM ${enrichedCte} AS e\n)`,
     );
-    finalFrom = 'with_fiscal';
+    finalFrom = withFiscalCte;
   }
 
   const finalCols: string[] = [];
