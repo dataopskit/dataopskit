@@ -32,6 +32,7 @@ To work offline, choose **Offline → Make available offline**, wait for **Ready
 | DAT-03 | [Parquet, CSV and JSON viewer](https://dataopskit.com/tools/parquet-csv-json-viewer/) | beta |
 | DAT-05 | [JSON flattener](https://dataopskit.com/tools/json-flattener/) | beta |
 | DAT-04 | [CSV, JSON and Parquet converter](https://dataopskit.com/tools/csv-json-parquet-converter/), with CSV delimiter and Parquet compression options | beta |
+| CLD-03 | [AWS ARN Builder and Parser](https://dataopskit.com/tools/aws-arn-builder/) | beta |
 | DAT-01 | [Column profiler](https://dataopskit.com/tools/column-profiler/) | beta |
 | SQL-07 | [Schema → DDL](https://dataopskit.com/tools/schema-to-ddl/) (Snowflake, Databricks Delta, Teradata, PostgreSQL) | beta |
 | SQL-04 | [SQL Studio](https://dataopskit.com/tools/sql-studio/): one read-only query at a time on up to four files | beta |

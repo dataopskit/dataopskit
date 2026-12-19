@@ -317,6 +317,27 @@ const LIVE_TOOLS: LiveTool[] = [
     handoff: { input: { text: '{"handoff":{"a":1}}' }, value: '{"handoff":{"a":1}}', expected: '2' },
   },
   {
+    id: 'CLD-03',
+    path: '/tools/aws-arn-builder/',
+    field: 'AWS ARN',
+    run: 'Parse ARN',
+    result: 'ARN result',
+    shown: 'arn',
+    sample: 'function:orders:prod',
+    valid: { value: 'arn:aws:s3:::demo-bucket/report.csv', expected: 'report.csv' },
+    invalid: { value: 'arn:aws', code: 'ARN_FORMAT' },
+    settingsLink: { options: { mode: 'parse' } },
+    link: {
+      state: {
+        options: { mode: 'parse' },
+        input: { arn: 'arn:aws:iam::aws:policy/ReadOnlyAccess', partition: 'aws', service: '', region: '', account: '', resource: '' },
+      },
+      value: 'arn:aws:iam::aws:policy/ReadOnlyAccess',
+      expected: 'policy/ReadOnlyAccess',
+      typed: 'report.csv',
+    },
+  },
+  {
     id: 'SWE-07',
     path: '/tools/yaml-json-toml-converter/',
     shareLink: false,

@@ -1,0 +1,9 @@
+{
+  "id": "aws-arn-builder",
+  "published": "2026-12-19T15:00:00Z",
+  "title": "Split an AWS ARN into fields or build one from resource details",
+  "detail": "Check AWS partitions, regions, account IDs and resource paths in your browser. Build or parse an ARN without contacting AWS.",
+  "tools": [
+    "CLD-03"
+  ]
+}

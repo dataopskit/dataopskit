@@ -1,0 +1,6 @@
+.cld03 { overflow-wrap: anywhere; }
+.cld03 .fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 18rem), 1fr)); gap: 1rem; }
+.cld03 .field-group { min-width: 0; }
+.cld03 textarea { min-height: 9rem; resize: vertical; }
+.cld03 .button-row { margin-top: 1rem; }
+.cld03 .code-box { margin-top: .75rem; }
