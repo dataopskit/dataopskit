@@ -55,7 +55,7 @@ export function Cld03ToolUi() {
         setResult({ ok: false, diagnostics: [{ level: 'error', code: 'INVALID_HASH', message: state.message }] });
         return;
       }
-      setInput(state.input ?? blank);
+      if (state.input) setInput(state.input);
       setMode(state.options?.mode ?? 'parse');
       say('Shared settings loaded. Run to check the ARN.');
     }

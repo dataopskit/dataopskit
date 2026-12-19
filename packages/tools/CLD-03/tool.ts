@@ -28,7 +28,14 @@ export const cld03Tool: ToolDef<Input, Options, Output> = {
   optionsSchema: z.object({ mode: z.enum(['parse', 'build']) }),
   sample: {
     label: 'Lambda function with an alias',
-    input: { ...blank, arn: 'arn:aws:lambda:us-east-1:123456789012:function:orders:prod' },
+    input: {
+      ...blank,
+      service: 'lambda',
+      region: 'us-east-1',
+      account: '123456789012',
+      resource: 'function:orders:prod',
+      arn: 'arn:aws:lambda:us-east-1:123456789012:function:orders:prod',
+    },
     options: { mode: 'parse' },
   },
   limits: {

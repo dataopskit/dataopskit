@@ -30,3 +30,18 @@ it.each([
 ])('rejects %s', (arn) => expect(parse(arn).ok).toBe(false));
 it('rejects a shifted field', () =>
   expect(run({ ...blank, service: 'iam:', resource: 'role/x' }, { mode: 'build' }).ok).toBe(false));
+
+it.each([
+  'arn:aws:iam::aws:policy/ReadOnlyAccess',
+  'arn:aws-cn:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole',
+])('round trips managed policy %s', (arn) => {
+  const r = parse(arn);
+  expect(r).toMatchObject({ ok: true, output: { account: 'aws', resourceType: 'policy' } });
+  if (r.ok) expect(run({ ...r.output, arn: '' }, { mode: 'build' })).toEqual(r);
+});
+it.each([
+  'arn:aws:iam::aws:role/admin',
+  'arn:aws:iam::aws:root',
+  'arn:aws:sqs:us-east-1:aws:policy/foo',
+  'arn:aws:iam::aws:policy/',
+])('rejects invalid use of the managed account field %s', (arn) => expect(parse(arn).ok).toBe(false));

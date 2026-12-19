@@ -39,11 +39,15 @@ export function run(input: Input, { mode }: Options): ToolResult<Output> {
     return error('SERVICE', 'Enter a lowercase service prefix such as iam or lambda.');
   if (region && !/^(?:\*|[a-z]{2,4}(?:-[a-z0-9]+)+-\d+)$/.test(region))
     return error('REGION', 'Use a region such as us-east-1, a wildcard or an empty field.');
-  if (account && !/^(?:\d{12}|\*)$/.test(account))
-    return error('ACCOUNT', 'Use 12 digits, a wildcard or an empty account field.');
+  const managedPolicy = service === 'iam' && account === 'aws' && resource.startsWith('policy/');
+  if (account && !managedPolicy && !/^(?:\d{12}|\*)$/.test(account))
+    return error(
+      'ACCOUNT',
+      'Use 12 digits, a wildcard or an empty account field. Only AWS-managed IAM policies use aws.',
+    );
   if (!resource.trim()) return error('RESOURCE', 'Enter the resource path or identifier.');
   if (service === 'iam' && (region || !account))
-    return error('IAM_SCOPE', 'Leave Region empty and supply the IAM account ID or *.');
+    return error('IAM_SCOPE', 'Leave Region empty and supply the account ID, * or aws for a managed policy.');
   const bucket =
     service === 's3' &&
     !/^(accesspoint|job|storagelensconfiguration|storage-lens-group|accessgrantsinstance|accessgrantslocation|accessgrant)[/:]/.test(

@@ -326,6 +326,16 @@ const LIVE_TOOLS: LiveTool[] = [
     sample: 'function:orders:prod',
     valid: { value: 'arn:aws:s3:::demo-bucket/report.csv', expected: 'report.csv' },
     invalid: { value: 'arn:aws', code: 'ARN_FORMAT' },
+    settingsLink: { options: { mode: 'parse' } },
+    link: {
+      state: {
+        options: { mode: 'parse' },
+        input: { arn: 'arn:aws:iam::aws:policy/ReadOnlyAccess', partition: 'aws', service: '', region: '', account: '', resource: '' },
+      },
+      value: 'arn:aws:iam::aws:policy/ReadOnlyAccess',
+      expected: 'policy/ReadOnlyAccess',
+      typed: 'report.csv',
+    },
   },
   {
     id: 'SWE-07',
