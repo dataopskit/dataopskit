@@ -42,7 +42,8 @@
     "packages/tools/DAT-04",
     "packages/tools/SQL-24",
     "packages/tools/ORC-14",
-    "packages/tools/SWE-08"
+    "packages/tools/SWE-08",
+    "packages/tools/SWE-07"
   ],
   "scripts": {
     "dev": "npm --workspace @dataopskit/site run dev",

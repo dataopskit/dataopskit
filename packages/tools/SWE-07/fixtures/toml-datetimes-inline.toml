@@ -1,0 +1,8 @@
+# Project release metadata
+name = "data-pipeline"
+big_id = 9007199254740993123
+released_at = 2026-12-18T14:30:00Z
+release_date = 2026-12-18
+daily_cutoff = 06:15:00
+owner = { team = "platform", region = "us-east-1" }
+color = "#ff0000"

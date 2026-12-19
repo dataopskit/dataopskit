@@ -1,0 +1,61 @@
+import { expect, test } from '@playwright/test';
+import { cspViolations, expectCleanNetwork, watch } from './data-studio.ts';
+
+const PAGE = '/tools/yaml-json-toml-converter/';
+
+test('SWE-07 converts YAML/JSON/TOML with lossy warnings, exact bigints, error handling, and clean network @smoke', async ({
+  page,
+  context,
+  request,
+  baseURL,
+}) => {
+  const network = await watch(page, context);
+  await page.goto(PAGE, { waitUntil: 'networkidle' });
+  network.inputStarted();
+
+  // Sample loads and runs automatically with all expected warnings and exact 19-digit integer.
+  await expect(page.locator('[data-field="sourceFormat"]')).toHaveText('YAML');
+  await expect(page.locator('[data-field="targetFormat"]')).toHaveText('JSON');
+  await expect(page.getByLabel('Converted JSON', { exact: true })).toHaveValue(/9007199254740993123/);
+  await expect(page.locator('[data-warning-code="COMMENTS_DROPPED"]')).toBeVisible();
+  await expect(page.locator('[data-warning-code="ANCHORS_EXPANDED"]')).toBeVisible();
+  await expect(page.locator('[data-warning-code="NON_STRING_KEYS"]')).toBeVisible();
+  await expect(page.locator('[data-warning-code="YAML_11_BOOLEANS"]')).toBeVisible();
+  await expect(page.locator('[data-warning-code="LARGE_INTEGER_JSON"]')).toBeVisible();
+
+  // Convert TOML with dates and a private token to JSON and verify TOML_DATES_TO_STRINGS warning.
+  const input = page.getByLabel('Config document (YAML, JSON, or TOML)', { exact: true });
+  await input.fill('secret = "PRIVATE_CFG_TOKEN"\ncreated = 2026-12-19T00:00:00Z\nid = 9007199254740993123\n');
+  await page.getByRole('button', { name: 'Convert locally', exact: true }).click();
+  await expect(page.locator('[data-field="sourceFormat"]')).toHaveText('TOML');
+  await expect(page.locator('[data-warning-code="TOML_DATES_TO_STRINGS"]')).toBeVisible();
+  await expect(page.getByLabel('Converted JSON', { exact: true })).toHaveValue(/PRIVATE_CFG_TOKEN/);
+  await expect(page.getByLabel('Converted JSON', { exact: true })).toHaveValue(/9007199254740993123/);
+
+  // Reject null when target is TOML.
+  await input.fill('{"host": "db.internal", "replica": null}');
+  await page.getByLabel('Target format', { exact: true }).selectOption('toml');
+  await page.getByRole('button', { name: 'Convert locally', exact: true }).click();
+  await expect(page.getByRole('alert').first()).toContainText('TOML_NULL_UNSUPPORTED');
+
+  // Verify no share link button exists (shareInput: 'never').
+  await expect(page.getByRole('button', { name: /share link/i })).toHaveCount(0);
+
+  await expectCleanNetwork(request, baseURL, network, ['PRIVATE_CFG_TOKEN']);
+  expect(await cspViolations(page)).toEqual([]);
+  expect(network.consoleErrors).toEqual([]);
+});
+
+test('SWE-07 keeps 320 px layout without horizontal overflow in light and dark themes', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 800 });
+  await page.goto(PAGE, { waitUntil: 'networkidle' });
+  await expect(page.locator('[data-field="sourceFormat"]')).toHaveText('YAML');
+
+  for (const theme of ['light', 'dark'] as const) {
+    if ((await page.locator('html').getAttribute('data-theme')) !== theme) {
+      await page.getByRole('button', { name: theme === 'dark' ? 'Dark theme' : 'Light theme', exact: true }).click();
+    }
+    const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+    expect(overflow, `${theme} theme overflow`).toBe(0);
+  }
+});

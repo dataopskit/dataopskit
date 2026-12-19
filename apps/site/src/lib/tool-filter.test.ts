@@ -467,10 +467,14 @@ describe('search over the live registry (#187)', () => {
   });
 
   it('allows a word of four or five letters one edit in suggestions, unless another word matches', () => {
-    // Two edits fit almost any short word: "yaml" is two from "wall" in the UTC converter.
-    for (const query of ['yaml', 'yml', 'toml', 'helm']) {
+    // Two edits fit almost any short word: "helm" is two from "help" / "wall" etc.
+    for (const query of ['helm', 'grpc', 'avro']) {
       expect(quick(query), query).toEqual({ ids: [], suggested: false });
       expect(home(query), query).toEqual({ matches: [], typo: false, suggestions: [] });
+    }
+    // YAML, YML and TOML now match SWE-07 directly.
+    for (const query of ['yaml', 'yml', 'toml', 'yaml to json', 'pyproject.toml']) {
+      expect(quick(query).ids[0], query).toBe('SWE-07');
     }
     // One edit still suggests, and so do two beside a word that matches exactly.
     expect(quick('cronjob')).toEqual({ ids: ['ORC-01'], suggested: true });

@@ -1,0 +1,10 @@
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: ingest-config
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: ingest-service

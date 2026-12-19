@@ -316,6 +316,18 @@ const LIVE_TOOLS: LiveTool[] = [
     },
     handoff: { input: { text: '{"handoff":{"a":1}}' }, value: '{"handoff":{"a":1}}', expected: '2' },
   },
+  {
+    id: 'SWE-07',
+    path: '/tools/yaml-json-toml-converter/',
+    shareLink: false,
+    field: 'Config document (YAML, JSON, or TOML)',
+    run: 'Convert locally',
+    result: 'Conversion result',
+    shown: 'keyCount',
+    sample: '12',
+    valid: { value: 'name: app\nport: 8080\n', expected: '2' },
+    invalid: { value: 'a: 1\na: 2\n', code: 'DUPLICATE_KEY' },
+  },
 ];
 
 const region = (page: Page, tool: LiveTool) => page.getByRole('region', { name: tool.result, exact: true });

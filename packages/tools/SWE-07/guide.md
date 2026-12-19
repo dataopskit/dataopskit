@@ -1,0 +1,25 @@
+## What this tool checks
+
+Config files such as `dbt_project.yml`, `databricks.yml`, Airflow DAG configs, Kubernetes manifests, and `pyproject.toml` move constantly between YAML, JSON, and TOML. Silent data loss during conversion is easy to miss — comments vanish, YAML anchors flatten, large numeric IDs get rounded, or unquoted words like `on` and `NO` behave differently across parsers.
+
+This converter runs entirely in your browser tab using pinned, bundled parsers ([`yaml`](https://eemeli.org/yaml/) for YAML 1.2 Core Schema, [`smol-toml`](https://github.com/squirrelchat/smol-toml) for TOML 1.0, and an exact-integer RFC 8259 JSON reader/writer). Nothing leaves your machine and share links are disabled (`shareInput: "never"`).
+
+## What each conversion can lose (and how it is flagged)
+
+Every lossy behavior is reported directly inside the result panel, not buried in documentation:
+
+- **Comments (`COMMENTS_DROPPED`)**: YAML and TOML `#` comments are stripped during conversion, and RFC 8259 JSON has no comment syntax.
+- **YAML anchors & aliases (`ANCHORS_EXPANDED`)**: `&anchor` and `*alias` references are expanded in place. Editing one copy in the output will not update the other.
+- **Non-string YAML keys (`NON_STRING_KEYS`)**: Numeric, boolean, or `null` YAML keys (such as `200: ok` or `true: enabled`) are converted to strings because JSON objects and TOML tables only allow string keys.
+- **YAML 1.1 booleans (`YAML_11_BOOLEANS`)**: Under the [YAML 1.2 Core Schema](https://yaml.org/spec/1.2.2/#103-core-schema), unquoted `yes`, `no`, `on`, and `off` are plain strings, while YAML 1.1 parsers such as PyYAML (used by Airflow and dbt) parse them as booleans ([YAML 1.1 Boolean spec](https://yaml.org/type/bool.html)). This tool keeps them as text, warns whenever they appear unquoted in YAML input, and quotes them when writing YAML output.
+- **Large integers above 2^53 (`LARGE_INTEGER_JSON`)**: All three readers store integers as exact `BigInt` values so 19-digit IDs (such as Snowflake/Twitter IDs) are never rounded through IEEE-754 `Number`. When writing JSON, digits stay exact in the output text, and a warning flags that standard `JSON.parse` implementations (which use IEEE-754 double precision per [RFC 8259 §6](https://datatracker.ietf.org/doc/html/rfc8259#section-6)) will round them.
+- **TOML dates and times (`TOML_DATES_TO_STRINGS` / `TOML_FRACTIONAL_SECONDS_TRUNCATED`)**: [TOML 1.0](https://toml.io/en/v1.0.0) has native offset date-times, local date-times, local dates, and local times. Converting them to JSON or YAML 1.2 Core Schema turns them into ISO 8601 strings; sub-millisecond fractional seconds (4+ digits) are truncated to milliseconds (3 digits) by JavaScript `Date` and flagged with `TOML_FRACTIONAL_SECONDS_TRUNCATED` even on TOML → TOML output.
+- **Multi-document YAML (`MULTI_DOC_WRAPPED` / `MULTI_DOC_TOML_UNSUPPORTED`)**: Streams separated by `---` are wrapped into a top-level JSON array when converting to JSON, and rejected with an explicit error when converting to TOML.
+
+## Rejected inputs
+
+- **Duplicate keys (`DUPLICATE_KEY`)**: Rejected in YAML, JSON, and TOML with exact line and column numbers.
+- **TOML `null` values (`TOML_NULL_UNSUPPORTED`)**: TOML 1.0 has no `null` type, so any `null` value (object property or array element) is rejected with its path rather than silently omitted.
+- **Non-table TOML roots (`TOML_ROOT_TABLE_REQUIRED`)**: Arrays, strings, numbers, and `null` at the root cannot be written directly as a TOML document.
+- **Custom YAML tags (`UNSUPPORTED_YAML_TAG`)**: Only YAML 1.2 Core Schema data types are permitted — tags such as `!!python/object` or custom `!tags` are rejected.
+- **Excessive alias expansion (`ALIAS_LIMIT`)**: Expansion is capped at 100 aliases and 200,000 values to block exponential "billion laughs" payloads.

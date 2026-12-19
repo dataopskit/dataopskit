@@ -1,0 +1,15 @@
+.swe07-controls {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+  gap: 0.75rem;
+}
+
+.swe07-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.swe07-warnings {
+  margin-block: 0.75rem;
+}

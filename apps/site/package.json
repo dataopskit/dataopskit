@@ -54,7 +54,8 @@
     "@dataopskit/tool-dat-22": "*",
     "@dataopskit/tool-swe-04": "*",
     "@dataopskit/tool-sql-24": "*",
-    "@dataopskit/tool-swe-08": "*"
+    "@dataopskit/tool-swe-08": "*",
+    "@dataopskit/tool-swe-07": "*"
   },
   "devDependencies": {
     "@astrojs/check": "0.9.12",

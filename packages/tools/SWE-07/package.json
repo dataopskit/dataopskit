@@ -1,0 +1,23 @@
+{
+  "name": "@dataopskit/tool-swe-07",
+  "version": "0.1.0",
+  "license": "MIT",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./tool.ts",
+    "./logic": "./logic.ts",
+    "./yaml-io": "./yaml-io.ts",
+    "./ui": "./ui.tsx"
+  },
+  "dependencies": {
+    "@dataopskit/core": "*",
+    "@dataopskit/ui": "*",
+    "smol-toml": "1.9.1",
+    "yaml": "2.9.1",
+    "zod": "4.6.7"
+  },
+  "peerDependencies": {
+    "react": "^19.0.0"
+  }
+}

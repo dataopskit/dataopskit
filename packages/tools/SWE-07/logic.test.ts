@@ -1,0 +1,456 @@
+import { readFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { describe, expect, it } from 'vitest';
+import { convertConfig, MAX_INPUT_BYTES } from './logic.ts';
+import { hasTomlComments } from './toml-io.ts';
+import { swe07Tool } from './tool.ts';
+
+const FIXTURES = join(dirname(fileURLToPath(import.meta.url)), 'fixtures');
+const fixture = (name: string) => readFileSync(join(FIXTURES, name), 'utf8');
+
+describe('SWE-07 YAML, JSON & TOML Converter', () => {
+  it('runs the bundled sample and surfaces all expected conversion warnings', () => {
+    const res = convertConfig(swe07Tool.sample.input, swe07Tool.sample.options);
+    expect(res.ok).toBe(true);
+    if (!res.ok) return;
+    expect(res.output.sourceFormat).toBe('yaml');
+    expect(res.output.targetFormat).toBe('json');
+    expect(res.output.autoDetected).toBe(true);
+    // Exact 19-digit integer preserved verbatim
+    expect(res.output.formatted).toContain('"account_id": 9007199254740993123');
+    // Unquoted YAML 1.1 words stay strings under YAML 1.2 Core Schema
+    expect(res.output.formatted).toContain('"feature_flag": "on"');
+    expect(res.output.formatted).toContain('"region": "NO"');
+    // Anchor expanded into service.runtime
+    expect(res.output.formatted).toContain('"timeout_seconds": 30');
+    // Non-string key 200 converted to "200"
+    expect(res.output.formatted).toContain('"200": "ok"');
+
+    const codes = res.diagnostics.map((d) => d.code);
+    expect(codes).toContain('COMMENTS_DROPPED');
+    expect(codes).toContain('ANCHORS_EXPANDED');
+    expect(codes).toContain('NON_STRING_KEYS');
+    expect(codes).toContain('YAML_11_BOOLEANS');
+    expect(codes).toContain('LARGE_INTEGER_JSON');
+  });
+
+  it('expands YAML anchors/aliases, converts non-string keys, and flags comments', () => {
+    const res = convertConfig(
+      { text: fixture('anchors.yaml') },
+      { sourceFormat: 'yaml', targetFormat: 'json', indent: 2 },
+    );
+    expect(res.ok).toBe(true);
+    if (!res.ok) return;
+    const parsed = JSON.parse(res.output.formatted) as Record<string, Record<string, unknown>>;
+    expect(parsed.ingest?.primary).toEqual({ retries: 3, timeout: 60 });
+    expect(parsed.ingest?.secondary).toEqual({ retries: 3, timeout: 60 });
+    expect(parsed.ingest?.['200']).toBe('ok');
+    expect(parsed.ingest?.['true']).toBe('enabled');
+
+    const codes = res.diagnostics.map((d) => d.code);
+    expect(codes).toEqual(
+      expect.arrayContaining(['COMMENTS_DROPPED', 'ANCHORS_EXPANDED', 'NON_STRING_KEYS']),
+    );
+  });
+
+  it('blocks billion-laughs YAML alias expansion bombs with ALIAS_LIMIT', () => {
+    const res = convertConfig(
+      { text: fixture('billion-laughs.yaml') },
+      { sourceFormat: 'yaml', targetFormat: 'json', indent: 2 },
+    );
+    expect(res.ok).toBe(false);
+    if (res.ok) return;
+    expect(res.diagnostics[0]?.code).toBe('ALIAS_LIMIT');
+  });
+
+  it('wraps multi-document YAML into a JSON array with a warning, and rejects it for TOML', () => {
+    const yaml = fixture('multi-doc.yaml');
+    const toJson = convertConfig(
+      { text: yaml },
+      { sourceFormat: 'auto', targetFormat: 'json', indent: 2 },
+    );
+    expect(toJson.ok).toBe(true);
+    if (toJson.ok) {
+      expect(toJson.output.documentCount).toBe(2);
+      expect(toJson.diagnostics.map((d) => d.code)).toContain('MULTI_DOC_WRAPPED');
+      const parsed = JSON.parse(toJson.output.formatted) as Array<{ kind: string }>;
+      expect(parsed).toHaveLength(2);
+      expect(parsed[0]?.kind).toBe('ConfigMap');
+      expect(parsed[1]?.kind).toBe('Service');
+    }
+
+    const toToml = convertConfig(
+      { text: yaml },
+      { sourceFormat: 'yaml', targetFormat: 'toml', indent: 2 },
+    );
+    expect(toToml.ok).toBe(false);
+    if (!toToml.ok) {
+      expect(toToml.diagnostics[0]?.code).toBe('MULTI_DOC_TOML_UNSUPPORTED');
+    }
+  });
+
+  it('keeps 19-digit integers exact across JSON -> YAML -> TOML -> JSON round-trips', () => {
+    const rawJson = fixture('large-integers.json');
+
+    // JSON -> YAML
+    const toYaml = convertConfig(
+      { text: rawJson },
+      { sourceFormat: 'auto', targetFormat: 'yaml', indent: 2 },
+    );
+    expect(toYaml.ok).toBe(true);
+    if (!toYaml.ok) return;
+    expect(toYaml.output.sourceFormat).toBe('json');
+    expect(toYaml.output.formatted).toContain('account_id: 9007199254740993123');
+    expect(toYaml.output.formatted).toContain('other_id: 9007199254740993124');
+    expect(toYaml.output.formatted).toContain('min_int64: -9223372036854775808');
+
+    // YAML -> TOML
+    const toToml = convertConfig(
+      { text: toYaml.output.formatted },
+      { sourceFormat: 'yaml', targetFormat: 'toml', indent: 2 },
+    );
+    expect(toToml.ok).toBe(true);
+    if (!toToml.ok) return;
+    expect(toToml.output.formatted).toContain('account_id = 9007199254740993123');
+    expect(toToml.output.formatted).toContain('other_id = 9007199254740993124');
+    expect(toToml.output.formatted).toContain('min_int64 = -9223372036854775808');
+
+    // TOML -> JSON
+    const backToJson = convertConfig(
+      { text: toToml.output.formatted },
+      { sourceFormat: 'auto', targetFormat: 'json', indent: 2 },
+    );
+    expect(backToJson.ok).toBe(true);
+    if (!backToJson.ok) return;
+    expect(backToJson.output.sourceFormat).toBe('toml');
+    expect(backToJson.output.formatted).toContain('"account_id": 9007199254740993123');
+    expect(backToJson.output.formatted).toContain('"other_id": 9007199254740993124');
+    expect(backToJson.output.formatted).toContain('"min_int64": -9223372036854775808');
+    expect(backToJson.diagnostics.map((d) => d.code)).toContain('LARGE_INTEGER_JSON');
+  });
+
+  it('rejects integers outside TOML 1.0 signed 64-bit range when writing TOML', () => {
+    const res = convertConfig(
+      { text: '{"huge": 99999999999999999999999}' },
+      { sourceFormat: 'json', targetFormat: 'toml', indent: 2 },
+    );
+    expect(res.ok).toBe(false);
+    if (res.ok) return;
+    expect(res.diagnostics[0]?.code).toBe('TOML_INT64_OUT_OF_RANGE');
+  });
+
+  it('keeps unquoted yes/no/on/off as strings, warns, and quotes them when writing YAML', () => {
+    const raw = fixture('yaml11-booleans.yaml');
+    const toJson = convertConfig(
+      { text: raw },
+      { sourceFormat: 'yaml', targetFormat: 'json', indent: 2 },
+    );
+    expect(toJson.ok).toBe(true);
+    if (!toJson.ok) return;
+    const parsed = JSON.parse(toJson.output.formatted) as Record<string, unknown>;
+    expect(parsed).toEqual({
+      country: 'NO',
+      enabled: 'yes',
+      disabled: 'off',
+      active: 'on',
+      explicit_string: 'yes',
+      explicit_bool: true,
+    });
+    const warn = toJson.diagnostics.find((d) => d.code === 'YAML_11_BOOLEANS');
+    expect(warn).toBeDefined();
+    expect(warn?.message).toContain('"NO"');
+    expect(warn?.message).toContain('"yes"');
+    expect(warn?.message).toContain('"off"');
+    expect(warn?.message).toContain('"on"');
+    // Line 5 ("yes") was already quoted and must not be flagged as unquoted
+    expect(warn?.message).not.toContain('line 5');
+
+    // Converting JSON back to YAML quotes yes/no/on/off so PyYAML reads them as strings
+    const toYaml = convertConfig(
+      { text: toJson.output.formatted },
+      { sourceFormat: 'json', targetFormat: 'yaml', indent: 2 },
+    );
+    expect(toYaml.ok).toBe(true);
+    if (!toYaml.ok) return;
+    expect(toYaml.output.formatted).toContain('country: "NO"');
+    expect(toYaml.output.formatted).toContain('enabled: "yes"');
+  });
+
+  it('converts TOML datetimes and inline tables to JSON/YAML with explicit warnings', () => {
+    const raw = fixture('toml-datetimes-inline.toml');
+    const toJson = convertConfig(
+      { text: raw },
+      { sourceFormat: 'auto', targetFormat: 'json', indent: 2 },
+    );
+    expect(toJson.ok).toBe(true);
+    if (!toJson.ok) return;
+    expect(toJson.output.sourceFormat).toBe('toml');
+    expect(toJson.output.formatted).toContain('"big_id": 9007199254740993123');
+    expect(toJson.output.formatted).toContain('"released_at": "2026-12-18T14:30:00.000Z"');
+    expect(toJson.output.formatted).toContain('"release_date": "2026-12-18"');
+    expect(toJson.output.formatted).toContain('"daily_cutoff": "06:15:00.000"');
+    expect(toJson.output.formatted).toContain('"team": "platform"');
+    expect(toJson.output.formatted).toContain('"color": "#ff0000"');
+
+    const codes = toJson.diagnostics.map((d) => d.code);
+    expect(codes).toContain('COMMENTS_DROPPED');
+    expect(codes).toContain('TOML_DATES_TO_STRINGS');
+    expect(codes).toContain('LARGE_INTEGER_JSON');
+
+    // TOML string containing `#` without actual comments must NOT trigger COMMENTS_DROPPED
+    expect(hasTomlComments('color = "#ff0000"\n')).toBe(false);
+    expect(hasTomlComments('color = "#ff0000" # real comment\n')).toBe(true);
+  });
+
+  it('rejects null values and non-table roots when converting to TOML', () => {
+    const withNulls = convertConfig(
+      { text: fixture('nulls.yaml') },
+      { sourceFormat: 'yaml', targetFormat: 'toml', indent: 2 },
+    );
+    expect(withNulls.ok).toBe(false);
+    if (!withNulls.ok) {
+      expect(withNulls.diagnostics[0]?.code).toBe('TOML_NULL_UNSUPPORTED');
+      expect(withNulls.diagnostics[0]?.message).toContain('$.database.replica_host');
+    }
+
+    const arrayRoot = convertConfig(
+      { text: fixture('non-table-root.json') },
+      { sourceFormat: 'json', targetFormat: 'toml', indent: 2 },
+    );
+    expect(arrayRoot.ok).toBe(false);
+    if (!arrayRoot.ok) {
+      expect(arrayRoot.diagnostics[0]?.code).toBe('TOML_ROOT_TABLE_REQUIRED');
+    }
+
+    const scalarRoot = convertConfig(
+      { text: '"just a string"' },
+      { sourceFormat: 'json', targetFormat: 'toml', indent: 2 },
+    );
+    expect(scalarRoot.ok).toBe(false);
+    if (!scalarRoot.ok) {
+      expect(scalarRoot.diagnostics[0]?.code).toBe('TOML_ROOT_TABLE_REQUIRED');
+    }
+  });
+
+  it('rejects duplicate keys in JSON, YAML, and TOML with line and column numbers', () => {
+    for (const [file, fmt] of [
+      ['duplicate-keys.json', 'json'],
+      ['duplicate-keys.yaml', 'yaml'],
+      ['duplicate-keys.toml', 'toml'],
+    ] as const) {
+      const res = convertConfig(
+        { text: fixture(file) },
+        { sourceFormat: fmt, targetFormat: 'json', indent: 2 },
+      );
+      expect(res.ok, `${file} must fail`).toBe(false);
+      if (!res.ok) {
+        expect(res.diagnostics[0]?.code).toBe('DUPLICATE_KEY');
+        expect(res.diagnostics[0]?.message).toMatch(/Line \d+, column \d+/);
+      }
+    }
+
+    // Auto-detect on duplicate TOML keys must still report DUPLICATE_KEY (not swallow as YAML string)
+    const autoTomlDup = convertConfig(
+      { text: fixture('duplicate-keys.toml') },
+      { sourceFormat: 'auto', targetFormat: 'json', indent: 2 },
+    );
+    expect(autoTomlDup.ok).toBe(false);
+    if (!autoTomlDup.ok) {
+      expect(autoTomlDup.diagnostics[0]?.code).toBe('DUPLICATE_KEY');
+    }
+
+    // YAML non-string key colliding with string key (1 and "1")
+    const collision = convertConfig(
+      { text: '1: first\n"1": second\n' },
+      { sourceFormat: 'yaml', targetFormat: 'json', indent: 2 },
+    );
+    expect(collision.ok).toBe(false);
+    if (!collision.ok) {
+      expect(collision.diagnostics[0]?.code).toBe('DUPLICATE_KEY');
+    }
+  });
+
+  it('rejects custom YAML tags and reports line/column for invalid syntax', () => {
+    const customTag = convertConfig(
+      { text: 'cmd: !!python/object/apply:os.system ["id"]\n' },
+      { sourceFormat: 'yaml', targetFormat: 'json', indent: 2 },
+    );
+    expect(customTag.ok).toBe(false);
+    if (!customTag.ok) {
+      expect(customTag.diagnostics[0]?.code).toBe('UNSUPPORTED_YAML_TAG');
+    }
+
+    const invalidYaml = convertConfig(
+      { text: fixture('invalid-yaml.yaml') },
+      { sourceFormat: 'yaml', targetFormat: 'json', indent: 2 },
+    );
+    expect(invalidYaml.ok).toBe(false);
+    if (!invalidYaml.ok) {
+      expect(invalidYaml.diagnostics[0]?.code).toBe('INVALID_YAML');
+      expect(invalidYaml.diagnostics[0]?.message).toMatch(/Line \d+, column \d+/);
+    }
+
+    const invalidJson = convertConfig(
+      { text: '{"a": 1,}' },
+      { sourceFormat: 'json', targetFormat: 'yaml', indent: 2 },
+    );
+    expect(invalidJson.ok).toBe(false);
+    if (!invalidJson.ok) {
+      expect(invalidJson.diagnostics[0]?.code).toBe('INVALID_JSON');
+      expect(invalidJson.diagnostics[0]?.message).toMatch(/Line 1, column 9/);
+    }
+  });
+
+  it('keeps __proto__ keys harmless and enforces the 1 MiB input limit', () => {
+    const proto = convertConfig(
+      { text: '{"__proto__": {"admin": true}, "ok": 1}' },
+      { sourceFormat: 'json', targetFormat: 'toml', indent: 2 },
+    );
+    expect(proto.ok).toBe(true);
+    if (proto.ok) {
+      expect(proto.output.formatted).toContain('ok = 1');
+      expect(proto.output.formatted).toContain('[__proto__]');
+    }
+    expect(({} as { admin?: boolean }).admin).toBeUndefined();
+
+    const tooBig = convertConfig(
+      { text: 'a: "' + 'x'.repeat(MAX_INPUT_BYTES + 10) + '"' },
+      { sourceFormat: 'yaml', targetFormat: 'json', indent: 2 },
+    );
+    expect(tooBig.ok).toBe(false);
+    if (!tooBig.ok) {
+      expect(tooBig.diagnostics[0]?.code).toBe('INPUT_LIMIT');
+    }
+  });
+
+  it('resolves YAML aliases to the most recent preceding anchor and rejects forward or cyclic aliases', () => {
+    // Reused anchor name: b must resolve to "first", d to "second".
+    const reused = convertConfig(
+      { text: 'a: &x first\nb: *x\nc: &x second\nd: *x\n' },
+      { sourceFormat: 'yaml', targetFormat: 'json', indent: 2 },
+    );
+    expect(reused.ok).toBe(true);
+    if (reused.ok) {
+      expect(JSON.parse(reused.output.formatted)).toEqual({
+        a: 'first',
+        b: 'first',
+        c: 'second',
+        d: 'second',
+      });
+    }
+
+    // Alias inside an anchored container keeps its parse-time binding even if anchor name is reused later.
+    const nested = convertConfig(
+      { text: 'a: &x 1\nb: &y [*x]\nc: &x 2\nd: *y\n' },
+      { sourceFormat: 'yaml', targetFormat: 'json', indent: 2 },
+    );
+    expect(nested.ok).toBe(true);
+    if (nested.ok) {
+      expect(JSON.parse(nested.output.formatted)).toEqual({
+        a: 1,
+        b: [1],
+        c: 2,
+        d: [1],
+      });
+    }
+
+    // Forward reference must be rejected.
+    const forward = convertConfig(
+      { text: 'a: *x\nb: &x hi\n' },
+      { sourceFormat: 'yaml', targetFormat: 'json', indent: 2 },
+    );
+    expect(forward.ok).toBe(false);
+    if (!forward.ok) {
+      expect(forward.diagnostics[0]?.code).toBe('INVALID_YAML');
+    }
+
+    // Cyclic self-reference must be rejected cleanly with ALIAS_LIMIT.
+    const cyclic = convertConfig(
+      { text: 'a: &x [1, *x]\n' },
+      { sourceFormat: 'yaml', targetFormat: 'json', indent: 2 },
+    );
+    expect(cyclic.ok).toBe(false);
+    if (!cyclic.ok) {
+      expect(cyclic.diagnostics[0]?.code).toBe('ALIAS_LIMIT');
+    }
+  });
+
+  it('warns explicitly when TOML sub-millisecond fractional seconds are truncated, including TOML -> TOML', () => {
+    const subMs = 't = 2024-07-07T12:34:56.123456+05:30\n';
+
+    const toToml = convertConfig({ text: subMs }, { sourceFormat: 'toml', targetFormat: 'toml', indent: 2 });
+    expect(toToml.ok).toBe(true);
+    if (toToml.ok) {
+      expect(toToml.diagnostics.map((d) => d.code)).toContain('TOML_FRACTIONAL_SECONDS_TRUNCATED');
+      expect(toToml.diagnostics[0]?.message).toContain('2024-07-07T12:34:56.123456+05:30');
+    }
+
+    const toJson = convertConfig({ text: subMs }, { sourceFormat: 'toml', targetFormat: 'json', indent: 2 });
+    expect(toJson.ok).toBe(true);
+    if (toJson.ok) {
+      const codes = toJson.diagnostics.map((d) => d.code);
+      expect(codes).toContain('TOML_DATES_TO_STRINGS');
+      expect(codes).toContain('TOML_FRACTIONAL_SECONDS_TRUNCATED');
+    }
+
+    // 3-digit millisecond precision or timestamps inside strings/comments must NOT trigger truncation warning.
+    const msOnly = 't = 2024-07-07T12:34:56.123+05:30\nnote = "2024-07-07T12:34:56.123456+05:30"\n';
+    const clean = convertConfig({ text: msOnly }, { sourceFormat: 'toml', targetFormat: 'toml', indent: 2 });
+    expect(clean.ok).toBe(true);
+    if (clean.ok) {
+      expect(clean.diagnostics.map((d) => d.code)).not.toContain('TOML_FRACTIONAL_SECONDS_TRUNCATED');
+    }
+  });
+
+  it('preserves integral floats (1.0, 0.0) as floats alongside real integers across TOML, YAML, and JSON', () => {
+    const tomlIn = 'f = 1.0\nz = 0.0\ni = 1\n';
+
+    // TOML -> TOML
+    const tomlToToml = convertConfig({ text: tomlIn }, { sourceFormat: 'toml', targetFormat: 'toml', indent: 2 });
+    expect(tomlToToml.ok).toBe(true);
+    if (!tomlToToml.ok) return;
+    expect(tomlToToml.output.formatted).toContain('f = 1.0');
+    expect(tomlToToml.output.formatted).toContain('z = 0.0');
+    expect(tomlToToml.output.formatted).toMatch(/^i = 1$/m);
+
+    // TOML -> YAML
+    const tomlToYaml = convertConfig({ text: tomlIn }, { sourceFormat: 'toml', targetFormat: 'yaml', indent: 2 });
+    expect(tomlToYaml.ok).toBe(true);
+    if (!tomlToYaml.ok) return;
+    expect(tomlToYaml.output.formatted).toContain('f: 1.0');
+    expect(tomlToYaml.output.formatted).toContain('z: 0.0');
+    expect(tomlToYaml.output.formatted).toMatch(/^i: 1$/m);
+
+    // YAML -> YAML
+    const yamlToYaml = convertConfig(
+      { text: tomlToYaml.output.formatted },
+      { sourceFormat: 'yaml', targetFormat: 'yaml', indent: 2 },
+    );
+    expect(yamlToYaml.ok).toBe(true);
+    if (!yamlToYaml.ok) return;
+    expect(yamlToYaml.output.formatted).toContain('f: 1.0');
+    expect(yamlToYaml.output.formatted).toMatch(/^i: 1$/m);
+
+    // YAML -> JSON -> TOML round-trip keeps f=1.0 as float and i=1 as int
+    const yamlToJson = convertConfig(
+      { text: yamlToYaml.output.formatted },
+      { sourceFormat: 'yaml', targetFormat: 'json', indent: 2 },
+    );
+    expect(yamlToJson.ok).toBe(true);
+    if (!yamlToJson.ok) return;
+    expect(yamlToJson.output.formatted).toContain('"f": 1.0');
+    expect(yamlToJson.output.formatted).toContain('"z": 0.0');
+    expect(yamlToJson.output.formatted).toMatch(/"i": 1\s*$/m);
+
+    const jsonToToml = convertConfig(
+      { text: yamlToJson.output.formatted },
+      { sourceFormat: 'json', targetFormat: 'toml', indent: 2 },
+    );
+    expect(jsonToToml.ok).toBe(true);
+    if (!jsonToToml.ok) return;
+    expect(jsonToToml.output.formatted).toContain('f = 1.0');
+    expect(jsonToToml.output.formatted).toContain('z = 0.0');
+    expect(jsonToToml.output.formatted).toMatch(/^i = 1$/m);
+  });
+});

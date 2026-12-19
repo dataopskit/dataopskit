@@ -1,0 +1,6 @@
+country: NO
+enabled: yes
+disabled: off
+active: on
+explicit_string: "yes"
+explicit_bool: true
