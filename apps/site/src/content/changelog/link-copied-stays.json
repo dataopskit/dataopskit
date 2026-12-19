@@ -1,0 +1,7 @@
+{
+  "id": "link-copied-stays",
+  "published": "2026-12-19T07:16:00Z",
+  "title": "\"Link copied\" no longer disappears after an edit",
+  "detail": "In the tools that run as you type, selecting Copy share link right after a change showed \"Link copied\", then the result updated and wiped the message. The message now stays until your next edit or run. The link itself was always copied correctly.",
+  "tools": ["NET-01", "NET-02", "NET-03", "OBS-03", "ORC-01", "ORC-02", "ORC-03", "ORC-04", "SQL-12", "SQL-13", "SWE-01", "DAT-02"]
+}
