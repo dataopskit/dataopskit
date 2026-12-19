@@ -258,6 +258,35 @@ describe('DAT-22 Duplicate Finder (DuckDB)', () => {
       expect(blocked.diagnostics[0]?.code).toBe('PRECISION_LOSS_KEY');
     }
     await releaseTable(engine, report.table);
+
+    // Literal top-level fields `id.score` and `id[score]` must NOT falsely block scalar key `id`,
+    // while selecting those rounded fields directly (or a nested struct key) stays blocked.
+    for (const field of ['id.score', 'id[score]']) {
+      const rawJson = `[{"id":"a","${field}":1.00000000000000001},{"id":"a","${field}":2.5}]`;
+      const byTextId = await runOn(`sibling-${field}.json`, new TextEncoder().encode(rawJson), { keys: ['id'] });
+      expect(byTextId.table.diagnostics.some((d) => d.code === 'PRECISION_LOSS')).toBe(true);
+      expect(byTextId.roundedKeyColumns).toEqual([]);
+      expect(byTextId.dedupBlockedReason).toBeNull();
+      const allowed = await exportDuplicateResult(engine, byTextId, 'deduplicated', 'csv');
+      expect(allowed.ok).toBe(true);
+
+      const byRoundedField = await analyzeDuplicates(engine, byTextId.table, { ...DEFAULT_OPTIONS, keys: [field] });
+      expect(byRoundedField.ok).toBe(true);
+      if (byRoundedField.ok) {
+        expect(byRoundedField.report.roundedKeyColumns).toEqual([field]);
+        expect(byRoundedField.report.dedupBlockedReason).toBeTruthy();
+        const denied = await exportDuplicateResult(engine, byRoundedField.report, 'deduplicated', 'csv');
+        expect(denied.ok).toBe(false);
+      }
+      await releaseTable(engine, byTextId.table);
+    }
+
+    // Genuine nested struct column containing a rounded field still blocks when that struct column is the key.
+    const nestedJson = '[{"id":{"score":1.00000000000000001}},{"id":{"score":1.00000000000000001}}]';
+    const nestedReport = await runOn('nested-rounded.json', new TextEncoder().encode(nestedJson), { keys: ['id'] });
+    expect(nestedReport.roundedKeyColumns).toEqual(['id']);
+    expect(nestedReport.dedupBlockedReason).toBeTruthy();
+    await releaseTable(engine, nestedReport.table);
   });
 
   it('groups composite near-matches by typed tuples without delimiter conflation and preserves NULL', async () => {

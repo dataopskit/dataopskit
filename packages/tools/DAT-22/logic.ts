@@ -132,14 +132,17 @@ function makeAliasPool(table: Pick<ImportedTable, 'columns' | 'ordinal'>): (base
 function findRoundedKeyColumns(table: ImportedTable, activeKeys: readonly string[]): string[] {
   const rounded = table.rounded ?? [];
   if (rounded.length === 0) return [];
+  const colByName = new Map(table.columns.map((c) => [c.name, c]));
   const affected: string[] = [];
   for (const key of activeKeys) {
-    const hit = rounded.some(
-      (entry) =>
-        entry.path === key ||
-        entry.path.startsWith(`${key}.`) ||
-        entry.path.startsWith(`${key}[`),
-    );
+    const col = colByName.get(key);
+    const isStructured = col ? col.type.kind !== 'scalar' : false;
+    const hit = rounded.some((entry) => {
+      if (entry.path === key) return true;
+      // Match nested paths only for structured columns, and never when the path is another top-level column.
+      if (!isStructured || colByName.has(entry.path)) return false;
+      return entry.path.startsWith(`${key}.`) || entry.path.startsWith(`${key}[`);
+    });
     if (hit) affected.push(key);
   }
   return affected;
