@@ -47,6 +47,7 @@ export const TOOL_TITLES: Readonly<Record<string, string>> = {
   'DAT-18': 'Join Checker: find duplicate keys and row counts before you join',
   'SWE-04': 'SHA-256 Hash, UUID v7 and ULID Generator and Decoder',
   'SQL-24': 'dim_date & 4-5-4 Fiscal Calendar Generator: CSV and SQL',
+  'SWE-08': 'API Pagination Inspector: cursors, repeated pages, duplicate IDs',
 };
 
 /** The part of a tool definition this module reads. */

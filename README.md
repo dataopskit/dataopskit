@@ -58,6 +58,7 @@ To work offline, choose **Offline → Make available offline**, wait for **Ready
 | ORC-14 | [Incremental load and cursor simulator](https://dataopskit.com/tools/incremental-load-simulator/) (ties, late rows, lookback) | beta |
 | SWE-04 | [Hash and UUID workbench](https://dataopskit.com/tools/hash-uuid-workbench/) (SHA-1/256/384/512, UUID v4/v7, ULID) | beta |
 | SQL-24 | [dim_date and fiscal calendar generator](https://dataopskit.com/tools/dim-date-fiscal-calendar/) (4-5-4, 4-4-5, 5-4-4, calendar fiscal; CSV and SQL for 5 dialects) | beta |
+| SWE-08 | [API response and pagination inspector](https://dataopskit.com/tools/api-response-inspector/) (REST and GraphQL pages; repeated pages, cursor loops, duplicate IDs) | beta |
 
 </details>
 
