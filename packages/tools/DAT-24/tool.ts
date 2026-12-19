@@ -41,6 +41,7 @@ export const dat24Tool: ToolDef<FileInput, Options, Awaited<ReturnType<typeof an
     current: z.string(),
     sentinel: z.string(),
     inclusive: z.boolean(),
+    precision: z.enum(['second', 'millisecond', 'microsecond']),
   }),
   sample: { input: sample, options: defaults, label: 'Customer history' },
   limits: {
@@ -48,7 +49,7 @@ export const dat24Tool: ToolDef<FileInput, Options, Awaited<ReturnType<typeof an
     notes: [
       STUDIO_SIZE_LIMITS,
       'Up to 10,000 versions and 200,000 cells. Reports the first 20 affected keys and 50 versions each. CSV includes all flagged rows as text.',
-      'NULL and the chosen UTC end date are open. Closed DATE ranges advance by one day. Timestamps use continuous time at microsecond precision.',
+      'NULL and the chosen UTC end date are open. Closed DATE ranges advance by one day. Inclusive timestamps allow one step at the selected precision (seconds by default).',
     ],
   },
   async run(input, o, { engine, signal }) {

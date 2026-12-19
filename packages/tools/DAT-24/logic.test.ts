@@ -29,3 +29,44 @@ it('counts current problems once per key and retains all rows', () => {
   expect(r.problems).toBe(2);
   expect(r.ranked).toHaveLength(1);
 });
+it('reports a file-wide marker warning without tagging healthy keys', () => {
+  const r = summarize(
+    [
+      { gid: 1, mixed_markers: true },
+      { gid: 2, mixed_markers: true },
+    ],
+    ['id'],
+    defaults,
+  );
+  expect(r.mixedMarkers).toBe(true);
+  expect(r.problems).toBe(0);
+  expect(r.ranked).toEqual([]);
+});
+
+import { NodeDuckDBEngine } from '@dataopskit/engines/node';
+import { dat24Tool } from './tool.ts';
+it('runs closed windows against DuckDB without hiding a real gap or flagging healthy open rows', async () => {
+  const engine = new NodeDuckDBEngine();
+  const bytes = new TextEncoder().encode(
+    [
+      'id,valid_from,valid_to,is_current',
+      'A,2025-01-01 00:00:00,2025-01-31 23:59:59,N',
+      'A,2025-02-01 00:00:00,,Y',
+      'B,2025-01-01 00:00:00,2025-01-31 23:59:58,N',
+      'B,2025-02-01 00:00:00,9999-12-31 00:00:00,Y',
+    ].join('\n'),
+  );
+  try {
+    const r = await dat24Tool.run(
+      { name: 'history.csv', bytes },
+      { ...defaults, inclusive: true },
+      { engine, signal: new AbortController().signal },
+    );
+    if (!r.ok) throw Error(JSON.stringify(r.diagnostics));
+    expect(r.output.mixedMarkers).toBe(true);
+    expect(r.output.problems).toBe(1);
+    expect(r.output.counts.get('Gap')).toBe(1);
+  } finally {
+    await engine.close();
+  }
+});

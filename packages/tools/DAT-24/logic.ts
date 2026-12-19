@@ -8,6 +8,7 @@ export interface Options {
   current: string;
   sentinel: string;
   inclusive: boolean;
+  precision: 'second' | 'millisecond' | 'microsecond';
 }
 export const defaults: Options = {
   keys: ['id'],
@@ -16,8 +17,14 @@ export const defaults: Options = {
   current: 'is_current',
   sentinel: '9999-12-31',
   inclusive: false,
+  precision: 'second',
 };
 export const limit = 10000;
+export function usesDates(table: ImportedTable, o: Options) {
+  return [o.from, o.to].every((k) =>
+    table.columns.some((c) => c.name === k && c.type.kind === 'scalar' && c.type.name === 'DATE'),
+  );
+}
 export function sqlFor(table: ImportedTable, o: Options, warehouse = false) {
   const names = table.columns.map((c) => c.name);
   const selected = [...o.keys, o.from, o.to, ...(o.current ? [o.current] : [])];
@@ -30,9 +37,14 @@ export function sqlFor(table: ImportedTable, o: Options, warehouse = false) {
       new Date(o.sentinel).toISOString().slice(0, 10) !== o.sentinel)
   )
     throw Error('Enter a real sentinel date or leave it blank.');
-  const day = [o.from, o.to].every((k) =>
-    table.columns.some((c) => c.name === k && c.type.kind === 'scalar' && c.type.name === 'DATE'),
-  );
+  // Only closed intervals advance by one unit. Never splice user text into the interval.
+  const unit = usesDates(table, o)
+    ? 'DAY'
+    : o.precision === 'second'
+      ? 'SECOND'
+      : o.precision === 'millisecond'
+        ? 'MILLISECOND'
+        : 'MICROSECOND';
   // The offline engine has no ICU cast from TIMESTAMPTZ to DATE.
   // Reconstruct the UTC timestamp from the instant before doing date arithmetic.
   function timestamp(k: string) {
@@ -81,9 +93,9 @@ SELECT *,
   CASE WHEN begin_at IS NULL OR (NOT null_end AND finish IS NULL) THEN 'Invalid date'
        WHEN NOT usable THEN 'Inverted or empty'
        WHEN already_open = 1 OR begin_at ${o.inclusive ? '<=' : '<'} frontier THEN 'Overlap'
-       WHEN begin_at > frontier${o.inclusive && day ? " + INTERVAL '1' DAY" : ''} THEN 'Gap' END AS interval_issue,
+       WHEN begin_at > frontier${o.inclusive ? " + INTERVAL '1' " + unit : ''} THEN 'Gap' END AS interval_issue,
   CASE WHEN n_current = 0 THEN 'No current' WHEN n_current > 1 THEN 'Multiple current' END AS current_issue,
-  CASE WHEN has_null = 1 AND has_special = 1 AND unbounded THEN 'Mixed markers' END AS marker_issue,
+  (has_null = 1 AND has_special = 1) AS mixed_markers,
   ${o.current ? "CASE WHEN flag_value IS NULL THEN 'Invalid flag' WHEN flag_value <> unbounded THEN 'Flag mismatch' END" : 'CAST(NULL AS VARCHAR)'} AS flag_issue
 FROM coverage ORDER BY gid, begin_at NULLS LAST, row_id`;
 }
@@ -106,9 +118,7 @@ export function summarize(rows: Record<string, unknown>[], names: string[], o: O
     const group = String(row.gid);
     const values = names.map((_, i) => row['v' + i]);
     const read = (k: string) => values[names.indexOf(k)] ?? null;
-    const issues = [row.interval_issue, row.current_issue, row.marker_issue, row.flag_issue]
-      .filter(Boolean)
-      .map(String);
+    const issues = [row.interval_issue, row.current_issue, row.flag_issue].filter(Boolean).map(String);
     const versions = groups.get(group) ?? [];
     for (const issue of issues)
       if (issue !== row.current_issue || !versions.length) counts.set(issue, (counts.get(issue) ?? 0) + 1);
@@ -132,7 +142,7 @@ export function summarize(rows: Record<string, unknown>[], names: string[], o: O
   }))
     .filter((g) => g.bad)
     .sort((a, b) => b.bad - a.bad);
-  return { ranked, counts, problems, keys: groups.size, names };
+  return { mixedMarkers: rows[0]?.mixed_markers === true, ranked, counts, problems, keys: groups.size, names };
 }
 export async function analyze(engine: QueryEngine, table: ImportedTable, o: Options, signal: AbortSignal) {
   if (table.rowCount > limit || table.columns.length * table.rowCount > 200000)

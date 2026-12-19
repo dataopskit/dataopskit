@@ -3,7 +3,8 @@ import { isSampleHash } from '@dataopskit/core';
 import type { DuckDBEngine } from '@dataopskit/engines';
 import { importFile, prepareImport, type InputFile, type ImportedTable } from '@dataopskit/tool-dat-03/logic';
 import { workerScanner } from '@dataopskit/tool-dat-03/scan-client';
-import { analyze, defaults, type Options, type Version } from './logic.ts';
+import { CodeBlock } from '@dataopskit/ui';
+import { usesDates, analyze, defaults, type Options, type Version } from './logic.ts';
 import { sample } from './tool.ts';
 function download(rows: unknown[][]) {
   const csv = rows
@@ -160,6 +161,10 @@ export function Dat24ToolUi() {
             e.target.value = '';
           }}
         />
+        <p className="field-hint">
+          Use ISO dates (2025-01-31) or timestamps (2025-01-31 23:59:59). Convert ambiguous local date formats before
+          importing.
+        </p>
         {table && (
           <>
             <p>
@@ -203,7 +208,7 @@ export function Dat24ToolUi() {
                   </select>
                 </div>
               ))}
-              <label className="field-group">
+              <label className="field-group field-label">
                 Open end date (plus NULL)
                 <input
                   className="text-input"
@@ -213,7 +218,7 @@ export function Dat24ToolUi() {
                   onChange={(e) => change({ sentinel: e.target.value })}
                 />
               </label>
-              <label className="field-group">
+              <label className="field-group field-label">
                 Window convention
                 <select
                   className="text-input"
@@ -225,6 +230,24 @@ export function Dat24ToolUi() {
                   <option value="true">[from, to]</option>
                 </select>
               </label>
+              {o.inclusive &&
+                (usesDates(table, o) ? (
+                  <p className="field-hint">Consecutive dates are adjacent.</p>
+                ) : (
+                  <label className="field-group field-label">
+                    Inclusive timestamp precision
+                    <select
+                      className="text-input"
+                      disabled={!!busy}
+                      value={o.precision}
+                      onChange={(e) => change({ precision: e.target.value as Options['precision'] })}
+                    >
+                      <option value="second">Seconds</option>
+                      <option value="millisecond">Milliseconds</option>
+                      <option value="microsecond">Microseconds</option>
+                    </select>
+                  </label>
+                ))}
             </div>
           </>
         )}
@@ -246,7 +269,9 @@ export function Dat24ToolUi() {
           <p role="status">{busy}</p>
         ) : error ? (
           <div className="diagnostic-list" role="alert">
-            {error}
+            <p className="diagnostic diagnostic-error">
+              <code>HISTORY_CHECK</code> {error}
+            </p>
           </div>
         ) : report ? (
           <div className="dat24-results">
@@ -254,6 +279,12 @@ export function Dat24ToolUi() {
               {report.problems} flagged {report.problems === 1 ? 'row' : 'rows'} · {report.ranked.length} of{' '}
               {report.keys} keys affected
             </p>
+            {report.mixedMarkers && (
+              <p>
+                Mixed markers across the file. Both NULL and {o.sentinel} indicate an open end. This warning alone does
+                not flag rows.
+              </p>
+            )}
             <ul>
               {Array.from(report.counts, ([k, v]) => (
                 <li key={k}>
@@ -279,7 +310,7 @@ export function Dat24ToolUi() {
             </button>
             <details>
               <summary>DuckDB SQL for all checks</summary>
-              <pre>{report.sql}</pre>
+              <CodeBlock label="DuckDB SQL" text={report.sql} />
             </details>
             <details>
               <summary>Warehouse SQL draft</summary>
@@ -287,7 +318,7 @@ export function Dat24ToolUi() {
                 Replace history_table and source_row_id. Adapt casts, time zone, identifier quoting and window syntax
                 for your warehouse.
               </p>
-              <pre>{report.draft}</pre>
+              <CodeBlock label="Warehouse SQL draft" text={report.draft} />
             </details>
             {report.ranked.slice(0, 20).map(({ versions, bad }) => (
               <article key={versions[0]!.id}>
@@ -295,7 +326,7 @@ export function Dat24ToolUi() {
                   {versions[0]!.key} · {bad} flagged
                 </h3>
                 <Timeline versions={versions.slice(0, 50)} />
-                <div className="scroll" tabIndex={0}>
+                <div role="region" aria-label={'Versions for ' + versions[0]!.key} className="scroll" tabIndex={0}>
                   <table>
                     <thead>
                       <tr>
