@@ -139,8 +139,8 @@ function findRoundedKeyColumns(table: ImportedTable, activeKeys: readonly string
     const isStructured = col ? col.type.kind !== 'scalar' : false;
     const hit = rounded.some((entry) => {
       if (entry.path === key) return true;
-      // Match nested paths only for structured columns, and never when the path is another top-level column.
-      if (!isStructured || colByName.has(entry.path)) return false;
+      // Match nested paths only for structured columns; keep conservative if an ambiguous sibling also exists.
+      if (!isStructured) return false;
       return entry.path.startsWith(`${key}.`) || entry.path.startsWith(`${key}[`);
     });
     if (hit) affected.push(key);

@@ -281,12 +281,27 @@ describe('DAT-22 Duplicate Finder (DuckDB)', () => {
       await releaseTable(engine, byTextId.table);
     }
 
-    // Genuine nested struct column containing a rounded field still blocks when that struct column is the key.
+    // Genuine nested struct column containing a rounded field still blocks when that struct column is the key,
+    // even when a literal sibling column with the same dotted name ("id.score") coexists in the file.
     const nestedJson = '[{"id":{"score":1.00000000000000001}},{"id":{"score":1.00000000000000001}}]';
     const nestedReport = await runOn('nested-rounded.json', new TextEncoder().encode(nestedJson), { keys: ['id'] });
     expect(nestedReport.roundedKeyColumns).toEqual(['id']);
     expect(nestedReport.dedupBlockedReason).toBeTruthy();
     await releaseTable(engine, nestedReport.table);
+
+    const coexistingJson =
+      '[{"id":{"score":9007199254740992},"id.score":"text"},{"id":{"score":9007199254740993},"id.score":"text"},{"id":{"score":1.5},"id.score":"text"}]';
+    const coexistingReport = await runOn('coexisting-rounded.json', new TextEncoder().encode(coexistingJson), {
+      keys: ['id'],
+    });
+    expect(coexistingReport.roundedKeyColumns).toEqual(['id']);
+    expect(coexistingReport.dedupBlockedReason).toBeTruthy();
+    const coexistingBlocked = await exportDuplicateResult(engine, coexistingReport, 'deduplicated', 'csv');
+    expect(coexistingBlocked.ok).toBe(false);
+    if (!coexistingBlocked.ok) {
+      expect(coexistingBlocked.diagnostics[0]?.code).toBe('PRECISION_LOSS_KEY');
+    }
+    await releaseTable(engine, coexistingReport.table);
   });
 
   it('groups composite near-matches by typed tuples without delimiter conflation and preserves NULL', async () => {
