@@ -1,6 +1,4 @@
-// Loaded first so z.config({ jitless: true }) runs before schemas are built.
-import '@dataopskit/core';
-import { z } from 'zod';
+import { z } from '@dataopskit/core/zod';
 import type { ToolDef } from '@dataopskit/core';
 import {
   DIALECTS,

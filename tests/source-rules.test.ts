@@ -83,6 +83,14 @@ const RULES: Rule[] = [
     bad: '  const saved = localStorage.getItem(key);',
     good: '  const saved = options.saved;',
   },
+  {
+    name: "no bare 'zod' imports outside packages/core/src/zod.ts",
+    fix: "Import from '@dataopskit/core/zod' instead so z.config({ jitless: true }) always runs before any Zod schema is built (strict CSP has no 'unsafe-eval').",
+    applies: (path) => path !== 'packages/core/src/zod.ts' && !isTest(path),
+    pattern: /\bfrom\s+['"]zod['"]|\bimport\s*\(\s*['"]zod['"]\s*\)/,
+    bad: "import { z } from 'zod';",
+    good: "import { z } from '@dataopskit/core/zod';",
+  },
 ];
 
 describe('source rules', () => {

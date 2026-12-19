@@ -1,4 +1,4 @@
-import { z } from 'zod';
+import { z } from '@dataopskit/core/zod';
 import type { ToolDef } from '@dataopskit/core';
 import {
   convertEpoch,

@@ -1,8 +1,5 @@
-import { z } from 'zod';
+import { z } from './zod.ts';
 import type { Diagnostic, ToolContext, ToolDef, ToolResult } from './types.ts';
-
-// Disable Zod v4 JIT (new Function) so strict CSP (no 'unsafe-eval') never logs violations.
-z.config({ jitless: true });
 
 interface ValidationIssue {
   readonly message: string;

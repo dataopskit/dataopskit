@@ -11,6 +11,8 @@
   },
   "include": [
     "packages/core/src/**/*.ts",
+    "packages/config-io/**/*.ts",
+    "packages/sql-list/**/*.ts",
     "packages/charts/src/**/*.ts",
     "packages/charts/src/**/*.tsx",
     "packages/ui/src/**/*.ts",

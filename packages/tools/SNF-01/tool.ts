@@ -1,4 +1,4 @@
-import { z } from 'zod';
+import { z } from '@dataopskit/core/zod';
 import type { ToolDef } from '@dataopskit/core';
 import { analyze, MAX_BYTES, MAX_ROWS, REQUIRED_COLUMNS, type Report } from './logic.ts';
 import { sample } from './sample.ts';

@@ -1,6 +1,5 @@
-import '@dataopskit/core';
 import type { ToolDef } from '@dataopskit/core';
-import { z } from 'zod';
+import { z } from '@dataopskit/core/zod';
 import { importFile, releaseTable, MAX_FILE_BYTES, STUDIO_SIZE_LIMITS } from '@dataopskit/tool-dat-03/logic';
 import type { FileInput } from '@dataopskit/tool-dat-03';
 import { defaults, analyze, type Options } from './logic.ts';

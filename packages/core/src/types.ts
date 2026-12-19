@@ -1,4 +1,4 @@
-import type { ZodType } from 'zod';
+import type { ZodType } from './zod.ts';
 
 export type Category =
   | 'sql'

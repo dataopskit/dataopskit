@@ -1,4 +1,4 @@
-import { z } from 'zod';
+import { z } from '@dataopskit/core/zod';
 import type { FileMatcher, ToolDef } from '@dataopskit/core';
 import {
   analyzeArtifacts,
