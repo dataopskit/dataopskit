@@ -20,6 +20,7 @@ const JWT = `${b64url('{"alg":"HS256","typ":"JWT"}')}.${b64url('{"sub":"syntheti
 
 /** One paste of each kind a tool here reads, all valid input for every tool offered. */
 const PASTES = [
+  "id\tname\n007\tAlex",
   `Bearer ${JWT}`,
   '*/5 * * * *',
   '0 9 * * MON-FRI',

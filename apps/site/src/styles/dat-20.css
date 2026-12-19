@@ -1,0 +1,6 @@
+.dat20 { overflow-wrap: anywhere; }
+.dat20 .fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 18rem), 1fr)); gap: 1rem; }
+.dat20 .field-group { min-width: 0; }
+.dat20 textarea { min-height: 9rem; resize: vertical; }
+.dat20 .button-row { margin-top: 1rem; }
+.dat20 .code-box { margin-top: .75rem; }

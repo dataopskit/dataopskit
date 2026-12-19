@@ -1,0 +1,18 @@
+---
+import { createElement } from 'react';
+import { renderToString } from 'react-dom/server';
+import { dat20Tool } from '@dataopskit/tool-dat-20';
+import { Dat20ToolUi } from '@dataopskit/tool-dat-20/ui';
+import { Content as GuideContent } from '../../../../../packages/tools/DAT-20/guide.md';
+import ToolLayout from '../../layouts/ToolLayout.astro';
+import '../../styles/data-studio.css';
+import '../../styles/dat-20.css';
+
+const initialHtml = renderToString(createElement(Dat20ToolUi));
+---
+<ToolLayout tool={dat20Tool}>
+  <div id="dat-20-root" slot="tool" set:html={initialHtml} />
+  <GuideContent slot="guide" />
+</ToolLayout>
+
+<script src="../../scripts/mount-dat-20.ts"></script>

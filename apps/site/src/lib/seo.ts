@@ -48,6 +48,7 @@ export const TOOL_TITLES: Readonly<Record<string, string>> = {
   'DAT-23': 'File Manifest Checker: find missing partitions and files',
   'DAT-24': 'SCD Type 2 Debugger: find gaps and overlapping versions',
   'DAT-18': 'Join Checker: find duplicate keys and row counts before you join',
+  'DAT-20': 'Paste to Table – terminal and web tables to CSV or SQL',
   'DAT-21': 'Compare Two Lists: set diff, near-matches and SQL IN clause',
   'DAT-22': 'Duplicate Finder: find repeated keys in CSV, Parquet or JSON',
   'SWE-04': 'SHA-256 Hash, UUID v7 and ULID Generator and Decoder',
