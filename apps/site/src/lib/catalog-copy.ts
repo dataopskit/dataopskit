@@ -7,6 +7,7 @@ const descriptions: Readonly<Record<string, string>> = {
   'DAT-04': 'Convert a file between CSV, JSON, NDJSON and Parquet and check its types.',
   'DAT-07': 'Compare schemas and find added, removed or changed rows by key.',
   'DAT-12': 'Draft dbt tests, SodaCL checks or a Great Expectations suite from a file.',
+  'DAT-23': 'Find missing partitions, empty files and late arrivals in a folder or listing.',
   'DAT-18': 'Predict join row counts and spot unmatched keys and fan-out.',
   'DAT-19': 'Diagnose CSV loading problems and repair only the issues you choose.',
   'DBX-07': 'Inspect Delta commits, schema changes and small files in the transaction log.',

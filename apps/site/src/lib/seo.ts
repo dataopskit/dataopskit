@@ -43,6 +43,7 @@ export const TOOL_TITLES: Readonly<Record<string, string>> = {
   'SQL-13': 'Data Type Mapper: Snowflake, Databricks, BigQuery, Postgres',
   'DBX-07': 'Delta Lake Log Explorer: _delta_log history, schema and small files',
   'DAT-19': 'CSV Validator and Load Doctor: encoding, delimiter, ragged rows',
+  'DAT-23': 'File Manifest Checker: find missing partitions and files',
   'DAT-18': 'Join Checker: find duplicate keys and row counts before you join',
   'SWE-04': 'SHA-256 Hash, UUID v7 and ULID Generator and Decoder',
 };

@@ -1,0 +1,7 @@
+{
+  "id": "file-manifest-checker",
+  "published": "2026-12-19T00:09:50Z",
+  "title": "New: File Manifest Checker",
+  "detail": "Find missing partitions, empty files and late arrivals in a folder or listing. Check daily or hourly deliveries locally and download the findings as CSV.",
+  "tools": ["DAT-23"]
+}

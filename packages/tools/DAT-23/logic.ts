@@ -1,0 +1,162 @@
+export type Entry = { path: string; size: number; modified?: number };
+export type Options = { pattern: string; start: string; end: string; minimum: number; grace: number; offset: string };
+export type Finding = { issue: string; path: string; partition: string; bytes: number | null; modified: string };
+export const MAX = 10000;
+const hour = 3600000;
+function instant(value: string, offset: string) {
+  if (!/^(Z|[+-](?:[01]\d|2[0-3]):[0-5]\d)$/.test(offset)) throw Error('Use a UTC offset like +00:00.');
+  const t = value.replace(' ', 'T');
+  const iso = /^\d{4}-\d\d-\d\dT\d\d:\d\d(:\d\d(\.\d+)?)?(Z|[+-]\d\d:\d\d)?$/;
+  const ms = Date.parse(t + (/(Z|[+-]\d\d:\d\d)$/.test(t) ? '' : offset));
+  if (
+    !iso.test(t) ||
+    !Number.isFinite(ms) ||
+    new Date(t.slice(0, 10) + 'T00:00Z').toISOString().slice(0, 10) !== t.slice(0, 10)
+  )
+    throw Error('Invalid listing timestamp: ' + value);
+  return ms;
+}
+function csv(line: string) {
+  const fields: string[] = [];
+  let cell = '',
+    quoted = false;
+  for (let i = 0; i < line.length; i++) {
+    const c = line[i];
+    if (c === '"') {
+      if (quoted && line[i + 1] === '"') {
+        cell += '"';
+        i++;
+      } else quoted = !quoted;
+    } else if (c === ',' && !quoted) {
+      fields.push(cell);
+      cell = '';
+    } else cell += c;
+  }
+  if (quoted) throw Error('Unclosed CSV quote');
+  return [...fields, cell];
+}
+export function parse(text: string, offset: string): Entry[] {
+  if (text.length > 2000000) throw Error('Listing exceeds 2 million characters.');
+  const lines = text
+    .replace(/^\uFEFF/, '')
+    .split(/\r?\n/)
+    .filter((l) => l.trim());
+  const header = (/^\s*(\d{4}-|\d+\s)/.test(lines[0] ?? '') ? [] : csv(lines[0] ?? '')).map((s) =>
+    s.trim().toLowerCase(),
+  );
+  const name = header.findIndex((s) => ['path', 'name', 'key'].includes(s)),
+    size = header.findIndex((s) => ['size', 'bytes'].includes(s)),
+    date = header.findIndex((s) => ['modified', 'lastmodified', 'timestamp'].includes(s));
+  if (name >= 0 && size >= 0) lines.shift();
+  if (lines.length > MAX + 1) throw Error('Too many entries.');
+  const entries: Entry[] = [];
+  for (const line of lines) {
+    let path, bytes, time;
+    if (name >= 0 && size >= 0) {
+      const cells = csv(line);
+      if (cells.length !== header.length) throw Error('CSV column count differs from header.');
+      path = cells[name];
+      bytes = cells[size];
+      time = cells[date];
+    } else {
+      if (/^\s*TOTAL:\s+\d+ objects?/.test(line)) continue;
+      const aws = line.match(/^\s*(\d{4}-\d\d-\d\d \S+)\s+(\d+)\s(.+)$/);
+      const gs = line.match(/^\s*(\d+)\s+(\S+)\s+gs:\/\/[^/]+\/(.+)$/);
+      path = aws?.[3] ?? gs?.[3];
+      bytes = aws?.[2] ?? gs?.[1];
+      time = aws?.[1] ?? gs?.[2];
+    }
+    if (!path || !bytes || !/^\d+$/.test(bytes) || !Number.isSafeInteger(+bytes))
+      throw Error('Expected an S3 or gsutil listing, or CSV with path,size,modified.');
+    entries.push({ path, size: +bytes, ...(time ? { modified: instant(time, offset) } : {}) });
+  }
+  return entries;
+}
+export function check(input: string | Entry[], o: Options) {
+  const entries = typeof input === 'string' ? parse(input, o.offset) : input;
+  if (!entries.length || entries.length > MAX) throw Error('Supply 1 to 10,000 files.');
+  const hourly = o.pattern.includes('HH'),
+    step = hourly ? hour : 24 * hour;
+  const label = (ms: number) => new Date(ms).toISOString().slice(0, hourly ? 13 : 10);
+  function bound(s: string) {
+    const t = Date.parse(s + (hourly ? ':00Z' : 'T00:00Z'));
+    if (!Number.isFinite(t) || label(t) !== s)
+      throw Error('Use ' + (hourly ? 'YYYY-MM-DDTHH' : 'YYYY-MM-DD') + ' for both bounds.');
+    return t;
+  }
+  const start = bound(o.start),
+    end = bound(o.end);
+  if (end < start || (end - start) / step >= MAX || !(o.minimum >= 0 && o.grace >= 0))
+    throw Error('Use an ordered range of at most 10,000 partitions and nonnegative thresholds.');
+  // One wildcard per path component. Token positions are fixed before any wildcard.
+  const tokens = o.pattern.match(/YYYY|MM|DD|HH/g);
+  if (
+    o.pattern.length > 512 ||
+    tokens?.join('') !== (hourly ? 'YYYYMMDDHH' : 'YYYYMMDD') ||
+    o.pattern.split('/').some((s) => s.split('*').length > 2 || /\*.*(YYYY|MM|DD|HH)/.test(s))
+  )
+    throw Error('Use YYYY, MM, DD and optional HH in order. One * per segment after any date fields.');
+  const parts = o.pattern.split('/').map(
+    (s) =>
+      new RegExp(
+        '^' +
+          s
+            .replace(/[.+?^${()|[\]\\]/g, '\\$&')
+            .replaceAll('*', '[^/]*')
+            .replace(/YYYY|MM|DD|HH/g, (t) => (t === 'YYYY' ? '(\\d{4})' : '(\\d{2})')) +
+          '$',
+      ),
+  );
+  const found = new Set<number>(),
+    names = new Set<string>(),
+    findings: Finding[] = [];
+  // Equal modification times give no evidence of which partition came first.
+  let latest = -Infinity,
+    earlier = -Infinity,
+    previousTime = -Infinity;
+  for (const entry of [...entries].sort((a, b) => (a.modified ?? Infinity) - (b.modified ?? Infinity))) {
+    const { path, size, modified } = entry;
+    const segments = path.split('/');
+    const match = segments.length === parts.length ? parts.map((r, i) => r.exec(segments[i]!)) : [];
+    const [y, m, d, h] = match.flatMap((a) => a?.slice(1) ?? []);
+    const stamp = y + '-' + m + '-' + d + (hourly ? 'T' + h : '');
+    const t = Date.parse(stamp + (hourly ? ':00Z' : 'T00:00Z'));
+    const valid = match.length && match.every(Boolean) && t >= start && t <= end && label(t) === stamp;
+    const flag = (issue: string) =>
+      findings.push({
+        issue,
+        path,
+        partition: valid ? stamp : '',
+        bytes: size,
+        modified: modified === undefined ? '' : new Date(modified).toISOString(),
+      });
+    if (names.has(path)) flag('Duplicate path');
+    names.add(path);
+    if (!size) flag('Empty file');
+    else if (size < o.minimum) flag('Small file');
+    if (!valid) {
+      flag('Unexpected path');
+      continue;
+    }
+    found.add(t);
+    if (modified !== undefined) {
+      if (modified > t + step + o.grace * hour) flag('Late');
+      if (modified !== previousTime) {
+        earlier = latest;
+        previousTime = modified;
+      }
+      if (t < earlier) flag('Out of order');
+      latest = Math.max(latest, t);
+    }
+  }
+  for (let t = start; t <= end; t += step)
+    if (!found.has(t))
+      findings.push({ issue: 'Missing partition', partition: label(t), path: '', bytes: null, modified: '' });
+  return {
+    findings,
+    files: entries.length,
+    covered: found.size,
+    total: 1 + (end - start) / step,
+    undated: entries.filter((e) => e.modified === undefined).length,
+  };
+}
