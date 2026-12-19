@@ -13,7 +13,7 @@ const matchIds = (query: string): string[] =>
 describe('homepage search tasks (#24)', () => {
   it('finds the right tool for plain task words', () => {
     expect(matchIds('query a csv')).toEqual(['SQL-04']);
-    expect(matchIds('compare two files')).toEqual(['DAT-07']);
+    expect(matchIds('compare two files')[0]).toBe('DAT-07');
     expect(matchIds('explain a cron schedule')[0]).toBe('ORC-01');
     expect(matchIds('find idle snowflake credits')).toEqual(['SNF-01']);
     // No tool draws SQL: that query gets the SQL Crack link instead.

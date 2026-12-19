@@ -1,0 +1,7 @@
+{
+  "id": "compare-two-lists",
+  "published": "2026-12-19T09:05:00Z",
+  "title": "Compare two pasted lists and copy any group as a SQL IN list",
+  "detail": "Paste two lists to see what is only in A, only in B, in both, repeated within either list, or nearly matching by case or surrounding spaces. Copy or download any group, or format it as an escaped SQL IN or VALUES list for Snowflake, Databricks, BigQuery, PostgreSQL or DuckDB.",
+  "tools": ["DAT-21"]
+}
