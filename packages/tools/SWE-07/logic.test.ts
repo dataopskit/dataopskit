@@ -323,4 +323,134 @@ describe('SWE-07 YAML, JSON & TOML Converter', () => {
       expect(tooBig.diagnostics[0]?.code).toBe('INPUT_LIMIT');
     }
   });
+
+  it('resolves YAML aliases to the most recent preceding anchor and rejects forward or cyclic aliases', () => {
+    // Reused anchor name: b must resolve to "first", d to "second".
+    const reused = convertConfig(
+      { text: 'a: &x first\nb: *x\nc: &x second\nd: *x\n' },
+      { sourceFormat: 'yaml', targetFormat: 'json', indent: 2 },
+    );
+    expect(reused.ok).toBe(true);
+    if (reused.ok) {
+      expect(JSON.parse(reused.output.formatted)).toEqual({
+        a: 'first',
+        b: 'first',
+        c: 'second',
+        d: 'second',
+      });
+    }
+
+    // Alias inside an anchored container keeps its parse-time binding even if anchor name is reused later.
+    const nested = convertConfig(
+      { text: 'a: &x 1\nb: &y [*x]\nc: &x 2\nd: *y\n' },
+      { sourceFormat: 'yaml', targetFormat: 'json', indent: 2 },
+    );
+    expect(nested.ok).toBe(true);
+    if (nested.ok) {
+      expect(JSON.parse(nested.output.formatted)).toEqual({
+        a: 1,
+        b: [1],
+        c: 2,
+        d: [1],
+      });
+    }
+
+    // Forward reference must be rejected.
+    const forward = convertConfig(
+      { text: 'a: *x\nb: &x hi\n' },
+      { sourceFormat: 'yaml', targetFormat: 'json', indent: 2 },
+    );
+    expect(forward.ok).toBe(false);
+    if (!forward.ok) {
+      expect(forward.diagnostics[0]?.code).toBe('INVALID_YAML');
+    }
+
+    // Cyclic self-reference must be rejected cleanly with ALIAS_LIMIT.
+    const cyclic = convertConfig(
+      { text: 'a: &x [1, *x]\n' },
+      { sourceFormat: 'yaml', targetFormat: 'json', indent: 2 },
+    );
+    expect(cyclic.ok).toBe(false);
+    if (!cyclic.ok) {
+      expect(cyclic.diagnostics[0]?.code).toBe('ALIAS_LIMIT');
+    }
+  });
+
+  it('warns explicitly when TOML sub-millisecond fractional seconds are truncated, including TOML -> TOML', () => {
+    const subMs = 't = 2024-07-07T12:34:56.123456+05:30\n';
+
+    const toToml = convertConfig({ text: subMs }, { sourceFormat: 'toml', targetFormat: 'toml', indent: 2 });
+    expect(toToml.ok).toBe(true);
+    if (toToml.ok) {
+      expect(toToml.diagnostics.map((d) => d.code)).toContain('TOML_FRACTIONAL_SECONDS_TRUNCATED');
+      expect(toToml.diagnostics[0]?.message).toContain('2024-07-07T12:34:56.123456+05:30');
+    }
+
+    const toJson = convertConfig({ text: subMs }, { sourceFormat: 'toml', targetFormat: 'json', indent: 2 });
+    expect(toJson.ok).toBe(true);
+    if (toJson.ok) {
+      const codes = toJson.diagnostics.map((d) => d.code);
+      expect(codes).toContain('TOML_DATES_TO_STRINGS');
+      expect(codes).toContain('TOML_FRACTIONAL_SECONDS_TRUNCATED');
+    }
+
+    // 3-digit millisecond precision or timestamps inside strings/comments must NOT trigger truncation warning.
+    const msOnly = 't = 2024-07-07T12:34:56.123+05:30\nnote = "2024-07-07T12:34:56.123456+05:30"\n';
+    const clean = convertConfig({ text: msOnly }, { sourceFormat: 'toml', targetFormat: 'toml', indent: 2 });
+    expect(clean.ok).toBe(true);
+    if (clean.ok) {
+      expect(clean.diagnostics.map((d) => d.code)).not.toContain('TOML_FRACTIONAL_SECONDS_TRUNCATED');
+    }
+  });
+
+  it('preserves integral floats (1.0, 0.0) as floats alongside real integers across TOML, YAML, and JSON', () => {
+    const tomlIn = 'f = 1.0\nz = 0.0\ni = 1\n';
+
+    // TOML -> TOML
+    const tomlToToml = convertConfig({ text: tomlIn }, { sourceFormat: 'toml', targetFormat: 'toml', indent: 2 });
+    expect(tomlToToml.ok).toBe(true);
+    if (!tomlToToml.ok) return;
+    expect(tomlToToml.output.formatted).toContain('f = 1.0');
+    expect(tomlToToml.output.formatted).toContain('z = 0.0');
+    expect(tomlToToml.output.formatted).toMatch(/^i = 1$/m);
+
+    // TOML -> YAML
+    const tomlToYaml = convertConfig({ text: tomlIn }, { sourceFormat: 'toml', targetFormat: 'yaml', indent: 2 });
+    expect(tomlToYaml.ok).toBe(true);
+    if (!tomlToYaml.ok) return;
+    expect(tomlToYaml.output.formatted).toContain('f: 1.0');
+    expect(tomlToYaml.output.formatted).toContain('z: 0.0');
+    expect(tomlToYaml.output.formatted).toMatch(/^i: 1$/m);
+
+    // YAML -> YAML
+    const yamlToYaml = convertConfig(
+      { text: tomlToYaml.output.formatted },
+      { sourceFormat: 'yaml', targetFormat: 'yaml', indent: 2 },
+    );
+    expect(yamlToYaml.ok).toBe(true);
+    if (!yamlToYaml.ok) return;
+    expect(yamlToYaml.output.formatted).toContain('f: 1.0');
+    expect(yamlToYaml.output.formatted).toMatch(/^i: 1$/m);
+
+    // YAML -> JSON -> TOML round-trip keeps f=1.0 as float and i=1 as int
+    const yamlToJson = convertConfig(
+      { text: yamlToYaml.output.formatted },
+      { sourceFormat: 'yaml', targetFormat: 'json', indent: 2 },
+    );
+    expect(yamlToJson.ok).toBe(true);
+    if (!yamlToJson.ok) return;
+    expect(yamlToJson.output.formatted).toContain('"f": 1.0');
+    expect(yamlToJson.output.formatted).toContain('"z": 0.0');
+    expect(yamlToJson.output.formatted).toMatch(/"i": 1\s*$/m);
+
+    const jsonToToml = convertConfig(
+      { text: yamlToJson.output.formatted },
+      { sourceFormat: 'json', targetFormat: 'toml', indent: 2 },
+    );
+    expect(jsonToToml.ok).toBe(true);
+    if (!jsonToToml.ok) return;
+    expect(jsonToToml.output.formatted).toContain('f = 1.0');
+    expect(jsonToToml.output.formatted).toContain('z = 0.0');
+    expect(jsonToToml.output.formatted).toMatch(/^i = 1$/m);
+  });
 });

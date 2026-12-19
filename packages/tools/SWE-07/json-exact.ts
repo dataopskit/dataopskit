@@ -247,7 +247,11 @@ export function stringifyExactJson(value: ConfigValue, indentSpaces: 2 | 4): Jso
           `Cannot write non-finite number (${node.raw}) at ${path} to JSON: RFC 8259 JSON does not support NaN or Infinity.`,
         );
       }
-      if (Object.is(node.value, -0)) return '-0';
+      if (Object.is(node.value, -0)) return '-0.0';
+      if (Number.isInteger(node.value)) {
+        const s = String(node.value);
+        return s.includes('e') || s.includes('E') ? s : `${s}.0`;
+      }
       return String(node.value);
     }
     if (isConfigDate(node)) {

@@ -181,21 +181,17 @@ export function parseYamlDocuments(rawText: string): YamlReadReport {
       }
     }
 
-    // Index anchors in this document and inspect raw AST comments, tags, and YAML 1.1 plain scalars.
-    const anchors = new Map<string, ParsedNode>();
-    const inspected = new Set<unknown>();
+    // Single document-order pass: inspect comments, tags, YAML 1.1 plain scalars, and bind
+    // each alias to the most recent preceding anchor in document order (YAML 1.2 §6.9.2).
+    const currentAnchors = new Map<string, ParsedNode>();
+    const resolvedAliases = new Map<object, ParsedNode>();
 
-    function scanRaw(node: unknown, depth: number): void {
-      if (!node || typeof node !== 'object' || inspected.has(node)) return;
+    function bindAndScan(node: unknown, depth: number): void {
+      if (!node || typeof node !== 'object') return;
       if (depth > MAX_DEPTH + 16) return;
-      inspected.add(node);
 
       if (isNode(node)) {
         if (node.commentBefore || node.comment) hasComments = true;
-        if ('anchor' in node && typeof node.anchor === 'string' && node.anchor) {
-          anchorCount++;
-          anchors.set(node.anchor, node as ParsedNode);
-        }
         if ('tag' in node && typeof node.tag === 'string' && node.tag && !CORE_TAGS.has(node.tag)) {
           const { line, column } = posFromNode(node, lineCounter);
           throw new ConfigParseError(
@@ -205,6 +201,26 @@ export function parseYamlDocuments(rawText: string): YamlReadReport {
             column,
           );
         }
+      }
+
+      if (isAlias(node)) {
+        const target = currentAnchors.get(node.source);
+        if (!target) {
+          const { line, column } = posFromNode(node, lineCounter);
+          throw new ConfigParseError(
+            'INVALID_YAML',
+            `${formatLocation(line, column)}Unresolved YAML alias "*${node.source}" (anchor must be defined before it is referenced).`,
+            line,
+            column,
+          );
+        }
+        resolvedAliases.set(node, target);
+        return;
+      }
+
+      if (isNode(node) && 'anchor' in node && typeof node.anchor === 'string' && node.anchor) {
+        anchorCount++;
+        currentAnchors.set(node.anchor, node as ParsedNode);
       }
 
       if (isScalar(node)) {
@@ -217,18 +233,19 @@ export function parseYamlDocuments(rawText: string): YamlReadReport {
           recordYaml11(node.value, line);
         }
       } else if (isSeq(node)) {
-        for (const item of node.items) scanRaw(item, depth + 1);
+        for (const item of node.items) bindAndScan(item, depth + 1);
       } else if (isMap(node)) {
         for (const pair of node.items) {
-          scanRaw(pair.key, depth + 1);
-          scanRaw(pair.value, depth + 1);
+          bindAndScan(pair.key, depth + 1);
+          bindAndScan(pair.value, depth + 1);
         }
       }
     }
 
-    scanRaw(doc.contents, 0);
+    bindAndScan(doc.contents, 0);
 
-    const activeAliases = new Set<string>();
+    // Track cycles by target AST node identity so reused anchor names never collide.
+    const activeNodes = new Set<object>();
 
     function toConfigValue(node: unknown, depth: number): ConfigValue {
       if (++expandedValues > MAX_EXPANDED_VALUES) {
@@ -253,7 +270,7 @@ export function parseYamlDocuments(rawText: string): YamlReadReport {
             column,
           );
         }
-        const target = anchors.get(node.source);
+        const target = resolvedAliases.get(node);
         if (!target) {
           const { line, column } = posFromNode(node, lineCounter);
           throw new ConfigParseError(
@@ -263,7 +280,7 @@ export function parseYamlDocuments(rawText: string): YamlReadReport {
             column,
           );
         }
-        if (activeAliases.has(node.source)) {
+        if (activeNodes.has(target)) {
           const { line, column } = posFromNode(node, lineCounter);
           throw new ConfigParseError(
             'ALIAS_LIMIT',
@@ -272,12 +289,7 @@ export function parseYamlDocuments(rawText: string): YamlReadReport {
             column,
           );
         }
-        activeAliases.add(node.source);
-        try {
-          return toConfigValue(target, depth + 1);
-        } finally {
-          activeAliases.delete(node.source);
-        }
+        return toConfigValue(target, depth + 1);
       }
 
       if (isScalar(node)) {
@@ -298,33 +310,43 @@ export function parseYamlDocuments(rawText: string): YamlReadReport {
       }
 
       if (isSeq(node)) {
-        return node.items.map((item) => toConfigValue(item, depth + 1));
+        activeNodes.add(node);
+        try {
+          return node.items.map((item) => toConfigValue(item, depth + 1));
+        } finally {
+          activeNodes.delete(node);
+        }
       }
 
       if (isMap(node)) {
-        const map: ConfigMap = new Map();
-        for (const pair of node.items) {
-          const keyNode = pair.key;
-          const keyVal = toConfigValue(keyNode, depth + 1);
-          let keyStr: string;
-          if (typeof keyVal === 'string') {
-            keyStr = keyVal;
-          } else {
-            keyStr = stringifyNonStringKey(keyVal);
-            recordNonStringKey(keyStr);
+        activeNodes.add(node);
+        try {
+          const map: ConfigMap = new Map();
+          for (const pair of node.items) {
+            const keyNode = pair.key;
+            const keyVal = toConfigValue(keyNode, depth + 1);
+            let keyStr: string;
+            if (typeof keyVal === 'string') {
+              keyStr = keyVal;
+            } else {
+              keyStr = stringifyNonStringKey(keyVal);
+              recordNonStringKey(keyStr);
+            }
+            if (map.has(keyStr)) {
+              const { line, column } = posFromNode(isNode(keyNode) ? keyNode : null, lineCounter);
+              throw new ConfigParseError(
+                'DUPLICATE_KEY',
+                `${formatLocation(line, column)}Duplicate mapping key ${JSON.stringify(keyStr)} (after converting non-string keys to strings).`,
+                line,
+                column,
+              );
+            }
+            map.set(keyStr, toConfigValue(pair.value, depth + 1));
           }
-          if (map.has(keyStr)) {
-            const { line, column } = posFromNode(isNode(keyNode) ? keyNode : null, lineCounter);
-            throw new ConfigParseError(
-              'DUPLICATE_KEY',
-              `${formatLocation(line, column)}Duplicate mapping key ${JSON.stringify(keyStr)} (after converting non-string keys to strings).`,
-              line,
-              column,
-            );
-          }
-          map.set(keyStr, toConfigValue(pair.value, depth + 1));
+          return map;
+        } finally {
+          activeNodes.delete(node);
         }
-        return map;
       }
 
       return null;
@@ -377,7 +399,12 @@ export function stringifyYamlDocuments(documents: ConfigValue[], indent: 2 | 4):
       return new Scalar(value.value);
     }
     if (isConfigFloat(value)) {
-      return new Scalar(value.value);
+      const scalar = new Scalar(value.value);
+      // Preserve float type for integer-valued floats (e.g. 1.0 -> 1.0, not integer 1).
+      if (Number.isFinite(value.value) && Number.isInteger(value.value)) {
+        scalar.minFractionDigits = 1;
+      }
+      return scalar;
     }
     if (isConfigDate(value)) {
       tomlDatesConverted++;

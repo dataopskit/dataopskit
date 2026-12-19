@@ -130,6 +130,7 @@ interface ParsedSource {
   nonStringKeys: string[];
   yaml11Booleans: string[];
   tomlDateCount: number;
+  truncatedFractionalDates: string[];
 }
 
 function parseAs(format: ConfigFormat, text: string): ParsedSource {
@@ -144,6 +145,7 @@ function parseAs(format: ConfigFormat, text: string): ParsedSource {
       nonStringKeys: [],
       yaml11Booleans: [],
       tomlDateCount: 0,
+      truncatedFractionalDates: [],
     };
   }
   if (format === 'toml') {
@@ -157,6 +159,7 @@ function parseAs(format: ConfigFormat, text: string): ParsedSource {
       nonStringKeys: [],
       yaml11Booleans: [],
       tomlDateCount: report.dateCount,
+      truncatedFractionalDates: report.truncatedFractionalDates,
     };
   }
   const report = parseYamlDocuments(text);
@@ -169,6 +172,7 @@ function parseAs(format: ConfigFormat, text: string): ParsedSource {
     nonStringKeys: report.nonStringKeys,
     yaml11Booleans: report.yaml11Booleans,
     tomlDateCount: 0,
+    truncatedFractionalDates: [],
   };
 }
 
@@ -295,6 +299,14 @@ export function convertConfig(
       level: 'warning',
       code: 'YAML_11_BOOLEANS',
       message: `Unquoted YAML 1.1 boolean-like word(s) ${parsed.yaml11Booleans.join(', ')} were kept as text under YAML 1.2 Core Schema. YAML 1.1 parsers such as PyYAML (used by Airflow and dbt) read them as true or false — quote them if text is intended.`,
+    });
+  }
+
+  if (parsed.truncatedFractionalDates.length > 0) {
+    diagnostics.push({
+      level: 'warning',
+      code: 'TOML_FRACTIONAL_SECONDS_TRUNCATED',
+      message: `TOML date/time value(s) with sub-millisecond precision (${parsed.truncatedFractionalDates.join(', ')}) were truncated to millisecond precision (3 fractional digits).`,
     });
   }
 

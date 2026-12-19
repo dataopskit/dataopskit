@@ -24,19 +24,43 @@ export interface TomlReadReport {
   value: ConfigMap;
   hasComments: boolean;
   dateCount: number;
+  /** Raw TOML date/time literals whose sub-millisecond fractional digits were truncated by JS Date. */
+  truncatedFractionalDates: string[];
 }
 
+const SUB_MS_TOML_DATE_RE =
+  /(?:\d{4}-\d{2}-\d{2}[Tt ])?\d{2}:\d{2}:\d{2}\.(\d{4,})(?:[Zz]|[+-]\d{2}:\d{2})?/g;
+
 /**
- * Scan TOML source to detect whether at least one `#` comment appears outside
- * of basic ("...", """...""") and literal ('...', '''...''') strings.
+ * Single pass over TOML source outside of basic/literal strings to detect:
+ * 1) whether `#` comments exist, and
+ * 2) any date/time literal with non-zero fractional seconds beyond milliseconds (3 digits),
+ *    which JavaScript `Date` (used by `smol-toml` `TomlDate`) truncates to milliseconds.
  */
-export function hasTomlComments(text: string): boolean {
+function scanTomlSource(text: string): { hasComments: boolean; truncatedFractionalDates: string[] } {
+  let hasComments = false;
+  let codeOnly = '';
+  let segStart = 0;
   let i = 0;
   const len = text.length;
+
+  const flush = (end: number) => {
+    if (end > segStart) codeOnly += text.slice(segStart, end);
+  };
+
   while (i < len) {
     const ch = text[i]!;
-    if (ch === '#') return true;
+    if (ch === '#') {
+      hasComments = true;
+      flush(i);
+      codeOnly += ' ';
+      while (i < len && text[i] !== '\n') i++;
+      segStart = i;
+      continue;
+    }
     if (ch === '"') {
+      flush(i);
+      codeOnly += ' ';
       if (text.startsWith('"""', i)) {
         i += 3;
         while (i < len) {
@@ -46,7 +70,6 @@ export function hasTomlComments(text: string): boolean {
           }
           if (text.startsWith('"""', i)) {
             i += 3;
-            // Handle up to 2 extra quotes at end of multiline string ("""""")
             while (i < len && text[i] === '"') i++;
             break;
           }
@@ -66,9 +89,12 @@ export function hasTomlComments(text: string): boolean {
           i++;
         }
       }
+      segStart = i;
       continue;
     }
     if (ch === "'") {
+      flush(i);
+      codeOnly += ' ';
       if (text.startsWith("'''", i)) {
         i += 3;
         while (i < len) {
@@ -89,16 +115,42 @@ export function hasTomlComments(text: string): boolean {
           i++;
         }
       }
+      segStart = i;
       continue;
     }
     i++;
   }
-  return false;
+  flush(len);
+
+  const truncatedFractionalDates: string[] = [];
+  const seen = new Set<string>();
+  SUB_MS_TOML_DATE_RE.lastIndex = 0;
+  for (let m = SUB_MS_TOML_DATE_RE.exec(codeOnly); m; m = SUB_MS_TOML_DATE_RE.exec(codeOnly)) {
+    const frac = m[1] ?? '';
+    // Warn whenever non-zero sub-millisecond digits exist (digits 4+).
+    if (/[1-9]/.test(frac.slice(3))) {
+      const lit = m[0];
+      if (!seen.has(lit) && truncatedFractionalDates.length < 5) {
+        seen.add(lit);
+        truncatedFractionalDates.push(lit);
+      }
+    }
+  }
+
+  return { hasComments, truncatedFractionalDates };
+}
+
+/**
+ * Scan TOML source to detect whether at least one `#` comment appears outside
+ * of basic ("...", """...""") and literal ('...', '''...''') strings.
+ */
+export function hasTomlComments(text: string): boolean {
+  return scanTomlSource(text).hasComments;
 }
 
 export function parseTomlDocument(rawText: string): TomlReadReport {
   const text = rawText.charCodeAt(0) === 0xfeff ? rawText.slice(1) : rawText;
-  const hasComments = hasTomlComments(text);
+  const { hasComments, truncatedFractionalDates } = scanTomlSource(text);
 
   // Reject blank or comment-only TOML inputs so Clear/empty behaves consistently.
   const stripped = text
@@ -175,7 +227,7 @@ export function parseTomlDocument(rawText: string): TomlReadReport {
     throw new ConfigParseError('TOML_ROOT_TABLE_REQUIRED', 'TOML root must be a table.');
   }
 
-  return { value: root, hasComments, dateCount };
+  return { value: root, hasComments, dateCount, truncatedFractionalDates };
 }
 
 /**
@@ -258,7 +310,9 @@ export function stringifyTomlFromConfig(root: ConfigValue): string {
   }
 
   try {
-    return stringify(plain, { maxDepth: MAX_DEPTH });
+    // ConfigInt values are BigInt (emitted as TOML integers), while ConfigFloat values are JS
+    // numbers; numbersAsFloat preserves integral floats (e.g. 1.0 -> 1.0, not integer 1).
+    return stringify(plain, { maxDepth: MAX_DEPTH, numbersAsFloat: true });
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);
     throw new ConfigParseError('TOML_SERIALIZE_ERROR', `Could not write TOML: ${msg}`);
