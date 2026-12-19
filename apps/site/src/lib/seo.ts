@@ -52,6 +52,7 @@ export const TOOL_TITLES: Readonly<Record<string, string>> = {
   'DAT-22': 'Duplicate Finder: find repeated keys in CSV, Parquet or JSON',
   'SWE-04': 'SHA-256 Hash, UUID v7 and ULID Generator and Decoder',
   'SQL-24': 'dim_date & 4-5-4 Fiscal Calendar Generator: CSV and SQL',
+  'SWE-03': 'Text, JSON and YAML Diff – compare configs by key',
   'SWE-07': 'YAML, JSON & TOML Converter: validate and convert locally',
   'SWE-08': 'API Pagination Inspector: cursors, repeated pages, duplicate IDs',
 };

@@ -48,5 +48,6 @@ export const tools: Record<string, Sample> = {
   'sql-studio': { output: '.studio-sql .studio-table-wrap', actions: ['Load sample data', 'Run'] },
   'unix-epoch-converter': { output: '[data-field="isoUtc"]' },
   'utc-timezone-converter': { output: '[data-field="localIso"]' },
+  'text-json-yaml-diff': { output: '[data-field="diff"]' },
   'yaml-json-toml-converter': { output: '[data-field="summary"]' },
 };

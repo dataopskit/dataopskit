@@ -41,6 +41,7 @@
     "@dataopskit/tool-net-02": "*",
     "@dataopskit/tool-orc-04": "*",
     "@dataopskit/tool-obs-03": "*",
+    "@dataopskit/tool-swe-03": "*",
     "@dataopskit/tool-swe-01": "*",
     "@dataopskit/tool-net-03": "*",
     "@dataopskit/tool-sql-12": "*",
