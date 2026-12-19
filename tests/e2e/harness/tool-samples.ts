@@ -32,6 +32,7 @@ export const tools: Record<string, Sample> = {
   'ipv4-cidr-calculator': { output: '[data-field="network"]' },
   'json-flattener': { output: '[aria-label="Flattened rows"]' },
   'json-formatter': { output: '[data-field="Root type"]' },
+  'file-manifest-checker': { output: '.dat23-results' },
   'scd-type-2-debugger': { output: '.dat24-results' },
   'join-checker': { output: '[aria-label="Repeated keys"]', scrolls: true },
   'jwt-inspector': { output: '[data-field="claims"]' },
