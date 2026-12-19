@@ -31,7 +31,7 @@ test.describe('Category hubs (#117)', () => {
     expect(offline).toEqual(expected);
 
     // A category with no live tool has no page (D-006), and there is no index of categories.
-    for (const path of ['/categories/streaming/', '/categories/cloud/', '/categories/']) {
+    for (const path of ['/categories/streaming/', '/categories/analytics/', '/categories/']) {
       expect((await request.get(path)).status(), path).toBe(404);
     }
   });

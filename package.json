@@ -9,6 +9,7 @@
     "packages/charts",
     "packages/ui",
     "packages/engines",
+    "packages/tools/CLD-03",
     "packages/tools/DAT-01",
     "packages/tools/DAT-03",
     "packages/tools/SQL-04",

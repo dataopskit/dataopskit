@@ -30,6 +30,12 @@ export interface CategoryCopy {
  * published, so only write one when its first tool ships.
  */
 export const CATEGORY_COPY: Readonly<Partial<Record<CategoryKey, CategoryCopy>>> = {
+  cloud: {
+    title: 'Cloud and FinOps tools for AWS resource identifiers',
+    description: 'Parse an AWS ARN or build one from its parts. Inspect account IDs, partitions and resource paths locally without signing in to AWS.',
+    heading: 'Cloud and FinOps tools',
+    intro: 'Check the resource identifiers in a policy or deployment file before using them. These tools work in the browser without connecting to your cloud accounts.',
+  },
   data: {
     title: 'Data file tools: view, profile, diff and test CSV, Parquet and JSON',
     description:

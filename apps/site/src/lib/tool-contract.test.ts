@@ -22,6 +22,7 @@ const readme = read('README.md');
 // An ID is a category prefix and a two-digit number (AGENTS.md, Tool IDs). A tool in a category
 // with no prefix yet adds one here.
 const PREFIXES: Record<string, string> = {
+  CLD: 'cloud',
   DAT: 'data',
   DBX: 'databricks',
   IDN: 'identity',
