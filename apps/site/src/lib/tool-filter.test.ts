@@ -273,9 +273,9 @@ describe('search over the live registry (#187)', () => {
     ['parquet viewer', 'DAT-03'],
     ['open parquet', 'DAT-03'],
     ['duplicates', 'DAT-18'],
-    ['duplicate rows', 'DAT-18'],
+    ['duplicate rows', 'DAT-22'],
     ['duplicate keys', 'DAT-18'],
-    ['find duplicates', 'DAT-18'],
+    ['find duplicates', 'DAT-22'],
     ['sql join duplicates', 'DAT-18'],
     ['csv validator', 'DAT-19'],
     ['validate csv', 'DAT-19'],
@@ -294,6 +294,9 @@ describe('search over the live registry (#187)', () => {
     ['combine files', 'SQL-04'],
     ['union', 'SQL-04'],
     ['primary key', 'DAT-12'],
+    ['compare two lists', 'DAT-21'],
+    ['list diff', 'DAT-21'],
+    ['sql in list', 'DAT-21'],
   ];
 
   it.each(queries)('quick-open puts the right tool first for "%s"', (query, id) => {
@@ -329,7 +332,7 @@ describe('search over the live registry (#187)', () => {
   });
 
   it('finds nothing for tasks no tool does yet, so the page offers "Suggest a tool" (#103)', () => {
-    for (const query of ['excel', 'xlsx', 'sql formatter', 'compare two lists']) {
+    for (const query of ['excel', 'xlsx', 'sql formatter']) {
       expect(home(query).matches, query).toEqual([]);
     }
   });

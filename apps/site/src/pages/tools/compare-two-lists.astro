@@ -1,0 +1,19 @@
+---
+import { createElement } from 'react';
+import { renderToString } from 'react-dom/server';
+import { dat21Tool } from '@dataopskit/tool-dat-21';
+import { Dat21ToolUi } from '@dataopskit/tool-dat-21/ui';
+import { Content as GuideContent } from '../../../../../packages/tools/DAT-21/guide.md';
+import ToolLayout from '../../layouts/ToolLayout.astro';
+import '../../styles/data-studio.css';
+import '../../styles/dat-21.css';
+
+// Build-time SSR of the form (synthetic sample only, no user input); hydrated by an external script.
+const initialHtml = renderToString(createElement(Dat21ToolUi));
+---
+<ToolLayout tool={dat21Tool}>
+  <div id="dat-21-root" slot="tool" set:html={initialHtml} />
+  <GuideContent slot="guide" />
+</ToolLayout>
+
+<script src="../../scripts/mount-dat-21.ts"></script>

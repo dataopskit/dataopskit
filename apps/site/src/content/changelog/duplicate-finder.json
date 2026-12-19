@@ -1,0 +1,7 @@
+{
+  "id": "duplicate-finder",
+  "published": "2026-12-19T09:10:00Z",
+  "title": "Find repeated keys and deduplicate a single CSV, Parquet or JSON file",
+  "detail": "Open a local file, choose one or more key columns or the whole row, inspect repeated groups side by side with differing columns highlighted, and download either the repeated rows or a deduplicated file using an explicit keep rule.",
+  "tools": ["DAT-22"]
+}

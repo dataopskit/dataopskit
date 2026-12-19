@@ -1,0 +1,78 @@
+/* DAT-21 Compare Two Lists. Theme tokens from global.css; no inline styles (CSP). */
+.dat21 {
+  min-width: 0;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+
+.dat21 .tool-panel,
+.dat21 .result-content {
+  min-width: 0;
+  max-width: 100%;
+}
+
+.dat21-lists {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 18rem), 1fr));
+  gap: 16px;
+}
+
+.dat21-textarea {
+  resize: vertical;
+  line-height: 1.5;
+}
+
+.dat21-options {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px 20px;
+}
+
+.dat21-meta {
+  margin: 0;
+  font-size: 14px;
+  color: var(--muted);
+}
+
+.dat21-section {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.dat21-section h3 {
+  margin: 6px 0 0;
+  font-size: 1rem;
+}
+
+.dat21-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.dat21-tab-active {
+  border-color: var(--accent);
+  background: var(--info-bg);
+  font-weight: 600;
+}
+
+.dat21-sql-controls {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr));
+  gap: 12px 16px;
+}
+
+.dat21 .studio-table-wrap,
+.dat21 .code-box,
+.dat21 .code-block {
+  min-width: 0;
+  max-width: 100%;
+}
+
+.dat21 .studio-table-wrap {
+  max-height: 22rem;
+  overflow: auto;
+}

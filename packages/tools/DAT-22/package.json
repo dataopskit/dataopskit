@@ -1,0 +1,19 @@
+{
+  "name": "@dataopskit/tool-dat-22",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./tool.ts",
+    "./logic": "./logic.ts",
+    "./ui": "./ui.tsx"
+  },
+  "dependencies": {
+    "@dataopskit/core": "*",
+    "@dataopskit/engines": "*",
+    "@dataopskit/tool-dat-03": "*",
+    "@dataopskit/ui": "*",
+    "react": "^19.2.0",
+    "zod": "^4.6.7"
+  }
+}

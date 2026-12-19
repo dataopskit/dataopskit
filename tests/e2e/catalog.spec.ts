@@ -97,7 +97,7 @@ test.describe('Pre-launch catalog (#124)', () => {
       return page.locator('#category-grid > article').evaluateAll((els) => els.map((el) => (el as HTMLElement).dataset.toolId));
     };
     expect(await cardIds('/categories/sql/')).toEqual(['SQL-07', 'SQL-04', 'SQL-12', 'SQL-13', 'SQL-24']);
-    expect(await cardIds('/categories/data/')).toEqual(['DAT-03', 'DAT-01', 'DAT-02', 'DAT-12', 'DAT-07', 'DAT-19', 'DAT-23', 'DAT-24', 'DAT-18', 'DAT-04', 'DAT-05']);
+    expect(await cardIds('/categories/data/')).toEqual(['DAT-03', 'DAT-01', 'DAT-02', 'DAT-12', 'DAT-07', 'DAT-19', 'DAT-23', 'DAT-24', 'DAT-18', 'DAT-21', 'DAT-22', 'DAT-04', 'DAT-05']);
     await expect(page.locator('.hero-lead')).toContainText('see the SQL tools');
 
     await page.goto('/tools/sql-studio/');

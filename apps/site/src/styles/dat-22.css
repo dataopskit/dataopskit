@@ -1,0 +1,151 @@
+/* DAT-22 Duplicate Finder. Theme tokens from global.css; no inline styles (CSP). */
+.dat22 {
+  min-width: 0;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+
+.dat22 .tool-panel,
+.dat22 .result-content {
+  min-width: 0;
+  max-width: 100%;
+}
+
+.dat22-drop-active {
+  border-color: var(--focus);
+  background: var(--info-bg);
+}
+
+.dat22-file-input {
+  max-width: 100%;
+  font: inherit;
+  font-size: 14px;
+}
+
+.dat22-file-meta {
+  margin: 0;
+  font-size: 14px;
+  color: var(--muted);
+}
+
+.dat22-controls {
+  display: grid;
+  gap: 14px;
+}
+
+.dat22-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr));
+  gap: 12px 16px;
+}
+
+.dat22-fieldset {
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  padding: 10px 12px;
+  margin: 0;
+  min-width: 0;
+}
+
+.dat22-fieldset > legend {
+  padding: 0 6px;
+  font-weight: 600;
+}
+
+.dat22-key-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+}
+
+.dat22-key-chip {
+  font-size: 14px;
+}
+
+.dat22-col-type {
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.dat22-report,
+.dat22-section {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 14px;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.dat22-section h3,
+.dat22-download-box h3 {
+  margin: 0;
+  font-size: 1rem;
+}
+
+.dat22-downloads {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 18rem), 1fr));
+  gap: 14px;
+}
+
+.dat22-download-box {
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  padding: 12px 14px;
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+}
+
+.dat22-groups {
+  display: grid;
+  gap: 14px;
+  min-width: 0;
+}
+
+.dat22-group-card {
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  padding: 12px;
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.dat22-group-head {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 4px 12px;
+  font-size: 14px;
+}
+
+.dat22-group-key {
+  font-weight: 650;
+}
+
+.dat22-group-meta {
+  color: var(--muted);
+}
+
+.dat22 .studio-table-wrap {
+  max-width: 100%;
+  overflow-x: auto;
+}
+
+.dat22 .studio-table th,
+.dat22 .studio-table td {
+  overflow-wrap: normal;
+  white-space: nowrap;
+}
+
+.dat22 .dat22-diff-head {
+  color: var(--warn-ink);
+}
+
+.dat22 .dat22-diff-cell {
+  background: var(--warn-bg);
+  color: var(--warn-ink);
+  font-weight: 600;
+}
