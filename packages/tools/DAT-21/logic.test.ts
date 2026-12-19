@@ -15,7 +15,7 @@ import {
   SNOWFLAKE_IN_LIMIT,
   SQL_LIST_DIALECTS,
   type SqlListOptions,
-} from './sql-list.ts';
+} from '@dataopskit/sql-list';
 import { dat21Tool, DEFAULT_OPTIONS } from './tool.ts';
 
 const fixture = (name: string) => readFileSync(new URL(`./fixtures/${name}`, import.meta.url), 'utf8');

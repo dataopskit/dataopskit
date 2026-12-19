@@ -16,7 +16,7 @@ import {
   MIN_SAFE_BIGINT,
   type ConfigMap,
   type ConfigValue,
-} from './types.ts';
+} from '@dataopskit/config-io/types';
 
 const NUMBER_RE = /-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?/y;
 const INT_RE = /^-?(?:0|[1-9]\d*)$/;

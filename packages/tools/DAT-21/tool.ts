@@ -11,7 +11,7 @@ import {
   type CompareListsOptions,
   type CompareListsOutput,
 } from './logic.ts';
-import { SQL_LIST_DIALECTS, SQL_LIST_FORMATS, SQL_VALUE_TYPES } from './sql-list.ts';
+import { SQL_LIST_DIALECTS, SQL_LIST_FORMATS, SQL_VALUE_TYPES } from '@dataopskit/sql-list';
 
 export const DEFAULT_INPUT: CompareListsInput = {
   listA: [

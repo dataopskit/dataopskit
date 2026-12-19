@@ -20,7 +20,7 @@ import {
   type SqlListDialect,
   type SqlListFormat,
   type SqlValueType,
-} from './sql-list.ts';
+} from '@dataopskit/sql-list';
 import { dat21Tool, DEFAULT_INPUT, DEFAULT_OPTIONS } from './tool.ts';
 
 const EMPTY_INPUT: CompareListsInput = { listA: '', listB: '' };
