@@ -48,26 +48,29 @@ export function parse(text: string, offset: string): Entry[] {
     size = header.findIndex((s) => ['size', 'bytes'].includes(s)),
     date = header.findIndex((s) => ['modified', 'lastmodified', 'timestamp'].includes(s));
   if (name >= 0 && size >= 0) lines.shift();
-  if (lines.length > MAX + 1) throw Error('Too many entries.');
+
   const entries: Entry[] = [];
   for (const line of lines) {
     let path, bytes, time;
     if (name >= 0 && size >= 0) {
       const cells = csv(line);
       if (cells.length !== header.length) throw Error('CSV column count differs from header.');
-      path = cells[name];
+      path = cells[name]?.replace(/^(?:s3|gs):\/\/[^/]+\//, '');
       bytes = cells[size];
       time = cells[date];
     } else {
       if (/^\s*TOTAL:\s+\d+ objects?/.test(line)) continue;
+      if (/^\s*Total (?:Objects|Size):\s+\d+\s*$/.test(line) || /^gs:\/\/[^/]+(?:\/.*)?:\s*$/.test(line)) continue;
       const aws = line.match(/^\s*(\d{4}-\d\d-\d\d \S+)\s+(\d+)\s(.+)$/);
       const gs = line.match(/^\s*(\d+)\s+(\S+)\s+gs:\/\/[^/]+\/(.+)$/);
       path = aws?.[3] ?? gs?.[3];
       bytes = aws?.[2] ?? gs?.[1];
+      if (path?.endsWith('/') && bytes === '0') continue;
       time = aws?.[1] ?? gs?.[2];
     }
     if (!path || !bytes || !/^\d+$/.test(bytes) || !Number.isSafeInteger(+bytes))
       throw Error('Expected an S3 or gsutil listing, or CSV with path,size,modified.');
+    if (entries.length >= MAX) throw Error('Too many files.');
     entries.push({ path, size: +bytes, ...(time ? { modified: instant(time, offset) } : {}) });
   }
   return entries;
@@ -75,7 +78,10 @@ export function parse(text: string, offset: string): Entry[] {
 export function check(input: string | Entry[], o: Options) {
   const entries = typeof input === 'string' ? parse(input, o.offset) : input;
   if (!entries.length || entries.length > MAX) throw Error('Supply 1 to 10,000 files.');
-  const hourly = o.pattern.includes('HH'),
+  // Only standalone fields or compact runs (YYYYMMDDHH) are placeholders.
+  const fields = /(?<![A-Za-z])(?:YYYY|MM|DD|HH)+(?![A-Za-z])/g;
+  const tokens = o.pattern.match(fields)?.join('');
+  const hourly = tokens?.includes('HH'),
     step = hourly ? hour : 24 * hour;
   const label = (ms: number) => new Date(ms).toISOString().slice(0, hourly ? 13 : 10);
   function bound(s: string) {
@@ -89,11 +95,10 @@ export function check(input: string | Entry[], o: Options) {
   if (end < start || (end - start) / step >= MAX || !(o.minimum >= 0 && o.grace >= 0))
     throw Error('Use an ordered range of at most 10,000 partitions and nonnegative thresholds.');
   // One wildcard per path component. Token positions are fixed before any wildcard.
-  const tokens = o.pattern.match(/YYYY|MM|DD|HH/g);
   if (
     o.pattern.length > 512 ||
-    tokens?.join('') !== (hourly ? 'YYYYMMDDHH' : 'YYYYMMDD') ||
-    o.pattern.split('/').some((s) => s.split('*').length > 2 || /\*.*(YYYY|MM|DD|HH)/.test(s))
+    tokens !== (hourly ? 'YYYYMMDDHH' : 'YYYYMMDD') ||
+    o.pattern.split('/').some((s) => s.split('*').length > 2 || (s.includes('*') && s.split('*')[1]?.match(fields)))
   )
     throw Error('Use YYYY, MM, DD and optional HH in order. One * per segment after any date fields.');
   const parts = o.pattern.split('/').map(
@@ -102,14 +107,21 @@ export function check(input: string | Entry[], o: Options) {
         '^' +
           s
             .replace(/[.+?^${()|[\]\\]/g, '\\$&')
-            .replaceAll('*', '[^/]*')
-            .replace(/YYYY|MM|DD|HH/g, (t) => (t === 'YYYY' ? '(\\d{4})' : '(\\d{2})')) +
+            .replace(fields, (run) => run.replace(/YYYY|MM|DD|HH/g, (t) => (t === 'YYYY' ? '(\\d{4})' : '(\\d{2})')))
+            .replaceAll('*', '[^/]*') +
           '$',
       ),
   );
   const found = new Set<number>(),
+    paths = new Set<string>(),
     names = new Set<string>(),
     findings: Finding[] = [];
+  // A copy suffix is weak evidence. Require matching size and timestamp
+  // and the original sibling, regardless of listing order.
+  const signature = (path: string, size: number, time: number) => JSON.stringify([path, size, time]);
+  const signatures = new Set(
+    entries.flatMap((e) => (e.modified === undefined ? [] : [signature(e.path, e.size, e.modified)])),
+  );
   // Equal modification times give no evidence of which partition came first.
   let latest = -Infinity,
     earlier = -Infinity,
@@ -121,7 +133,7 @@ export function check(input: string | Entry[], o: Options) {
     const [y, m, d, h] = match.flatMap((a) => a?.slice(1) ?? []);
     const stamp = y + '-' + m + '-' + d + (hourly ? 'T' + h : '');
     const t = Date.parse(stamp + (hourly ? ':00Z' : 'T00:00Z'));
-    const valid = match.length && match.every(Boolean) && t >= start && t <= end && label(t) === stamp;
+    const valid = match.length && match.every(Boolean) && Number.isFinite(t) && label(t) === stamp;
     const flag = (issue: string) =>
       findings.push({
         issue,
@@ -130,8 +142,20 @@ export function check(input: string | Entry[], o: Options) {
         bytes: size,
         modified: modified === undefined ? '' : new Date(modified).toISOString(),
       });
-    if (names.has(path)) flag('Duplicate path');
-    names.add(path);
+    if (valid && (t < start || t > end)) {
+      flag('Outside date range');
+      continue;
+    }
+    // Part names commonly repeat across daily or hourly deliveries.
+    const nameKey = JSON.stringify([valid ? stamp : null, segments.at(-1)]);
+    if (paths.has(path)) flag('Duplicate path');
+    else if (names.has(nameKey)) flag('Duplicate filename');
+    else if (modified !== undefined) {
+      const original = path.replace(/(?: \(\d+\)|[-_ ]copy)(?=(?:\.[^./]+)*$)/i, '');
+      if (original !== path && signatures.has(signature(original, size, modified))) flag('Possible copy');
+    }
+    paths.add(path);
+    names.add(nameKey);
     if (!size) flag('Empty file');
     else if (size < o.minimum) flag('Small file');
     if (!valid) {
@@ -149,11 +173,12 @@ export function check(input: string | Entry[], o: Options) {
       latest = Math.max(latest, t);
     }
   }
+  const missing: Finding[] = [];
   for (let t = start; t <= end; t += step)
     if (!found.has(t))
-      findings.push({ issue: 'Missing partition', partition: label(t), path: '', bytes: null, modified: '' });
+      missing.push({ issue: 'Missing partition', partition: label(t), path: '', bytes: null, modified: '' });
   return {
-    findings,
+    findings: [...missing, ...findings],
     files: entries.length,
     covered: found.size,
     total: 1 + (end - start) / step,

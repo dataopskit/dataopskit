@@ -42,12 +42,14 @@ export function Dat23ToolUi() {
   const [opts, setOpts] = useState(defaults);
   const [error, setError] = useState('');
   const [report, setReport] = useState<ReturnType<typeof check>>();
+  const [page, setPage] = useState(0);
   const [busy, setBusy] = useState(false);
   const seq = useRef(0);
   function reset() {
     seq.current++;
     setBusy(false);
     setError('');
+    setPage(0);
     setReport(undefined);
   }
   function run(data = input, o = opts) {
@@ -82,6 +84,8 @@ export function Dat23ToolUi() {
         setInput('');
         try {
           const roots = Array.from(e.dataTransfer.items, (item) => item.webkitGetAsEntry());
+          if (roots.some((root) => root?.isFile))
+            throw Error('Drop a folder or paste the contents of your manifest into the listing field.');
           const files: Entry[] = [];
           for (const root of roots) {
             if (!root) throw Error('Use Choose folder instead.');
@@ -181,7 +185,8 @@ export function Dat23ToolUi() {
           })}
         </div>
         <p className="field-hint">
-          Use YYYY-MM-DD or add HH for hourly paths and use bounds like 2026-01-01T03. Both bounds included.
+          Use YYYY-MM-DD or add HH for hourly paths and use bounds like 2026-01-01T03. Both bounds included. With zero
+          grace, arrivals after the UTC partition closes count as late. Increase grace for overnight deliveries.
         </p>
         <div className="button-row">
           <button className="btn btn-primary" disabled={busy} type="submit">
@@ -207,7 +212,9 @@ export function Dat23ToolUi() {
         <h2 className="panel-title">Delivery checks</h2>
         {error ? (
           <div role="alert" className="diagnostic-list">
-            {error}
+            <p className="diagnostic diagnostic-error">
+              <code>MANIFEST_CHECK</code> {error}
+            </p>
           </div>
         ) : report ? (
           <div className="dat23-results">
@@ -228,8 +235,25 @@ export function Dat23ToolUi() {
             >
               Download findings CSV
             </button>
-            <p>First 100 findings</p>
-            <div className="scroll" tabIndex={0}>
+            {report.findings.length > 100 && (
+              <div className="button-row">
+                <button className="btn" type="button" disabled={!page} onClick={() => setPage(page - 1)}>
+                  Previous findings
+                </button>
+                <span role="status">
+                  Page {page + 1} of {Math.ceil(report.findings.length / 100)}
+                </span>
+                <button
+                  className="btn"
+                  type="button"
+                  disabled={(page + 1) * 100 >= report.findings.length}
+                  onClick={() => setPage(page + 1)}
+                >
+                  Next findings
+                </button>
+              </div>
+            )}
+            <div key={page} role="region" aria-label="File findings" className="scroll" tabIndex={0}>
               <table>
                 <thead>
                   <tr>
@@ -241,7 +265,7 @@ export function Dat23ToolUi() {
                   </tr>
                 </thead>
                 <tbody>
-                  {report.findings.slice(0, 100).map((f, i) => (
+                  {report.findings.slice(page * 100, (page + 1) * 100).map((f, i) => (
                     <tr key={i}>
                       {[f.issue, f.partition, f.path, f.bytes, f.modified].map((v, j) => (
                         <td key={j}>{v ?? '—'}</td>

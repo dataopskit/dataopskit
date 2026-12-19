@@ -22,3 +22,19 @@ test('DAT-23 chooses a folder and exports metadata', async ({ page }) => {
   await page.getByRole('button', { name: 'Download findings CSV' }).click();
   expect((await file).suggestedFilename()).toBe('findings.csv');
 });
+test('DAT-23 puts missing days before out-of-range files and pages through all findings', async ({ page }) => {
+  await page.goto('/tools/file-manifest-checker/', { waitUntil: 'networkidle' });
+  await page
+    .getByLabel('Listing or manifest CSV')
+    .fill(
+      'path,size\n' +
+        Array.from({ length: 200 }, (_, i) => 'orders/dt=2025-12-31/part-' + i + '.parquet,200').join('\n'),
+    );
+  await page.getByRole('button', { name: 'Check files' }).click();
+  const region = page.getByRole('region', { name: 'File findings' });
+  await expect(region.locator('tbody tr').first()).toContainText('Missing partition');
+  await expect(region).toContainText('Outside date range');
+  await page.getByText('Next findings').click();
+  await page.getByText('Next findings').click();
+  await expect(region).toContainText('part-199.parquet');
+});
