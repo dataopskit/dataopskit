@@ -1,0 +1,217 @@
+/* ORC-14 incremental load simulator. Only theme tokens from global.css; no inline styles (CSP). */
+/* The timeline and tables need the full column, so the form sits above the result (as ORC-02). */
+.orc14.tool-workbench {
+  grid-template-columns: minmax(0, 1fr);
+}
+.orc14 .tool-panel,
+.orc14-report {
+  min-width: 0;
+}
+.orc14-scenarios {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.orc14-form {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 20rem), 1fr));
+  gap: 16px 24px;
+}
+.orc14-rows {
+  resize: vertical;
+  line-height: 1.5;
+}
+.orc14-settings {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 13rem), 1fr));
+  gap: 14px 18px;
+  align-content: start;
+}
+.orc14-wide {
+  grid-column: 1 / -1;
+}
+.orc14-report {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.orc14-report h3 {
+  font-size: 1.05rem;
+  margin: 10px 0 0;
+}
+.orc14-verdict {
+  margin: 0;
+  font-size: 17px;
+  font-weight: 600;
+  line-height: 1.45;
+}
+.orc14-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 18px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: 13px;
+  color: var(--muted);
+}
+.orc14-legend li {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.orc14-legend svg {
+  flex: none;
+}
+.orc14-scroll {
+  max-width: 100%;
+  overflow-x: auto;
+}
+.orc14-scroll:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+.orc14-stage {
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--stage-grid);
+}
+.orc14-timeline {
+  display: block;
+}
+.orc14-timeline text {
+  fill: var(--viz-axis);
+  font-size: 12px;
+  font-family: inherit;
+  font-variant-numeric: tabular-nums;
+}
+.orc14-timeline .orc14-run-label {
+  fill: var(--ink);
+  font-size: 13px;
+  font-weight: 600;
+}
+.orc14-timeline .orc14-row-label {
+  fill: var(--ink);
+}
+/* The glyphs never take a click from the run column under them. */
+.orc14-lanes {
+  pointer-events: none;
+}
+.orc14-window {
+  fill: var(--viz-1);
+  fill-opacity: 0.1;
+}
+.orc14-from {
+  stroke: var(--viz-1);
+  stroke-width: 1.5;
+  stroke-dasharray: 4 3;
+}
+.orc14-updated {
+  fill: var(--viz-1);
+}
+.orc14-delay {
+  stroke: var(--viz-1);
+  stroke-width: 1.5;
+  stroke-dasharray: 3 3;
+}
+.orc14-visible {
+  stroke: var(--viz-1);
+  stroke-width: 1.5;
+}
+.orc14-new {
+  fill: var(--viz-ok);
+  stroke: var(--surface);
+  stroke-width: 1.5;
+}
+.orc14-again {
+  fill: var(--surface);
+  stroke: var(--viz-warn);
+  stroke-width: 2.5;
+}
+.orc14-missed {
+  fill: none;
+  stroke: var(--viz-err);
+  stroke-width: 3;
+  stroke-linecap: round;
+}
+.orc14-run {
+  cursor: pointer;
+}
+.orc14-run:focus {
+  outline: none;
+}
+.orc14-run-hit {
+  fill: transparent;
+}
+.orc14-run-line {
+  stroke: var(--viz-axis);
+  stroke-width: 1;
+}
+.orc14-run:hover .orc14-run-hit {
+  fill: var(--viz-1);
+  fill-opacity: 0.06;
+}
+.orc14-run.is-selected .orc14-run-hit {
+  fill: var(--viz-1);
+  fill-opacity: 0.12;
+  stroke: var(--viz-1);
+  stroke-width: 1;
+}
+.orc14-run.is-selected .orc14-run-line {
+  stroke: var(--viz-1);
+  stroke-width: 2;
+}
+.orc14-run:focus-visible .orc14-run-hit {
+  stroke: var(--focus);
+  stroke-width: 2.5;
+}
+@media (forced-colors: active) {
+  .orc14-run:focus-visible {
+    outline: 2px solid Highlight;
+  }
+}
+.orc14-table {
+  border-collapse: collapse;
+  font-size: 14px;
+  min-width: 100%;
+  font-variant-numeric: tabular-nums;
+}
+.orc14-table caption {
+  text-align: left;
+  color: var(--muted);
+  padding: 0 0 6px;
+}
+.orc14-table th,
+.orc14-table td {
+  border-bottom: 1px solid var(--line);
+  padding: 7px 14px 7px 0;
+  text-align: left;
+  vertical-align: top;
+  white-space: nowrap;
+}
+.orc14-table .btn {
+  white-space: nowrap;
+}
+.orc14-table .orc14-why {
+  min-width: 18rem;
+  white-space: normal;
+}
+.orc14-selected {
+  background: var(--surface-alt);
+}
+.orc14-bad {
+  color: var(--error-ink);
+  font-weight: 650;
+}
+.orc14-dialect {
+  max-width: 16rem;
+}
+.orc14-notes {
+  margin: 0;
+  padding-left: 1.2rem;
+  color: var(--muted);
+  font-size: 14px;
+}
+.orc14-notes li + li {
+  margin-top: 4px;
+}

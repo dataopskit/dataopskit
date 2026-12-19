@@ -22,6 +22,7 @@
     "@dataopskit/tool-dat-03": "*",
     "@dataopskit/tool-dat-04": "*",
     "@dataopskit/tool-dat-05": "*",
+    "@dataopskit/tool-orc-14": "*",
     "@dataopskit/tool-dat-07": "*",
     "@dataopskit/tool-dat-12": "*",
     "@dataopskit/tool-idn-01": "*",

@@ -1,0 +1,18 @@
+---
+import { createElement } from 'react';
+import { renderToString } from 'react-dom/server';
+import { orc14Tool } from '@dataopskit/tool-orc-14';
+import { Orc14ToolUi } from '@dataopskit/tool-orc-14/ui';
+import { Content as GuideContent } from '../../../../../packages/tools/ORC-14/guide.md';
+import ToolLayout from '../../layouts/ToolLayout.astro';
+import '../../styles/orc-14.css';
+
+// Build-time SSR of the form (synthetic sample only, no user input); hydrated by an external script.
+const initialHtml = renderToString(createElement(Orc14ToolUi));
+---
+<ToolLayout tool={orc14Tool}>
+  <div id="orc-14-root" slot="tool" set:html={initialHtml} />
+  <GuideContent slot="guide" />
+</ToolLayout>
+
+<script src="../../scripts/mount-orc-14.ts"></script>

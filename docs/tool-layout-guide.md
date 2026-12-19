@@ -40,7 +40,7 @@ One `.button-row` under the inputs, in this order:
 
 | Button | Class | Notes |
 |---|---|---|
-| The run action, named for what it does ("Convert epoch", "Calculate locally") | `btn btn-primary`, `type="submit"` | Runs at once when selected. Heavy tools run only then; small tools also run as you type (see Live results). A page opened with no link or hand-off may show the sample already run, as a manual run so no live run follows. NET-01 and ORC-03 do, as do IDN-01, NET-02, NET-03, OBS-03, ORC-04, SQL-12, SQL-13, SWE-01 and DAT-02 (which waits for its worker). |
+| The run action, named for what it does ("Convert epoch", "Calculate locally") | `btn btn-primary`, `type="submit"` | Runs at once when selected. Heavy tools run only then; small tools also run as you type (see Live results). A page opened with no link or hand-off may show the sample already run, as a manual run so no live run follows. NET-01 and ORC-03 do, as do IDN-01, NET-02, NET-03, OBS-03, ORC-04, ORC-14, SQL-12, SQL-13, SWE-01 and DAT-02 (which waits for its worker). |
 | **Try a sample** | `btn` | Fills the inputs from `tool.sample` and runs it. The e2e harness clicks this exact label. SQL Studio (SQL-04) has none: its empty state's **Load sample data** loads the sample without running it, so only **Run** runs SQL there, and `tests/e2e/harness/tool-samples.ts` lists its buttons in `actions`. |
 | **Clear** | `btn` | Empties input and result, and unticks "Include input in link". |
 

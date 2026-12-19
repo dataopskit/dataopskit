@@ -55,6 +55,7 @@ To work offline, choose **Offline → Make available offline**, wait for **Ready
 | ORC-11 | [dbt artifact analyzer](https://dataopskit.com/tools/dbt-artifact-analyzer/) (failures, timing, coverage, lineage) | beta |
 | DBX-07 | [Delta Lake transaction log explorer](https://dataopskit.com/tools/delta-log-explorer/) (commit history, schema changes, small files) | beta |
 | SQL-13 | [Warehouse data type mapper](https://dataopskit.com/tools/data-type-mapper/) (Snowflake, Databricks, BigQuery, PostgreSQL, Teradata, DuckDB) | beta |
+| ORC-14 | [Incremental load and cursor simulator](https://dataopskit.com/tools/incremental-load-simulator/) (ties, late rows, lookback) | beta |
 | SWE-04 | [Hash and UUID workbench](https://dataopskit.com/tools/hash-uuid-workbench/) (SHA-1/256/384/512, UUID v4/v7, ULID) | beta |
 
 </details>

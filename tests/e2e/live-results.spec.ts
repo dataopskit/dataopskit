@@ -190,6 +190,26 @@ const LIVE_TOOLS: LiveTool[] = [
     handoff: { input: { value: '1893456000' }, value: '1893456000', expected: '2030-01-01T00:00:00.000Z' },
   },
   {
+    id: 'ORC-14',
+    path: '/tools/incremental-load-simulator/',
+    field: 'Rows: id, updated_at, visible_at',
+    run: 'Simulate runs',
+    result: 'Simulated runs',
+    shown: 'verdict',
+    sample: 'These runs miss 2 rows.',
+    valid: { value: '1, 09:00', expected: 'Every row that a run could see was loaded.' },
+    invalid: { value: '1, soon', code: 'INVALID_ROW' },
+    link: {
+      state: {
+        input: { rows: '1, 09:00\n2, 08:00, 10:30' },
+        options: { runs: '10:00, 11:00', cursor: 'updated_at', comparison: '>', lookbackMinutes: 0, lateMinutes: 0, dialect: 'postgres' },
+      },
+      value: '1, 09:00\n2, 08:00, 10:30',
+      expected: 'These runs miss 1 row.',
+      typed: 'Every row that a run could see was loaded.',
+    },
+  },
+  {
     id: 'IDN-01',
     path: '/tools/jwt-inspector/',
     field: 'JWT / JWS token (3-part dot-separated)',

@@ -25,6 +25,7 @@ export const tools: Record<string, Sample> = {
   'dbt-artifact-analyzer': { output: '[aria-label="Failures and warnings table"]' },
   'data-quality-rule-generator': { output: '.studio-rules textarea' },
   'hash-uuid-workbench': { output: '[data-field="sha256-hex"]' },
+  'incremental-load-simulator': { output: '.orc14-stage', scrolls: true },
   'ipv4-address-classifier': { output: '[data-field="address"]' },
   'ipv4-cidr-calculator': { output: '[data-field="network"]' },
   'json-flattener': { output: '[aria-label="Flattened rows"]' },
