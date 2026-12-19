@@ -73,3 +73,39 @@ it('reports likely renamed siblings with matching metadata independent of order'
     'Possible copy',
   ]);
 });
+
+it.each([
+  ['dt=YYYY-MM-DDTHH/*.csv', 'dt=2026-01-01T00/a.csv', true],
+  ['YYYYMMDDTHH/*.csv', '20260101T00/a.csv', true],
+  ['ordersYYYYMMDD.csv', 'orders20260101.csv', false],
+  ['yYYYY/mMM/dDD/*.csv', 'y2026/m01/d01/a.csv', false],
+  ['YYYYMMDDv1.csv', '20260101v1.csv', false],
+] as const)('supports embedded date fields in %s', (pattern, path, hourly) => {
+  const start = defaults.start + (hourly ? 'T00' : '');
+  expect(check([{ path, size: 500 }], { ...defaults, pattern, start, end: start }).findings).toEqual([]);
+});
+it('scopes repeated names to matching partitions and ignores CSV folder markers', () => {
+  const csv = [
+    'path,size',
+    'sales/region=us/dt=2026-01-01/,0',
+    ...['us', 'eu', 'uk'].flatMap((region, i) => {
+      const folder = 'sales/region=' + region + '/dt=2026-01-01/';
+      return [folder + 'data.csv,' + (i === 1 ? 900 : 500), folder + '_SUCCESS,0'];
+    }),
+  ].join('\n');
+  const report = check(csv, { ...defaults, pattern: 'sales/region=*/dt=YYYY-MM-DD/*.csv', end: defaults.start });
+  expect(report.files).toBe(6);
+  expect(report.findings.map((f) => f.issue)).toEqual(Array(3).fill(['Empty file', 'Unexpected path']).flat());
+});
+it('finds sibling copies with different or missing timestamps', () => {
+  const csv = [
+    'path,size,modified',
+    'orders/dt=2026-01-01/part-a.parquet,500,2026-01-01T01:00:00Z',
+    'orders/dt=2026-01-01/part-a (1).parquet,500,2026-01-01T02:00:00Z',
+    'orders/dt=2026-01-01/part-a-copy.parquet,500,',
+  ].join('\n');
+  expect(check(csv, { ...defaults, end: defaults.start }).findings.map((f) => f.issue)).toEqual([
+    'Possible copy',
+    'Possible copy',
+  ]);
+});

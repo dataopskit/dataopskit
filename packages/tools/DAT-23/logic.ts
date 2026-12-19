@@ -65,11 +65,11 @@ export function parse(text: string, offset: string): Entry[] {
       const gs = line.match(/^\s*(\d+)\s+(\S+)\s+gs:\/\/[^/]+\/(.+)$/);
       path = aws?.[3] ?? gs?.[3];
       bytes = aws?.[2] ?? gs?.[1];
-      if (path?.endsWith('/') && bytes === '0') continue;
       time = aws?.[1] ?? gs?.[2];
     }
     if (!path || !bytes || !/^\d+$/.test(bytes) || !Number.isSafeInteger(+bytes))
       throw Error('Expected an S3 or gsutil listing, or CSV with path,size,modified.');
+    if (path.endsWith('/') && +bytes === 0) continue;
     if (entries.length >= MAX) throw Error('Too many files.');
     entries.push({ path, size: +bytes, ...(time ? { modified: instant(time, offset) } : {}) });
   }
@@ -78,9 +78,11 @@ export function parse(text: string, offset: string): Entry[] {
 export function check(input: string | Entry[], o: Options) {
   const entries = typeof input === 'string' ? parse(input, o.offset) : input;
   if (!entries.length || entries.length > MAX) throw Error('Supply 1 to 10,000 files.');
-  // Only standalone fields or compact runs (YYYYMMDDHH) are placeholders.
-  const fields = /(?<![A-Za-z])(?:YYYY|MM|DD|HH)+(?![A-Za-z])/g;
-  const tokens = o.pattern.match(fields)?.join('');
+  // Match uppercase token runs, including the ISO T separator, without
+  // extracting MM from SUMMARY or DD from ADDRESSES. Lowercase affixes
+  // such as ordersYYYYMMDD and yYYYY/mMM/dDD are literal text.
+  const fields = /(?<![A-Z])(?:YYYY|MM|DD|THH|HH)+(?![A-Z])/g;
+  const tokens = o.pattern.match(fields)?.join('').replace('THH', 'HH');
   const hourly = tokens?.includes('HH'),
     step = hourly ? hour : 24 * hour;
   const label = (ms: number) => new Date(ms).toISOString().slice(0, hourly ? 13 : 10);
@@ -116,12 +118,9 @@ export function check(input: string | Entry[], o: Options) {
     paths = new Set<string>(),
     names = new Set<string>(),
     findings: Finding[] = [];
-  // A copy suffix is weak evidence. Require matching size and timestamp
-  // and the original sibling, regardless of listing order.
-  const signature = (path: string, size: number, time: number) => JSON.stringify([path, size, time]);
-  const signatures = new Set(
-    entries.flatMap((e) => (e.modified === undefined ? [] : [signature(e.path, e.size, e.modified)])),
-  );
+  // The original can appear later in the listing. Upload times may differ.
+  const signature = (path: string, size: number) => JSON.stringify([path, size]);
+  const signatures = new Set(entries.map((e) => signature(e.path, e.size)));
   // Equal modification times give no evidence of which partition came first.
   let latest = -Infinity,
     earlier = -Infinity,
@@ -146,16 +145,18 @@ export function check(input: string | Entry[], o: Options) {
       flag('Outside date range');
       continue;
     }
-    // Part names commonly repeat across daily or hourly deliveries.
-    const nameKey = JSON.stringify([valid ? stamp : null, segments.at(-1)]);
+    // Region and other Hive dimensions can produce the same part name
+    // independently. Unmatched files have no inferred partition.
+    const dimensions = segments.slice(0, -1).filter((s) => s.includes('='));
+    const nameKey = JSON.stringify([stamp, dimensions, segments.at(-1), size]);
     if (paths.has(path)) flag('Duplicate path');
-    else if (names.has(nameKey)) flag('Duplicate filename');
-    else if (modified !== undefined) {
+    else if (valid && names.has(nameKey)) flag('Duplicate filename');
+    else {
       const original = path.replace(/(?: \(\d+\)|[-_ ]copy)(?=(?:\.[^./]+)*$)/i, '');
-      if (original !== path && signatures.has(signature(original, size, modified))) flag('Possible copy');
+      if (original !== path && signatures.has(signature(original, size))) flag('Possible copy');
     }
     paths.add(path);
-    names.add(nameKey);
+    if (valid) names.add(nameKey);
     if (!size) flag('Empty file');
     else if (size < o.minimum) flag('Small file');
     if (!valid) {

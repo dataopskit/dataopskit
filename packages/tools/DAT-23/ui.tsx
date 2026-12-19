@@ -81,10 +81,9 @@ export function Dat23ToolUi() {
         reset();
         const token = seq.current;
         setBusy(true);
-        setInput('');
         try {
           const roots = Array.from(e.dataTransfer.items, (item) => item.webkitGetAsEntry());
-          if (roots.some((root) => root?.isFile))
+          if (!roots.length || roots.some((root) => root?.isFile))
             throw Error('Drop a folder or paste the contents of your manifest into the listing field.');
           const files: Entry[] = [];
           for (const root of roots) {
@@ -138,7 +137,6 @@ export function Dat23ToolUi() {
               if (!list?.length) return;
               reset();
               if (list.length > MAX) {
-                setInput('');
                 setError('Too many files');
               } else setInput(Array.from(list, (f) => metadata(f)));
               e.target.value = '';

@@ -14,12 +14,12 @@ A file is late after its UTC partition closes plus the grace hours. Out of order
 
 ## Gotchas
 
-Use standalone tokens or compact dates like YYYYMMDD. Letters inside SUMMARY are literal. The report lists missing partitions first. Files outside the range are listed separately and skipped for size and arrival checks. Zero grace means a daily delivery must arrive by midnight UTC as the day ends.
+Use dates like YYYYMMDD, ordersYYYYMMDD.csv or yYYYY/mMM/dDD. For hourly partitions use YYYY-MM-DDTHH or YYYYMMDDTHH and bounds like 2026-01-01T00. Letters inside SUMMARY are literal. The report lists missing partitions first. Files outside the range are listed separately and skipped for size and arrival checks. Zero grace means a daily delivery must arrive by midnight UTC as the day ends.
 
 ## FAQ
 
-**Why is a repeated name sometimes allowed?** The same filename can recur across partitions. Within a partition, a repeated basename in different folders is a duplicate filename. Repeating the full path is a separate finding. Unmatched paths are compared as one group.
+**Why is a repeated name sometimes allowed?** The same filename can recur across partitions. A duplicate filename requires the same basename and byte count within the same date or hour and matching key=value folders, such as region=us. Repeating the full path is a separate finding. Unmatched paths skip filename comparisons.
 
-**What counts as a possible copy?** A sibling named like part-a (1).parquet or part-a-copy.parquet must match the original size and modification timestamp. This is a hint only. No file contents are read.
+**What counts as a possible copy?** A sibling named like part-a (1).parquet or part-a-copy.parquet must match the original size in the same folder. Upload times can differ. This is a hint only. No file contents are read.
 
 **What if I see MANIFEST_CHECK?** Paste the manifest text or drop a folder. CSV paths lose their s3:// or gs:// bucket prefix, so check one bucket at a time. Use a pattern relative to that bucket.

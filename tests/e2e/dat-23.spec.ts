@@ -38,3 +38,17 @@ test('DAT-23 puts missing days before out-of-range files and pages through all f
   await page.getByText('Next findings').click();
   await expect(region).toContainText('part-199.parquet');
 });
+test('DAT-23 preserves pasted text after a rejected file drop', async ({ page }) => {
+  await page.goto('/tools/file-manifest-checker/', { waitUntil: 'networkidle' });
+  const listing = page.getByLabel('Listing or manifest CSV');
+  const text = 'path,size\norders/dt=2026-01-01/part-a.parquet,500';
+  await listing.fill(text);
+  const dataTransfer = await page.evaluateHandle(() => {
+    const dt = new DataTransfer();
+    dt.items.add(new File(['ignored'], 'manifest.csv'));
+    return dt;
+  });
+  await listing.dispatchEvent('drop', { dataTransfer });
+  await expect(page.locator('.dat23 [role=alert]')).toContainText('MANIFEST_CHECK');
+  await expect(listing).toHaveValue(text);
+});
