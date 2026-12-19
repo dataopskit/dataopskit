@@ -9,7 +9,7 @@
  * A kept result says in words that the input is invalid, and nothing in it can be copied while it
  * is updating or stale (#81).
  */
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Locator, type Page } from '@playwright/test';
 
 const link = (record: unknown) => `#state=${Buffer.from(JSON.stringify(record)).toString('base64url')}`;
 
@@ -35,6 +35,8 @@ interface LiveTool {
   link?: { state: Record<string, unknown>; value: string; expected: string; typed: string };
   /** A link that carries only settings, for a tool with no `link` above: it waits all the same. */
   settingsLink?: Record<string, unknown>;
+  /** False for a tool with no Copy share link button. */
+  shareLink?: boolean;
   /** False for a tool that opens with an empty result instead of running its sample. */
   sampleOnLoad?: boolean;
   /**
@@ -190,8 +192,29 @@ const LIVE_TOOLS: LiveTool[] = [
     handoff: { input: { value: '1893456000' }, value: '1893456000', expected: '2030-01-01T00:00:00.000Z' },
   },
   {
+    id: 'ORC-14',
+    path: '/tools/incremental-load-simulator/',
+    field: 'Rows: id, updated_at, visible_at',
+    run: 'Simulate runs',
+    result: 'Simulated runs',
+    shown: 'verdict',
+    sample: 'These runs miss 2 rows.',
+    valid: { value: '1, 09:00', expected: 'Every row that a run could see was loaded.' },
+    invalid: { value: '1, soon', code: 'INVALID_ROW' },
+    link: {
+      state: {
+        input: { rows: '1, 09:00\n2, 08:00, 10:30' },
+        options: { runs: '10:00, 11:00', cursor: 'updated_at', comparison: '>', lookbackMinutes: 0, lateMinutes: 0, dialect: 'postgres' },
+      },
+      value: '1, 09:00\n2, 08:00, 10:30',
+      expected: 'These runs miss 1 row.',
+      typed: 'Every row that a run could see was loaded.',
+    },
+  },
+  {
     id: 'IDN-01',
     path: '/tools/jwt-inspector/',
+    shareLink: false,
     field: 'JWT / JWS token (3-part dot-separated)',
     run: 'Decode locally',
     result: 'Decoded JWT result',
@@ -226,6 +249,32 @@ const LIVE_TOOLS: LiveTool[] = [
     valid: { value: 'VARCHAR(10)', expected: '0' },
     invalid: { value: 'x'.repeat(70_000), code: 'INPUT_TOO_LARGE' },
     settingsLink: { options: { source: 'postgres', target: 'bigquery' } },
+  },
+  {
+    id: 'SQL-24',
+    path: '/tools/dim-date-fiscal-calendar/',
+    field: 'Start date',
+    run: 'Generate calendar',
+    result: 'Generated calendar result',
+    shown: 'totalDays',
+    sample: '2,557',
+    valid: { value: '2029-12-01', expected: '31' },
+    invalid: { value: '2025-02-29', code: 'INVALID_START_DATE' },
+    settingsLink: {
+      options: {
+        startDate: '2026-01-01',
+        endDate: '2026-12-31',
+        tableName: 'dim_date',
+        dialect: 'duckdb',
+        columns: { dateKey: true, calendar: true, dayOfWeek: true, weekend: true, isoWeek: true, usWeek: true },
+        fiscalMode: '4-5-4',
+        fiscalStartMonth: 2,
+        fiscalStartDay: 1,
+        weekStart: 0,
+        rule53: 'nearest',
+        fiscalYearLabel: 'start-year',
+      },
+    },
   },
   {
     id: 'SWE-01',
@@ -276,6 +325,40 @@ async function expectCopies(page: Page, tool: LiveTool, enabled: boolean) {
   }
 }
 const input = (page: Page, tool: LiveTool) => page.getByLabel(tool.field, { exact: true });
+
+/** The one status line under the result that says "Link copied". */
+const toast = (page: Page) => page.locator('.toast-status');
+const LINK_COPIED = /^(Link copied|Copied link)/;
+/** Every enabled field whose change counts as an edit, in either page layout: not the "Include input in link" box. */
+const EDITABLE = ':is(.tool-workbench, .tool-stack) form :is(select, textarea, input):enabled:not(.share-box *)';
+
+/** Copying always works, in every browser and without a permission. */
+async function stubClipboard(page: Page) {
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: async () => {} } });
+  });
+}
+
+/**
+ * Makes one real change to a field: toggles a box, picks another option, or adds a character.
+ * Returns how to put it back, since Try a sample keeps some settings (NET-03's mode) and another
+ * option can hide or disable the fields after it.
+ */
+async function changeField(field: Locator): Promise<() => Promise<unknown>> {
+  const kind = await field.evaluate((el) => (el instanceof HTMLInputElement ? el.type : el.tagName.toLowerCase()));
+  if (kind === 'checkbox') {
+    await field.click();
+    return () => field.click();
+  }
+  const before = await field.inputValue();
+  if (kind === 'select') {
+    const other = await field.evaluate((el) => [...(el as HTMLSelectElement).options].find((o) => !o.selected && !o.disabled)!.value);
+    await field.selectOption(other);
+    return () => field.selectOption(before);
+  }
+  await field.fill(`${before}1`);
+  return () => field.fill(before);
+}
 
 /** Opens the page with a faked clock, then stops it, so only runFor moves time. */
 async function open(page: Page, url: string) {
@@ -413,6 +496,45 @@ for (const tool of LIVE_TOOLS) {
       await expect(fieldError(page)).toHaveCount(0);
       await expect(shown(page, tool)).toHaveCount(0);
     });
+
+    if (tool.shareLink !== false) {
+      test('"Link copied" stays when the copy comes right after an edit, through the live run', async ({ page }) => {
+        await stubClipboard(page);
+        await openWithSample(page, tool);
+        await input(page, tool).fill(tool.valid.value);
+        await page.getByRole('button', { name: 'Copy share link', exact: true }).click();
+        await expect(toast(page)).toHaveText(LINK_COPIED);
+        const copied = await toast(page).innerText();
+
+        // The live run lands after the copy: it updates the result and leaves the message alone.
+        await page.clock.runFor(1000);
+        await expect(shown(page, tool)).toContainText(tool.valid.expected);
+        await expect(region(page, tool)).not.toHaveAttribute('data-live');
+        await expect(toast(page)).toHaveText(copied);
+      });
+
+      test('an edit to any field clears an older "Link copied"', async ({ page }) => {
+        await stubClipboard(page);
+        await openWithSample(page, tool);
+        const fields = page.locator(EDITABLE);
+        const count = await fields.count();
+        expect(count).toBeGreaterThan(0);
+        for (let i = 0; i < count; i++) {
+          // Each field is changed from the sample, so one change can't break the next one's run.
+          await page.getByRole('button', { name: 'Try a sample', exact: true }).click();
+          await expect(shown(page, tool)).toContainText(tool.sample);
+          await page.getByRole('button', { name: 'Copy share link', exact: true }).click();
+          await expect(toast(page)).toHaveText(LINK_COPIED);
+
+          const field = fields.nth(i);
+          const name = await field.evaluate((el) => (el as HTMLInputElement).labels?.[0]?.textContent ?? el.outerHTML);
+          const putBack = await changeField(field);
+          await page.clock.runFor(1000);
+          await expect(toast(page), `after editing ${name}`).toHaveText('');
+          await putBack();
+        }
+      });
+    }
 
     const shared = tool.link;
     if (shared) {

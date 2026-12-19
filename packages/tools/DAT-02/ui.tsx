@@ -209,8 +209,9 @@ export function Dat02ToolUi() {
     if (mode === 'manual') {
       setResult(null);
       setBusy(true);
+      // Only here: a live run must not wipe "Link copied" when the copy comes right after an edit.
+      setMessage('');
     } else setUpdating(true);
-    setMessage('');
     setLinkError('');
     if (timer.current) clearTimeout(timer.current);
     timer.current = setTimeout(
