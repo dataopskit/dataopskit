@@ -21,7 +21,7 @@ export const PASTE_SOURCE = 'paste';
 export const MAX_PASTE_CHARS = MAX_HANDOFF_BYTES;
 const PREFIX_CHARS = 1024;
 
-export type PasteKind = 'jwt' | 'cron' | 'epoch' | 'instant' | 'ipv4' | 'ipv6' | 'cidr-list' | 'json' | 'sql';
+export type PasteKind = 'jwt' | 'cron' | 'epoch' | 'instant' | 'ipv4' | 'ipv6' | 'cidr-list' | 'json' | 'sql' | 'table';
 
 export interface PasteCandidate {
   /** The tool's ID, e.g. "ORC-01". */
@@ -350,7 +350,7 @@ export function detectPaste(pasted: string): PasteDetection {
   const text = (whole ? pasted : pasted.slice(0, PREFIX_CHARS)).replace(/\r\n?/g, '\n').trim();
   if (text === '') return { kind: 'empty' };
   const found = whole
-    ? (jwt(text) ?? cron(text) ?? ip(text) ?? instant(text) ?? epoch(text) ?? json(text, true) ?? sql(text))
+    ? (jwt(text) ?? cron(text) ?? ip(text) ?? instant(text) ?? epoch(text) ?? json(text, true) ?? sql(text) ?? pastedTable(pasted))
     : (json(text, false) ?? sql(text));
   if (!found) return { kind: 'unknown' };
   const candidates = found.offers
@@ -362,4 +362,32 @@ export function detectPaste(pasted: string): PasteDetection {
     // Stable: likely matches first, then the order the matcher gave.
     .sort((a, b) => Number(b.likely) - Number(a.likely));
   return { kind: 'match', snippet: found.snippet, label: found.label, candidates };
+}
+
+/** Shared with Paste to Table. Avoid guessing a table from arbitrary prose or a lone pipe. */
+export function detectTableFormat(pasted: string): 'html' | 'tsv' | 'markdown' | 'terminal' | null {
+  const text = pasted.slice(0, 8192).replace(/\r\n?/g, '\n');
+  if (/<(?:table|tr)\b/i.test(text) && text.trimStart().startsWith('<')) return 'html';
+  const lines = text.split('\n').filter(line => line.trim());
+  if (lines[0]?.includes('\t')) return 'tsv';
+  const second = lines[1]?.trim() ?? '';
+  if (lines[0]?.includes('|') && second.includes('|') &&
+    second.replace(/^\||\|$/g, '').split('|').every(cell => /^:?-{1,}:?$/.test(cell.trim()))) return 'markdown';
+  if (lines.some(line => /^\s*[+┌╔╭┏][-─═━+┬┳╦]+[+┐╗╮┓]\s*$/.test(line)) ||
+      (second.includes('+') && /^[-+]+$/.test(second)) ||
+      (/^---+$/.test(second) && lines.length > 2)) return 'terminal';
+  return null;
+}
+
+function pastedTable(raw: string): Found | null {
+  const format = detectTableFormat(raw);
+  if (!format) return null;
+  return {
+    snippet: 'table',
+    label: 'Pasted table',
+    offers: [{
+      id: 'DAT-20', likely: true, reason: 'Convert a ' + format.toUpperCase() + ' table',
+      handoff: { input: { text: raw }, what: 'the pasted table' },
+    }],
+  };
 }

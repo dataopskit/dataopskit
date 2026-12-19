@@ -331,3 +331,9 @@ describe('detectPaste', () => {
     });
   });
 });
+
+it('detects tables for DAT-20 without trimming empty edge cells', () => {
+  for (const raw of ['a\tb\n\tb\n', '| a | b |\n|---|---|\n|1|2|', '+---+---+\n| a | b |', 'a | b\n--+--\n1 | 2', '<table><tr><td>A</td></tr></table>']) {
+    expect(detectPaste(raw)).toMatchObject({snippet: 'table', candidates: [{id:'DAT-20',handoff:{input:{text:raw}}}]});
+  }
+});
