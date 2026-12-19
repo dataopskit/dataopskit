@@ -3,7 +3,7 @@
  * No DOM access. Enforced by tsconfig.logic.json.
  */
 import type { Diagnostic, ToolResult } from '@dataopskit/core';
-import { parseExactJson, stringifyExactJson } from './json-exact.ts';
+import { parseExactJson, stringifyExactJson } from '@dataopskit/config-io/json-exact';
 import { parseTomlDocument, stringifyTomlFromConfig } from './toml-io.ts';
 import {
   ConfigParseError,
@@ -13,11 +13,11 @@ import {
   type ConfigFormat,
   type ConfigValue,
   type SourceFormat,
-} from './types.ts';
-import { parseYamlDocuments, stringifyYamlDocuments } from './yaml-io.ts';
+} from '@dataopskit/config-io/types';
+import { parseYamlDocuments, stringifyYamlDocuments } from '@dataopskit/config-io/yaml-io';
 
-export { LIVE_INPUT_BYTES, MAX_INPUT_BYTES } from './types.ts';
-export type { ConfigFormat, SourceFormat } from './types.ts';
+export { LIVE_INPUT_BYTES, MAX_INPUT_BYTES } from '@dataopskit/config-io/types';
+export type { ConfigFormat, SourceFormat } from '@dataopskit/config-io/types';
 
 export interface ConverterInput {
   text: string;

@@ -14,7 +14,7 @@ import {
   type SqlListFormat,
   type SqlListResult,
   type SqlValueType,
-} from './sql-list.ts';
+} from '@dataopskit/sql-list';
 
 export const MAX_INPUT_BYTES = 4 * 1024 * 1024;
 export const LIVE_BYTES = 128 * 1024;

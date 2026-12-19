@@ -1,0 +1,7 @@
+{
+  "id": "snowflake-list-limit",
+  "published": "2026-12-19T14:45:00Z",
+  "title": "Update the Snowflake IN list warning",
+  "detail": "Compare Two Lists now uses the documented 200,000-expression limit. It still recommends a lookup table for long lists.",
+  "tools": ["DAT-21"]
+}

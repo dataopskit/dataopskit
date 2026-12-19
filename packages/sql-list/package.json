@@ -1,0 +1,13 @@
+{
+  "name": "@dataopskit/sql-list",
+  "version": "0.1.0",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "exports": {
+    ".": "./sql-list.ts"
+  },
+  "dependencies": {
+    "@dataopskit/core": "*"
+  }
+}

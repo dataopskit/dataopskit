@@ -8,6 +8,8 @@
     "packages/core",
     "packages/charts",
     "packages/ui",
+    "packages/config-io",
+    "packages/sql-list",
     "packages/engines",
     "packages/tools/DAT-01",
     "packages/tools/DAT-03",

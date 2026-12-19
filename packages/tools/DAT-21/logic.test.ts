@@ -15,7 +15,7 @@ import {
   SNOWFLAKE_IN_LIMIT,
   SQL_LIST_DIALECTS,
   type SqlListOptions,
-} from './sql-list.ts';
+} from '@dataopskit/sql-list';
 import { dat21Tool, DEFAULT_OPTIONS } from './tool.ts';
 
 const fixture = (name: string) => readFileSync(new URL(`./fixtures/${name}`, import.meta.url), 'utf8');
@@ -113,7 +113,8 @@ describe('DAT-21 compareLists', () => {
     if (!res.ok) return;
     expect(res.output.onlyA).toHaveLength(17_998);
     expect(res.output.sqlResult.resolvedType).toBe('number');
-    expect(res.diagnostics.some((d) => d.code === 'IN_LIST_LIMIT_EXCEEDED')).toBe(true);
+    expect(res.diagnostics.some((d) => d.code === 'IN_LIST_LIMIT_EXCEEDED')).toBe(false);
+    expect(res.diagnostics.some((d) => d.code === 'LONG_IN_LIST')).toBe(true);
     expect(groupValues(res.output, 'onlyA')).toHaveLength(17_998);
   });
 
@@ -178,6 +179,7 @@ describe('DAT-21 buildSqlList', () => {
       }
     }
 
+    expect(SNOWFLAKE_IN_LIMIT).toBe(200_000);
     const tooLong = buildSqlList(
       Array.from({ length: SNOWFLAKE_IN_LIMIT + 1 }, (_, i) => String(i + 1)),
       sqlOpts({ dialect: 'snowflake', format: 'in' }),

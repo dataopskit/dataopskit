@@ -18,7 +18,7 @@ import {
   MIN_TOML_INT64,
   type ConfigMap,
   type ConfigValue,
-} from './types.ts';
+} from '@dataopskit/config-io/types';
 
 export interface TomlReadReport {
   value: ConfigMap;
