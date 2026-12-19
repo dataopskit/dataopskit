@@ -1,0 +1,241 @@
+import { useState, useEffect, useId } from 'react';
+import { decodeToolHash, encodeToolHash, watchSharedLinks, type Diagnostic } from '@dataopskit/core';
+import { useLiveRun } from '@dataopskit/core/live';
+import { FieldError, CodeBlock, LiveStatus, StaleNotice } from '@dataopskit/ui';
+import { blank, run, parts, partitions, type Input, type Options } from './logic.ts';
+import { cld03Tool as tool } from './tool.ts';
+
+const labels = {
+  arn: 'AWS ARN',
+  partition: 'Partition',
+  service: 'Service',
+  region: 'Region',
+  account: 'Account ID',
+  resource: 'Resource',
+};
+export function Cld03ToolUi() {
+  const id = useId();
+  const [input, setInput] = useState(tool.sample.input);
+  const [mode, setMode] = useState<Options['mode']>('parse');
+  const [result, setResult] = useState<ReturnType<typeof run> | null>(null);
+  const [errors, setErrors] = useState<Diagnostic[]>([]);
+  const [include, setInclude] = useState(false);
+  const [message, say] = useState('');
+  const live = useLiveRun(() => {
+    if (mode === 'parse' && !input.arn) {
+      setErrors([]);
+      setResult(null);
+      return;
+    }
+    const r = run(input, { mode });
+    setErrors(r.ok ? [] : r.diagnostics);
+    setResult((prev) => (r.ok ? r : prev?.ok ? prev : null));
+  }, [input, mode]);
+  function apply(next: Input, m: Options['mode'], clear = false) {
+    live.handled([next, m]);
+    setInput(next);
+    setMode(m);
+    setErrors([]);
+    setInclude(false);
+    say('');
+    setResult(clear ? null : run(next, { mode: m }));
+  }
+  useEffect(() => {
+    function load(hash: string) {
+      const state = decodeToolHash(tool, hash);
+      if (state.ok && !state.input && !state.options) {
+        apply(tool.sample.input, 'parse');
+        return;
+      }
+      live.pause();
+      setInclude(false);
+      setErrors([]);
+      setResult(null);
+      if (!state.ok) {
+        setResult({ ok: false, diagnostics: [{ level: 'error', code: 'INVALID_HASH', message: state.message }] });
+        return;
+      }
+      if (state.input) setInput(state.input);
+      setMode(state.options?.mode ?? 'parse');
+      say('Shared settings loaded. Run to check the ARN.');
+    }
+    load(location.hash);
+    return watchSharedLinks(load);
+  }, []);
+  const stale = errors.length > 0 && !!result?.ok;
+  const locked = stale || live.pending;
+  const out = result?.ok ? result.output : null;
+  async function share() {
+    // A mode switch can leave previous values in hidden fields. Only share the visible form.
+    const visible = mode === 'parse' ? { ...blank, arn: input.arn } : { ...input, arn: '' };
+    const state = encodeToolHash(
+      tool,
+      { options: { mode }, input: include ? visible : undefined },
+      { includeInput: include },
+    );
+    if (!state.ok) return say(state.message);
+    try {
+      await navigator.clipboard.writeText(location.origin + location.pathname + state.hash);
+      say(include ? 'Link copied with ARN fields.' : 'Link copied without input.');
+    } catch {
+      say('Clipboard unavailable.');
+    }
+  }
+  return (
+    <div className="cld03 tool-stack">
+      <form
+        className="tool-panel"
+        onSubmit={(e) => {
+          e.preventDefault();
+          apply(input, mode);
+        }}
+      >
+        <div className="field-group">
+          <label className="field-label" htmlFor={id}>
+            Mode
+          </label>
+          <select
+            id={id}
+            className="text-input"
+            value={mode}
+            onChange={(e) => {
+              const m = e.target.value as Options['mode'];
+              const parsed = run(input, { mode });
+              const next = parsed.ok
+                ? (Object.fromEntries(
+                    Object.keys(blank).map((k) => [k, parsed.output[k as keyof Input]]),
+                  ) as Input)
+                : input;
+              apply(next, m, !parsed.ok);
+            }}
+          >
+            <option value="parse">Parse an ARN</option>
+            <option value="build">Build from fields</option>
+          </select>
+        </div>
+        <div className="fields">
+          {(mode === 'parse' ? ['arn' as const] : parts).map((k) => {
+            const attrs = {
+              id: id + k,
+              value: input[k],
+              className: 'text-input mono',
+              'aria-invalid': errors.length ? true : undefined,
+              'aria-describedby': id + 'errors',
+              onChange: (e: { target: { value: string } }) => {
+                setInput({ ...input, [k]: e.target.value });
+                say('');
+                setInclude(false);
+              },
+            };
+            return (
+              <div key={k} className="field-group">
+                <label className="field-label" htmlFor={id + k}>
+                  {labels[k]}
+                </label>
+                {k === 'partition' ? (
+                  <select {...attrs}>
+                    {partitions.map((p) => (
+                      <option key={p}>{p}</option>
+                    ))}
+                  </select>
+                ) : (
+                  <input {...attrs} spellCheck={false} autoComplete="off" />
+                )}
+              </div>
+            );
+          })}
+        </div>
+        <p className="field-hint">
+          Keep empty fields for global resources. For S3 objects, enter the bucket and key together in Resource.
+        </p>
+        <FieldError id={id + 'errors'} problems={errors} />
+        <div className="button-row">
+          <button className="btn btn-primary" type="submit">
+            {mode === 'parse' ? 'Parse ARN' : 'Build ARN'}
+          </button>
+          <button className="btn" type="button" onClick={() => apply(tool.sample.input, 'parse')}>
+            Try a sample
+          </button>
+          <button className="btn" type="button" onClick={() => apply(blank, mode, true)}>
+            Clear
+          </button>
+        </div>
+        <div className="share-box">
+          <button className="btn btn-subtle" type="button" onClick={share}>
+            Copy share link
+          </button>
+          <label>
+            <input
+              type="checkbox"
+              checked={include}
+              onChange={(e) => {
+                setInclude(e.target.checked);
+                say('');
+              }}
+            />{' '}
+            Include input in link
+          </label>
+          <p className="field-hint">
+            {include
+              ? 'Anyone with the link can see the ARN fields, including account IDs.'
+              : 'Only the mode is shared.'}
+          </p>
+        </div>
+      </form>
+      <section
+        className="tool-panel result-panel"
+        aria-label="ARN result"
+        data-live={live.pending ? 'updating' : stale ? 'stale' : undefined}
+      >
+        <div className="result-header">
+          <h2 className="panel-title">Local result</h2>
+          <LiveStatus updating={live.pending} stale={stale} />
+        </div>
+        {stale && <StaleNotice stale />}
+        {!result && <p className="muted-copy">Paste an ARN or build one from fields.</p>}
+        {result && !result.ok && (
+          <div role="alert" className="diagnostic-list">
+            {result.diagnostics.map((d) => (
+              <p key={d.code} className="diagnostic diagnostic-error">
+                <strong>{d.code}</strong> {d.message}
+              </p>
+            ))}
+          </div>
+        )}
+        {out && (
+          <>
+            <CodeBlock label="ARN" data-field="arn" text={out.arn} disabled={locked} />
+            {result?.diagnostics.map((d) => (
+              <p key={d.code} className="result-note">
+                {d.message}
+              </p>
+            ))}
+            <dl className="kv-list">
+              {parts.map((k) => (
+                <div key={k}>
+                  <dt>{labels[k]}</dt>
+                  <dd className="mono">{out[k] || 'Empty'}</dd>
+                </div>
+              ))}
+              {out.resourceType && (
+                <div>
+                  <dt>Resource type</dt>
+                  <dd>
+                    {out.resourceType} (separator {out.separator})
+                  </dd>
+                </div>
+              )}
+              <div>
+                <dt>Resource ID or path</dt>
+                <dd className="mono">{out.identifier}</dd>
+              </div>
+            </dl>
+          </>
+        )}
+        <p role="status" className="toast-status">
+          {message}
+        </p>
+      </section>
+    </div>
+  );
+}

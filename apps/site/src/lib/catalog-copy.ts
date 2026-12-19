@@ -1,5 +1,6 @@
 /** Short card copy only. Full summaries still feed search, tool pages and metadata. */
 const descriptions: Readonly<Record<string, string>> = {
+  'CLD-03': 'Split an AWS ARN into fields or build one from resource details.',
   'DAT-01': 'Count missing and distinct values and see each column’s distribution.',
   'DAT-02': 'Validate JSON, format or minify it, and sort nested keys.',
   'DAT-03': 'Preview the first rows of a file and inspect its schema and metadata.',
