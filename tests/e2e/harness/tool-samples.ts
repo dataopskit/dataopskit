@@ -17,6 +17,7 @@ export const tools: Record<string, Sample> = {
   'base64-url-encoder': { output: '[data-field="text"]' },
   'cidr-overlap-subnet-planner': { output: '[aria-label="Overlapping pairs table"]', scrolls: true },
   'column-profiler': { output: '[aria-label="Column profile"]' },
+  'paste-to-table': { output: '[data-field="output"]' },
   'compare-two-lists': { output: '[aria-label="Group values preview"]' },
   'date-format-translator': { output: '[data-target="spark"] [data-field="pattern"]' },
   'data-type-mapper': { output: '[aria-label="Mapped types table"]', scrolls: true },

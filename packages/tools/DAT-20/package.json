@@ -1,0 +1,22 @@
+{
+  "name": "@dataopskit/tool-dat-20",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "license": "MIT",
+  "exports": {
+    ".": "./tool.ts",
+    "./logic": "./logic.ts",
+    "./ui": "./ui.tsx"
+  },
+  "dependencies": {
+    "@dataopskit/core": "*",
+    "@dataopskit/ui": "*",
+    "zod": "4.6.7",
+    "@dataopskit/sql-list": "*",
+    "entities": "9.0.0"
+  },
+  "peerDependencies": {
+    "react": "^19.0.0"
+  }
+}

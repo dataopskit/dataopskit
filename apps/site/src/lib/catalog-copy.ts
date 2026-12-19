@@ -11,6 +11,7 @@ const descriptions: Readonly<Record<string, string>> = {
   'DAT-24': 'Find overlaps, gaps and conflicting current rows in dimension history.',
   'DAT-18': 'Predict join row counts and spot unmatched keys and fan-out.',
   'DAT-19': 'Diagnose CSV loading problems and repair only the issues you choose.',
+  'DAT-20': 'Turn pasted tables into CSV, Markdown, INSERT or SQL lists.',
   'DAT-21': 'Compare two pasted lists, spot near-matches and copy as a SQL IN list.',
   'DAT-22': 'Find repeated keys in a CSV, Parquet or JSON file and export deduplicated rows.',
   'DBX-07': 'Inspect Delta commits, schema changes and small files in the transaction log.',

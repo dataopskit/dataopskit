@@ -13,7 +13,7 @@ import { FLATTENER_ID, looksNested } from './home-drop.ts';
  * form and waits for the user, with a #state= link winning over it. paste-offers.test.ts checks that
  * each one's UI calls takeHandoff.
  */
-export const PASTE_RECEIVERS: ReadonlySet<string> = new Set(['DAT-02', 'NET-01', 'NET-02', 'NET-03', 'ORC-01', 'ORC-02', 'ORC-03', 'ORC-04', 'SQL-04']);
+export const PASTE_RECEIVERS: ReadonlySet<string> = new Set(['DAT-02', 'DAT-20', 'NET-01', 'NET-02', 'NET-03', 'ORC-01', 'ORC-02', 'ORC-03', 'ORC-04', 'SQL-04']);
 
 /**
  * Tools the home page opens in place with the paste, as it does a dropped file, so the paste is

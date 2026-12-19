@@ -1,0 +1,9 @@
+{
+  "id": "paste-to-table",
+  "published": "2026-12-19T15:00:00Z",
+  "title": "Turn pasted tables into CSV, Markdown, INSERT or SQL lists",
+  "detail": "Convert terminal, spreadsheet, Markdown and HTML tables to CSV, Markdown or SQL. Preview the rows and copy a column as an IN list.",
+  "tools": [
+    "DAT-20"
+  ]
+}
