@@ -27,6 +27,7 @@ const descriptions: Readonly<Record<string, string>> = {
   'SQL-13': 'Map column types across warehouses and flag conversion risks.',
   'SWE-01': 'Encode or decode text with Base64, Base64URL or URL encoding.',
   'SWE-04': 'Hash text or files and generate UUIDs and ULIDs.',
+  'SWE-08': 'Find records and pagination in API responses, and catch repeated pages.',
 };
 
 export function catalogDescription(id: string): string | undefined {

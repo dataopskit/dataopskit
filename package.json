@@ -35,6 +35,7 @@
     "packages/tools/DAT-19",
     "packages/tools/DAT-18",
     "packages/tools/SWE-04",
+    "packages/tools/SWE-08",
     "packages/tools/DAT-04"
   ],
   "scripts": {

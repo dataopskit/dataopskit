@@ -45,6 +45,7 @@ export const TOOL_TITLES: Readonly<Record<string, string>> = {
   'DAT-19': 'CSV Validator and Load Doctor: encoding, delimiter, ragged rows',
   'DAT-18': 'Join Checker: find duplicate keys and row counts before you join',
   'SWE-04': 'SHA-256 Hash, UUID v7 and ULID Generator and Decoder',
+  'SWE-08': 'API Pagination Inspector: cursors, repeated pages, duplicate IDs',
 };
 
 /** The part of a tool definition this module reads. */

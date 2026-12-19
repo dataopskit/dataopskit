@@ -1,0 +1,32 @@
+--- page 1
+{
+  "data": {
+    "items": [
+      { "id": 5001, "status": "paid", "amount": 42.50, "buyer": { "id": 71, "country": "DE" } },
+      { "id": 5002, "status": "open", "amount": 18.00, "buyer": { "id": 72, "country": "FR" } }
+    ]
+  },
+  "next_cursor": "c_5002",
+  "has_more": true
+}
+--- page 2
+{
+  "data": {
+    "items": [
+      { "id": 5003, "status": "paid", "amount": 7.25, "buyer": { "id": 73, "country": "DE" } },
+      { "id": 5004, "status": "paid", "amount": 99.00, "buyer": { "id": 71, "country": "DE" } }
+    ]
+  },
+  "next_cursor": "c_5004",
+  "has_more": true
+}
+--- page 3
+{
+  "data": {
+    "items": [
+      { "id": 5005, "status": "open", "amount": 12.00, "buyer": { "id": 74, "country": "ES" } }
+    ]
+  },
+  "next_cursor": null,
+  "has_more": false
+}
