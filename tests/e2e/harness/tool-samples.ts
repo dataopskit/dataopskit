@@ -18,6 +18,7 @@ export const tools: Record<string, Sample> = {
   'column-profiler': { output: '[aria-label="Column profile"]' },
   'date-format-translator': { output: '[data-target="spark"] [data-field="pattern"]' },
   'data-type-mapper': { output: '[aria-label="Mapped types table"]', scrolls: true },
+  'dim-date-fiscal-calendar': { output: '[aria-label="Calendar preview table"]', scrolls: true },
   'csv-json-parquet-converter': { output: '.studio-convert [aria-label="Schema"]' },
   'data-diff': { output: '[aria-label="Changed rows"]', scrolls: true },
   'csv-file-load-doctor': { output: '[aria-label="Ragged records"]' },

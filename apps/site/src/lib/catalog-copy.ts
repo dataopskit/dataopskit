@@ -25,6 +25,7 @@ const descriptions: Readonly<Record<string, string>> = {
   'SQL-07': 'Generate an editable CREATE TABLE statement from a file’s schema.',
   'SQL-12': 'Translate date formats across SQL dialects, Java and Python.',
   'SQL-13': 'Map column types across warehouses and flag conversion risks.',
+  'SQL-24': 'Generate a dim_date table with 4-5-4 fiscal periods, CSV and SQL.',
   'SWE-01': 'Encode or decode text with Base64, Base64URL or URL encoding.',
   'SWE-04': 'Hash text or files and generate UUIDs and ULIDs.',
 };
