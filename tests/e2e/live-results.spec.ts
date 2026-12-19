@@ -309,8 +309,8 @@ const input = (page: Page, tool: LiveTool) => page.getByLabel(tool.field, { exac
 /** The one status line under the result that says "Link copied". */
 const toast = (page: Page) => page.locator('.toast-status');
 const LINK_COPIED = /^(Link copied|Copied link)/;
-/** Every enabled field whose change counts as an edit: not the "Include input in link" box. */
-const EDITABLE = '.tool-workbench form :is(select, textarea, input):enabled:not(.share-box *)';
+/** Every enabled field whose change counts as an edit, in either page layout: not the "Include input in link" box. */
+const EDITABLE = ':is(.tool-workbench, .tool-stack) form :is(select, textarea, input):enabled:not(.share-box *)';
 
 /** Copying always works, in every browser and without a permission. */
 async function stubClipboard(page: Page) {

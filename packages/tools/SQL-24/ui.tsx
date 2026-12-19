@@ -105,7 +105,6 @@ export function Sql24ToolUi() {
       setResult(null);
       setLastValidOptions(null);
       setFieldErrors([]);
-      setMessage('');
       return;
     }
     void runGenerate(options, 'live');
@@ -147,7 +146,8 @@ export function Sql24ToolUi() {
     }
     setResult(res);
     setFieldErrors([]);
-    setMessage('');
+    // Not on a live run: it would wipe "Link copied" when the copy comes right after an edit.
+    if (mode === 'manual') setMessage('');
   }
 
   function restoreLink(hash: string, onValid?: () => void): boolean {
@@ -209,7 +209,7 @@ export function Sql24ToolUi() {
     }
     const url = `${window.location.origin}${window.location.pathname}${encoded.hash}`;
     const outcome = await copyText(url);
-    setMessage(outcome === 'copied' ? 'Share link copied.' : COPY_MESSAGES[outcome]);
+    setMessage(outcome === 'copied' ? 'Link copied.' : COPY_MESSAGES[outcome]);
   }
 
   function handleDownloadCsv() {
@@ -220,8 +220,14 @@ export function Sql24ToolUi() {
     setMessage(`Downloaded CSV (${result.output.totalDays.toLocaleString('en-US')} rows).`);
   }
 
+  /** An edit clears an older message and keeps the result until the live run replaces it (#6). */
+  function edit(change: (prev: DimDateOptions) => DimDateOptions) {
+    setOptions(change);
+    setMessage('');
+  }
+
   function toggleColumn(group: ColumnGroup, checked: boolean) {
-    setOptions((prev) => ({ ...prev, columns: { ...prev.columns, [group]: checked } }));
+    edit((prev) => ({ ...prev, columns: { ...prev.columns, [group]: checked } }));
   }
 
   const out = result?.ok ? result.output : null;
@@ -250,7 +256,7 @@ export function Sql24ToolUi() {
               spellCheck={false}
               aria-invalid={startErrors.length > 0 || undefined}
               aria-describedby={startErrors.length > 0 ? startErrId : undefined}
-              onChange={(e) => setOptions((prev) => ({ ...prev, startDate: e.target.value }))}
+              onChange={(e) => edit((prev) => ({ ...prev, startDate: e.target.value }))}
             />
             <p className="field-hint">YYYY-MM-DD (1900–2199)</p>
             <FieldError id={startErrId} problems={startErrors} />
@@ -271,7 +277,7 @@ export function Sql24ToolUi() {
               spellCheck={false}
               aria-invalid={endErrors.length > 0 || undefined}
               aria-describedby={endErrors.length > 0 ? endErrId : undefined}
-              onChange={(e) => setOptions((prev) => ({ ...prev, endDate: e.target.value }))}
+              onChange={(e) => edit((prev) => ({ ...prev, endDate: e.target.value }))}
             />
             <p className="field-hint">Up to 36,600 days (~100 years)</p>
             <FieldError id={endErrId} problems={endErrors} />
@@ -285,7 +291,7 @@ export function Sql24ToolUi() {
               id={dialectId}
               className="text-input"
               value={options.dialect}
-              onChange={(e) => setOptions((prev) => ({ ...prev, dialect: e.target.value as SqlDialect }))}
+              onChange={(e) => edit((prev) => ({ ...prev, dialect: e.target.value as SqlDialect }))}
             >
               {DIALECTS.map((d) => (
                 <option key={d} value={d}>
@@ -309,7 +315,7 @@ export function Sql24ToolUi() {
               spellCheck={false}
               aria-invalid={tableErrors.length > 0 || undefined}
               aria-describedby={tableErrors.length > 0 ? tableErrId : undefined}
-              onChange={(e) => setOptions((prev) => ({ ...prev, tableName: e.target.value }))}
+              onChange={(e) => edit((prev) => ({ ...prev, tableName: e.target.value }))}
             />
             <p className="field-hint">Optional schema prefix, e.g. analytics.dim_date. Components are quoted for the chosen SQL dialect.</p>
             <FieldError id={tableErrId} problems={tableErrors} />
@@ -321,7 +327,7 @@ export function Sql24ToolUi() {
             <input
               type="checkbox"
               checked={options.replaceExisting}
-              onChange={(e) => setOptions((prev) => ({ ...prev, replaceExisting: e.target.checked }))}
+              onChange={(e) => edit((prev) => ({ ...prev, replaceExisting: e.target.checked }))}
             />
             <span>Replace existing table in generated SQL (destructive)</span>
           </label>
@@ -347,7 +353,7 @@ export function Sql24ToolUi() {
                 id={fiscalModeId}
                 className="text-input"
                 value={options.fiscalMode}
-                onChange={(e) => setOptions((prev) => ({ ...prev, fiscalMode: e.target.value as FiscalMode }))}
+                onChange={(e) => edit((prev) => ({ ...prev, fiscalMode: e.target.value as FiscalMode }))}
               >
                 {FISCAL_MODES.map((m) => (
                   <option key={m} value={m}>
@@ -367,7 +373,7 @@ export function Sql24ToolUi() {
                     id={fiscalMonthId}
                     className="text-input"
                     value={options.fiscalStartMonth}
-                    onChange={(e) => setOptions((prev) => ({ ...prev, fiscalStartMonth: Number(e.target.value) }))}
+                    onChange={(e) => edit((prev) => ({ ...prev, fiscalStartMonth: Number(e.target.value) }))}
                   >
                     {MONTH_NAMES.map((name, i) => (
                       <option key={name} value={i + 1}>
@@ -386,7 +392,7 @@ export function Sql24ToolUi() {
                     id={fiscalDayId}
                     className="text-input"
                     value={options.fiscalStartDay}
-                    onChange={(e) => setOptions((prev) => ({ ...prev, fiscalStartDay: Number(e.target.value) }))}
+                    onChange={(e) => edit((prev) => ({ ...prev, fiscalStartDay: Number(e.target.value) }))}
                   >
                     {Array.from({ length: 28 }, (_, i) => i + 1).map((day) => (
                       <option key={day} value={day}>
@@ -406,7 +412,7 @@ export function Sql24ToolUi() {
                     className="text-input"
                     value={options.fiscalYearLabel}
                     disabled={jan1Anchor}
-                    onChange={(e) => setOptions((prev) => ({ ...prev, fiscalYearLabel: e.target.value as FiscalYearLabel }))}
+                    onChange={(e) => edit((prev) => ({ ...prev, fiscalYearLabel: e.target.value as FiscalYearLabel }))}
                   >
                     <option value="start-year">Nominal start year (NRF: Feb 2026 – Jan 2027 → FY2026)</option>
                     <option value="end-year">Nominal end year (Feb 2026 – Jan 2027 → FY2027)</option>
@@ -432,7 +438,7 @@ export function Sql24ToolUi() {
                     id={weekStartId}
                     className="text-input"
                     value={options.weekStart}
-                    onChange={(e) => setOptions((prev) => ({ ...prev, weekStart: Number(e.target.value) as WeekStart }))}
+                    onChange={(e) => edit((prev) => ({ ...prev, weekStart: Number(e.target.value) as WeekStart }))}
                   >
                     <option value={0}>Sunday (Sun–Sat, NRF standard)</option>
                     <option value={1}>Monday (Mon–Sun)</option>
@@ -447,7 +453,7 @@ export function Sql24ToolUi() {
                     id={rule53Id}
                     className="text-input"
                     value={options.rule53}
-                    onChange={(e) => setOptions((prev) => ({ ...prev, rule53: e.target.value as Rule53Mode }))}
+                    onChange={(e) => edit((prev) => ({ ...prev, rule53: e.target.value as Rule53Mode }))}
                   >
                     {RULE_53_MODES.map((r) => (
                       <option key={r} value={r}>

@@ -107,6 +107,35 @@ test('SQL-24 shares full calendar settings in the URL hash without auto-running'
   await expect(page.locator('[data-field="sql"]')).toContainText('GENERATE_DATE_ARRAY');
 });
 
+test('SQL-24 keeps "Link copied" through a live run that has no valid result to show', async ({ page }) => {
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: async () => {} } });
+  });
+  await page.clock.install();
+  await page.goto(PAGE, { waitUntil: 'networkidle' });
+  await page.clock.pauseAt(new Date(Date.now() + 60_000));
+  const toast = page.locator('.toast-status');
+  const copyLink = page.getByRole('button', { name: 'Copy share link', exact: true });
+
+  // Both dates emptied: the live run only clears the result.
+  await page.getByLabel('Start date').fill('');
+  await page.getByLabel('End date').fill('');
+  await copyLink.click();
+  await expect(toast).toHaveText('Link copied.');
+  await page.clock.runFor(1000);
+  await expect(page.locator('[data-field="totalDays"]')).toHaveCount(0);
+  await expect(toast).toHaveText('Link copied.');
+
+  // One date typed after Clear: the live run fails, with no earlier result to keep.
+  await page.getByRole('button', { name: 'Clear', exact: true }).click();
+  await expect(toast).toHaveText('');
+  await page.getByLabel('Start date').fill('2026-01-01');
+  await copyLink.click();
+  await page.clock.runFor(1000);
+  await expect(page.locator('.result-panel')).toContainText('INVALID_END_DATE');
+  await expect(toast).toHaveText('Link copied.');
+});
+
 test('SQL-24 keeps 320 px layout without horizontal page overflow in light and dark themes', async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 800 });
   await page.goto(PAGE, { waitUntil: 'networkidle' });
