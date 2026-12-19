@@ -50,6 +50,7 @@
     "@dataopskit/tool-dat-23": "*",
     "@dataopskit/tool-dat-24": "*",
     "@dataopskit/tool-dat-18": "*",
+    "@dataopskit/tool-dat-21": "*",
     "@dataopskit/tool-swe-04": "*",
     "@dataopskit/tool-sql-24": "*",
     "@dataopskit/tool-swe-08": "*"
