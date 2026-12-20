@@ -2,7 +2,7 @@
 
 1. Enter a percentage strictly between 0 and 100, or select a common-nines preset. For 99.9%, enter `99.9`, not `0.999`.
 2. Choose fixed days, or a custom window from 1 to 3650 days.
-3. Optionally enter total events and a current burn-rate multiplier. Select **Calculate budget**.
+3. Optionally enter total events and a current burn-rate multiplier. The result updates once you stop typing; **Calculate budget** runs at once.
 4. Read the separate time/event allowances and the projection assumptions. Copy JSON for exact rational values, or copy the summary.
 
 **Charts.** The burn-down chart shows the budget left over the window at 1×, 2×, 6× and 14.4× burn (and your own rate, if you enter one), with the day each runs out listed below it. The bar chart compares allowed downtime per 30 days at common targets, with yours highlighted.

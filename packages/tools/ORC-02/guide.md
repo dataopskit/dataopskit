@@ -3,7 +3,7 @@
 1. Pick a scenario, or type a schedule: a 5-field cron expression such as `0 9 * * *`, or a preset such as `@daily`.
 2. Choose the **Timetable**. Airflow 3 runs a bare cron string with `CronTriggerTimetable`; Airflow 2 used `CronDataIntervalTimetable`.
 3. Set `start_date` (with `Z` or an offset), the DAG's time zone, `catchup`, and **Now**: the moment the DAG is first scheduled.
-4. Click **Explain runs**. Read the timeline, then the table. Select a run to see its template values.
+4. The runs update once you stop typing; **Explain runs** runs at once. Read the timeline, then the table. Select a run to see its template values.
 
 **Timeline.** Each timeline row is a button: click it, or focus it and use the arrow keys, Home and End, to show that run's template values in the table below.
 

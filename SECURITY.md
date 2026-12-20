@@ -42,7 +42,7 @@ Running in the browser doesn't override your employer's data policy. Check it be
 
 ## Supported versions
 
-The project is pre-release. Only the latest `main` branch, and the site built from it, receives fixes.
+There are no numbered releases. Only the latest `main` branch, and the site built from it, receives fixes.
 
 ## What we treat as a vulnerability
 
