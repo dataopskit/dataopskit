@@ -2,12 +2,48 @@ import { readdirSync } from 'node:fs';
 import { describe, expect, it, vi } from 'vitest';
 import { z } from './zod.ts';
 
+function withFunctionProbe<T>(fn: () => Promise<T> | T): Promise<{ result: T; calls: number }> {
+  const OriginalFunction = globalThis.Function;
+  let calls = 0;
+  const TrackedFunction = new Proxy(OriginalFunction, {
+    construct(target, args, newTarget) {
+      calls += 1;
+      return Reflect.construct(target, args, newTarget);
+    },
+    apply(target, thisArg, args) {
+      calls += 1;
+      return Reflect.apply(target, thisArg, args);
+    },
+  });
+
+  globalThis.Function = TrackedFunction;
+  return Promise.resolve()
+    .then(fn)
+    .then((result) => ({ result, calls }))
+    .finally(() => {
+      globalThis.Function = OriginalFunction;
+    });
+}
+
 describe('@dataopskit/core/zod', () => {
   it('enables jitless mode on import so strict CSP never sees a new Function probe', () => {
     expect(z.config().jitless).toBe(true);
   });
 
-  it('imports every tool.ts standalone without invoking Function() for Zod JIT', async () => {
+  it('negative control: a later unconfigured z.object() trips the Function probe after reset', async () => {
+    vi.resetModules();
+    const freshZod = await import('zod');
+    freshZod.z.config({ jitless: false });
+    try {
+      const { calls } = await withFunctionProbe(() => freshZod.z.object({ id: freshZod.z.string() }));
+      expect(calls).toBeGreaterThan(0);
+    } finally {
+      freshZod.z.config({ jitless: true });
+      z.config({ jitless: true });
+    }
+  });
+
+  it('imports every tool.ts independently without invoking Function() for Zod JIT', async () => {
     const toolsRoot = new URL('../../tools/', import.meta.url);
     const toolDirs = readdirSync(toolsRoot, { withFileTypes: true })
       .filter((entry) => entry.isDirectory())
@@ -16,32 +52,20 @@ describe('@dataopskit/core/zod', () => {
 
     expect(toolDirs.length).toBeGreaterThanOrEqual(38);
 
-    const OriginalFunction = globalThis.Function;
-    let functionCalls = 0;
-    const TrackedFunction = new Proxy(OriginalFunction, {
-      construct(target, args, newTarget) {
-        functionCalls += 1;
-        return Reflect.construct(target, args, newTarget);
-      },
-      apply(target, thisArg, args) {
-        functionCalls += 1;
-        return Reflect.apply(target, thisArg, args);
-      },
-    });
-
-    vi.resetModules();
-    // Reset jitless before re-importing tools from scratch to prove each tool.ts
-    // enables jitless via @dataopskit/core/zod before building its schemas.
-    z.config({ jitless: false });
-    globalThis.Function = TrackedFunction;
     try {
       for (const dir of toolDirs) {
-        const mod = await import(`../../tools/${dir}/tool.ts`);
-        expect(mod).toBeDefined();
+        vi.resetModules();
+        const freshZod = await import('zod');
+        freshZod.z.config({ jitless: false });
+
+        const { result: mod, calls } = await withFunctionProbe(
+          () => import(`../../tools/${dir}/tool.ts`),
+        );
+        expect(mod, dir).toBeDefined();
+        expect(calls, `${dir}/tool.ts triggered a Function() probe`).toBe(0);
+        expect(freshZod.z.config().jitless, `${dir}/tool.ts did not enable jitless mode`).toBe(true);
       }
-      expect(functionCalls).toBe(0);
     } finally {
-      globalThis.Function = OriginalFunction;
       z.config({ jitless: true });
     }
   });
