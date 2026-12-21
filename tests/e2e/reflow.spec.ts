@@ -57,7 +57,10 @@ for (const colorScheme of ['light', 'dark'] as const) {
       await checkReflow(page, 'home with tool search open');
       await search.getByRole('combobox').press('Escape');
 
-      for (const path of paths) {
+      // Keep the full catalog assertion above, even on a targeted run.
+      const selected = process.env.DOK_REFLOW_SLUGS?.split(',') ?? paths;
+      for (const path of selected) {
+        expect(paths).toContain(path);
         await test.step(path, async () => {
           await page.goto(`/tools/${path}/`);
           await expect(offline).toHaveAttribute('data-offline-state', 'ready');
