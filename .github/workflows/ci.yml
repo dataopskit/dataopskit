@@ -6,7 +6,7 @@ name: CI
 #   locally before pushing. Draft pull requests don't run CI; marking one "Ready for review" does.
 # - Changes only to root markdown files, docs/ or LICENSE don't run it. Tool guides
 #   (packages/tools/*/guide.md) are built into pages, so those still run it.
-# - A newer push to the same pull request cancels the older run.
+# - A newer push to the same pull request cancels the older run, unless the pull request is a draft.
 # - main doesn't run it on every merge: each pull request already passed it. Instead it runs
 #   once a night on main, only if main has changed (outside those paths) since the last run
 #   that passed there. Nightly and "Run workflow" runs execute the full Chrome e2e suite.
@@ -28,8 +28,10 @@ on:
 permissions:
   contents: read
 
+# Draft events get a group of their own. They skip every job, but in a shared group they still
+# cancelled a real run: pushing and marking a draft ready at once starts both in the same second (#198).
 concurrency:
-  group: ci-${{ github.ref }}
+  group: ci-${{ github.ref }}${{ github.event.pull_request.draft && '-draft' || '' }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
