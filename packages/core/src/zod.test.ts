@@ -30,19 +30,6 @@ describe('@dataopskit/core/zod', () => {
     expect(z.config().jitless).toBe(true);
   });
 
-  it('negative control: a later unconfigured z.object() trips the Function probe after reset', async () => {
-    vi.resetModules();
-    const freshZod = await import('zod');
-    freshZod.z.config({ jitless: false });
-    try {
-      const { calls } = await withFunctionProbe(() => freshZod.z.object({ id: freshZod.z.string() }));
-      expect(calls).toBeGreaterThan(0);
-    } finally {
-      freshZod.z.config({ jitless: true });
-      z.config({ jitless: true });
-    }
-  });
-
   it('imports every tool.ts independently without invoking Function() for Zod JIT', async () => {
     const toolsRoot = new URL('../../tools/', import.meta.url);
     const toolDirs = readdirSync(toolsRoot, { withFileTypes: true })

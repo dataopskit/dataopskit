@@ -90,11 +90,13 @@ const RULES: Rule[] = [
     fix: "Import from '@dataopskit/core/zod' instead so z.config({ jitless: true }) always runs before any Zod schema is built (strict CSP has no 'unsafe-eval').",
     applies: (path) => path !== 'packages/core/src/zod.ts' && !isTest(path),
     wholeFile: true,
-    pattern: /\bfrom(?:\s|\/\*[\s\S]*?\*\/|\/\/[^\n]*\n)+['"]zod['"]|\bimport\s*\((?:\s|\/\*[\s\S]*?\*\/|\/\/[^\n]*\n)*['"]zod['"](?:\s|\/\*[\s\S]*?\*\/|\/\/[^\n]*\n)*\)/,
+    pattern: /\bfrom(?:\s|\/\*[\s\S]*?\*\/|\/\/[^\n]*\n)+['"]zod(?:\/[^'"]+)?['"]|\bimport\s*\((?:\s|\/\*[\s\S]*?\*\/|\/\/[^\n]*\n)*['"]zod(?:\/[^'"]+)?['"](?:\s|\/\*[\s\S]*?\*\/|\/\/[^\n]*\n)*\)/,
     bad: [
       "import { z } from 'zod';",
+      "import { z } from 'zod/v4';",
       "import { z } from\n  'zod';",
       "const mod = await import(\n  'zod'\n);",
+      "const mod = await import(\n  'zod/v4'\n);",
     ],
     good: [
       "import { z } from '@dataopskit/core/zod';",
