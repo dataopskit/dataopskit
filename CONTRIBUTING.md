@@ -66,7 +66,7 @@ Start with [NET-01](packages/tools/NET-01/) and the [architecture overview](docs
 
 ### Continuous integration
 
-Run `npm run check` locally and push when ready. Draft PRs and changes confined to root Markdown or `docs/` skip CI. Ready PRs run typecheck, unit tests, the build and Chrome smoke and security checks. The nightly run checks changed `main` revisions with the full Chrome suite and smoke tests in Firefox and WebKit.
+Run `npm run check` locally and push when ready. Draft PRs and changes confined to root Markdown or `docs/` skip CI. Ready PRs run typecheck, unit tests, the build and Chrome smoke and security checks, plus the browser tests of each tool you changed and of the tools that import it. A PR that reaches more than 10 tools runs only the shared checks for them. The nightly run checks changed `main` revisions with the full Chrome suite and smoke tests in Firefox and WebKit.
 
 ## Rules every change follows
 

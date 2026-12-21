@@ -1,8 +1,9 @@
 name: CI
 
 # Actions minutes are limited (free GitHub plan), so CI skips work it doesn't need:
-# - Pull requests run typecheck, Vitest, build, and the Chrome @smoke + security e2e checks
-#   (foundation.spec.ts and trusted-types.spec.ts). Contributors run the full `npm run check`
+# - Pull requests run typecheck, Vitest, build, the Chrome @smoke + security e2e checks
+#   (foundation.spec.ts and trusted-types.spec.ts), and the browser tests of the tools they
+#   change (scripts/test-changed-tools.mjs). Contributors run the full `npm run check`
 #   locally before pushing. Draft pull requests don't run CI; marking one "Ready for review" does.
 # - Changes only to root markdown files, docs/ or LICENSE don't run it. Tool guides
 #   (packages/tools/*/guide.md) are built into pages, so those still run it.
@@ -99,6 +100,10 @@ jobs:
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # On a pull request this is GitHub's merge commit. Its first parent, the base branch,
+          # is what the changed-tool step compares with.
+          fetch-depth: 2
 
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
@@ -137,6 +142,10 @@ jobs:
         run: |
           npm run test:e2e:smoke
           npx playwright test tests/e2e/foundation.spec.ts tests/e2e/trusted-types.spec.ts
+
+      - name: E2E tests of the changed tools (Playwright, pull requests)
+        if: github.event_name == 'pull_request'
+        run: node scripts/test-changed-tools.mjs HEAD^1
 
       - name: E2E full suite (Playwright, nightly and manual)
         if: github.event_name != 'pull_request'
