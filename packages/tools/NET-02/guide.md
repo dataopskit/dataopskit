@@ -1,7 +1,7 @@
 ## How to classify an IPv4 address
 
 1. Enter one dotted-quad IPv4 address, such as `100.64.1.20`, or choose **Try a sample**.
-2. Select **Classify IPv4**. Read the purpose and the most specific matching CIDR block.
+2. The result updates once you stop typing; **Classify IPv4** (or `Enter`) runs at once. Read the purpose and the most specific matching CIDR block.
 3. Inspect the global forwarding flag, its basis, and the RFC references. These are classification rules, not a connectivity test.
 4. Copy JSON if useful. Clear removes this tool's input and result. Share links exclude the address unless explicitly enabled.
 

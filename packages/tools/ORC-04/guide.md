@@ -2,7 +2,7 @@
 
 1. Choose **Epoch → ISO UTC** or **ISO instant → Epoch**.
 2. Paste an integer epoch or a timestamp with seconds and an explicit offset. For epoch input, select the unit explicitly where possible.
-3. Select **Convert epoch**. Inspect ISO UTC and the four epoch columns.
+3. The result updates once you stop typing; **Convert epoch** runs at once. Inspect ISO UTC and the four epoch columns.
 4. Copy the value in the required unit. Clear removes the current input and result; opening a shared link fills the form without running it.
 
 ## Worked examples

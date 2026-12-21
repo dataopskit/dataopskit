@@ -2,7 +2,7 @@
 
 1. Choose Base64, Base64URL, URL component or a form URL-encoded value, then select Encode or Decode.
 2. Paste UTF-8 text. Set the applicable padding, whitespace or component-escaping option.
-3. Select **Run codec**. Inspect the byte counts and read-only output, then copy it.
+3. The result updates once you stop typing; **Run codec** (or `Cmd/Ctrl + Enter`) runs at once. Inspect the byte counts and read-only output, then copy it.
 4. **Swap output → input** also reverses direction, without running. Clear removes the current input and result.
 
 ## Worked examples

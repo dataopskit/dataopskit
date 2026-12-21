@@ -2,7 +2,7 @@
 
 1. Choose the **source dialect**: Snowflake, Spark / Databricks, Java `DateTimeFormatter`, Python `strftime`, BigQuery or PostgreSQL `to_char`.
 2. Paste the format string, for example `YYYY-MM-DD HH24:MI:SS` or `yyyy-MM-dd'T'HH:mm:ss.SSSXXX`.
-3. Select **Translate format**. Each dialect shows the translated pattern, its output for one fixed timestamp, and a status: **Exact**, **Check notes** (it works but some output differs) or **Incomplete** (a token has no equivalent and was left out).
+3. The result updates once you stop typing; **Translate format** runs at once. Each dialect shows the translated pattern, its output for one fixed timestamp, and a status: **Exact**, **Check notes** (it works but some output differs) or **Incomplete** (a token has no equivalent and was left out).
 4. Read the token table to see what every token means and how each dialect writes it. Copy the pattern you need.
 
 ## Work out the format of a date you have
