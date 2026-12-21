@@ -1,5 +1,17 @@
 {
   "extends": "./tsconfig.base.json",
   "compilerOptions": { "noEmit": true, "lib": ["ES2023"], "types": ["node"] },
-  "include": ["packages/tools/*/logic.ts"]
+  "include": [
+    "packages/tools/*/logic.ts",
+    "packages/tools/DAT-03/budget.ts",
+    "packages/tools/DAT-21/sql-list.ts",
+    "packages/tools/DBX-07/sample.ts",
+    "packages/tools/ORC-01/preview.ts",
+    "packages/tools/ORC-11/compare.ts",
+    "packages/tools/ORC-11/compare-sample.ts",
+    "packages/tools/SNF-01/sample.ts",
+    "packages/tools/SQL-04/editor-depth.ts",
+    "packages/tools/SQL-04/keywords.ts",
+    "packages/tools/SWE-07/yaml-io.ts"
+  ]
 }

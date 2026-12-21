@@ -1,4 +1,4 @@
-import { z } from 'zod';
+import { z } from '@dataopskit/core/zod';
 import type { ToolDef } from '@dataopskit/core';
 import { flatten, MAX_BYTES, MAX_COLUMNS, MAX_ROWS, TIMEOUT_MS, type Options, type Table } from './logic.ts';
 

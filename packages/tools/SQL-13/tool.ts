@@ -1,4 +1,4 @@
-import { z } from 'zod';
+import { z } from '@dataopskit/core/zod';
 import type { ToolDef } from '@dataopskit/core';
 import { MAX_INPUT_BYTES, MAX_LINES, mapTypes, PLATFORMS, type MapperInput, type MapperOptions, type MapperOutput, type Platform } from './logic.ts';
 

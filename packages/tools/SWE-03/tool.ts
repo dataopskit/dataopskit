@@ -1,6 +1,5 @@
-import '@dataopskit/core';
 import type { ToolDef } from '@dataopskit/core';
-import { z } from 'zod';
+import { z } from '@dataopskit/core/zod';
 import { run, type Input, type Output, type Options } from './logic.ts';
 
 export const swe03Tool: ToolDef<Input, Options, Output> = {

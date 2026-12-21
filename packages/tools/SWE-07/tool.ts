@@ -1,7 +1,5 @@
-// Loaded first, so its z.config({ jitless: true }) runs before the schemas below are built:
 // Zod otherwise probes `new Function` while building an object schema, which the CSP blocks.
-import '@dataopskit/core';
-import { z } from 'zod';
+import { z } from '@dataopskit/core/zod';
 import type { ToolDef } from '@dataopskit/core';
 import {
   convertConfig,

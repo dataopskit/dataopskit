@@ -21,9 +21,11 @@ interface Rule {
   fix: string;
   applies: (path: string) => boolean;
   pattern: RegExp;
-  /** A line the rule must catch, and one it must leave alone. */
-  bad: string;
-  good: string;
+  /** Match against the full file text instead of line-by-line (catches multiline statements). */
+  wholeFile?: boolean;
+  /** One or more snippets the rule must catch, and one or more it must leave alone. */
+  bad: string | readonly string[];
+  good: string | readonly string[];
 }
 
 const RULES: Rule[] = [
@@ -83,7 +85,28 @@ const RULES: Rule[] = [
     bad: '  const saved = localStorage.getItem(key);',
     good: '  const saved = options.saved;',
   },
+  {
+    name: "no bare 'zod' imports outside packages/core/src/zod.ts",
+    fix: "Import from '@dataopskit/core/zod' instead so z.config({ jitless: true }) always runs before any Zod schema is built (strict CSP has no 'unsafe-eval').",
+    applies: (path) => path !== 'packages/core/src/zod.ts' && !isTest(path),
+    wholeFile: true,
+    pattern: /\bfrom(?:\s|\/\*[\s\S]*?\*\/|\/\/[^\n]*\n)+['"]zod(?:\/[^'"]+)?['"]|\bimport\s*\((?:\s|\/\*[\s\S]*?\*\/|\/\/[^\n]*\n)*['"]zod(?:\/[^'"]+)?['"](?:\s|\/\*[\s\S]*?\*\/|\/\/[^\n]*\n)*\)/,
+    bad: [
+      "import { z } from 'zod';",
+      "import { z } from 'zod/v4';",
+      "import { z } from\n  'zod';",
+      "const mod = await import(\n  'zod'\n);",
+      "const mod = await import(\n  'zod/v4'\n);",
+    ],
+    good: [
+      "import { z } from '@dataopskit/core/zod';",
+      "import { z } from\n  '@dataopskit/core/zod';",
+    ],
+  },
 ];
+
+const asList = (value: string | readonly string[]): readonly string[] =>
+  typeof value === 'string' ? [value] : value;
 
 describe('source rules', () => {
   it('finds the source files', () => {
@@ -95,18 +118,30 @@ describe('source rules', () => {
 
   describe.each(RULES.map((rule) => [rule.name, rule] as const))('%s', (_, rule) => {
     it('catches its example and leaves the comment alone', () => {
-      expect(rule.pattern.test(rule.bad), rule.bad).toBe(true);
-      expect(rule.pattern.test(rule.good), rule.good).toBe(false);
+      for (const sample of asList(rule.bad)) {
+        expect(rule.pattern.test(sample), sample).toBe(true);
+      }
+      for (const sample of asList(rule.good)) {
+        expect(rule.pattern.test(sample), sample).toBe(false);
+      }
     });
 
     it('has no violations', () => {
-      const found = files
-        .filter(rule.applies)
-        .flatMap((path) =>
-          readFileSync(new URL(path, root), 'utf8')
-            .split('\n')
-            .flatMap((line, i) => (rule.pattern.test(line) ? [`${path}:${i + 1}: ${line.trim()}`] : [])),
-        );
+      const found = files.filter(rule.applies).flatMap((path) => {
+        const content = readFileSync(new URL(path, root), 'utf8');
+        if (rule.wholeFile) {
+          const flags = rule.pattern.flags.includes('g') ? rule.pattern.flags : `${rule.pattern.flags}g`;
+          const globalPattern = new RegExp(rule.pattern.source, flags);
+          return Array.from(content.matchAll(globalPattern), (match) => {
+            const line = content.slice(0, match.index ?? 0).split('\n').length;
+            const snippet = match[0].replace(/\s+/g, ' ').trim();
+            return `${path}:${line}: ${snippet}`;
+          });
+        }
+        return content
+          .split('\n')
+          .flatMap((line, i) => (rule.pattern.test(line) ? [`${path}:${i + 1}: ${line.trim()}`] : []));
+      });
       expect(found, rule.fix).toEqual([]);
     });
   });

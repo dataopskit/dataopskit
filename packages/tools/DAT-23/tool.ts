@@ -1,6 +1,5 @@
-import '@dataopskit/core';
 import type { ToolDef } from '@dataopskit/core';
-import { z } from 'zod';
+import { z } from '@dataopskit/core/zod';
 import { check, type Options, type Entry } from './logic.ts';
 export const defaults = {
   pattern: 'orders/dt=YYYY-MM-DD/part-*.parquet',
