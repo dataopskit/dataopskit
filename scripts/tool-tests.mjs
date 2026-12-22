@@ -1,5 +1,5 @@
 // Shared by verify:tool and changed-tool CI. No build or Astro/Vite loader needed.
-import { readdirSync, readFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
 
 const root = new URL('../', import.meta.url);
 const list = (dir) => readdirSync(new URL(dir, root)).sort();
@@ -9,18 +9,22 @@ const studioPaths = ['apps/site/src/scripts/mount-data-studio.ts', 'apps/site/sr
 const registration = ['catalog', 'category-hubs', 'home-hero'];
 const unique = values => [...new Set(values)].sort();
 
+const read = (path) => existsSync(new URL(path, root)) ? readFileSync(new URL(path, root), 'utf8') : '';
+
+// Never throws: a half-built folder must not break the other tools. plan() reports what's missing.
 function describeTool(id) {
   const dir = 'packages/tools/' + id + '/';
   // The contract test checks these literal slugs against the actual Vite registry.
-  const source = readFileSync(new URL(dir + 'tool.ts', root), 'utf8');
-  const slug = source.match(/^\s*slug:\s*['"]([a-z0-9-]+)['"]/m)?.[1];
-  if (!slug) throw Error('Cannot read a literal slug from ' + dir + 'tool.ts');
+  const slug = read(dir + 'tool.ts').match(/^\s*slug:\s*['"]([a-z0-9-]+)['"]/m)?.[1];
   const key = id.toLowerCase();
   const prefix = id === 'SNF-01' ? 'snowflake' : key;
   const dedicated = specs.filter(name => name === prefix + '.spec.ts' || name.startsWith(prefix + '-'))
     .map(name => 'tests/e2e/' + name);
   const unit = list(dir).filter(name => name.endsWith('.test.ts')).map(name => dir + name);
-  if (!unit.length || !dedicated.length) throw Error('Missing unit or browser tests for ' + id + ' (scripts/tool-tests.mjs)');
+  // Tools whose code this one imports, such as DAT-03's file import. The mapping tests check that
+  // package.json lists every one, since npm workspaces resolve an undeclared import too.
+  const uses = Object.keys(JSON.parse(read(dir + 'package.json') || '{}').dependencies ?? {})
+    .flatMap(name => name.match(/^@dataopskit\/tool-([a-z]+-\d+)$/)?.[1].toUpperCase() ?? []);
   const paths = [
     'apps/site/src/pages/tools/' + slug + '.astro',
     'apps/site/src/scripts/mount-' + key + '.ts',
@@ -28,17 +32,21 @@ function describeTool(id) {
     ...dedicated,
     ...(studio.includes(id) ? studioPaths : []),
   ];
-  return { id, slug, dir, unit, dedicated, paths };
+  return { id, slug, dir, unit, dedicated, uses, paths };
 }
 
 const catalog = list('packages/tools/').filter(name => /^[A-Z]+-\d+$/.test(name)).map(describeTool);
 
-function plan(tools) {
+function plan(tools, ownSpecs = true) {
   if (!tools.length) return null;
+  for (const { id, slug, unit, dedicated } of tools) {
+    if (!slug) throw Error('Cannot read a literal slug from packages/tools/' + id + '/tool.ts');
+    if (!unit.length || !dedicated.length) throw Error('Missing unit or browser tests for ' + id + ' (scripts/tool-tests.mjs)');
+  }
   const ids = tools.map(t => t.id);
   const slugs = tools.map(t => t.slug);
   const unit = unique(tools.flatMap(t => t.unit));
-  const dedicated = unique(tools.flatMap(t => t.dedicated));
+  const dedicated = ownSpecs ? unique(tools.flatMap(t => t.dedicated)) : [];
   const shared = [...registration, 'reflow'];
   if (ids.some(id => studio.includes(id))) shared.push('data-studio-gate');
   const whole = [...dedicated, ...shared.map(name => 'tests/e2e/' + name + '.spec.ts')];
@@ -58,9 +66,28 @@ export function testsForTool(id) {
   return plan([tool]);
 }
 
-// Repo-relative paths from git diff. Shared-only and unrelated diffs return null:
-// CI keeps its smoke and security baseline. Never invoke Playwright with [].
+// Prose and unit tests can't change how another tool behaves. Fixtures count: some browser tests
+// open another tool's files.
+const reachesDependents = path => !/\.(md|test\.ts)$/.test(path);
+
+// Above this many tools, a pull request runs only the shared checks for each of them, and the tools'
+// own specs wait for the nightly run. A change to DAT-03's code reaches 10 tools and adds roughly
+// 10 minutes in CI. All 38 tools' own specs would add about 18.
+export const MAX_OWN_SPECS = 10;
+
+// Repo-relative paths from git diff. A change to a tool's code also selects the tools that import
+// it, directly or through another tool. Shared-only and unrelated diffs return null: CI keeps its
+// smoke and security baseline. Never invoke Playwright with [].
 export function testsForChanges(paths) {
   const changed = paths.map(path => path.replaceAll('\\', '/').replace(/^\.\//, ''));
-  return plan(catalog.filter(t => changed.some(path => path.startsWith(t.dir) || t.paths.includes(path))));
+  const selected = new Set(catalog.filter(t => changed.some(path => path.startsWith(t.dir) || t.paths.includes(path))));
+  const sources = new Set(catalog.filter(t => changed.some(path => path.startsWith(t.dir) && reachesDependents(path))).map(t => t.id));
+  // A Set visits entries added while it is iterated, so this follows whole chains.
+  for (const source of sources) {
+    for (const tool of catalog.filter(t => t.uses.includes(source))) {
+      selected.add(tool);
+      sources.add(tool.id);
+    }
+  }
+  return plan(catalog.filter(t => selected.has(t)), selected.size <= MAX_OWN_SPECS);
 }
