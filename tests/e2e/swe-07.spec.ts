@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { cspViolations, expectCleanNetwork, watch } from './data-studio.ts';
+import { cspViolations, dropFile, expectCleanNetwork, watch } from './data-studio.ts';
 
 const PAGE = '/tools/yaml-json-toml-converter/';
 
@@ -58,4 +58,29 @@ test('SWE-07 keeps 320 px layout without horizontal overflow in light and dark t
     const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
     expect(overflow, `${theme} theme overflow`).toBe(0);
   }
+});
+
+test('SWE-07 reads UTF-8 files, rejects invalid bytes and holds large input for Convert', async ({ page, context, request, baseURL }) => {
+  const network = await watch(page, context);
+  await page.goto(PAGE, { waitUntil: 'networkidle' });
+  network.inputStarted();
+  const choose = (buffer: Buffer) => page.locator('input[type=file]').setInputFiles({
+    name: 'PRIVATE_CONFIG.yaml', mimeType: 'text/plain', buffer,
+  });
+  const input = page.getByLabel('Config document (YAML, JSON, or TOML)');
+  await expect(page.locator('.file-picker')).toContainText('1 MiB');
+  await dropFile(page, 'form textarea', 'PRIVATE_CONFIG.yaml', Buffer.from('name: PRIVATE_VALUE'));
+  await expect(input).toHaveValue('name: PRIVATE_VALUE');
+  await expect(page.locator('.result-panel textarea')).toHaveValue(/PRIVATE_VALUE/);
+  await choose(Buffer.alloc(1024 * 1024 + 1));
+  await expect(page.locator('form [role=alert]').filter({ hasText: 'FILE_INPUT' })).toContainText('1 MiB');
+  await choose(Buffer.from([255]));
+  await expect(page.locator('form [role=alert]').filter({ hasText: 'FILE_INPUT' })).toContainText('UTF-8');
+  await expect(input).toHaveValue('name: PRIVATE_VALUE');
+  await choose(Buffer.from('n: 1\n#' + 'x'.repeat(65536)));
+  await expect(page.locator('form')).toContainText('Over 64 KiB');
+  await expect(page.locator('.result-panel textarea')).toHaveCount(0);
+  await page.getByRole('button', { name: 'Convert locally' }).click();
+  await expect(page.locator('.result-panel textarea')).toHaveValue(/"n": 1/);
+  await expectCleanNetwork(request, baseURL, network, ['PRIVATE_CONFIG', 'PRIVATE_VALUE']);
 });

@@ -1,5 +1,7 @@
 ## How to use
 
+Drop a file on the picker or use Choose a file. File contents stay out of share links even after editing. Clear the document to start with new text.
+
 1. Paste JSON or open a UTF-8 file. A top-level array is a list of records. NDJSON has one record per nonblank line.
 2. Choose how to handle nested arrays and how to join key names. Depth 1 opens the record and keeps nested values as JSON.
 3. Select **Flatten**. The result starts with the table size, such as 3 rows × 3 columns. A table over the limits stops before it is built and gives its size: keep arrays as JSON, index them into columns or lower the maximum depth.

@@ -1,6 +1,6 @@
 import { useEffect, useId, useRef, useState, type FormEvent, type KeyboardEvent } from 'react';
 import { decodeToolHash, encodeToolHash, executeTool, watchSharedLinks, type ToolResult } from '@dataopskit/core';
-import { CodeBlock } from '@dataopskit/ui';
+import { CodeBlock, FilePicker } from '@dataopskit/ui';
 import {
   hashBytes,
   MAX_COUNT,
@@ -234,7 +234,6 @@ export function Swe04ToolUi() {
   // The polite status for a comparison re-read after an edit to Expected hash (#154).
   const [announcement, setAnnouncement] = useState('');
   const announceTimer = useRef<number | undefined>(undefined);
-  const fileInput = useRef<HTMLInputElement>(null);
   // Each run takes a number; a result from an older run (or one cleared since) is dropped.
   const runSeq = useRef(0);
 
@@ -345,6 +344,7 @@ export function Swe04ToolUi() {
     setOptions(s.options);
     setCountText(String(s.options.count));
     if (options.mode === 'hash') {
+      setFile(null);
       setSource('text');
       setText(s.input.text);
       setExpected(s.input.expected);
@@ -358,7 +358,6 @@ export function Swe04ToolUi() {
     setExpected('');
     setIdText('');
     setFile(null);
-    if (fileInput.current) fileInput.current.value = '';
     reset();
   }
 
@@ -451,27 +450,13 @@ export function Swe04ToolUi() {
                 </p>
               </div>
             ) : (
-              <div className="field-group">
-                <label className="field-label" htmlFor={id('file')}>
-                  File to hash
-                </label>
-                <input
-                  id={id('file')}
-                  ref={fileInput}
-                  className="swe04-file"
-                  type="file"
-                  aria-describedby={id('file-hint')}
-                  onChange={(e) => {
-                    setFile(e.target.files?.[0] ?? null);
-                    reset();
-                  }}
-                />
-                <p className="field-hint" id={id('file-hint')} data-field="file">
-                  {file
-                    ? `${file.name}, ${size(file.size)}. Read in this tab, never uploaded.`
-                    : `Up to ${MAX_FILE_BYTES / MiB} MiB. Read in this tab, never uploaded.`}
-                </p>
-              </div>
+              <FilePicker label="File to hash" selection={file ? [file] : []}
+                hint={`Up to ${MAX_FILE_BYTES / MiB} MiB. Read in this tab, never uploaded.`}
+                onFiles={files => { reset(); setFile(files[0]!); }}
+                onReject={message => {
+                  reset();
+                  setResult({ ok: false, diagnostics: [{ level: 'error', code: 'FILE_INPUT', message }] });
+                }} />
             )}
             <div className="field-group">
               <label className="field-label" htmlFor={id('expected')}>

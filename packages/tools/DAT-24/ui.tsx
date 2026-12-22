@@ -3,7 +3,7 @@ import { isSampleHash } from '@dataopskit/core';
 import type { DuckDBEngine } from '@dataopskit/engines';
 import { importFile, prepareImport, type InputFile, type ImportedTable } from '@dataopskit/tool-dat-03/logic';
 import { workerScanner } from '@dataopskit/tool-dat-03/scan-client';
-import { CodeBlock } from '@dataopskit/ui';
+import { CodeBlock, FilePicker } from '@dataopskit/ui';
 import { usesDates, analyze, defaults, type Options, type Version } from './logic.ts';
 import { sample } from './tool.ts';
 function download(rows: unknown[][]) {
@@ -59,7 +59,7 @@ function Timeline({ versions }: { versions: Version[] }) {
 export function Dat24ToolUi() {
   const id = useId();
   const [table, setTable] = useState<ImportedTable>();
-  const [name, setName] = useState('');
+  const [selection, setSelection] = useState<{name: string; size: number}[]>([]);
   const [o, setO] = useState(defaults);
   const [report, setReport] = useState<Awaited<ReturnType<typeof analyze>>>();
   const [error, setError] = useState('');
@@ -74,7 +74,7 @@ export function Dat24ToolUi() {
   function clear() {
     stop();
     setTable(undefined);
-    setName('');
+    setSelection([]);
     setReport(undefined);
     setError('');
     setBusy('');
@@ -105,7 +105,7 @@ export function Dat24ToolUi() {
         if (!result.ok) throw Error(result.diagnostics.map((d) => d.message).join(' '));
         t = result.table;
         setTable(t);
-        setName(input.name);
+        if (input.file) setSelection([{ name: input.name, size: input.file.size }]);
         const cols = t.columns.map((c) => c.name);
         const find = (s: string) => cols.find((c) => c.toLowerCase() === s) ?? '';
         options = {
@@ -147,20 +147,9 @@ export function Dat24ToolUi() {
       }}
     >
       <section className="tool-panel">
-        <label className="field-label" htmlFor={id}>
-          History file (CSV, Parquet or JSON)
-        </label>
-        <input
-          id={id}
-          className="text-input"
-          type="file"
-          disabled={!!busy}
-          onChange={(e) => {
-            const file = e.target.files?.[0];
-            if (file) void execute({ name: file.name, file });
-            e.target.value = '';
-          }}
-        />
+        <FilePicker label="History file (CSV, Parquet or JSON)" disabled={!!busy} selection={selection}
+          onFiles={files => { const file = files[0]!; void execute({ name: file.name, file }); }}
+          onReject={message => { setReport(undefined); setError(message); }} />
         <p className="field-hint">
           Use ISO dates (2025-01-31) or timestamps (2025-01-31 23:59:59). Convert ambiguous local date formats before
           importing.
@@ -168,7 +157,7 @@ export function Dat24ToolUi() {
         {table && (
           <>
             <p>
-              {name} · {table.rowCount} versions
+              {table.rowCount} versions
             </p>
             {table.diagnostics.map((d, i) => (
               <p key={i}>{d.message}</p>

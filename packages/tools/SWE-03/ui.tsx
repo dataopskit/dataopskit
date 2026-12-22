@@ -1,16 +1,57 @@
-import { useId, useState } from 'react';
-import { CodeBlock } from '@dataopskit/ui';
+import { useId, useRef, useState } from 'react';
+import { CodeBlock, FilePicker, useFileDrop, type FileDropOptions } from '@dataopskit/ui';
 import { swe03Tool as tool } from './tool.ts';
-import { run, type Options } from './logic.ts';
+import { MAX_BYTES, run, type Options } from './logic.ts';
 export function Swe03ToolUi() {
   const id = useId();
   const [input, setInput] = useState(tool.sample.input);
   const [options, setOptions] = useState(tool.sample.options);
   const [result, setResult] = useState<ReturnType<typeof run> | null>(null);
+  type Side = 'before' | 'after';
+  const revision = useRef({ before: 0, after: 0 });
+  const [files, setFiles] = useState<Partial<Record<Side, File>>>({});
+  const [errors, setErrors] = useState({ before: '', after: '' });
+  const [reading, setReading] = useState({ before: false, after: false });
+  const busy = reading.before || reading.after;
+
+  function resetSide(side: Side, error = '') {
+    revision.current[side]++;
+    setReading(prev => ({ ...prev, [side]: false }));
+    setErrors(prev => ({ ...prev, [side]: error }));
+    setResult(null);
+    if (!error) setFiles(prev => ({ ...prev, [side]: undefined }));
+  }
+
+  async function open(side: Side, file: File) {
+    if (file.size > MAX_BYTES) return resetSide(side, 'Use up to 128 KiB per side.');
+    const token = ++revision.current[side];
+    setResult(null);
+    setErrors(prev => ({ ...prev, [side]: '' }));
+    setReading(prev => ({ ...prev, [side]: true }));
+    try {
+      const bytes = await file.arrayBuffer();
+      if (token !== revision.current[side]) return;
+      const text = new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+      setInput(prev => ({ ...prev, [side]: text }));
+      setFiles(prev => ({ ...prev, [side]: file }));
+      setReading(prev => ({ ...prev, [side]: false }));
+    } catch {
+      if (token === revision.current[side]) resetSide(side, 'Could not read the file as UTF-8.');
+    }
+  }
   const out = result?.ok ? result.output : null;
   function compare() {
-    setResult(run(input, options));
+    if (!busy) setResult(run(input, options));
   }
+  const pickerFor = (side: Side): FileDropOptions => ({
+    onFiles: list => void open(side, list[0]!),
+    onReject: message => resetSide(side, message),
+  });
+  const pickers = { before: pickerFor('before'), after: pickerFor('after') };
+  const before = useFileDrop(pickers.before);
+  const after = useFileDrop(pickers.after);
+  const zones = { before, after };
+
   return (
     <div className="swe03 tool-stack">
       <form
@@ -45,10 +86,14 @@ export function Swe03ToolUi() {
         </div>
         <div className="fields">
           {(['before', 'after'] as const).map((k) => (
-            <div className="field-group" key={k}>
+            <div className="field-group" key={k} {...zones[k].dropProps}>
               <label htmlFor={id + k} className="field-label">
                 {k === 'before' ? 'Before' : 'After'}
               </label>
+              <FilePicker {...pickers[k]} label={k === 'before' ? 'Before file' : 'After file'}
+                hint="UTF-8 text up to 128 KiB." selection={files[k] ? [files[k]] : []} />
+              {reading[k] && <p role="status">Reading file…</p>}
+              {errors[k] && <p role="alert" className="field-error">FILE_INPUT — {errors[k]}</p>}
               <textarea
                 className="text-input mono"
                 spellCheck={false}
@@ -57,8 +102,9 @@ export function Swe03ToolUi() {
                 rows={10}
                 value={input[k]}
                 onChange={(e) => {
-                  setInput({ ...input, [k]: e.target.value });
-                  setResult(null);
+                  resetSide(k);
+                  const text = e.target.value;
+                  setInput(prev => ({ ...prev, [k]: text }));
                 }}
                 onKeyDown={(e) => {
                   if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
@@ -71,13 +117,15 @@ export function Swe03ToolUi() {
           ))}
         </div>
         <div className="button-row">
-          <button className="btn btn-primary" type="submit">
+          <button className="btn btn-primary" type="submit" disabled={busy}>
             Compare
           </button>
           <button
             className="btn"
             type="button"
             onClick={() => {
+              resetSide('before');
+              resetSide('after');
               setInput(tool.sample.input);
               setOptions(tool.sample.options);
               setResult(run(tool.sample.input, tool.sample.options));
@@ -89,6 +137,8 @@ export function Swe03ToolUi() {
             className="btn"
             type="button"
             onClick={() => {
+              resetSide('before');
+              resetSide('after');
               setInput({ before: '', after: '' });
               setResult(null);
             }}

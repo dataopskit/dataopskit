@@ -1,5 +1,7 @@
 ## What this tool checks
 
+Choose or drop a UTF-8 file up to 1 MiB, or paste the document. For files over 64 KiB, select Convert locally.
+
 Config files such as `dbt_project.yml`, `databricks.yml`, Airflow DAG configs, Kubernetes manifests, and `pyproject.toml` move constantly between YAML, JSON, and TOML. Silent data loss during conversion is easy to miss — comments vanish, YAML anchors flatten, large numeric IDs get rounded, or unquoted words like `on` and `NO` behave differently across parsers.
 
 This converter runs entirely in your browser tab using pinned, bundled parsers ([`yaml`](https://eemeli.org/yaml/) for YAML 1.2 Core Schema, [`smol-toml`](https://github.com/squirrelchat/smol-toml) for TOML 1.0, and an exact-integer RFC 8259 JSON reader/writer). Nothing leaves your machine and share links are disabled (`shareInput: "never"`).
