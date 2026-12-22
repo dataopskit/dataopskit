@@ -1,5 +1,5 @@
 import { useId, useRef, useState } from 'react';
-import { CodeBlock, FilePicker } from '@dataopskit/ui';
+import { CodeBlock, FilePicker, useFileDrop, type FileDropOptions } from '@dataopskit/ui';
 import { swe03Tool as tool } from './tool.ts';
 import { MAX_BYTES, run, type Options } from './logic.ts';
 export function Swe03ToolUi() {
@@ -43,6 +43,15 @@ export function Swe03ToolUi() {
   function compare() {
     if (!busy) setResult(run(input, options));
   }
+  const pickerFor = (side: Side): FileDropOptions => ({
+    onFiles: list => void open(side, list[0]!),
+    onReject: message => resetSide(side, message),
+  });
+  const pickers = { before: pickerFor('before'), after: pickerFor('after') };
+  const before = useFileDrop(pickers.before);
+  const after = useFileDrop(pickers.after);
+  const zones = { before, after };
+
   return (
     <div className="swe03 tool-stack">
       <form
@@ -77,13 +86,12 @@ export function Swe03ToolUi() {
         </div>
         <div className="fields">
           {(['before', 'after'] as const).map((k) => (
-            <div className="field-group" key={k}>
+            <div className="field-group" key={k} {...zones[k].dropProps}>
               <label htmlFor={id + k} className="field-label">
                 {k === 'before' ? 'Before' : 'After'}
               </label>
-              <FilePicker label={k === 'before' ? 'Left document' : 'Right document'}
-                hint="UTF-8 text up to 128 KiB." selection={files[k] ? [files[k]] : []}
-                onFiles={list => void open(k, list[0]!)} onReject={message => resetSide(k, message)} />
+              <FilePicker {...pickers[k]} label={k === 'before' ? 'Before file' : 'After file'}
+                hint="UTF-8 text up to 128 KiB." selection={files[k] ? [files[k]] : []} />
               {reading[k] && <p role="status">Reading file…</p>}
               {errors[k] && <p role="alert" className="field-error">FILE_INPUT — {errors[k]}</p>}
               <textarea

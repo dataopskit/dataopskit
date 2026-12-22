@@ -31,7 +31,9 @@ test('SWE-03 accepts independent file inputs and preserves both on refusal', asy
   await page.goto('/tools/text-json-yaml-diff/', { waitUntil: 'networkidle' });
   network.inputStarted();
   const left = page.locator('.swe03 input[type=file]').first();
-  const right = '.swe03 .fields > :nth-child(2) .file-picker';
+  const right = '.swe03 .fields > :nth-child(2) textarea';
+  await expect(page.getByRole('button', { name: 'Choose a file for Before file' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Choose a file for After file' })).toBeVisible();
   const choose = (buffer: Buffer) => left.setInputFiles({ name: 'PRIVATE_LEFT.yaml', mimeType: 'text/plain', buffer });
   await choose(Buffer.from('n: 1'));
   await dropFile(page, right, 'PRIVATE_RIGHT.yaml', Buffer.from('n: 2'));
@@ -41,11 +43,13 @@ test('SWE-03 accepts independent file inputs and preserves both on refusal', asy
   await expect(after).toHaveValue('n: 2');
   await page.getByRole('button', { name: 'Compare', exact: true }).click();
   await expect(page.locator('[data-field="diff"]')).toContainText('$.n');
+  await dropFile(page, '.swe03 .fields > :first-child textarea', 'new.yaml', Buffer.from('n: 3'));
+  await expect(before).toHaveValue('n: 3');
   await choose(Buffer.alloc(128 * 1024 + 1));
   await dropFile(page, right, 'bad.yaml', Buffer.from([255]));
   await expect(page.locator('.swe03 .fields')).toContainText('128 KiB per side');
   await expect(page.locator('.swe03 .fields')).toContainText('Could not read the file as UTF-8');
-  await expect(before).toHaveValue('n: 1');
+  await expect(before).toHaveValue('n: 3');
   await expect(after).toHaveValue('n: 2');
   await expectCleanNetwork(request, baseURL, network, ['PRIVATE_LEFT', 'PRIVATE_RIGHT']);
 });

@@ -293,6 +293,8 @@ test.describe('Home drop zone (issue #62)', () => {
     await pasteOffers.getByRole('button', { name: 'Open in JSON Flattener' }).click();
     await expect(status(page)).toHaveText('Opened JSON Flattener below.');
     await expect(editor).toHaveValue(ndjson);
+    await expect(root.getByText(/This input stays out of links/)).toBeVisible();
+    await expect(root.getByLabel('Include input in link')).toBeDisabled();
     await expect(root.getByRole('status').filter({hasText:'Loaded'})).toHaveText('Loaded the pasted NDJSON. Select Flatten to start.');
     await expect(root.getByRole('region', { name: 'Flattened rows' })).toHaveCount(0);
     await root.getByRole('button', { name: 'Flatten', exact: true }).click();

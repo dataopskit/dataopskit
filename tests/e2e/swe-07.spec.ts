@@ -68,7 +68,8 @@ test('SWE-07 reads UTF-8 files, rejects invalid bytes and holds large input for 
     name: 'PRIVATE_CONFIG.yaml', mimeType: 'text/plain', buffer,
   });
   const input = page.getByLabel('Config document (YAML, JSON, or TOML)');
-  await dropFile(page, '.file-picker', 'PRIVATE_CONFIG.yaml', Buffer.from('name: PRIVATE_VALUE'));
+  await expect(page.locator('.file-picker')).toContainText('1 MiB');
+  await dropFile(page, 'form textarea', 'PRIVATE_CONFIG.yaml', Buffer.from('name: PRIVATE_VALUE'));
   await expect(input).toHaveValue('name: PRIVATE_VALUE');
   await expect(page.locator('.result-panel textarea')).toHaveValue(/PRIVATE_VALUE/);
   await choose(Buffer.alloc(1024 * 1024 + 1));

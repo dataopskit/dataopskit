@@ -1,7 +1,7 @@
 import { useEffect, useId, useMemo, useRef, useState, type FormEvent } from 'react';
 import type { Diagnostic, ToolResult } from '@dataopskit/core';
 import { useLiveRun } from '@dataopskit/core/live';
-import { FilePicker, FieldError, LiveStatus, StaleNotice } from '@dataopskit/ui';
+import { FilePicker, useFileDrop, type FileDropOptions, FieldError, LiveStatus, StaleNotice } from '@dataopskit/ui';
 import {
   MAX_INPUT_BYTES,
   convertConfig,
@@ -160,15 +160,21 @@ export function Swe07ToolUi() {
   const stale = fieldErrors.length > 0 && !!result?.ok;
   const copyDisabled = reading || !result?.ok || pendingRun || stale;
 
+  const picker: FileDropOptions = {
+    onFiles: files => void open(files[0]!),
+    onReject: resetFile,
+  };
+  const { dropProps } = useFileDrop(picker);
+
   return (
     <div className="tool-workbench" data-tool-id="SWE-07">
-      <form className="tool-panel" onSubmit={handleSubmit} noValidate>
+      <form className="tool-panel" onSubmit={handleSubmit} {...dropProps} noValidate>
         <div className="field-group">
           <label className="field-label" htmlFor={inputId}>
             Config document (YAML, JSON, or TOML)
           </label>
-          <FilePicker label="Configuration file" accept=".yml,.yaml,.json,.toml" selection={file ? [file] : []}
-            onFiles={files => void open(files[0]!)} onReject={resetFile} />
+          <FilePicker {...picker} label="Configuration file" accept=".yml,.yaml,.json,.toml" selection={file ? [file] : []}
+            hint="UTF-8 text up to 1 MiB." />
           {reading && <p role="status">Reading file…</p>}
           {fileError && <p className="field-error" role="alert">FILE_INPUT — {fileError}</p>}
           <textarea

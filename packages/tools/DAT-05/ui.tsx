@@ -220,7 +220,7 @@ export function Dat05ToolUi({ initialFile }: { initialFile?: File }) {
             Include input in link
           </label>
         </div>
-        <p className="field-hint">{fromFile ? 'File input stays out of links. Clear to start with new text.' : include ? 'Anyone with this link can read the input. Never include secrets.' : 'Only settings are shared.'}</p>
+        <p className="field-hint">{fromFile ? 'This input stays out of links. Clear to start with new text.' : include ? 'Anyone with this link can read the input. Never include secrets.' : 'Only settings are shared.'}</p>
       </div>
     </form>
     <section aria-busy={busy} className="tool-panel result-panel" aria-label="Flattened JSON result">
