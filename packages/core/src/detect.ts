@@ -57,6 +57,9 @@ const EXTENSION_LABELS: Readonly<Record<string, string>> = {
   '.json': 'JSON',
   '.ndjson': 'NDJSON',
   '.jsonl': 'NDJSON',
+  '.yaml': 'YAML',
+  '.yml': 'YAML',
+  '.toml': 'TOML',
   '.sql': 'SQL',
   '.parquet': 'Parquet',
   '.txt': 'Text',
@@ -204,12 +207,12 @@ function splitHeader(line: string): string[] {
 }
 
 function hasRule(m: FileMatcher): boolean {
-  return Boolean(m.extensions?.length || m.mimeTypes?.length || m.magic?.length || m.jsonKeys || m.csvColumns?.length || m.textPattern);
+  return Boolean(m.extensions?.length || m.mimeTypes?.length || m.namePattern || m.magic?.length || m.jsonKeys || m.csvColumns?.length || m.textPattern);
 }
 
-/** True when a content rule matched, not only the name. An empty jsonKeys list (any JSON) is not specific. */
+/** True when a content or filename-pattern rule matched, not only a generic extension. An empty jsonKeys list (any JSON) is not specific. */
 function isSpecific(m: FileMatcher): boolean {
-  return Boolean(m.magic?.length || m.jsonKeys?.length || m.csvColumns?.length || m.textPattern);
+  return Boolean(m.namePattern || m.magic?.length || m.jsonKeys?.length || m.csvColumns?.length || m.textPattern);
 }
 
 function matcherMatches(m: FileMatcher, s: Sniffed): boolean {
@@ -221,6 +224,10 @@ function matcherMatches(m: FileMatcher, s: Sniffed): boolean {
     const byName = Boolean(ext && m.extensions?.some((e) => e.toLowerCase() === ext));
     const byType = Boolean(type && m.mimeTypes?.some((t) => t.toLowerCase() === type));
     if (!byName && !byType) return false;
+  }
+  if (m.namePattern !== undefined) {
+    const base = sample.name.trim().replace(/^.*[/\\]/, '');
+    if (!new RegExp(m.namePattern).test(base)) return false;
   }
   if (m.magic?.length) {
     if (!m.magic.some((prefix) => startsWith(sample.head, prefix))) return false;
@@ -254,7 +261,7 @@ function matcherMatches(m: FileMatcher, s: Sniffed): boolean {
 }
 
 /** The extensions of text formats, whose label can carry a non-UTF-8 encoding (#43). */
-const TEXT_EXTENSIONS: ReadonlySet<string> = new Set(['.csv', '.tsv', '.json', '.ndjson', '.jsonl', '.sql', '.txt']);
+const TEXT_EXTENSIONS: ReadonlySet<string> = new Set(['.csv', '.tsv', '.json', '.ndjson', '.jsonl', '.yaml', '.yml', '.toml', '.sql', '.txt']);
 
 /**
  * How a text-format file that isn't UTF-8 is encoded, as far as its first bytes say: UTF-32 or UTF-16

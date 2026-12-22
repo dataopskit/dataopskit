@@ -21,7 +21,24 @@ export const PASTE_SOURCE = 'paste';
 export const MAX_PASTE_CHARS = MAX_HANDOFF_BYTES;
 const PREFIX_CHARS = 1024;
 
-export type PasteKind = 'jwt' | 'cron' | 'epoch' | 'instant' | 'ipv4' | 'ipv6' | 'cidr-list' | 'json' | 'sql' | 'table';
+export type PasteKind =
+  | 'jwt'
+  | 'arn'
+  | 'uuid'
+  | 'hash'
+  | 'cron'
+  | 'epoch'
+  | 'instant'
+  | 'ipv4'
+  | 'ipv6'
+  | 'cidr-list'
+  | 'toml'
+  | 'yaml'
+  | 'json'
+  | 'sql'
+  | 'table'
+  | 'csv'
+  | 'id-list';
 
 export interface PasteCandidate {
   /** The tool's ID, e.g. "ORC-01". */
@@ -282,6 +299,243 @@ function ip(text: string): Found | null {
   };
 }
 
+// --- AWS ARN, UUID and hex hashes ---------------------------------------------------------------
+
+/** Single-line AWS ARN with partition, service, optional region/account and non-empty resource. */
+const AWS_ARN = /^arn:aws(?:-[a-z0-9-]+)?:[a-z0-9-]+:[a-z0-9-]*:(?:\d{12}|aws)?:.+$/i;
+
+function arn(text: string): Found | null {
+  if (text.length > 4096 || text.includes('\n') || !AWS_ARN.test(text)) return null;
+  return {
+    snippet: 'arn',
+    label: 'AWS ARN',
+    offers: [{
+      id: 'CLD-03',
+      reason: 'An AWS ARN, to parse and check its partition, service, account and resource',
+      likely: true,
+      handoff: { input: { arn: text }, options: { mode: 'parse' }, what: 'the pasted ARN' },
+    }],
+  };
+}
+
+/** Standard 36-character hyphenated UUID, optionally prefixed with "urn:uuid:". */
+const UUID = /^(?:urn:uuid:)?([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/i;
+
+function uuid(text: string): Found | null {
+  if (text.length > 64 || text.includes('\n')) return null;
+  const m = UUID.exec(text);
+  if (!m) return null;
+  return {
+    snippet: 'uuid',
+    label: 'UUID',
+    offers: [{
+      id: 'SWE-04',
+      reason: 'A UUID, to inspect its version, variant and embedded timestamp',
+      likely: true,
+      handoff: { input: { id: m[1]! }, options: { mode: 'inspect' }, what: 'the pasted UUID' },
+    }],
+  };
+}
+
+const HASH_ALGORITHMS: Readonly<Record<number, string>> = {
+  40: 'SHA-1',
+  64: 'SHA-256',
+  96: 'SHA-384',
+  128: 'SHA-512',
+};
+
+function hash(text: string): Found | null {
+  const algorithm = HASH_ALGORITHMS[text.length];
+  if (!algorithm || !/^[0-9a-f]+$/i.test(text)) return null;
+  return {
+    snippet: 'hash',
+    label: `${algorithm} hash`,
+    offers: [{
+      id: 'SWE-04',
+      reason: `A ${algorithm} digest (${text.length} hex characters), to compare against text or a file`,
+      likely: true,
+      handoff: { input: { expected: text }, options: { mode: 'hash' }, what: `the pasted ${algorithm} hash` },
+    }],
+  };
+}
+
+// --- TOML, YAML, JSON and SQL -------------------------------------------------------------------
+
+const TOML_SECTION = /^\s*\[{1,2}\s*[A-Za-z0-9_.-]+(?:\s*\.\s*[A-Za-z0-9_.-]+)*\s*\]{1,2}\s*(?:#.*)?$/;
+const TOML_KV = /^\s*(?:"[^"\n]+"|'[^'\n]+'|[A-Za-z0-9_.-]+)\s*=\s*\S/;
+
+/**
+ * Checked before JSON because TOML section headers ("[tool]") start with "[".
+ * Requires at least one [section] header line and at least one key = value line.
+ */
+function toml(text: string): Found | null {
+  if (text[0] === '{') return null;
+  const lines = text.split('\n');
+  let hasSection = false;
+  let hasKv = false;
+  for (const raw of lines) {
+    const line = raw.trim();
+    if (line === '' || line.startsWith('#')) continue;
+    if (TOML_SECTION.test(line)) hasSection = true;
+    else if (TOML_KV.test(line)) hasKv = true;
+    if (hasSection && hasKv) break;
+  }
+  if (!hasSection || !hasKv) return null;
+  return {
+    snippet: 'toml',
+    label: 'TOML',
+    offers: [{
+      id: 'SWE-07',
+      reason: 'A TOML document, to validate or convert to JSON or YAML',
+      likely: true,
+      handoff: { input: { text }, options: { sourceFormat: 'toml', targetFormat: 'json' }, what: 'the pasted TOML' },
+    }],
+  };
+}
+
+const YAML_DOC = /^(?:---|\.\.\.)(?:\s.*)?$/;
+const YAML_MAPPING = /^\s*(?:-\s+)?(?:"[^"\n]+"|'[^'\n]+'|[A-Za-z_][A-Za-z0-9_.-]*)\s*:(?:\s+.*|\s*)$/;
+const YAML_SEQ_ITEM = /^\s*-\s+\S/;
+
+function yaml(text: string): Found | null {
+  if (text[0] === '{' || text[0] === '[' || text[0] === '<') return null;
+  const lines = text.split('\n');
+  let contentLines = 0;
+  let mappings = 0;
+  let hasDocMarker = false;
+  let hasTopLevel = false;
+  let prevStructured = false;
+  for (const raw of lines) {
+    const trimmed = raw.trim();
+    if (trimmed === '' || trimmed.startsWith('#')) continue;
+    contentLines += 1;
+    if (YAML_DOC.test(trimmed)) {
+      hasDocMarker = true;
+      prevStructured = true;
+      continue;
+    }
+    if (YAML_MAPPING.test(raw)) {
+      mappings += 1;
+      if (!/^\s/.test(raw)) hasTopLevel = true;
+      prevStructured = true;
+      continue;
+    }
+    if (YAML_SEQ_ITEM.test(raw)) {
+      prevStructured = true;
+      continue;
+    }
+    if (prevStructured && /^\s{2,}\S/.test(raw)) {
+      continue;
+    }
+    return null;
+  }
+  if (contentLines < 2 || (!hasTopLevel && !hasDocMarker)) return null;
+  if (mappings < 2 && !(hasDocMarker && mappings >= 1)) return null;
+  return {
+    snippet: 'yaml',
+    label: 'YAML',
+    offers: [
+      {
+        id: 'SWE-07',
+        reason: 'A YAML document, to validate or convert to JSON or TOML',
+        likely: true,
+        handoff: { input: { text }, options: { sourceFormat: 'yaml', targetFormat: 'json' }, what: 'the pasted YAML' },
+      },
+      {
+        id: 'SWE-03',
+        reason: 'A YAML document, to compare against another version',
+        likely: true,
+        handoff: { input: { before: text, after: '' }, options: { format: 'yaml' }, what: 'the pasted YAML' },
+      },
+    ],
+  };
+}
+
+function splitCsvRow(line: string): string[] | null {
+  const cells: string[] = [];
+  let cell = '';
+  let quoted = false;
+  for (let i = 0; i < line.length; i += 1) {
+    const ch = line[i]!;
+    if (quoted) {
+      if (ch === '"' && line[i + 1] === '"') {
+        cell += '"';
+        i += 1;
+      } else if (ch === '"') quoted = false;
+      else cell += ch;
+    } else if (ch === '"' && cell.trim() === '') {
+      quoted = true;
+    } else if (ch === ',') {
+      cells.push(cell.trim());
+      cell = '';
+    } else {
+      cell += ch;
+    }
+  }
+  if (quoted) return null;
+  cells.push(cell.trim());
+  return cells;
+}
+
+/**
+ * Comma-separated rows: at least 2 rows with the same column count (>= 2), and a header-like first
+ * row so ordinary prose sentences that happen to contain commas never match.
+ */
+function csv(text: string): Found | null {
+  const lines = text.split('\n').filter((l) => l.trim() !== '');
+  if (lines.length < 2 || lines.length > MAX_LIST_LINES) return null;
+  const header = splitCsvRow(lines[0]!);
+  if (!header || header.length < 2) return null;
+  if (!header.every((c) => c.length > 0 && c.length <= 64 && !/[.!?]$/.test(c) && c.split(/\s+/).length <= 4)) {
+    return null;
+  }
+  const cols = header.length;
+  for (let i = 1; i < lines.length; i += 1) {
+    const row = splitCsvRow(lines[i]!);
+    if (!row || row.length !== cols) return null;
+  }
+  return {
+    snippet: 'csv',
+    label: `CSV (${lines.length} rows, ${cols} columns)`,
+    offers: [
+      {
+        id: 'DAT-03',
+        reason: `${lines.length} comma-separated rows, to inspect, filter or query locally`,
+        likely: true,
+        handoff: { input: { text }, what: 'the pasted CSV' },
+      },
+      {
+        id: 'DAT-19',
+        reason: 'Comma-separated rows, to check for CSV formatting and load issues',
+        likely: true,
+        handoff: { input: { text }, what: 'the pasted CSV' },
+      },
+    ],
+  };
+}
+
+/**
+ * Last check of all: 3 or more non-empty lines that are each one short value with no spaces.
+ * Offered as a guess (`likely: false`) so it never asserts intent over an arbitrary list.
+ */
+const ID_TOKEN = /^[A-Za-z0-9][A-Za-z0-9._:@/-]{0,63}$/;
+
+function idList(text: string): Found | null {
+  const lines = text.split('\n').map((l) => l.trim()).filter(Boolean);
+  if (lines.length < 3 || lines.length > MAX_LIST_LINES) return null;
+  if (!lines.every((line) => ID_TOKEN.test(line))) return null;
+  return {
+    snippet: 'id-list',
+    label: `List of ${lines.length} values`,
+    offers: [{
+      id: 'DAT-21',
+      reason: `${lines.length} values, one per line, to compare or turn into a SQL IN list`,
+      likely: false,
+      handoff: { input: { listA: text, listB: '' }, what: 'the pasted list' },
+    }],
+  };
+}
+
 // --- JSON and SQL -------------------------------------------------------------------------------
 
 function json(text: string, whole: boolean): Found | null {
@@ -350,8 +604,22 @@ export function detectPaste(pasted: string): PasteDetection {
   const text = (whole ? pasted : pasted.slice(0, PREFIX_CHARS)).replace(/\r\n?/g, '\n').trim();
   if (text === '') return { kind: 'empty' };
   const found = whole
-    ? (jwt(text) ?? cron(text) ?? ip(text) ?? instant(text) ?? epoch(text) ?? json(text, true) ?? sql(text) ?? pastedTable(pasted))
-    : (json(text, false) ?? sql(text));
+    ? (jwt(text)
+      ?? arn(text)
+      ?? uuid(text)
+      ?? hash(text)
+      ?? cron(text)
+      ?? ip(text)
+      ?? instant(text)
+      ?? epoch(text)
+      ?? toml(text)
+      ?? json(text, true)
+      ?? sql(text)
+      ?? pastedTable(pasted)
+      ?? yaml(text)
+      ?? csv(text)
+      ?? idList(text))
+    : (toml(text) ?? json(text, false) ?? sql(text));
   if (!found) return { kind: 'unknown' };
   const candidates = found.offers
     .map((o): PasteCandidate => {

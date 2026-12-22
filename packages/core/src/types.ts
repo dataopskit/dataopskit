@@ -28,6 +28,7 @@ export type ShareInputPolicy = 'never' | 'opt-in';
  * How the drop zone recognizes a file a tool can open (issue #62; see detect.ts).
  * A tool matches when any one of its matchers does. A matcher matches when every rule it sets holds:
  * - `extensions` / `mimeTypes`: the name ends with one of the extensions, or the browser's type is one of the types.
+ * - `namePattern`: the file's basename matches this regular expression source (e.g. `^\\d{20}\\.json$` for Delta commits).
  * - `magic`: the file starts with one of these byte prefixes, written as Latin-1 text (e.g. 'PAR1').
  *   A matcher without `magic` matches text content only, so a renamed binary file is never offered to a text tool.
  * - `jsonKeys`: the content is JSON (a document, or NDJSON's first record) whose top-level object, or an
@@ -40,6 +41,7 @@ export type ShareInputPolicy = 'never' | 'opt-in';
 export interface FileMatcher {
   extensions?: readonly string[];
   mimeTypes?: readonly string[];
+  namePattern?: string;
   jsonKeys?: readonly string[];
   magic?: readonly string[];
   csvColumns?: readonly string[];
