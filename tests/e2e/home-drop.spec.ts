@@ -447,7 +447,7 @@ test.describe('Home drop zone (issue #62)', () => {
     await expect(page.locator('#home-tool-root textarea')).toHaveValue(toml);
     expect(await page.evaluate(() => sessionStorage.length)).toBe(0);
 
-    // Dropped YAML file offers SWE-07 and SWE-03; Delta commit log ranks DBX-07 first.
+    // Dropped YAML file offers SWE-03 and SWE-07, and opening in SWE-07 converts right away.
     const yml = 'version: 2\nmodels:\n  - name: PRIVATE_YML_MODEL\n';
     await dropFile(page, 'main', 'schema.yml', Buffer.from(yml), 'application/x-yaml');
     await expect(status(page)).toHaveText(`schema.yml (YAML, ${yml.length} bytes): 2 tools can open it here.`);
@@ -455,6 +455,9 @@ test.describe('Home drop zone (issue #62)', () => {
       'Open in Text, JSON and YAML Diff',
       'Open in YAML, JSON & TOML Converter',
     ]);
+    await offers(page).getByRole('button', { name: 'Open in YAML, JSON & TOML Converter' }).click();
+    await expect(status(page)).toHaveText('Opened YAML, JSON & TOML Converter below.');
+    await expect(page.locator('#home-tool-root .result-panel')).toContainText('"PRIVATE_YML_MODEL"');
 
     const commit = '{"commitInfo":{"timestamp":1700000000000,"operation":"WRITE"}}\n';
     await dropFile(page, 'main', '00000000000000000000.json', Buffer.from(commit), 'application/json');

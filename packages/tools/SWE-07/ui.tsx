@@ -121,7 +121,6 @@ export function Swe07ToolUi({ initialFile, initialPaste }: Swe07ToolUiProps) {
   // Run the sample automatically on initial load without triggering a follow-up live run.
   useEffect(() => {
     if (initialFile) {
-      live.pause();
       void open(initialFile);
       return;
     }

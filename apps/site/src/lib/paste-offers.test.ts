@@ -205,6 +205,18 @@ describe('pasteStatus', () => {
     expect(pasteStatus(match('*/5 * * * *'), 0, 0)).toBe(pasteStatus(unknown, 0, 0));
   });
 
+  it('says pasted CSV is read right away, and hedges uncertain CSV, SHA-1 and flat YAML guesses (#206)', () => {
+    expect(pasteStatus(match('id,name,amount\n1,Alice,12.5\n2,Bob,9.0'), 2, 0)).toBe(
+      'Pasted text: CSV (3 rows, 3 columns). Open it in a tool below, which reads it right away.',
+    );
+    expect(pasteStatus(match('Hello, world\nGoodbye, moon'), 2, 0)).toBe(
+      'This may be CSV (2 rows, 2 columns). Open it in a tool below, which reads it right away.',
+    );
+    expect(pasteStatus(match('a'.repeat(40)), 1, 0)).toBe(
+      'This may be SHA-1 hash. Open it in the tool below; nothing runs until you run it there.',
+    );
+  });
+
   it('says when a paste is too large to pass on', () => {
     expect(pasteStatus(match('{}'), 1, 1)).toBe('Pasted text: JSON. It is too large to pass on, so open the tool and paste it there.');
   });

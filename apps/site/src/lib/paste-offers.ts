@@ -116,5 +116,12 @@ export function pasteStatus(d: PasteDetection, offered: number, tooLarge: number
   if (tooLarge === offered) {
     return `Pasted text: ${d.label}. It is too large to pass on, so open the tool and paste it there.`;
   }
-  return `Pasted text: ${d.label}. Open it in ${offered === 1 ? 'the tool' : 'a tool'} below; nothing runs until you run it there.`;
+  const uncertain =
+    (d.snippet === 'csv' || d.snippet === 'hash' || d.snippet === 'yaml') &&
+    d.candidates.every((c) => !c.likely);
+  const intro = uncertain ? `This may be ${d.label}.` : `Pasted text: ${d.label}.`;
+  if (d.snippet === 'csv') {
+    return `${intro} Open it in ${offered === 1 ? 'the tool' : 'a tool'} below, which reads it right away.`;
+  }
+  return `${intro} Open it in ${offered === 1 ? 'the tool' : 'a tool'} below; nothing runs until you run it there.`;
 }
