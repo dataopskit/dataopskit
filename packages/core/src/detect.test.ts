@@ -152,4 +152,31 @@ describe('detectFile (issue #62)', () => {
     const d = detectFile({ name: 'x.csv', type: '', size: full.length, head: full.slice(0, SNIFF_BYTES + 1 - 2) }, TOOLS);
     expect(ids(d)).toEqual(['TEXT']);
   });
+
+  it('labels YAML and TOML files, including non-UTF-8 encodings (#206)', () => {
+    const yamlTools: DetectableTool[] = [
+      { id: 'CFG', detects: [{ extensions: ['.yaml', '.yml', '.toml'] }] },
+    ];
+    expect(detectFile(sample('schema.yml', 'version: 2\n'), yamlTools)).toMatchObject({ kind: 'match', label: 'YAML' });
+    expect(detectFile(sample('pyproject.toml', '[tool]\nname = "x"\n'), yamlTools)).toMatchObject({ kind: 'match', label: 'TOML' });
+    const latin1 = new Uint8Array([...enc.encode('name: Jos'), 0xe9, 0x0a]);
+    expect(detectFile(sample('schema.yaml', latin1), yamlTools)).toEqual({ kind: 'unknown', label: 'YAML, not UTF-8' });
+    expect(detectFile(sample('pyproject.toml', latin1), yamlTools)).toEqual({ kind: 'unknown', label: 'TOML, not UTF-8' });
+  });
+
+  it('matches filename patterns via namePattern and ranks them ahead of generic extension matches (#206)', () => {
+    const tools: DetectableTool[] = [
+      { id: 'GENERIC_JSON', detects: [{ extensions: ['.json'], jsonKeys: [] }] },
+      { id: 'DELTA', detects: [{ extensions: ['.json'], namePattern: '^\\d{20}\\.json$', jsonKeys: [], label: 'Delta transaction log commit' }] },
+    ];
+    const commit = detectFile(sample('00000000000000000000.json', '{"commitInfo":{"timestamp":1}}\n'), tools);
+    expect(commit).toMatchObject({ kind: 'match', label: 'Delta transaction log commit' });
+    expect(ids(commit)).toEqual(['DELTA', 'GENERIC_JSON']);
+    expect(commit.kind === 'match' && commit.matches[0]!.specific).toBe(true);
+    // Also works when the file path includes directories.
+    const nested = detectFile(sample('_delta_log/00000000000000000001.json', '{"protocol":{"minReaderVersion":1}}\n'), tools);
+    expect(ids(nested)).toEqual(['DELTA', 'GENERIC_JSON']);
+    // Regular JSON files do not match the Delta commit namePattern.
+    expect(ids(detectFile(sample('orders.json', '{"id":1}\n'), tools))).toEqual(['GENERIC_JSON']);
+  });
 });

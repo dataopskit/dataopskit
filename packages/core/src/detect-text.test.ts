@@ -339,7 +339,6 @@ it('detects tables for DAT-20 without trimming empty edge cells', () => {
 });
 
 it.each([
-  'a: 1\n---\nb: 2',
   'Heading\n---\nBody',
   'Heading\n-------\nBody',
   '\tconst x = 1;',
@@ -350,8 +349,215 @@ it.each([
   expect(detectPaste(text)).toMatchObject({ kind: 'unknown' });
 });
 
+it('recognises multi-document YAML as YAML, never as a DAT-20 table', () => {
+  const d = match('a: 1\n---\nb: 2');
+  expect(d.snippet).toBe('yaml');
+  expect(ids(d)).not.toContain('DAT-20');
+});
+
 it.each(['code\n-----\nabc\n(1 row)', ' id \n----\n 42', 'a\tb\n\tb\n', '\tb\na\tb'])(
   'retains single-column psql and empty TSV fields %j', text => {
     expect(detectPaste(text)).toMatchObject({ snippet: 'table' });
   },
 );
+
+describe('newer tool matchers (#206)', () => {
+  describe('AWS ARN', () => {
+    it('offers CLD-03 for valid AWS ARNs across partitions and services', () => {
+      for (const text of [
+        'arn:aws:s3:::my-bucket/key.csv',
+        'arn:aws:lambda:us-east-1:123456789012:function:orders:prod',
+        'arn:aws:iam::aws:policy/ReadOnlyAccess',
+        'arn:aws-us-gov:sqs:us-gov-west-1:123456789012:events',
+      ]) {
+        const d = match(text);
+        expect(d.snippet, text).toBe('arn');
+        expect(ids(d), text).toEqual(['CLD-03']);
+        expect(d.candidates[0]!.handoff).toEqual({
+          input: { arn: text },
+          options: { mode: 'parse' },
+          what: 'the pasted ARN',
+        });
+      }
+    });
+
+    it('rejects incomplete ARNs, trailing prose and multiline text', () => {
+      for (const text of [
+        'arn:',
+        'arn:aws',
+        'arn:aws:s3:::',
+        'arn:aws:s3:::foo is not accessible, please help',
+        'arn:aws:s3:::a\narn:aws:s3:::b',
+        'arn:custom:s3:::bucket',
+      ]) {
+        expect(ids(detectPaste(text)), text).toBe('unknown');
+      }
+    });
+  });
+
+  describe('UUID and hex hashes', () => {
+    it('offers SWE-04 in inspect mode for a UUID or urn:uuid', () => {
+      const bare = '017F22E2-79B0-7CC3-98C4-DC0C0C07398F';
+      const d = match(bare);
+      expect(d.snippet).toBe('uuid');
+      expect(ids(d)).toEqual(['SWE-04']);
+      expect(d.candidates[0]!.handoff).toEqual({
+        input: { id: bare },
+        options: { mode: 'inspect' },
+        what: 'the pasted UUID',
+      });
+      const urn = match(`urn:uuid:${bare}`);
+      expect(urn.candidates[0]!.handoff.input).toEqual({ id: bare });
+    });
+
+    it('offers SWE-04 in hash mode for SHA-1, SHA-256, SHA-384 and SHA-512 hex digests', () => {
+      const sha256 = 'ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad';
+      for (const [len, name, likely] of [
+        [40, 'SHA-1', false],
+        [64, 'SHA-256', true],
+        [96, 'SHA-384', true],
+        [128, 'SHA-512', true],
+      ] as const) {
+        const digest = sha256.repeat(2).slice(0, len);
+        const d = match(digest);
+        expect(d.snippet, name).toBe('hash');
+        expect(d.label, name).toBe(`${name} hash`);
+        expect(ids(d), name).toEqual(['SWE-04']);
+        expect(d.candidates[0]!.likely, name).toBe(likely);
+        expect(d.candidates[0]!.handoff.options).toEqual({ mode: 'hash' });
+      }
+    });
+
+    it('rejects MD5 (32 hex) and non-hex strings', () => {
+      expect(ids(detectPaste('900150983cd24fb0d6963f7d28e17f72'))).toBe('unknown');
+      expect(ids(detectPaste('g'.repeat(64)))).toBe('unknown');
+      expect(ids(detectPaste('017F22E2-79B0-7CC3-98C4-DC0C0C07398'))).toBe('unknown');
+    });
+  });
+
+  describe('TOML before JSON', () => {
+    it('recognises TOML starting with [section] before the JSON fallback', () => {
+      const snippet = '[tool.pytest]\naddopts = "-q"\nminversion = "8.0"';
+      const d = match(snippet);
+      expect(d.snippet).toBe('toml');
+      expect(d.label).toBe('TOML');
+      expect(ids(d)).toEqual(['SWE-07']);
+      expect(d.candidates[0]!.handoff.options).toEqual({ sourceFormat: 'toml', targetFormat: 'json' });
+    });
+
+    it('labels oversized TOML pastes as TOML rather than JSON', () => {
+      const big = '[tool]\nname = "demo"\n' + 'x = "a"\n'.repeat(Math.ceil(MAX_PASTE_CHARS / 8) + 10);
+      const d = match(big);
+      expect(d.snippet).toBe('toml');
+      expect(d.candidates[0]!.tooLarge).toBe(true);
+    });
+
+    it('keeps JSON arrays and broken JSON-like brackets as JSON, not TOML', () => {
+      expect(match('[1, 2, 3]').snippet).toBe('json');
+      expect(match('[{"a": 1}]').snippet).toBe('json');
+      expect(match('[tool]').snippet).toBe('json');
+    });
+
+    it('keeps T-SQL with bracketed table names as SQL, not TOML', () => {
+      for (const query of [
+        'SELECT *\nFROM\n[orders]\nWHERE\nid = 1',
+        'UPDATE\n[orders]\nSET\nstatus = 1',
+      ]) {
+        const d = match(query);
+        expect(d.snippet, query).toBe('sql');
+        expect(ids(d), query).toEqual(['SQL-04']);
+      }
+    });
+
+    it('does not label INI files with bare unquoted values as TOML', () => {
+      expect(match('[default]\nregion = us-east-1').snippet).not.toBe('toml');
+    });
+
+    it('stays fast on long dot runs inside brackets (no catastrophic backtracking)', () => {
+      const start = performance.now();
+      for (const line of [`[${'.'.repeat(5000)}] 100%`, `[${'a.'.repeat(30)}b!`]) {
+        const d = detectPaste(line);
+        expect(d.kind === 'match' ? d.snippet : d.kind).not.toBe('toml');
+      }
+      expect(performance.now() - start).toBeLessThan(100);
+    });
+  });
+
+  describe('YAML', () => {
+    it('offers SWE-07 and SWE-03 for multi-line YAML configs', () => {
+      const snippet = 'version: 2\nmodels:\n  - name: orders\n    description: Daily orders';
+      const d = match(snippet);
+      expect(d.snippet).toBe('yaml');
+      expect(ids(d)).toEqual(['SWE-07', 'SWE-03']);
+      expect(d.candidates.every((c) => c.likely)).toBe(true);
+      expect(d.candidates[0]!.handoff.options).toEqual({ sourceFormat: 'yaml', targetFormat: 'json' });
+      expect(d.candidates[1]!.handoff.options).toEqual({ format: 'yaml' });
+    });
+
+    it('marks flat key: text lines as a guess rather than a sure YAML match', () => {
+      const d = match('Note: call me.\nWarning: it is late.');
+      expect(d.snippet).toBe('yaml');
+      expect(d.candidates.every((c) => !c.likely)).toBe(true);
+    });
+
+    it('rejects single-line colons, prose with colons and URLs', () => {
+      for (const text of [
+        'Note: deploy at 5pm',
+        'Note: please check the logs.\nEverything else looks fine.',
+        'https://example.com\nhttps://example.org',
+      ]) {
+        expect(ids(detectPaste(text)), text).toBe('unknown');
+      }
+    });
+  });
+
+  describe('CSV', () => {
+    it('offers DAT-03 and DAT-19 for comma-separated rows with matching columns', () => {
+      const snippet = 'id,name,amount\n1,"Alice, Jr.",12.50\n2,Bob,9.00';
+      const d = match(snippet);
+      expect(d.snippet).toBe('csv');
+      expect(ids(d)).toEqual(['DAT-03', 'DAT-19']);
+      expect(d.candidates.every((c) => c.likely)).toBe(true);
+    });
+
+    it('marks 2-row 2-column comma text as a guess rather than a sure CSV match', () => {
+      const d = match('Hello, world\nGoodbye, moon');
+      expect(d.snippet).toBe('csv');
+      expect(d.candidates.every((c) => !c.likely)).toBe(true);
+    });
+
+    it('rejects prose with commas, single lines and unequal column counts', () => {
+      for (const text of [
+        'Hello world, this is a sentence.\nAnother line, with a comma.',
+        'id,name',
+        'id,name,amount\n1,Alice',
+        'id,name\n1,"unclosed',
+      ]) {
+        expect(ids(detectPaste(text)), text).toBe('unknown');
+      }
+    });
+  });
+
+  describe('ID list (last check)', () => {
+    it('offers DAT-21 as a guess for 3+ short one-per-line values with no spaces', () => {
+      const snippet = 'ORD-1001\nORD-1002\nORD-1003';
+      const d = match(snippet);
+      expect(d.snippet).toBe('id-list');
+      expect(ids(d)).toEqual(['DAT-21']);
+      expect(d.candidates[0]!.likely).toBe(false);
+      expect(d.candidates[0]!.handoff.input).toEqual({ listA: snippet, listB: '' });
+    });
+
+    it('rejects fewer than 3 lines, single words, numbers and prose with spaces', () => {
+      for (const text of [
+        'ORD-1001',
+        'ORD-1001\nORD-1002',
+        '42',
+        'hello world\nfoo bar\nbaz qux',
+        'const a = 1;\nconst b = 2;\nconst c = 3;',
+      ]) {
+        expect(ids(detectPaste(text)), text).toBe('unknown');
+      }
+    });
+  });
+});
