@@ -2563,3 +2563,38 @@ main {
     font-size: 16px !important;
   }
 }
+
+/* Shared local file picker (#208). Native buttons remain the keyboard path. */
+.file-picker {
+  min-width: 0;
+  padding: 14px;
+  border: 1px dashed var(--field-border);
+  border-radius: 10px;
+  background: var(--surface);
+  overflow-wrap: anywhere;
+}
+.file-picker .button-row {
+  margin: 10px 0 6px;
+}
+.file-picker .btn {
+  min-height: 44px;
+  max-width: 100%;
+  white-space: normal;
+}
+.file-picker-selection:not(:empty) {
+  margin-top: 8px;
+  font-size: 14px;
+}
+.file-picker[data-dragging='true'] {
+  background: var(--accent-bg);
+  border-style: solid;
+  outline: 2px solid var(--focus);
+}
+@media (forced-colors: active) {
+  .file-picker {
+    border-color: CanvasText;
+  }
+  .file-picker[data-dragging='true'] {
+    outline-color: Highlight;
+  }
+}
