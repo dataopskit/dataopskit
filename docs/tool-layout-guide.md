@@ -34,6 +34,31 @@ the first paint by `header-boot.js`, and cleared with the other local preference
   `autoComplete` and `spellCheck` for code-like input.
 - For tools with an explicit Run action only, clear the old result and message when input changes. A field that only changes how a finished result is read keeps it and updates that part at once, with a polite `role="status"` announcement (SWE-04's **Expected hash**). For [live results](#live-results), mark retained output as updating or stale and disable copying and sending it.
 
+### Local files
+
+Use [FilePicker](../packages/ui/src/file-picker.tsx) from `@dataopskit/ui`. Give it a short, unique
+`label` (for example, “Left document” and “Right document”) and a `hint` with formats and limits.
+Use `accept` to guide the system chooser. Validate both chosen and dropped files in the same
+`onFiles` callback. Check counts and byte limits before reading, and use fatal UTF-8 decoding
+for UTF-8 text. Report refusals through the tool's visible alert, including `onReject` messages.
+
+| Mode | Button | Drop |
+|---|---|---|
+| `single` (default) | Choose a file | One file |
+| `multiple` | Choose files | One or more files |
+| `folder` | Choose folder | Directory roots passed to `onFolders` |
+| `files-and-folder` | Choose files and Choose folder | Individual files only |
+
+A chosen folder passes files with `webkitRelativePath` to `onFiles`. For a dropped folder,
+walk the entries in `onFolders` within the tool's limits. When a larger panel also accepts
+drops, spread `useFileDrop(options).dropProps` on it. A nested picker handles its own drop once.
+
+Pass accepted names and byte sizes as `selection` (an array of `{ name, size }`). Keep the old
+selection on refusal, clear it on Clear, sample or manual replacement, and ignore late reads
+after input changes. Keep file data, metadata and paths out of links, storage and requests.
+Test keyboard selection and reselection, drop, refusal and long names at 320 px in both themes
+and forced colors. Keep the picker outside other buttons and labels.
+
 ## 3. Actions
 
 One `.button-row` under the inputs, in this order:

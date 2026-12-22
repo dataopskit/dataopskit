@@ -15,3 +15,4 @@ export {
   type LiveStatusProps,
   type StaleNoticeProps,
 } from './live.tsx';
+export { FilePicker, useFileDrop, type FilePickerProps, type FileDropOptions } from './file-picker.tsx';
