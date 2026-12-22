@@ -13,7 +13,7 @@ export const orc04Tool: ToolDef<EpochInput, EpochOptions, EpochOutput> = {
   name: 'Unix Epoch Converter',
   summary:
     'Convert integer seconds, milliseconds, microseconds or nanoseconds to ISO UTC and back with exact sub-second precision.',
-  keywords: ['unix time', 'timestamp', 'epoch time', 'posix time', 'milliseconds', 'datetime', 'unix timestamp'],
+  keywords: ['unix time', 'timestamp', 'epoch time', 'posix time', 'milliseconds', 'datetime', 'unix timestamp', 'epoch ms'],
   category: 'orchestration',
   roles: ['D', 'P', 'S'],
   inputs: ['Text'],

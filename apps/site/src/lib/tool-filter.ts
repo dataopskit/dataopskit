@@ -61,9 +61,26 @@ function withoutTaskWords(texts: readonly string[], query: string): string {
   return texts.some((text) => matchesTool(text, '', [], typed)) ? query : rest.join(' ');
 }
 
+/** Terms of these lengths must start a word: "har" is inside "varchar" and "to_char" (#207). */
+const WORD_START_MIN = 2;
+const WORD_START_MAX = 3;
+
 /**
- * True when every query term (filler words aside) appears in the tool's search text,
- * and the tool matches the selected category and role chips.
+ * True when the text holds the term. A longer term may sit inside a word ("mask" finds "netmask");
+ * one of two or three letters only counts at the start of one. A single letter is a query just
+ * begun, so it matches anywhere.
+ */
+function hasTerm(text: string, term: string): boolean {
+  if (term.length < WORD_START_MIN || term.length > WORD_START_MAX) return text.includes(term);
+  for (let at = text.indexOf(term); at >= 0; at = text.indexOf(term, at + 1)) {
+    if (at === 0 || !/[a-z0-9]/.test(text[at - 1]!)) return true;
+  }
+  return false;
+}
+
+/**
+ * True when every query term (filler words aside) appears in the tool's search text (see
+ * hasTerm()), and the tool matches the selected category and role chips.
  * IDs also match without the hyphen ("snf01" finds SNF-01).
  */
 export function matchesTool(
@@ -81,8 +98,8 @@ export function matchesTool(
   const list = typos ? words(text) : [];
   return terms.every(
     (term) =>
-      text.includes(term) ||
-      compact.includes(term.replace(/-/g, '')) ||
+      hasTerm(text, term) ||
+      hasTerm(compact, term.replace(/-/g, '')) ||
       (typos && term.length >= TYPO_MIN_LENGTH && termDistance(term, list, 1) <= 1),
   );
 }
@@ -137,7 +154,9 @@ export function searchTools(items: readonly SearchItem[], typed: FilterState): S
  * Up to `limit` tools closest to the query, ignoring chips; [] when none is close enough.
  * A word of six or more letters may be two edits away. One of four or five letters may be one,
  * or two when another word of the query is in the tool exactly ("grate expectations"): alone, two
- * edits fit almost any short word ("yaml" is two from "wall"). Ties go to the tool whose name holds
+ * edits fit almost any short word ("yaml" is two from "wall"). Alone, a word two edits away must
+ * also start with the same three letters: "cronjob" is close to "crontab", but "sqlite" is not to
+ * "suite", nor "upsert" to "insert" (#207). Ties go to the tool whose name holds
  * the words the query is close to ("parket" → the Parquet viewer, not "part" in a summary), then
  * to registry order.
  */
@@ -151,16 +170,24 @@ export function suggestTools(items: readonly SearchItem[], query: string, limit 
   return items
     .flatMap((item, i) => {
       const list = words(item.search);
-      const distances = terms.map((term) =>
-        item.search.includes(term) ? 0 : term.length < TYPO_MIN_LENGTH ? 3 : termDistance(term, list, 2),
-      );
-      const anchored = distances.includes(0);
+      const exact = terms.map((term) => hasTerm(item.search, term));
+      const anchored = exact.includes(true);
+      const distances = terms.map((term, k) => {
+        if (exact[k]) return 0;
+        if (term.length < TYPO_MIN_LENGTH) return 3;
+        if (anchored) return termDistance(term, list, 2);
+        const start = term.slice(0, SAME_START);
+        return Math.min(
+          termDistance(term, list, 1) === 1 ? 1 : 3,
+          termDistance(term, list.filter((word) => word.startsWith(start)), 2),
+        );
+      });
       if (distances.some((d, k) => d > suggestionEdits(terms[k]!, anchored))) return [];
       const name = (item.name ?? '').toLowerCase();
       const nameWords = words(name);
       const inName = terms.filter((term, k) => {
         const d = distances[k]!;
-        return d === 0 ? name.includes(term) : termDistance(term, nameWords, d) <= d;
+        return d === 0 ? hasTerm(name, term) : termDistance(term, nameWords, d) <= d;
       }).length;
       return [{ i, total: distances.reduce((sum, d) => sum + d, 0), inName }];
     })
@@ -168,6 +195,9 @@ export function suggestTools(items: readonly SearchItem[], query: string, limit 
     .slice(0, limit)
     .map((r) => r.i);
 }
+
+/** Letters that must be right at the start of a word two edits away: see suggestTools(). */
+const SAME_START = 3;
 
 /** Longest query word held to one edit in suggestions, unless another word matches exactly. */
 const SHORT_WORD_MAX = 5;

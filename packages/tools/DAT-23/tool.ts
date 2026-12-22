@@ -17,7 +17,7 @@ export const dat23Tool: ToolDef<string | Entry[], Options, ReturnType<typeof che
   name: 'File Manifest Checker',
   summary:
     'Check a folder, CSV manifest or cloud listing for missing partitions, empty files and late deliveries. Download findings as CSV.',
-  keywords: ['s3', 'gsutil', 'completeness', 'bucket listing', 'ingestion'],
+  keywords: ['s3', 'gsutil', 'completeness', 'bucket listing', 'ingestion', 'partition', 'missing partitions'],
   category: 'data',
   roles: ['D', 'A'],
   inputs: ['File'],

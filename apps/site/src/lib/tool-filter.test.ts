@@ -272,7 +272,8 @@ describe('search over the live registry (#187)', () => {
     ['jsonl', 'DAT-04'],
     ['parquet viewer', 'DAT-03'],
     ['open parquet', 'DAT-03'],
-    ['duplicates', 'DAT-18'],
+    // Duplicate Finder came after this list and is the closer fit for the word alone (#207).
+    ['duplicates', 'DAT-22'],
     ['duplicate rows', 'DAT-22'],
     ['duplicate keys', 'DAT-18'],
     ['find duplicates', 'DAT-22'],
@@ -299,6 +300,12 @@ describe('search over the live registry (#187)', () => {
     ['compare two lists', 'DAT-21'],
     ['list diff', 'DAT-21'],
     ['sql in list', 'DAT-21'],
+    ['epoch ms', 'ORC-04'],
+    ['unnest', 'DAT-05'],
+    ['partition', 'DAT-23'],
+    ['missing partitions', 'DAT-23'],
+    ['aws partition', 'CLD-03'],
+    ['spreadsheet', 'DAT-20'],
   ];
 
   it.each(queries)('quick-open puts the right tool first for "%s"', (query, id) => {
@@ -351,6 +358,34 @@ describe('search over the live registry (#187)', () => {
       expect(home(query), query).toEqual({ matches: [], typo: false, suggestions: [] });
       expect(quick(query), query).toEqual({ ids: [], suggested: false });
     }
+  });
+
+  it('matches a word of three letters or fewer only at the start of a word (#207)', () => {
+    // "har" is inside "varchar" and "to_char"; no tool reads HAR files.
+    for (const query of ['har', 'HAR', 'har file']) {
+      expect(home(query), query).toEqual({ matches: [], typo: false, suggestions: [] });
+      expect(quick(query), query).toEqual({ ids: [], suggested: false });
+    }
+    // Short words that do start one still match, and so do IDs without the hyphen.
+    for (const [query, id] of [['arn', 'CLD-03'], ['jwt', 'IDN-01'], ['dbt', 'ORC-11'], ['scd', 'DAT-24'], ['slo', 'OBS-03'], ['s3', 'DAT-23'], ['bom', 'DAT-19']] as const) {
+      expect(quick(query).ids, query).toContain(id);
+      expect(homeIds(query), query).toEqual(quick(query).ids);
+    }
+    expect(quick('snf01').ids).toEqual(['SNF-01']);
+    // Longer words may still sit inside one: "netmask", "timezone".
+    expect(quick('mask').ids).toContain('NET-01');
+    expect(quick('zone').ids).toContain('ORC-03');
+  });
+
+  it('suggests no tool two edits away unless the word starts the same (#207)', () => {
+    // "sqlite" is two edits from "suite" and "split", "upsert" from "insert" and "assert".
+    for (const query of ['sqlite', 'upsert']) {
+      expect(home(query), query).toEqual({ matches: [], typo: false, suggestions: [] });
+      expect(quick(query), query).toEqual({ ids: [], suggested: false });
+    }
+    // Close words that do start the same are still offered.
+    expect(quick('cronjob')).toEqual({ ids: ['ORC-01'], suggested: true });
+    expect(quick('parket').ids[0]).toBe('DAT-03');
   });
 
   it('offers only the one tool that does part of the task for "merge files" and "primary key" (#137)', () => {

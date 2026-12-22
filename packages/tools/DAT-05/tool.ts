@@ -7,7 +7,7 @@ export const dat05Tool: ToolDef<{ text: string }, Options, Table> = {
   slug: 'json-flattener',
   name: 'JSON Flattener',
   summary: 'Flatten nested JSON or NDJSON into CSV. See the table size, expand arrays and resolve duplicate column names locally.',
-  keywords: ['json to csv', 'flatten json', 'explode arrays', 'ndjson to csv', 'jsonl', 'nested json to table'],
+  keywords: ['json to csv', 'flatten json', 'explode arrays', 'unnest', 'ndjson to csv', 'jsonl', 'nested json to table'],
   category: 'data',
   roles: ['D', 'A', 'P', 'S'],
   inputs: ['Text', 'File'],
