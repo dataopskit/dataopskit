@@ -17,11 +17,6 @@
   border-color: var(--focus);
   background: var(--info-bg);
 }
-.dat19-file {
-  max-width: 100%;
-  font: inherit;
-  font-size: 14px;
-}
 .dat19-fieldset {
   min-width: 0;
   margin: 16px 0 0;

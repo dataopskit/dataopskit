@@ -113,6 +113,9 @@ test('SWE-08 reads dropped curl output and waits for Inspect above 64 KiB', asyn
   await expect(row(page, 1)).toContainText('https://api.example.com/repos?page=2&q=a,b');
   await expect(row(page, 1)).toContainText('HTTP 200');
 
+  await expect(button(page, 'Send to JSON Flattener')).toBeDisabled();
+  await expect(page.locator('.file-picker-selection')).toContainText('curl.txt');
+  await button(page, 'Clear').click();
   const items = Array.from({ length: 2_000 }, (_, id) => ({ id, name: 'x'.repeat(40) }));
   await box(page).fill(JSON.stringify({ items }));
   await expect(page.getByText('Over 64 KiB, it runs only when you select Inspect responses.')).toBeVisible();

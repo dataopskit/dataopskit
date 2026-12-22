@@ -4,7 +4,7 @@
 2. For an API that pages with a `Link` header, paste the headers too. `curl -i` prints them above the body.
 3. Check **Records path** and **Key for duplicates**. Both are guesses from your samples. Pick another one from the list, or choose **Another path…** and type it.
 4. Read the pages table for the next-page value on each page, then any duplicates and changed fields.
-5. Download or copy the combined records as NDJSON, or send up to 16 KiB of them to [JSON Flattener](/tools/json-flattener/). For a `CREATE TABLE` statement, download them and open the file in [Schema to DDL](/tools/schema-to-ddl/).
+5. Download or copy the combined records as NDJSON, or send up to 16 KiB of pasted or sample records to [JSON Flattener](/tools/json-flattener/). File records stay out of session storage, so open the downloaded NDJSON in JSON Flattener instead. For a `CREATE TABLE` statement, download them and open the file in [Schema to DDL](/tools/schema-to-ddl/).
 
 The tool never calls an API, so a token in your request never comes near it. Responses can hold customer data or signed URLs. They stay in this tab, and this tool makes no share links.
 

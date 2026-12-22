@@ -100,7 +100,7 @@ test('a partial log with a checkpoint and a bad line is read with warnings, and 
     { name: last.name.split('/').pop()!, mimeType: 'application/json', buffer: Buffer.from(last.text + '{"add":{"path":"PRIVATE_SENTINEL",\n') },
     { name: '00000000000000000010.checkpoint.parquet', mimeType: 'application/octet-stream', buffer: Buffer.from('PAR1') },
   ];
-  await page.getByLabel('Commit files').setInputFiles(upload);
+  await page.locator('input[type=file]:not([webkitdirectory])').setInputFiles(upload);
 
   const r = report(page);
   await expect(r.locator('[data-field="versions"]')).toHaveText('5–23');
@@ -121,7 +121,7 @@ test('a whole _delta_log folder can be chosen, and the size lines recount on Exp
   writeFileSync(join(dir, '00000000000000000010.crc'), '{}');
 
   await page.goto(PATH);
-  await page.getByLabel('Or a whole _delta_log folder').setInputFiles(dir);
+  await page.locator('input[webkitdirectory]').setInputFiles(dir);
   const r = report(page);
   await expect(r.locator('[data-field="versions"]')).toHaveText('0–23');
   await expect(page.locator('[data-code="NOT_JSON"]')).toContainText('Left out 1 file');
@@ -176,7 +176,7 @@ test('parses in a worker: busy while it runs, Cancel goes back to the last repor
 
   // Cancel other files: the sample's report comes back, and the new files never show.
   held = await holdWorkerScripts(context);
-  await page.getByLabel('Commit files').setInputFiles(partial);
+  await page.locator('input[type=file]:not([webkitdirectory])').setInputFiles(partial);
   await expect(status).toHaveText('Parsing locally…');
   await expect(r.locator('[data-field="versions"]')).toHaveCount(0);
   await cancel.click();
@@ -188,7 +188,7 @@ test('parses in a worker: busy while it runs, Cancel goes back to the last repor
   // A newer input stops the parse in flight: only the newest report reaches the page.
   held = await holdWorkerScripts(context);
   await page.getByRole('button', { name: 'Try a sample', exact: true }).click();
-  await page.getByLabel('Commit files').setInputFiles(partial);
+  await page.locator('input[type=file]:not([webkitdirectory])').setInputFiles(partial);
   await held.release();
   await expect(r.locator('[data-field="versions"]')).toHaveText('5–23');
   await expect(status).toHaveText('Read 19 commits, versions 5 to 23.');

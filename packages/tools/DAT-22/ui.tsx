@@ -1,8 +1,9 @@
+import { FilePicker, useFileDrop, type FileDropOptions } from '@dataopskit/ui';
 /**
  * DAT-22 · Duplicate Finder page: open one CSV, Parquet or JSON file, pick key columns (or whole row),
  * inspect repeated groups with differing columns highlighted, and download repeated or deduplicated rows.
  */
-import { useCallback, useEffect, useId, useRef, useState, type DragEvent } from 'react';
+import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { isSampleHash, type QueryEngine } from '@dataopskit/core';
 import {
   engineDiagnostic,
@@ -80,7 +81,6 @@ export function Dat22ToolUi({ createEngine = defaultEngine }: { createEngine?: E
   const loadAbort = useRef<AbortController | null>(null);
   const runSeq = useRef(0);
   const runAbort = useRef<AbortController | null>(null);
-  const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   const [engine, setEngine] = useState<Engine | null>(null);
   const [fileName, setFileName] = useState('');
@@ -89,7 +89,12 @@ export function Dat22ToolUi({ createEngine = defaultEngine }: { createEngine?: E
   const [options, setOptions] = useState<DuplicateOptions>(DEFAULT_OPTIONS);
   const [loading, setLoading] = useState(false);
   const [running, setRunning] = useState(false);
-  const [dragging, setDragging] = useState(false);
+  const picker: FileDropOptions = {
+    mode: 'single',
+    onFiles: (list) => void openFile({ name: list[0]!.name, file: list[0]! }),
+    onReject: (message) => setAnalysisDiagnostics([{ level: 'error', code: 'FILE_INPUT', message }]),
+  };
+  const { dragging, dropProps } = useFileDrop(picker);
   const [exporting, setExporting] = useState(false);
   const [status, setStatus] = useState('');
   const { percent: enginePercent, onProgress: onEngineProgress, clear: clearEngineProgress } = useEngineProgress(setStatus);
@@ -286,7 +291,6 @@ export function Dat22ToolUi({ createEngine = defaultEngine }: { createEngine?: E
     setFileDiagnostics([]);
     setAnalysisDiagnostics([]);
     setStatus('');
-    if (fileInputRef.current) fileInputRef.current.value = '';
     if (prev && engineRef.current) {
       void serial(async () => {
         const eng = await engineRef.current!;
@@ -300,16 +304,6 @@ export function Dat22ToolUi({ createEngine = defaultEngine }: { createEngine?: E
       loadSample();
     }
   }, [loadSample]);
-
-  useEffect(() => {
-    const prevent = (e: globalThis.DragEvent) => e.preventDefault();
-    window.addEventListener('dragover', prevent);
-    window.addEventListener('drop', prevent);
-    return () => {
-      window.removeEventListener('dragover', prevent);
-      window.removeEventListener('drop', prevent);
-    };
-  }, []);
 
   function toggleKey(col: string, checked: boolean) {
     setOptions((prev) => {
@@ -332,45 +326,17 @@ export function Dat22ToolUi({ createEngine = defaultEngine }: { createEngine?: E
       <section
         className={`tool-panel dat22-drop${dragging ? ' dat22-drop-active' : ''}`}
         aria-label="File and duplicate key settings"
-        onDragOver={(e: DragEvent) => {
-          e.preventDefault();
-          setDragging(true);
-        }}
-        onDragLeave={(e: DragEvent) => {
-          if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setDragging(false);
-        }}
-        onDrop={(e: DragEvent) => {
-          setDragging(false);
-          const file = e.dataTransfer.files[0];
-          if (!file) return;
-          e.preventDefault();
-          void openFile({ name: file.name, file });
-        }}
+        {...dropProps}
       >
-        <div className="field-group">
-          <label className="field-label" htmlFor={`${ids}-file`}>
-            Open a CSV, Parquet or JSON file
-          </label>
-          <input
-            ref={fileInputRef}
-            id={`${ids}-file`}
-            className="dat22-file-input"
-            type="file"
-            accept=".csv,.tsv,.parquet,.json,.ndjson,.jsonl,text/csv,application/json"
-            onChange={(e) => {
-              const file = e.target.files?.[0];
-              if (file) void openFile({ name: file.name, file });
-            }}
-          />
-          <p className="field-hint">
-            Drop a file here or pick one above. Runs locally in DuckDB-WASM — files never leave this tab.
-          </p>
-        </div>
+        <FilePicker {...picker} label="Open a CSV, Parquet or JSON file"
+          accept=".csv,.tsv,.parquet,.json,.ndjson,.jsonl,text/csv,application/json"
+          hint="Runs locally in DuckDB-WASM. Files never leave this tab."
+          selection={table && !loading ? [{ name: fileName, size: fileBytes }] : []}
+        />
 
         {table && (
           <p className="dat22-file-meta">
-            Loaded <strong className="mono">{fileName}</strong> ({formatSize(fileBytes)} · {count(table.rowCount)} rows ·{' '}
-            {table.columns.length} columns)
+            {count(table.rowCount)} rows · {table.columns.length} columns
           </p>
         )}
 

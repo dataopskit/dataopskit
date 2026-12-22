@@ -17,16 +17,10 @@
   border-color: var(--focus);
   background: var(--info-bg);
 }
-.dbx07-pickers,
 .dbx07-options {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr));
   gap: 12px;
-}
-.dbx07-file {
-  max-width: 100%;
-  font: inherit;
-  font-size: 14px;
 }
 .dbx07-number {
   max-width: 10rem;
