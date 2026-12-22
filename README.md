@@ -58,7 +58,7 @@ To work offline, choose **Offline → Make available offline**, wait for **Ready
 | OBS-03 | [SLO and error budget calculator](https://dataopskit.com/tools/slo-error-budget-calculator/) | stable |
 | SWE-01 | [Base64 and URL encoder/decoder](https://dataopskit.com/tools/base64-url-encoder/) | stable |
 | SQL-12 | [Date format string translator](https://dataopskit.com/tools/date-format-translator/) (Snowflake, Spark, Java, Python, BigQuery, PostgreSQL) | beta |
-| ORC-11 | [dbt artifact analyzer](https://dataopskit.com/tools/dbt-artifact-analyzer/) (failures, timing, coverage, lineage) | beta |
+| ORC-11 | [dbt artifact analyzer](https://dataopskit.com/tools/dbt-artifact-analyzer/) (failures, timing, coverage, lineage, manifest comparison) | beta |
 | DBX-07 | [Delta Lake transaction log explorer](https://dataopskit.com/tools/delta-log-explorer/) (commit history, schema changes, small files) | beta |
 | SQL-13 | [Warehouse data type mapper](https://dataopskit.com/tools/data-type-mapper/) (Snowflake, Databricks, BigQuery, PostgreSQL, Teradata, DuckDB) | beta |
 | ORC-14 | [Incremental load and cursor simulator](https://dataopskit.com/tools/incremental-load-simulator/) (ties, late rows, lookback) | beta |
@@ -74,7 +74,7 @@ Open work is in the [issues](https://github.com/dataopskit/dataopskit/issues).
 
 ## Run it locally
 
-We recommend Node.js 24 with npm to match CI. If you use Node.js 22, use 22.23.4 or newer in that series. The first build downloads pinned DuckDB extensions. You can run the local Cloudflare Worker preview without an account.
+We recommend Node.js 24 with npm to match CI. The minimum is 22.23.4. The first build downloads pinned DuckDB extensions. You can run the local Cloudflare Worker preview without an account.
 
 ```bash
 git clone https://github.com/dataopskit/dataopskit.git

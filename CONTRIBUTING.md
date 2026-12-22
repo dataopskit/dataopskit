@@ -21,7 +21,7 @@ Read the [code of conduct](CODE_OF_CONDUCT.md). Report security problems private
 
 ## Development setup
 
-We recommend **Node.js 24** with npm to match CI. The root package declares Node.js `>=22.0.0`, but the [locked Astro version](package-lock.json) requires at least 22.23.4 and npm 9.6.5. Install Chrome for end-to-end tests, or use the Chromium option below. From a new terminal, replace `YOUR-USERNAME` and the example branch name with your own.
+We recommend **Node.js 24** with npm to match CI. The [locked Astro version](package-lock.json) requires at least Node.js 22.23.4 and npm 9.6.5. Install Chrome for end-to-end tests, or use the Chromium option below. From a new terminal, replace `YOUR-USERNAME` and the example branch name with your own.
 
 ```bash
 git clone https://github.com/YOUR-USERNAME/dataopskit.git
