@@ -1,0 +1,7 @@
+{
+  "id": "search-common-words",
+  "published": "2026-12-22T05:25:00Z",
+  "title": "Search finds more common words, with fewer unrelated tools",
+  "detail": "\"epoch ms\" now finds the Unix Epoch Converter, \"unnest\" the JSON Flattener, and \"partition\" puts the File Manifest Checker first. \"duplicates\" puts the Duplicate Finder first. Words of two or three letters match only at the start of a word, so \"har\" no longer finds tools that mention \"varchar\", and \"Did you mean\" stops offering tools for words that only look similar, such as \"sqlite\". The SQL sample on the home page also fits without a scrollbar on laptops and wider screens.",
+  "tools": ["ORC-04", "DAT-05", "DAT-22", "DAT-23"]
+}

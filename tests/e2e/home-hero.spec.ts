@@ -283,6 +283,25 @@ for (const colorScheme of ['light', 'dark'] as const) {
   });
 }
 
+test('the SQL sample fits beside the CSV with room to spare, clear of its copy button (#209)', async ({ page }) => {
+  await page.goto('/');
+  // The site's own font, so the query is as wide in every browser.
+  expect(await sqlCode(page).locator('code').evaluate((code) => getComputedStyle(code).fontFamily)).toContain('JetBrains Mono');
+  for (const width of [1024, 1280, 1366, 1440]) {
+    await page.setViewportSize({ width, height: 800 });
+    const fit = await sqlCode(page).evaluate((code) => {
+      const text = document.createRange();
+      text.selectNodeContents(code);
+      const button = document.querySelector('#home-preview-sql-copy')!.getBoundingClientRect();
+      const line = text.getBoundingClientRect();
+      const room = code.clientWidth - parseFloat(getComputedStyle(code).paddingRight);
+      return { spare: room - line.width, scrolls: code.scrollWidth > code.clientWidth, covered: button.bottom > line.top && button.left < line.right };
+    });
+    expect(fit.spare, `room at ${width}px`).toBeGreaterThanOrEqual(8);
+    expect(fit, `at ${width}px`).toMatchObject({ scrolls: false, covered: false });
+  }
+});
+
 test('home shows the live count and keeps paste guidance in place during a search', async ({ page }) => {
   await page.goto('/');
   const field = search(page);

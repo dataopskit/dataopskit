@@ -434,6 +434,23 @@
   white-space: pre;
 }
 
+/* Side by side with the CSV, the SQL has little width to spare: the copy button moves up beside the
+   "SQL" heading, so the longest line needs no scrollbar (#209). */
+@media (min-width: 561px) {
+  .home-preview-code-box > .copy-control {
+    top: -31px;
+  }
+
+  .home-preview-code {
+    padding-right: 0;
+  }
+}
+
+/* Browsers give <code> their own monospace font, so the query's width varied between them (#209). */
+.home-preview-code code {
+  font: inherit;
+}
+
 .home-preview-code .kw {
   color: var(--viz-1);
   font-weight: 600;

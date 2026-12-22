@@ -13,7 +13,7 @@ export const cld03Tool: ToolDef<Input, Options, Output> = {
   outputs: ['Text'],
   summary:
     'Check AWS partitions, regions, account IDs and resource paths in your browser. Build or parse an ARN without contacting AWS.',
-  keywords: ['amazon resource name', 'aws arn', 'partition', 'lambda', 'iam role', 's3 bucket', 'policy'],
+  keywords: ['amazon resource name', 'aws arn', 'aws partition', 'lambda', 'iam role', 's3 bucket', 'policy'],
   network: 'assets-only',
   shareInput: 'opt-in',
   inputSchema: z.object({

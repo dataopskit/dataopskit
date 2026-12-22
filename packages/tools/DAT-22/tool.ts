@@ -36,6 +36,7 @@ export const dat22Tool: ToolDef<{ fileName: string }, DuplicateOptions, { status
     'Open a CSV, Parquet or JSON file to find repeated keys or rows, inspect conflicting columns side by side, and download duplicates or a deduplicated file.',
   keywords: [
     'duplicate finder',
+    'duplicates',
     'find duplicates',
     'duplicate rows',
     'deduplicate csv',
