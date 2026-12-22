@@ -1,6 +1,6 @@
 import type { ToolDef } from '@dataopskit/core';
 import { z } from '@dataopskit/core/zod';
-import { run, type Input, type Output, type Options } from './logic.ts';
+import { MAX_BYTES, run, type Input, type Output, type Options } from './logic.ts';
 
 export const swe03Tool: ToolDef<Input, Options, Output> = {
   id: 'SWE-03',
@@ -14,6 +14,7 @@ export const swe03Tool: ToolDef<Input, Options, Output> = {
   summary:
     'Compare two versions of a config by key path, or review inserted and removed text lines. See value and type changes locally.',
   keywords: ['diff', 'compare configs', 'line differences', 'json diff', 'yaml diff', 'key paths', 'compare text'],
+  detects: [{ extensions: ['.yaml', '.yml'], label: 'YAML' }],
   network: 'assets-only',
   shareInput: 'never',
   inputSchema: z.object({ before: z.string(), after: z.string() }),
@@ -27,6 +28,7 @@ export const swe03Tool: ToolDef<Input, Options, Output> = {
     options: { format: 'yaml' },
   },
   limits: {
+    maxInputBytes: MAX_BYTES,
     notes: [
       '128 KiB per side. Text compares up to two million line pairs after trimming matching ends. Line endings are normalized.',
       'Lists compare by position. Inserting an item can change every subsequent position. Added and removed containers count once.',

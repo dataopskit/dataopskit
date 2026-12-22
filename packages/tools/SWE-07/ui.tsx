@@ -43,7 +43,12 @@ function downloadText(filename: string, text: string, mime: string) {
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
-export function Swe07ToolUi() {
+export interface Swe07ToolUiProps {
+  initialFile?: File;
+  initialPaste?: { text: string; sourceFormat?: ConverterOptions['sourceFormat'] };
+}
+
+export function Swe07ToolUi({ initialFile, initialPaste }: Swe07ToolUiProps) {
   const inputId = useId();
   const sourceId = useId();
   const targetId = useId();
@@ -51,8 +56,11 @@ export function Swe07ToolUi() {
   const outputId = useId();
   const errorId = useId();
 
-  const [text, setText] = useState(swe07Tool.sample.input.text);
-  const [options, setOptions] = useState<ConverterOptions>(swe07Tool.sample.options);
+  const [text, setText] = useState(initialPaste?.text ?? (initialFile ? '' : swe07Tool.sample.input.text));
+  const [options, setOptions] = useState<ConverterOptions>({
+    ...swe07Tool.sample.options,
+    ...(initialPaste?.sourceFormat ? { sourceFormat: initialPaste.sourceFormat } : {}),
+  });
   const [result, setResult] = useState<ToolResult<ConverterOutput> | null>(null);
   const [fieldErrors, setFieldErrors] = useState<Diagnostic[]>([]);
   const [message, setMessage] = useState('');
@@ -112,6 +120,16 @@ export function Swe07ToolUi() {
 
   // Run the sample automatically on initial load without triggering a follow-up live run.
   useEffect(() => {
+    if (initialFile) {
+      live.pause();
+      void open(initialFile);
+      return;
+    }
+    if (initialPaste) {
+      live.pause();
+      setMessage('Loaded your paste. Select Convert locally to run.');
+      return;
+    }
     const initial = convertConfig(swe07Tool.sample.input, swe07Tool.sample.options);
     live.handled(liveValues(swe07Tool.sample.input.text, swe07Tool.sample.options));
     setResult(initial);

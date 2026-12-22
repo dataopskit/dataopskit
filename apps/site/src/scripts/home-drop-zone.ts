@@ -14,13 +14,18 @@
 import { rememberTool } from '../lib/tool-preferences.ts';
 import { detectFile, SNIFF_BYTES, type Detection, type ToolMatch } from '@dataopskit/core/detect';
 import type { PasteCandidate } from '@dataopskit/core/detect-text';
-import { formatSize, offersDiagnosis, offersFlattener, type DropTool, type Opener } from '../lib/home-drop.ts';
+import { formatSize, IN_PLACE, offersDiagnosis, offersFlattener, type DropTool, type Opener } from '../lib/home-drop.ts';
 import type { PasteTool } from '../lib/paste-offers.ts';
 import { offersFor, readPasteCatalog } from './paste-offers.ts';
 
 type Close = () => Promise<void>;
 /** `pasted`: the file holds a paste, which the tool fills in without running it (#7). */
-type Mount = (root: HTMLElement, file: File, toolId: string, opts?: { pasted?: boolean }) => Promise<Close>;
+type Mount = (
+  root: HTMLElement,
+  file: File,
+  toolId: string,
+  opts?: { pasted?: boolean; options?: Record<string, unknown> },
+) => Promise<Close>;
 
 /** Each opener is its own lazy chunk: opening a JWT never loads Data Studio. */
 const OPENERS: Record<Opener, () => Promise<{ mount: Mount }>> = {
@@ -30,6 +35,12 @@ const OPENERS: Record<Opener, () => Promise<{ mount: Mount }>> = {
   dbt: () => import('./home-open-dbt.ts'),
   doctor: () => import('./home-open-doctor.ts'),
   flatten: () => import('./home-open-flattener.ts'),
+  config: () => import('./home-open-config.ts'),
+  diff: () => import('./home-open-diff.ts'),
+  hash: () => import('./home-open-hash.ts'),
+  lists: () => import('./home-open-lists.ts'),
+  duplicates: () => import('./home-open-duplicates.ts'),
+  delta: () => import('./home-open-delta.ts'),
 };
 
 function element<T extends HTMLElement = HTMLElement>(id: string): T {
@@ -172,14 +183,28 @@ export function takePaste(text: string): void {
 
 /** Opens an in-place tool with the paste, as a file that never leaves this page. */
 async function openPaste(tool: PasteTool, candidate: PasteCandidate) {
-  const drop = byId.get(tool.id) ?? (tool.id === flattener?.id ? flattener : undefined);
-  // The JWT Inspector reads a token; the JSON Flattener reads text.
-  const text = candidate.handoff.input?.token ?? candidate.handoff.input?.text;
+  const opener = IN_PLACE[tool.id];
+  const drop: DropTool | undefined =
+    byId.get(tool.id) ??
+    (tool.id === flattener?.id ? flattener : undefined) ??
+    (tool.id === doctor?.id ? doctor : undefined) ??
+    (opener ? { id: tool.id, name: tool.name, slug: tool.slug, opener, detects: [] } : undefined);
+  const input = candidate.handoff.input;
+  const text =
+    input?.token ??
+    input?.text ??
+    input?.before ??
+    input?.id ??
+    input?.expected ??
+    input?.listA;
   if (!drop || typeof text !== 'string') return;
-  await openTool(new File([text], candidate.handoff.what ?? 'the paste', { type: 'text/plain' }), drop, true);
+  const isCsv = tool.id === 'DAT-03' || tool.id === 'DAT-19';
+  const fileName = isCsv ? 'pasted.csv' : (candidate.handoff.what ?? 'the paste');
+  const mime = isCsv ? 'text/csv' : 'text/plain';
+  await openTool(new File([text], fileName, { type: mime }), drop, true, candidate.handoff.options);
 }
 
-async function openTool(file: File, tool: DropTool, pasted = false) {
+async function openTool(file: File, tool: DropTool, pasted = false, options?: Record<string, unknown>) {
   const id = ++selection;
   await closeTool();
   // A paste's "file name" is a phrase such as "the pasted JWT"; the paste itself is never shown.
@@ -202,7 +227,7 @@ async function openTool(file: File, tool: DropTool, pasted = false) {
   root.replaceChildren(host);
   let cleanup: Close;
   try {
-    cleanup = await mount(host, file, tool.id, { pasted });
+    cleanup = await mount(host, file, tool.id, { pasted, options });
   } catch {
     host.remove();
     // Only the current open may touch the workbench: a newer one may already be showing.

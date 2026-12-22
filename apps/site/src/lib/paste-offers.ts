@@ -13,15 +13,36 @@ import { FLATTENER_ID, looksNested } from './home-drop.ts';
  * form and waits for the user, with a #state= link winning over it. paste-offers.test.ts checks that
  * each one's UI calls takeHandoff.
  */
-export const PASTE_RECEIVERS: ReadonlySet<string> = new Set(['DAT-02', 'DAT-20', 'NET-01', 'NET-02', 'NET-03', 'ORC-01', 'ORC-02', 'ORC-03', 'ORC-04', 'SQL-04']);
+export const PASTE_RECEIVERS: ReadonlySet<string> = new Set([
+  'CLD-03',
+  'DAT-02',
+  'DAT-20',
+  'NET-01',
+  'NET-02',
+  'NET-03',
+  'ORC-01',
+  'ORC-02',
+  'ORC-03',
+  'ORC-04',
+  'SQL-04',
+]);
 
 /**
  * Tools the home page opens in place with the paste, as it does a dropped file, so the paste is
  * never put in browser storage: those whose input is never stored (shareInput "never"), and the
  * JSON Flattener (#153), whose input runs to 2 MiB, far past what the hand-off carries. Elsewhere
- * the JWT Inspector is offered as a plain link to the tool, without the paste.
+ * they are offered as a plain link to the tool, without the paste.
  */
-export const PASTE_IN_PLACE: ReadonlySet<string> = new Set(['IDN-01', FLATTENER_ID]);
+export const PASTE_IN_PLACE: ReadonlySet<string> = new Set([
+  'IDN-01',
+  FLATTENER_ID,
+  'SWE-07',
+  'SWE-03',
+  'SWE-04',
+  'DAT-21',
+  'DAT-03',
+  'DAT-19',
+]);
 
 export interface PasteTool {
   id: string;
@@ -84,7 +105,8 @@ export function withFlattener(d: PasteDetection, text: string, tool: PasteTool |
 }
 
 /** What the tools here read, for the message when a paste matches none of them. */
-export const PASTE_KINDS_TEXT = 'a JWT, cron expression, Unix time, ISO 8601 time, IP address or CIDR, JSON or SQL';
+export const PASTE_KINDS_TEXT =
+  'a JWT, AWS ARN, UUID or SHA hash, cron expression, Unix or ISO time, IP address or CIDR, JSON, YAML, TOML, SQL, CSV, table or list of IDs';
 
 /** The status line for a paste, given how many tools it can be opened in. Never repeats the paste. */
 export function pasteStatus(d: PasteDetection, offered: number, tooLarge: number): string {

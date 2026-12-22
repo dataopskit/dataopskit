@@ -62,7 +62,11 @@ function offerItem(tool: PasteTool, candidate: PasteCandidate, actions: PasteAct
     link.href = toolHref(tool);
     link.textContent = `Open ${tool.name}`;
     li.append(link);
-    note += candidate.tooLarge ? '. Too large to pass on: paste it there.' : '. Paste it there: tokens are never passed between pages.';
+    note += candidate.tooLarge
+      ? '. Too large to pass on: paste it there.'
+      : tool.id === 'IDN-01'
+        ? '. Paste it there: tokens are never passed between pages.'
+        : '. Paste it there: private input is never passed between pages.';
   }
   reason.textContent = note;
   li.append(reason);

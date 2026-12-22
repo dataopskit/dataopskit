@@ -52,6 +52,10 @@ export const swe07Tool: ToolDef<ConverterInput, ConverterOptions, ConverterOutpu
     'toml validator',
   ],
   status: 'beta',
+  detects: [
+    { extensions: ['.yaml', '.yml'], label: 'YAML' },
+    { extensions: ['.toml'], label: 'TOML' },
+  ],
   shareInput: 'never',
   network: 'assets-only',
   inputSchema: z.object({

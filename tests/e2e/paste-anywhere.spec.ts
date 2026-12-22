@@ -115,7 +115,7 @@ test('Home leaves pastes into fields alone, and says what it reads when nothing 
 
   expect(await paste(page, 'release notes for Tuesday')).toBe(true);
   await expect(status(page)).toHaveText(
-    'No tool here recognizes that paste. Try a JWT, cron expression, Unix time, ISO 8601 time, IP address or CIDR, JSON or SQL.',
+    'No tool here recognizes that paste. Try a JWT, AWS ARN, UUID or SHA hash, cron expression, Unix or ISO time, IP address or CIDR, JSON, YAML, TOML, SQL, CSV, table or list of IDs.',
   );
   await expect(homeOffers(page)).toBeHidden();
 });
