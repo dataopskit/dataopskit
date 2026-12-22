@@ -1,0 +1,7 @@
+{
+  "id": "document-file-pickers",
+  "published": "2026-12-22T05:55:00Z",
+  "title": "Open local files for comparison, conversion, flattening and hashing",
+  "detail": "Choose or drop a UTF-8 document on either side of a diff or into the YAML, JSON and TOML converter. JSON Flattener, the SCD Type 2 debugger and the hash workbench now accept drops alongside the file button.",
+  "tools": ["SWE-03", "SWE-07", "DAT-05", "DAT-24", "SWE-04"]
+}

@@ -34,11 +34,6 @@
   align-self: center;
 }
 
-.swe04 .swe04-file {
-  max-width: 100%;
-  font-size: 14px;
-}
-
 /* Digests and IDs wrap instead of scrolling: a 128-digit hex line is one word. */
 .swe04 .code-block.swe04-wrap {
   white-space: pre-wrap;

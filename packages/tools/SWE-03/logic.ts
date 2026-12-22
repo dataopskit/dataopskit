@@ -13,7 +13,7 @@ type Change = {
 };
 export type Output = { changes: Change[]; total: number; clipped: boolean; report: string };
 const MAX_CELLS = 2_000_000;
-const MAX_BYTES = 128 * 1024;
+export const MAX_BYTES = 128 * 1024;
 const MAX_CHANGES = 500;
 type Emit = (change: Change) => void;
 

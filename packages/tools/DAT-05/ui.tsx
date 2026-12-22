@@ -1,3 +1,4 @@
+import { FilePicker } from '@dataopskit/ui';
 import { useEffect, useId, useRef, useState } from 'react';
 import { decodeToolHash, encodeToolHash, sessionStore, takeHandoff, watchSharedLinks, type ToolResult } from '@dataopskit/core';
 import { trustedWorker } from '@dataopskit/core/trusted-types';
@@ -37,6 +38,14 @@ export function Dat05ToolUi({ initialFile }: { initialFile?: File }) {
   const [text, setText] = useState('');
   const [options, setOptions] = useState(defaults);
   const [output, setOutput] = useState<Table | null>(null);
+  const [picked, setPicked] = useState<{ name: string; size: number }>();
+  // Editing a loaded document can still leave file content in the editor.
+  const [fromFile, setFromFile] = useState(false);
+  function replaceText(value: string) {
+    setPicked(undefined);
+    setFromFile(false);
+    setText(value);
+  }
   const [include, setInclude] = useState(false);
   const [error, setError] = useState('');
   const [message, setMessage] = useState('');
@@ -61,7 +70,7 @@ export function Dat05ToolUi({ initialFile }: { initialFile?: File }) {
       const decoded = decodeToolHash(dat05Tool, hash);
       reset();
       if (!decoded.ok) return setError('INVALID_HASH — ' + decoded.message);
-      if (decoded.input) setText(decoded.input.text);
+      if (decoded.input) replaceText(decoded.input.text);
       if (decoded.options) setOptions(decoded.options);
       if (decoded.input || decoded.options) setMessage('Loaded from link. Select Flatten to start.');
     }
@@ -92,13 +101,14 @@ export function Dat05ToolUi({ initialFile }: { initialFile?: File }) {
 
   async function open(file: File) {
     const current = reset();
-    setText('');
     if (file.size > MAX_BYTES) return setError('Input exceeds 2 MiB.');
     setBusy(true);
     try {
       const bytes = await file.arrayBuffer();
       if (current === revision.current) {
         setText(new TextDecoder('utf-8', { fatal: true }).decode(bytes));
+        setPicked({ name: file.name, size: file.size });
+        setFromFile(true);
         setMessage('Loaded ' + file.name + '. Select Flatten to start.');
       }
     } catch {
@@ -113,7 +123,7 @@ export function Dat05ToolUi({ initialFile }: { initialFile?: File }) {
     const input = sample ? dat05Tool.sample.input.text : text;
     const settings = sample ? dat05Tool.sample.options : options;
     if (sample) {
-      setText(input);
+      replaceText(input);
       setOptions(settings);
     }
     if (input.length > MAX_BYTES) return setError('Input exceeds 2 MiB.');
@@ -159,7 +169,7 @@ export function Dat05ToolUi({ initialFile }: { initialFile?: File }) {
   }
 
   function share() {
-    const link = encodeToolHash(dat05Tool, { input: { text }, options }, { includeInput: include });
+    const link = encodeToolHash(dat05Tool, { input: { text }, options }, { includeInput: include && !fromFile && !busy });
     if (!link.ok) return setMessage(link.message);
     void copy(location.origin + location.pathname + link.hash, link.includesInput ? 'Link copied with input.' : 'Settings link copied.');
   }
@@ -178,18 +188,13 @@ export function Dat05ToolUi({ initialFile }: { initialFile?: File }) {
 
   return <div className="tool-workbench dat05" data-tool-id="DAT-05">
     <form className="tool-panel" onSubmit={(e) => { e.preventDefault(); if (!busy) run(); }}>
-      <div className="field-group">
-        <label className="field-label" htmlFor={id + 'file'}>Open JSON or NDJSON</label>
-        <input id={id + 'file'} type="file" accept=".json,.jsonl,.ndjson" onChange={(e) => {
-          const file = e.target.files?.[0];
-          e.target.value = '';
-          if (file) void open(file);
-        }} />
-      </div>
+      <FilePicker label="Open JSON or NDJSON" accept=".json,.jsonl,.ndjson" hint="UTF-8, up to 2 MiB."
+        selection={picked ? [picked] : []} onFiles={files => void open(files[0]!)}
+        onReject={message => { reset(); setError(message); }} />
       <div className="field-group">
         <label className="field-label" htmlFor={id + 'text'}>JSON or NDJSON</label>
         <textarea className="text-input mono" id={id + 'text'} rows={7} spellCheck={false} autoComplete="off"
-          value={text} onChange={(e) => { reset(); setText(e.target.value); }}
+          value={text} onChange={(e) => { reset(); setPicked(undefined); setText(e.target.value); }}
           onKeyDown={(e) => {
             if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
               e.preventDefault();
@@ -204,18 +209,18 @@ export function Dat05ToolUi({ initialFile }: { initialFile?: File }) {
       <div className="button-row">
         <button className="btn btn-primary" type="submit" disabled={busy}>Flatten</button>
         <button className="btn" type="button" onClick={() => run(true)}>Try a sample</button>
-        <button className="btn" type="button" onClick={() => { reset(); setText(''); }}>Clear</button>
+        <button className="btn" type="button" onClick={() => { reset(); replaceText(''); }}>Clear</button>
         {busy && <button className="btn" type="button" onClick={() => reset()}>Cancel</button>}
       </div>
       <div className="share-box">
         <div className="share-row">
           <button className="btn btn-subtle" type="button" onClick={share}>Copy share link</button>
           <label className="checkbox-row checkbox-small" htmlFor={id + 'share'}>
-            <input type="checkbox" id={id + 'share'} checked={include} onChange={(e) => setInclude(e.target.checked)} />
+            <input type="checkbox" id={id + 'share'} disabled={fromFile || busy} checked={include} onChange={(e) => setInclude(e.target.checked)} />
             Include input in link
           </label>
         </div>
-        <p className="field-hint">{include ? 'Anyone with this link can read the input. Never include secrets.' : 'Only settings are shared.'}</p>
+        <p className="field-hint">{fromFile ? 'File input stays out of links. Clear to start with new text.' : include ? 'Anyone with this link can read the input. Never include secrets.' : 'Only settings are shared.'}</p>
       </div>
     </form>
     <section aria-busy={busy} className="tool-panel result-panel" aria-label="Flattened JSON result">

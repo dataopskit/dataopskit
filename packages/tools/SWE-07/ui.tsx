@@ -1,8 +1,9 @@
-import { useEffect, useId, useMemo, useState, type FormEvent } from 'react';
+import { useEffect, useId, useMemo, useRef, useState, type FormEvent } from 'react';
 import type { Diagnostic, ToolResult } from '@dataopskit/core';
 import { useLiveRun } from '@dataopskit/core/live';
-import { FieldError, LiveStatus, StaleNotice } from '@dataopskit/ui';
+import { FilePicker, FieldError, LiveStatus, StaleNotice } from '@dataopskit/ui';
 import {
+  MAX_INPUT_BYTES,
   convertConfig,
   liveSized,
   type ConfigFormat,
@@ -56,6 +57,36 @@ export function Swe07ToolUi() {
   const [fieldErrors, setFieldErrors] = useState<Diagnostic[]>([]);
   const [message, setMessage] = useState('');
 
+  const revision = useRef(0);
+  const [file, setFile] = useState<File>();
+  const [fileError, setFileError] = useState('');
+  const [reading, setReading] = useState(false);
+
+  function resetFile(error = '') {
+    revision.current++;
+    setReading(false);
+    setFileError(error);
+    if (!error) setFile(undefined);
+  }
+
+  async function open(next: File) {
+    if (next.size > MAX_INPUT_BYTES) return resetFile('Use a file of 1 MiB or less.');
+    const token = ++revision.current;
+    setFileError('');
+    setMessage('');
+    setReading(true);
+    try {
+      const bytes = await next.arrayBuffer();
+      if (token !== revision.current) return;
+      const value = new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+      setReading(false);
+      setFile(next);
+      handleTextChange(value);
+    } catch {
+      if (token === revision.current) resetFile('Could not read the file as UTF-8.');
+    }
+  }
+
   const small = useMemo(() => liveSized(text), [text]);
   const liveValues = (t: string, o: ConverterOptions) => [t, o.sourceFormat, o.targetFormat, o.indent];
 
@@ -95,7 +126,7 @@ export function Swe07ToolUi() {
 
   function handleSubmit(event: FormEvent) {
     event.preventDefault();
-    runNow(text, options);
+    if (!reading) runNow(text, options);
   }
 
   function handleTextChange(nextText: string) {
@@ -127,7 +158,7 @@ export function Swe07ToolUi() {
 
   const pendingRun = live.pending;
   const stale = fieldErrors.length > 0 && !!result?.ok;
-  const copyDisabled = !result?.ok || pendingRun || stale;
+  const copyDisabled = reading || !result?.ok || pendingRun || stale;
 
   return (
     <div className="tool-workbench" data-tool-id="SWE-07">
@@ -136,6 +167,10 @@ export function Swe07ToolUi() {
           <label className="field-label" htmlFor={inputId}>
             Config document (YAML, JSON, or TOML)
           </label>
+          <FilePicker label="Configuration file" accept=".yml,.yaml,.json,.toml" selection={file ? [file] : []}
+            onFiles={files => void open(files[0]!)} onReject={resetFile} />
+          {reading && <p role="status">Reading file…</p>}
+          {fileError && <p className="field-error" role="alert">FILE_INPUT — {fileError}</p>}
           <textarea
             id={inputId}
             className="text-input mono"
@@ -143,7 +178,7 @@ export function Swe07ToolUi() {
             spellCheck={false}
             autoComplete="off"
             value={text}
-            onChange={(e) => handleTextChange(e.target.value)}
+            onChange={(e) => { resetFile(); handleTextChange(e.target.value); }}
             aria-invalid={fieldErrors.length > 0 || undefined}
             aria-describedby={fieldErrors.length > 0 ? errorId : undefined}
           />
@@ -220,7 +255,7 @@ export function Swe07ToolUi() {
         </div>
 
         <div className="button-row">
-          <button type="submit" className="btn btn-primary">
+          <button type="submit" disabled={reading} className="btn btn-primary">
             Convert locally
           </button>
           <button
@@ -228,6 +263,7 @@ export function Swe07ToolUi() {
             className="btn"
             onClick={() => {
               const { input, options: sampleOpts } = swe07Tool.sample;
+              resetFile();
               setText(input.text);
               setOptions(sampleOpts);
               runNow(input.text, sampleOpts);
@@ -240,6 +276,7 @@ export function Swe07ToolUi() {
             className="btn"
             onClick={() => {
               live.handled(liveValues('', options));
+              resetFile();
               setText('');
               setFieldErrors([]);
               setResult(null);

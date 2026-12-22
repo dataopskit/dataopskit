@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { cspViolations, downloadFrom, expectCleanNetwork, watch } from './data-studio.ts';
+import { cspViolations, downloadFrom, dropFile, expectCleanNetwork, watch } from './data-studio.ts';
 
 const path = '/tools/json-flattener/';
 
@@ -8,7 +8,7 @@ test('DAT-05 flattens local NDJSON, exports CSV and clears stale results @smoke'
   await page.goto(path, { waitUntil: 'networkidle' });
   network.inputStarted();
   const text = '{"tag":"<b>PRIVATE_TAG</b>","a":[1,2]}\n{"a":[3]}';
-  await page.getByLabel('Open JSON or NDJSON').setInputFiles({
+  await page.locator('input[type=file]').setInputFiles({
     name: 'PRIVATE_FILE.ndjson', mimeType: 'application/x-ndjson', buffer: Buffer.from(text),
   });
   const editor = page.getByLabel('JSON or NDJSON', { exact: true });
@@ -65,7 +65,7 @@ test('DAT-05 keeps one Flatten button in place, sizes the result and stops large
   await page.getByLabel('Column name collisions').selectOption('first');
   const flatten = page.getByRole('button', { name: 'Flatten', exact: true });
   // Measured from the top of the page, so scrolling to the result doesn't count as moving.
-  const place = () => page.locator('form .button-row').evaluate((el) => {
+  const place = () => page.locator('form .button-row').filter({ has: flatten }).evaluate((el) => {
     const r = el.getBoundingClientRect();
     return { top: r.top + scrollY, left: r.left + scrollX, width: r.width, height: r.height };
   });
@@ -94,7 +94,22 @@ test('DAT-05 wraps a 70-letter file name in its status line at 320 px (#148)', a
   await page.setViewportSize({ width: 320, height: 800 });
   await page.goto(path, { waitUntil: 'networkidle' });
   const long = `${'a'.repeat(70)}.json`;
-  await page.getByLabel('Open JSON or NDJSON').setInputFiles({ name: long, mimeType: 'application/json', buffer: Buffer.from('{"a":{"b":1}}') });
+  await page.locator('input[type=file]').setInputFiles({ name: long, mimeType: 'application/json', buffer: Buffer.from('{"a":{"b":1}}') });
   await expect(page.getByRole('status').filter({ hasText: `Loaded ${long}.` })).toHaveText(`Loaded ${long}. Select Flatten to start.`);
   expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBe(0);
+});
+
+test('DAT-05 refuses invalid drops without losing the document or sharing file text', async ({ page }) => {
+  await page.goto(path, { waitUntil: 'networkidle' });
+  await dropFile(page, '.dat05 .file-picker', 'private.json', Buffer.from('{"file":1}'));
+  const text = page.getByLabel('JSON or NDJSON', { exact: true });
+  await expect(text).toHaveValue('{"file":1}');
+  await dropFile(page, '.dat05 .file-picker', 'bad.json', Buffer.from([255]));
+  await expect(page.locator('.dat05')).toContainText('Could not read this file as UTF-8');
+  await expect(text).toHaveValue('{"file":1}');
+  await text.fill('{"file":2}');
+  const include = page.getByLabel('Include input in link');
+  await expect(include).toBeDisabled();
+  await page.getByRole('button', { name: 'Clear', exact: true }).click();
+  await expect(include).toBeEnabled();
 });

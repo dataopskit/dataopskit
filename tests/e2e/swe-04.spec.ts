@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { cspViolations, expectCleanNetwork, watch } from './data-studio.ts';
+import { cspViolations, dropFile, expectCleanNetwork, watch } from './data-studio.ts';
 
 const PATH = '/tools/hash-uuid-workbench/';
 const SECRET = 'HASH_PRIVATE_TOKEN';
@@ -36,7 +36,7 @@ test('SWE-04 hashes, generates and inspects with zero input-carrying requests', 
   await page.getByRole('radio', { name: 'A local file' }).check();
   await run('Hash locally');
   await expect(page.getByRole('alert')).toContainText('NO_FILE');
-  await page.getByLabel('File to hash', { exact: true }).setInputFiles({ name: `${SECRET}.txt`, mimeType: 'text/plain', buffer: Buffer.from('abc') });
+  await dropFile(page, '.swe04 .file-picker', `${SECRET}.txt`, Buffer.from('abc'));
   await page.getByLabel('Expected hash (optional)', { exact: true }).fill(`sha256:${ABC_SHA256.toUpperCase()}`);
   await run('Hash locally');
   await expect(field('comparison')).toHaveText('Matches SHA-256');
@@ -122,7 +122,7 @@ test('SWE-04 compares Expected hash live, without clearing or hashing again', as
   const expected = page.getByLabel('Expected hash (optional)', { exact: true });
   const status = page.getByRole('status').and(field('comparisonStatus'));
   const run = () => page.getByRole('button', { name: 'Hash locally', exact: true }).click();
-  const fileInput = page.getByLabel('File to hash', { exact: true });
+  const fileInput = page.locator('input[type=file]');
 
   // Hash a file once, with no expected hash yet.
   await page.getByRole('radio', { name: 'A local file' }).check();

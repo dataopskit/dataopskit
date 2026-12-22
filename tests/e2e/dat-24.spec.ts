@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { watch, expectCleanNetwork } from './data-studio.ts';
+import { watch, dropFile, expectCleanNetwork } from './data-studio.ts';
 test('DAT-24 checks history locally', async ({ page, context, request, baseURL }) => {
   const w = await watch(page, context);
   await page.goto('/tools/scd-type-2-debugger/', { waitUntil: 'networkidle' });
@@ -19,11 +19,8 @@ test('DAT-24 checks history locally', async ({ page, context, request, baseURL }
     await expect(result).toContainText(msg);
   await page.getByText('DuckDB SQL for all checks').click();
   await expect(page.getByRole('button', { name: 'Copy DuckDB SQL' })).toBeVisible();
-  await page.locator('input[type=file]').setInputFiles({
-    name: 'PRIVATE_FILE.csv',
-    mimeType: 'text/csv',
-    buffer: Buffer.from('id,valid_from,valid_to\nPRIVATE_KEY,2025-01-01,2025-02-01\nPRIVATE_KEY,2025-02-01,\n'),
-  });
+  await dropFile(page, '.dat24 .file-picker', 'PRIVATE_FILE.csv',
+    Buffer.from('id,valid_from,valid_to\nPRIVATE_KEY,2025-01-01,2025-02-01\nPRIVATE_KEY,2025-02-01,\n'), 'text/csv');
   const run = page.getByRole('button', { name: 'Check history' });
   await expect(page.locator('.dat24')).toContainText('PRIVATE_FILE.csv');
   await run.click();

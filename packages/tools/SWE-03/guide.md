@@ -1,5 +1,7 @@
 ## How to use
 
+Choose or drop a UTF-8 file on either side (up to 128 KiB each), or paste text. Selecting a file replaces only that side.
+
 Paste the earlier version in Before and the newer version in After. Choose Text lines for a patch-style view, or JSON or YAML to compare values by path. Select Compare or press Ctrl+Enter (⌘+Enter on Mac).
 
 ## Worked example

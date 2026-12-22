@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { watch, expectCleanNetwork, cspViolations } from './data-studio.ts';
+import { watch, dropFile, expectCleanNetwork, cspViolations } from './data-studio.ts';
 test('SWE-03 sample, private input, invalid edits and network @smoke', async ({
   page,
   context,
@@ -24,4 +24,28 @@ test('SWE-03 sample, private input, invalid edits and network @smoke', async ({
   await expectCleanNetwork(request, baseURL, network, ['PRIVATE_TEST']);
   expect(await cspViolations(page)).toEqual([]);
   expect(network.consoleErrors).toEqual([]);
+});
+
+test('SWE-03 accepts independent file inputs and preserves both on refusal', async ({ page, context, request, baseURL }) => {
+  const network = await watch(page, context);
+  await page.goto('/tools/text-json-yaml-diff/', { waitUntil: 'networkidle' });
+  network.inputStarted();
+  const left = page.locator('.swe03 input[type=file]').first();
+  const right = '.swe03 .fields > :nth-child(2) .file-picker';
+  const choose = (buffer: Buffer) => left.setInputFiles({ name: 'PRIVATE_LEFT.yaml', mimeType: 'text/plain', buffer });
+  await choose(Buffer.from('n: 1'));
+  await dropFile(page, right, 'PRIVATE_RIGHT.yaml', Buffer.from('n: 2'));
+  const before = page.getByLabel('Before', { exact: true });
+  const after = page.getByLabel('After', { exact: true });
+  await expect(before).toHaveValue('n: 1');
+  await expect(after).toHaveValue('n: 2');
+  await page.getByRole('button', { name: 'Compare', exact: true }).click();
+  await expect(page.locator('[data-field="diff"]')).toContainText('$.n');
+  await choose(Buffer.alloc(128 * 1024 + 1));
+  await dropFile(page, right, 'bad.yaml', Buffer.from([255]));
+  await expect(page.locator('.swe03 .fields')).toContainText('128 KiB per side');
+  await expect(page.locator('.swe03 .fields')).toContainText('Could not read the file as UTF-8');
+  await expect(before).toHaveValue('n: 1');
+  await expect(after).toHaveValue('n: 2');
+  await expectCleanNetwork(request, baseURL, network, ['PRIVATE_LEFT', 'PRIVATE_RIGHT']);
 });
