@@ -532,11 +532,11 @@ export function Dbx07ToolUi() {
       >
         <h2 className="panel-title">Delta log files</h2>
         <p>
-          <strong>Drop the .json commit files from a table&apos;s <span className="mono">_delta_log</span> folder here</strong>, or choose them below. They are
+          Commit files in a Delta table’s <span className="mono">_delta_log</span> folder are .json files
           named by version, such as <span className="mono">00000000000000000000.json</span>.
         </p>
         <FilePicker {...picker} label="Commit files" accept=".json,application/json"
-          hint="Choose a _delta_log folder or drop individual commit files."
+          hint="To open a whole _delta_log folder, use Choose folder."
           selection={files.flatMap((f) => f.size === undefined ? [] : [{ name: f.name, size: f.size }])}
         />
         <p className="field-hint" data-field="loaded">

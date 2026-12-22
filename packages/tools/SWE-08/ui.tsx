@@ -629,7 +629,7 @@ function Report({ out, notes, id, stale, locked, typedPath, onTypePath, onChoose
             <button type="button" className="btn" disabled={locked || !onSend} onClick={onSend}>Send to JSON Flattener</button>
           </div>
           <p className="field-hint">
-            {!onSend && 'To keep file contents out of session storage, download the NDJSON and open it in JSON Flattener. '}
+            {!onSend && 'File records stay out of session storage. Download the NDJSON and open it in JSON Flattener. To send new text, select Clear and paste it. '}
             {onSend && out.ndjsonBytes > MAX_HANDOFF_BYTES && 'These records are over 16 KiB, too large to send: download the NDJSON and open it in JSON Flattener. '}
             For a CREATE TABLE statement, download the NDJSON and open it in <a href={DDL_PAGE}>Schema to DDL</a>, which reads files only.
           </p>

@@ -115,6 +115,10 @@ test('SWE-08 reads dropped curl output and waits for Inspect above 64 KiB', asyn
 
   await expect(button(page, 'Send to JSON Flattener')).toBeDisabled();
   await expect(page.locator('.file-picker-selection')).toContainText('curl.txt');
+  await box(page).fill('{"items":[{"id":1}]}');
+  await expect(field(page, 'records')).toHaveText('1');
+  await expect(button(page, 'Send to JSON Flattener')).toBeDisabled();
+  await expect(page.getByText(/To send new text, select Clear/)).toBeVisible();
   await button(page, 'Clear').click();
   const items = Array.from({ length: 2_000 }, (_, id) => ({ id, name: 'x'.repeat(40) }));
   await box(page).fill(JSON.stringify({ items }));
