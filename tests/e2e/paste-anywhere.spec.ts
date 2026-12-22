@@ -185,6 +185,13 @@ test('Quick-Open links to the JWT Inspector without the token, which never goes 
   await expectNotStored(page, ['PRIVATE_PASTE_SUBJECT', JWT.split('.')[1]!]);
 });
 
+test('Quick-Open leaves pasted CSV as a normal search instead of linking to file-only tools (#206)', async ({ page }) => {
+  await page.goto('/about/');
+  await page.locator('#quick-open-toggle').click();
+  expect(await paste(page, 'id,name,amount\n1,Alice,12.5\n2,Bob,9.0', '#quick-open-input')).toBe(false);
+  await expect(page.getByRole('list', { name: 'Tools that can open this paste' })).toBeHidden();
+});
+
 test('a #state= link wins over a pending paste, which is deleted unread', async ({ page }) => {
   await page.goto('/');
   // A paste hand-off left pending, as a click writes it; then a link with its own state opens instead.

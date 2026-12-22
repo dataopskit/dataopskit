@@ -213,7 +213,7 @@ describe('pasteStatus', () => {
       'This may be CSV (2 rows, 2 columns). Open it in a tool below, which reads it right away.',
     );
     expect(pasteStatus(match('a'.repeat(40)), 1, 0)).toBe(
-      'This may be SHA-1 hash. Open it in the tool below; nothing runs until you run it there.',
+      'This may be a SHA-1 hash. Open it in the tool below; nothing runs until you run it there.',
     );
   });
 

@@ -44,6 +44,9 @@ export const PASTE_IN_PLACE: ReadonlySet<string> = new Set([
   'DAT-19',
 ]);
 
+/** In-place tools that read files only: their own page has no field to paste into. */
+export const PASTE_AS_FILE: ReadonlySet<string> = new Set(['DAT-03', 'DAT-19']);
+
 export interface PasteTool {
   id: string;
   name: string;
@@ -119,7 +122,9 @@ export function pasteStatus(d: PasteDetection, offered: number, tooLarge: number
   const uncertain =
     (d.snippet === 'csv' || d.snippet === 'hash' || d.snippet === 'yaml') &&
     d.candidates.every((c) => !c.likely);
-  const intro = uncertain ? `This may be ${d.label}.` : `Pasted text: ${d.label}.`;
+  const intro = uncertain
+    ? `This may be ${d.snippet === 'hash' ? `a ${d.label}` : d.label}.`
+    : `Pasted text: ${d.label}.`;
   if (d.snippet === 'csv') {
     return `${intro} Open it in ${offered === 1 ? 'the tool' : 'a tool'} below, which reads it right away.`;
   }
