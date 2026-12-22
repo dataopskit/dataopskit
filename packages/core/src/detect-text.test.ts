@@ -339,7 +339,6 @@ it('detects tables for DAT-20 without trimming empty edge cells', () => {
 });
 
 it.each([
-  'a: 1\n---\nb: 2',
   'Heading\n---\nBody',
   'Heading\n-------\nBody',
   '\tconst x = 1;',
@@ -347,13 +346,13 @@ it.each([
   '\tfoo()\n\tbar()',
   '\t\tfoo()\n\t\tbar()',
 ])('does not offer DAT-20 for non-table text %j', text => {
-  const d = detectPaste(text);
-  if (d.kind === 'match') {
-    expect(d.snippet).not.toBe('table');
-    expect(d.candidates.map(c => c.id)).not.toContain('DAT-20');
-  } else {
-    expect(d.kind).toBe('unknown');
-  }
+  expect(detectPaste(text)).toMatchObject({ kind: 'unknown' });
+});
+
+it('recognises multi-document YAML as YAML, never as a DAT-20 table', () => {
+  const d = match('a: 1\n---\nb: 2');
+  expect(d.snippet).toBe('yaml');
+  expect(ids(d)).not.toContain('DAT-20');
 });
 
 it.each(['code\n-----\nabc\n(1 row)', ' id \n----\n 42', 'a\tb\n\tb\n', '\tb\na\tb'])(
@@ -382,11 +381,12 @@ describe('newer tool matchers (#206)', () => {
       }
     });
 
-    it('rejects incomplete ARNs and multiline text', () => {
+    it('rejects incomplete ARNs, trailing prose and multiline text', () => {
       for (const text of [
         'arn:',
         'arn:aws',
         'arn:aws:s3:::',
+        'arn:aws:s3:::foo is not accessible, please help',
         'arn:aws:s3:::a\narn:aws:s3:::b',
         'arn:custom:s3:::bucket',
       ]) {
@@ -412,12 +412,18 @@ describe('newer tool matchers (#206)', () => {
 
     it('offers SWE-04 in hash mode for SHA-1, SHA-256, SHA-384 and SHA-512 hex digests', () => {
       const sha256 = 'ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad';
-      for (const [len, name] of [[40, 'SHA-1'], [64, 'SHA-256'], [96, 'SHA-384'], [128, 'SHA-512']] as const) {
+      for (const [len, name, likely] of [
+        [40, 'SHA-1', false],
+        [64, 'SHA-256', true],
+        [96, 'SHA-384', true],
+        [128, 'SHA-512', true],
+      ] as const) {
         const digest = sha256.repeat(2).slice(0, len);
         const d = match(digest);
         expect(d.snippet, name).toBe('hash');
         expect(d.label, name).toBe(`${name} hash`);
         expect(ids(d), name).toEqual(['SWE-04']);
+        expect(d.candidates[0]!.likely, name).toBe(likely);
         expect(d.candidates[0]!.handoff.options).toEqual({ mode: 'hash' });
       }
     });
@@ -451,6 +457,30 @@ describe('newer tool matchers (#206)', () => {
       expect(match('[{"a": 1}]').snippet).toBe('json');
       expect(match('[tool]').snippet).toBe('json');
     });
+
+    it('keeps T-SQL with bracketed table names as SQL, not TOML', () => {
+      for (const query of [
+        'SELECT *\nFROM\n[orders]\nWHERE\nid = 1',
+        'UPDATE\n[orders]\nSET\nstatus = 1',
+      ]) {
+        const d = match(query);
+        expect(d.snippet, query).toBe('sql');
+        expect(ids(d), query).toEqual(['SQL-04']);
+      }
+    });
+
+    it('does not label INI files with bare unquoted values as TOML', () => {
+      expect(match('[default]\nregion = us-east-1').snippet).not.toBe('toml');
+    });
+
+    it('stays fast on long dot runs inside brackets (no catastrophic backtracking)', () => {
+      const start = performance.now();
+      for (const line of [`[${'.'.repeat(5000)}] 100%`, `[${'a.'.repeat(30)}b!`]) {
+        const d = detectPaste(line);
+        expect(d.kind === 'match' ? d.snippet : d.kind).not.toBe('toml');
+      }
+      expect(performance.now() - start).toBeLessThan(100);
+    });
   });
 
   describe('YAML', () => {
@@ -459,8 +489,15 @@ describe('newer tool matchers (#206)', () => {
       const d = match(snippet);
       expect(d.snippet).toBe('yaml');
       expect(ids(d)).toEqual(['SWE-07', 'SWE-03']);
+      expect(d.candidates.every((c) => c.likely)).toBe(true);
       expect(d.candidates[0]!.handoff.options).toEqual({ sourceFormat: 'yaml', targetFormat: 'json' });
       expect(d.candidates[1]!.handoff.options).toEqual({ format: 'yaml' });
+    });
+
+    it('marks flat key: text lines as a guess rather than a sure YAML match', () => {
+      const d = match('Note: call me.\nWarning: it is late.');
+      expect(d.snippet).toBe('yaml');
+      expect(d.candidates.every((c) => !c.likely)).toBe(true);
     });
 
     it('rejects single-line colons, prose with colons and URLs', () => {
@@ -480,6 +517,13 @@ describe('newer tool matchers (#206)', () => {
       const d = match(snippet);
       expect(d.snippet).toBe('csv');
       expect(ids(d)).toEqual(['DAT-03', 'DAT-19']);
+      expect(d.candidates.every((c) => c.likely)).toBe(true);
+    });
+
+    it('marks 2-row 2-column comma text as a guess rather than a sure CSV match', () => {
+      const d = match('Hello, world\nGoodbye, moon');
+      expect(d.snippet).toBe('csv');
+      expect(d.candidates.every((c) => !c.likely)).toBe(true);
     });
 
     it('rejects prose with commas, single lines and unequal column counts', () => {

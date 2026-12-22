@@ -301,8 +301,8 @@ function ip(text: string): Found | null {
 
 // --- AWS ARN, UUID and hex hashes ---------------------------------------------------------------
 
-/** Single-line AWS ARN with partition, service, optional region/account and non-empty resource. */
-const AWS_ARN = /^arn:aws(?:-[a-z0-9-]+)?:[a-z0-9-]+:[a-z0-9-]*:(?:\d{12}|aws)?:.+$/i;
+/** Single-line AWS ARN with partition, service, optional region/account and non-whitespace resource. */
+const AWS_ARN = /^arn:aws(?:-[a-z0-9-]+)?:[a-z0-9-]+:[a-z0-9-]*:(?:\d{12}|aws)?:\S+$/i;
 
 function arn(text: string): Found | null {
   if (text.length > 4096 || text.includes('\n') || !AWS_ARN.test(text)) return null;
@@ -347,13 +347,15 @@ const HASH_ALGORITHMS: Readonly<Record<number, string>> = {
 function hash(text: string): Found | null {
   const algorithm = HASH_ALGORITHMS[text.length];
   if (!algorithm || !/^[0-9a-f]+$/i.test(text)) return null;
+  // 40-char hex is frequently a git commit SHA rather than a file checksum.
+  const likely = text.length !== 40;
   return {
     snippet: 'hash',
     label: `${algorithm} hash`,
     offers: [{
       id: 'SWE-04',
       reason: `A ${algorithm} digest (${text.length} hex characters), to compare against text or a file`,
-      likely: true,
+      likely,
       handoff: { input: { expected: text }, options: { mode: 'hash' }, what: `the pasted ${algorithm} hash` },
     }],
   };
@@ -361,12 +363,15 @@ function hash(text: string): Found | null {
 
 // --- TOML, YAML, JSON and SQL -------------------------------------------------------------------
 
-const TOML_SECTION = /^\s*\[{1,2}\s*[A-Za-z0-9_.-]+(?:\s*\.\s*[A-Za-z0-9_.-]+)*\s*\]{1,2}\s*(?:#.*)?$/;
-const TOML_KV = /^\s*(?:"[^"\n]+"|'[^'\n]+'|[A-Za-z0-9_.-]+)\s*=\s*\S/;
+// Dots are only separators, never inside the key class (avoids exponential backtracking on runs of dots).
+const TOML_SECTION = /^\s*\[{1,2}\s*[A-Za-z0-9_-]+(?:\s*\.\s*[A-Za-z0-9_-]+)*\s*\]{1,2}\s*(?:#.*)?$/;
+// Require TOML value syntax (quoted string, boolean, number/date, array or inline table) so INI
+// files with bare unquoted strings (e.g. `region = us-east-1`) are not labelled TOML.
+const TOML_KV = /^\s*(?:"[^"\n]+"|'[^'\n]+'|[A-Za-z0-9_-]+(?:\.[A-Za-z0-9_-]+)*)\s*=\s*(?:["'\[{]|(?:true|false)(?:\s*(?:#.*)?$)|[+-]?\d)/i;
 
 /**
  * Checked before JSON because TOML section headers ("[tool]") start with "[".
- * Requires at least one [section] header line and at least one key = value line.
+ * Requires the first non-comment line to be a [section] or key = value, and at least one of each.
  */
 function toml(text: string): Found | null {
   if (text[0] === '{') return null;
@@ -378,6 +383,7 @@ function toml(text: string): Found | null {
     if (line === '' || line.startsWith('#')) continue;
     if (TOML_SECTION.test(line)) hasSection = true;
     else if (TOML_KV.test(line)) hasKv = true;
+    else if (!hasSection && !hasKv) return null;
     if (hasSection && hasKv) break;
   }
   if (!hasSection || !hasKv) return null;
@@ -404,6 +410,7 @@ function yaml(text: string): Found | null {
   let mappings = 0;
   let hasDocMarker = false;
   let hasTopLevel = false;
+  let hasNestingOrSeq = false;
   let prevStructured = false;
   for (const raw of lines) {
     const trimmed = raw.trim();
@@ -417,20 +424,26 @@ function yaml(text: string): Found | null {
     if (YAML_MAPPING.test(raw)) {
       mappings += 1;
       if (!/^\s/.test(raw)) hasTopLevel = true;
+      else hasNestingOrSeq = true;
       prevStructured = true;
       continue;
     }
     if (YAML_SEQ_ITEM.test(raw)) {
+      hasNestingOrSeq = true;
       prevStructured = true;
       continue;
     }
     if (prevStructured && /^\s{2,}\S/.test(raw)) {
+      hasNestingOrSeq = true;
       continue;
     }
     return null;
   }
   if (contentLines < 2 || (!hasTopLevel && !hasDocMarker)) return null;
   if (mappings < 2 && !(hasDocMarker && mappings >= 1)) return null;
+  // Flat top-level `key: text` lines can also be HTTP headers or notes; only assert `likely: true`
+  // when there is document structure (---, indentation, or sequence items).
+  const likely = hasDocMarker || hasNestingOrSeq;
   return {
     snippet: 'yaml',
     label: 'YAML',
@@ -438,13 +451,13 @@ function yaml(text: string): Found | null {
       {
         id: 'SWE-07',
         reason: 'A YAML document, to validate or convert to JSON or TOML',
-        likely: true,
+        likely,
         handoff: { input: { text }, options: { sourceFormat: 'yaml', targetFormat: 'json' }, what: 'the pasted YAML' },
       },
       {
         id: 'SWE-03',
         reason: 'A YAML document, to compare against another version',
-        likely: true,
+        likely,
         handoff: { input: { before: text, after: '' }, options: { format: 'yaml' }, what: 'the pasted YAML' },
       },
     ],
@@ -494,6 +507,7 @@ function csv(text: string): Found | null {
     const row = splitCsvRow(lines[i]!);
     if (!row || row.length !== cols) return null;
   }
+  const likely = lines.length >= 3 || cols >= 3;
   return {
     snippet: 'csv',
     label: `CSV (${lines.length} rows, ${cols} columns)`,
@@ -501,13 +515,13 @@ function csv(text: string): Found | null {
       {
         id: 'DAT-03',
         reason: `${lines.length} comma-separated rows, to inspect, filter or query locally`,
-        likely: true,
+        likely,
         handoff: { input: { text }, what: 'the pasted CSV' },
       },
       {
         id: 'DAT-19',
         reason: 'Comma-separated rows, to check for CSV formatting and load issues',
-        likely: true,
+        likely,
         handoff: { input: { text }, what: 'the pasted CSV' },
       },
     ],
