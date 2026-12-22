@@ -17,7 +17,7 @@ Read the [code of conduct](CODE_OF_CONDUCT.md). Report security problems private
 1. Find an unclaimed issue or open one to describe your proposal. Claim it by commenting with what you plan to do. If someone is already working on it, coordinate with them first.
 2. Fork the repository, clone your fork and branch from the latest upstream `main`. Use `fix/<issue>-<slug>`, `feat/<ID>-<slug>` or `docs/<topic>`.
 3. Make one focused change. Include regression tests for fixes and use synthetic fixtures. For a new tool, agree on the next unused ID in its category with a maintainer. IDs stay with their tools permanently.
-4. Run `npm run check` before pushing to your fork. Open a pull request against `dataopskit/dataopskit:main` and link the issue. A maintainer will review it and the owner merges approved changes.
+4. Run the [local checks that match your change](#what-to-run-before-you-push) before pushing to your fork. Open a pull request against `dataopskit/dataopskit:main` and link the issue. A maintainer will review it and the owner merges approved changes.
 
 ## Development setup
 
@@ -39,7 +39,7 @@ The first build or engine test needs network access to download DuckDB extension
 | Edit pages and UI | `npm run dev` | Astro hot reload at http://localhost:4321 |
 | Test imports, SQL, security headers or offline use | `npm run build && npm --workspace @dataopskit/site run preview` | Local Worker at http://127.0.0.1:8787 without a Cloudflare account |
 | Check one tool | `npm run verify:tool -- DAT-21` | Typecheck, tool and contract tests, a fresh build, selected browser journeys, registration, markup, light and dark reflow, network and security checks |
-| Verify before pushing | `npm run check` | Typecheck, unit tests, build and Playwright, including network and offline checks |
+| Check everything | `npm run check` | Typecheck, unit tests, build and Playwright, including network and offline checks |
 
 ### Local troubleshooting
 
@@ -47,7 +47,7 @@ The first build or engine test needs network access to download DuckDB extension
 - **Old page after a rebuild.** Choose **Offline → Remove offline copy** on that origin and reload.
 - **React preamble error in development.** Import `@vitejs/plugin-react/preamble` first in any script that mounts React.
 - **No Chrome installed.** Run `npx playwright install chromium` once, then `PW_USE_BUNDLED=1 npm run check`.
-- **More than one worktree.** Playwright starts its own Worker preview on a free loopback port. To choose a port, use `PW_PORT=8797 npm run verify:tool -- DAT-21`. An occupied port fails the run. The manual preview stays on 8787. Run `npm run check` before pushing for the full suite.
+- **More than one worktree.** Playwright starts its own Worker preview on a free loopback port. To choose a port, use `PW_PORT=8797 npm run verify:tool -- DAT-21`. An occupied port fails the run. The manual preview stays on 8787.
 - **Cross-browser testing.** After building, run `npx playwright install firefox webkit` and `PW_BROWSERS=all npm run test:e2e:smoke`. Reserve `@smoke` for core journeys that work across all three browsers. If a check relies on a Chromium-only Playwright feature, isolate it in a separate test and use `test.skip(browserName !== 'chromium', 'Explain why this requires Chromium')` there.
 
 ### Adding a tool
@@ -64,9 +64,17 @@ Start with [NET-01](packages/tools/NET-01/) and the [architecture overview](docs
 
 `npm test` checks that steps 3 to 6 registered the tool everywhere ([tool-contract.test.ts](apps/site/src/lib/tool-contract.test.ts), and [catalog-copy.test.ts](apps/site/src/lib/catalog-copy.test.ts) for the card sentence), and names the file for anything missing. It doesn't check your e2e tests.
 
+### What to run before you push
+
+- **One tool that no other tool imports:** `npm run verify:tool -- <ID>`.
+- **Shared code, CI, several tools, or a tool that others import (such as DAT-03 or NET-01):** `npm run check`, once. `verify:tool` doesn't test the tools that import the one you name.
+- **Only root Markdown or `docs/`:** neither. A tool's `guide.md` is part of the tool, so check that tool.
+
+You don't need to repeat a run that already passed on the same code.
+
 ### Continuous integration
 
-Run `npm run check` locally and push when ready. Draft PRs and changes confined to root Markdown or `docs/` skip CI. Ready PRs run typecheck, unit tests, the build and Chrome smoke and security checks, plus the browser tests of each tool you changed and of the tools that import it. A PR that reaches more than 10 tools runs only the shared checks for them. The nightly run checks changed `main` revisions with the full Chrome suite and smoke tests in Firefox and WebKit.
+Push when your branch is ready. Draft PRs and changes confined to root Markdown or `docs/` skip CI. Ready PRs run typecheck, unit tests, the build and Chrome smoke and security checks, plus the browser tests of each tool you changed and of the tools that import it. A PR that reaches more than 10 tools runs only the shared checks for them. The nightly run checks changed `main` revisions with the full Chrome suite and smoke tests in Firefox and WebKit.
 
 ## Rules every change follows
 

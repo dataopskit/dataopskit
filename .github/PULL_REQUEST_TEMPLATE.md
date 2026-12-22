@@ -10,7 +10,7 @@ Closes #
 
 
 ## How I tested it
-- [ ] `npm run check` passes locally (typecheck, unit tests, build and Playwright)
+- [ ] The [local checks that match this change](https://github.com/dataopskit/dataopskit/blob/main/CONTRIBUTING.md#what-to-run-before-you-push) pass: `npm run verify:tool -- <ID>` for one tool, `npm run check` for shared code, CI or several tools
 - [ ] New or changed logic has fixtures and edge-case tests
 - [ ] **Network check:** the tool makes no request built from input, and loads only its own pinned, same-origin files ([privacy model](https://github.com/dataopskit/dataopskit/blob/main/SECURITY.md#privacy-model))
 
