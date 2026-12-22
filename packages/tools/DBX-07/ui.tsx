@@ -1,3 +1,4 @@
+import { FilePicker, useFileDrop, type FileDropOptions } from '@dataopskit/ui';
 import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { useFrameWidth } from '@dataopskit/charts';
 import type { Diagnostic, ToolResult } from '@dataopskit/core';
@@ -372,7 +373,7 @@ function FileSizes({ out, options }: { out: Dbx07Output; options: Dbx07Options }
 
 /** What the page last finished reading: Cancel goes back to it, so files and report always match. */
 interface Committed {
-  files: LogFile[];
+  files: OpenedLog[];
   result: ToolResult<Dbx07Output> | null;
   options: Dbx07Options;
 }
@@ -382,7 +383,7 @@ const WORKER_FAILED = 'Could not start the local worker. Reload and try again.';
 
 export function Dbx07ToolUi() {
   const ids = useId();
-  const [files, setFiles] = useState<LogFile[]>([]);
+  const [files, setFiles] = useState<OpenedLog[]>([]);
   const [smallText, setSmallText] = useState(String(DBX07_DEFAULT_OPTIONS.smallMiB));
   const [mediumText, setMediumText] = useState(String(DBX07_DEFAULT_OPTIONS.mediumMiB));
   const [shownOptions, setShownOptions] = useState<Dbx07Options>(DBX07_DEFAULT_OPTIONS);
@@ -390,27 +391,15 @@ export function Dbx07ToolUi() {
   const [readErrors, setReadErrors] = useState<Diagnostic[]>([]);
   const [status, setStatus] = useState('');
   const [busy, setBusy] = useState(false);
-  const [dragging, setDragging] = useState(false);
-  const folderInput = useRef<HTMLInputElement>(null);
+  const picker: FileDropOptions = {
+    mode: 'files-and-folder',
+    onFiles: (list) => void open(list),
+    onReject: (message) => setReadErrors([{ level: 'error', code: 'FILE_INPUT', message }]),
+  };
+  const { dragging, dropProps } = useFileDrop(picker);
   const latest = useRef(0);
   const job = useRef<ExploreJob | null>(null);
   const committed = useRef<Committed>({ files: [], result: null, options: DBX07_DEFAULT_OPTIONS });
-
-  // React has no prop for it: lets the second picker choose a whole _delta_log folder.
-  useEffect(() => {
-    folderInput.current?.setAttribute('webkitdirectory', '');
-  }, []);
-
-  // A file dropped outside the drop area must not replace the page.
-  useEffect(() => {
-    const prevent = (e: DragEvent) => e.preventDefault();
-    window.addEventListener('dragover', prevent);
-    window.addEventListener('drop', prevent);
-    return () => {
-      window.removeEventListener('dragover', prevent);
-      window.removeEventListener('drop', prevent);
-    };
-  }, []);
 
   useEffect(() => () => job.current?.cancel(), []);
 
@@ -434,7 +423,7 @@ export function Dbx07ToolUi() {
 
   // 64 MiB of commit files take seconds to parse, so exploreDeltaLog runs in a worker (#3). A newer
   // file, the sample, Clear, Cancel or leaving the page stops the one in flight.
-  function explore(next: LogFile[], options: Dbx07Options) {
+  function explore(next: OpenedLog[], options: Dbx07Options) {
     stop();
     const token = latest.current;
     if (!next.length) {
@@ -490,10 +479,10 @@ export function Dbx07ToolUi() {
     const token = latest.current;
     setBusy(true);
     setStatus('Reading…');
-    const next: LogFile[] = [];
+    const next: OpenedLog[] = [];
     for (const file of wanted) {
       try {
-        next.push({ name: file.webkitRelativePath || file.name, text: await file.text() });
+        next.push({ name: file.webkitRelativePath || file.name, size: file.size, text: await file.text() });
       } catch {
         errors.push({ level: 'error', code: 'FILE_ERROR', message: `${file.name} could not be read.` });
       }
@@ -539,62 +528,17 @@ export function Dbx07ToolUi() {
         className={`tool-panel dbx07-drop${dragging ? ' dbx07-drop-active' : ''}`}
         aria-label="Delta log files"
         onSubmit={submit}
-        onDragEnter={(e) => {
-          e.preventDefault();
-          setDragging(true);
-        }}
-        onDragOver={(e) => {
-          e.preventDefault();
-          if (!dragging) setDragging(true);
-        }}
-        onDragLeave={(e) => {
-          if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setDragging(false);
-        }}
-        onDrop={(e) => {
-          e.preventDefault();
-          setDragging(false);
-          void open(Array.from(e.dataTransfer.files));
-        }}
+        {...dropProps}
       >
         <h2 className="panel-title">Delta log files</h2>
         <p>
-          <strong>Drop the .json commit files from a table&apos;s <span className="mono">_delta_log</span> folder here</strong>, or choose them below. They are
+          Commit files in a Delta table’s <span className="mono">_delta_log</span> folder are .json files
           named by version, such as <span className="mono">00000000000000000000.json</span>.
         </p>
-        <div className="dbx07-pickers">
-          <div className="field-group">
-            <label className="field-label" htmlFor={`${ids}-files`}>
-              Commit files
-            </label>
-            <input
-              id={`${ids}-files`}
-              className="dbx07-file"
-              type="file"
-              multiple
-              accept=".json,application/json"
-              onChange={(e) => {
-                void open(Array.from(e.target.files ?? []));
-                e.target.value = '';
-              }}
-            />
-          </div>
-          <div className="field-group">
-            <label className="field-label" htmlFor={`${ids}-folder`}>
-              Or a whole _delta_log folder
-            </label>
-            <input
-              id={`${ids}-folder`}
-              ref={folderInput}
-              className="dbx07-file"
-              type="file"
-              multiple
-              onChange={(e) => {
-                void open(Array.from(e.target.files ?? []));
-                e.target.value = '';
-              }}
-            />
-          </div>
-        </div>
+        <FilePicker {...picker} label="Commit files" accept=".json,application/json"
+          hint="To open a whole _delta_log folder, use Choose folder."
+          selection={files.flatMap((f) => f.size === undefined ? [] : [{ name: f.name, size: f.size }])}
+        />
         <p className="field-hint" data-field="loaded">
           {files.length ? `${plural(files.length, 'file')} open.` : `Up to ${count(MAX_FILES)} files and ${MAX_TOTAL_BYTES / MIB} MiB. Checkpoints are left out.`}
         </p>
@@ -672,3 +616,5 @@ export function Dbx07ToolUi() {
 }
 
 export default Dbx07ToolUi;
+
+type OpenedLog = LogFile & { size?: number };

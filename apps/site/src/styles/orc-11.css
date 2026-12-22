@@ -22,11 +22,6 @@
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr));
   gap: 12px;
 }
-.orc11-file {
-  max-width: 100%;
-  font: inherit;
-  font-size: 14px;
-}
 .orc11-remove {
   margin-left: 4px;
   padding: 2px 8px;

@@ -1,4 +1,5 @@
-import { useEffect, useId, useRef, useState, type DragEvent, type FormEvent } from 'react';
+import { FilePicker, useFileDrop, type FileDropOptions } from '@dataopskit/ui';
+import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import { MAX_HANDOFF_BYTES, sendHandoff, sessionStore, type Diagnostic, type ToolResult } from '@dataopskit/core';
 import { useLiveRun } from '@dataopskit/core/live';
 import { trustedWorker } from '@dataopskit/core/trusted-types';
@@ -92,7 +93,12 @@ export function Swe08ToolUi() {
   const [busy, setBusy] = useState(false);
   const [updating, setUpdating] = useState(false);
   const [message, setMessage] = useState('');
-  const [dragging, setDragging] = useState(false);
+  const picker: FileDropOptions = {
+    mode: 'multiple',
+    onFiles: (list) => void open(list),
+    onReject: (message) => fail('FILE_INPUT', message),
+  };
+  const { dragging, dropProps } = useFileDrop(picker);
   /** The path being typed after choosing "Another path", or null while the list is used. */
   const [typedPath, setTypedPath] = useState<string | null>(null);
   const worker = useRef<Worker | null>(null);
@@ -191,28 +197,23 @@ export function Swe08ToolUi() {
     };
   }, []);
 
-  // A file dropped outside the form must not replace the page.
-  useEffect(() => {
-    const prevent = (event: globalThis.DragEvent) => event.preventDefault();
-    window.addEventListener('dragover', prevent);
-    window.addEventListener('drop', prevent);
-    return () => {
-      window.removeEventListener('dragover', prevent);
-      window.removeEventListener('drop', prevent);
-    };
-  }, []);
+  const [selection, setSelection] = useState<Pick<File, 'name' | 'size'>[]>([]);
+  const [fromFile, setFromFile] = useState(false);
 
-  function replace(nextText: string) {
+  function replace(nextText: string, loaded: File[] = []) {
+    setSelection(loaded.map(({ name, size }) => ({ name, size })));
+    setFromFile(loaded.length > 0);
     setText(nextText);
     setOptions(AUTO);
     setTypedPath(null);
     run(nextText, AUTO);
   }
 
-  async function open(list: FileList | null | undefined) {
-    const files = [...(list ?? [])].sort((a, b) => a.name.localeCompare(b.name, 'en', { numeric: true }));
+  async function open(list: File[]) {
+    const files = [...list].sort((a, b) => a.name.localeCompare(b.name, 'en', { numeric: true }));
     if (!files.length) return;
     stop();
+    live.handled(values(text, options));
     const read = latest.current.id;
     if (files.reduce((sum, file) => sum + file.size, 0) > MAX_BYTES) return fail('INPUT_LIMIT', 'The files are larger than 8 MiB together. Use fewer pages.');
     let name = '';
@@ -222,18 +223,19 @@ export function Swe08ToolUi() {
         name = file.name;
         parts.push(`--- ${file.name.replace(/\s+/g, ' ')}\n${new TextDecoder('utf-8', { fatal: true }).decode(await file.arrayBuffer()).trimEnd()}`);
       }
-      if (read === latest.current.id) replace(parts.join('\n'));
+      if (read === latest.current.id) replace(parts.join('\n'), files);
     } catch {
       if (read === latest.current.id) fail('FILE_UNREADABLE', `${name} could not be read as UTF-8 text.`);
     }
   }
 
   function edit(nextText: string) {
+    stop();
+    setSelection([]);
     setText(nextText);
     setMessage('');
     // Above 64 KiB nothing runs until Inspect, so the old result goes.
     if (!liveSized(nextText)) {
-      stop();
       setResult(null);
       setFieldErrors([]);
     }
@@ -276,19 +278,7 @@ export function Swe08ToolUi() {
           event.preventDefault();
           if (!busy) run(text, options);
         }}
-        onDragOver={(event: DragEvent) => {
-          event.preventDefault();
-          setDragging(true);
-        }}
-        onDragLeave={(event: DragEvent) => {
-          if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setDragging(false);
-        }}
-        onDrop={(event: DragEvent) => {
-          setDragging(false);
-          if (!event.dataTransfer.files.length) return;
-          event.preventDefault();
-          void open(event.dataTransfer.files);
-        }}
+        {...dropProps}
       >
         <div className="field-group">
           <label className="field-label" htmlFor={`${id}text`}>API responses</label>
@@ -318,21 +308,11 @@ export function Swe08ToolUi() {
           </p>
           <FieldError id={`${id}error`} problems={fieldErrors} />
         </div>
-        <div className="field-group">
-          <label className="field-label" htmlFor={`${id}files`}>Or open files, one or more pages in each</label>
-          <input
-            id={`${id}files`}
-            className="swe08-files"
-            type="file"
-            multiple
-            accept=".json,.txt,.ndjson,.jsonl,application/json,text/plain"
-            onChange={(event) => {
-              void open(event.target.files);
-              event.target.value = '';
-            }}
-          />
-          <p className="field-hint">Files replace the text above, in file name order. You can also drop them here.</p>
-        </div>
+        <FilePicker {...picker} label="Open response files"
+          accept=".json,.txt,.ndjson,.jsonl,application/json,text/plain"
+          hint="Files replace the text above in file name order. Up to 8 MiB together."
+          selection={selection}
+        />
         <div className="button-row">
           <button type="submit" className="btn btn-primary" disabled={busy}>Inspect responses</button>
           <button type="button" className="btn" onClick={() => replace(swe08Tool.sample.input.text)}>Try a sample</button>
@@ -343,6 +323,8 @@ export function Swe08ToolUi() {
             onClick={() => {
               stop();
               live.handled(values('', AUTO));
+              setSelection([]);
+              setFromFile(false);
               setText('');
               setOptions(AUTO);
               setTypedPath(null);
@@ -402,7 +384,7 @@ export function Swe08ToolUi() {
             onTypePath={setTypedPath}
             onChoose={choose}
             onCopy={() => void copy(out.ndjson)}
-            onSend={() => sendToFlattener(out)}
+            onSend={fromFile ? undefined : () => sendToFlattener(out)}
           />
         )}
         <p className="toast-status" role="status" aria-live="polite">{message}</p>
@@ -421,7 +403,7 @@ interface ReportProps {
   onTypePath: (path: string | null) => void;
   onChoose: (change: Partial<InspectOptions>) => void;
   onCopy: () => void;
-  onSend: () => void;
+  onSend: (() => void) | undefined;
 }
 
 function Report({ out, notes, id, stale, locked, typedPath, onTypePath, onChoose, onCopy, onSend }: ReportProps) {
@@ -644,10 +626,11 @@ function Report({ out, notes, id, stale, locked, typedPath, onTypePath, onChoose
           <div className="button-row">
             <button type="button" className="btn" disabled={locked} onClick={() => download(out.ndjson)}>Download NDJSON</button>
             <button type="button" className="btn" disabled={locked} onClick={onCopy}>Copy NDJSON</button>
-            <button type="button" className="btn" disabled={locked} onClick={onSend}>Send to JSON Flattener</button>
+            <button type="button" className="btn" disabled={locked || !onSend} onClick={onSend}>Send to JSON Flattener</button>
           </div>
           <p className="field-hint">
-            {out.ndjsonBytes > MAX_HANDOFF_BYTES && 'These records are over 16 KiB, too large to send: download the NDJSON and open it in JSON Flattener. '}
+            {!onSend && 'File records stay out of session storage. Download the NDJSON and open it in JSON Flattener. To send new text, select Clear and paste it. '}
+            {onSend && out.ndjsonBytes > MAX_HANDOFF_BYTES && 'These records are over 16 KiB, too large to send: download the NDJSON and open it in JSON Flattener. '}
             For a CREATE TABLE statement, download the NDJSON and open it in <a href={DDL_PAGE}>Schema to DDL</a>, which reads files only.
           </p>
         </>

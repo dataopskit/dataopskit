@@ -1,3 +1,4 @@
+import { FilePicker, useFileDrop, type FileDropOptions } from '@dataopskit/ui';
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { isSampleHash, type Diagnostic, type ToolResult } from '@dataopskit/core';
 import { trustedWorker } from '@dataopskit/core/trusted-types';
@@ -343,13 +344,20 @@ function Report({ out, onSave }: { out: Dat19Output; onSave: () => void }) {
 
 /** `initialFile` opens on mount: the home page hands over a CSV no other tool can read (#43). */
 export function Dat19ToolUi({ initialFile }: { initialFile?: File }) {
-  const fileId = useId();
   const [file, setFile] = useState<Dat19Input | null>(null);
   const [options, setOptions] = useState<Dat19Options>(DEFAULT_OPTIONS);
   const [result, setResult] = useState<ToolResult<Dat19Output> | null>(null);
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState('');
-  const [dragging, setDragging] = useState(false);
+  const picker: FileDropOptions = {
+    mode: 'single',
+    onFiles: (list) => void open(list[0]),
+    onReject: (message) => {
+      stop();
+      setResult({ ok: false, diagnostics: [{ level: 'error', code: 'FILE_INPUT', message }] });
+    },
+  };
+  const { dragging, dropProps } = useFileDrop(picker);
   const worker = useRef<Worker | null>(null);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   // Bumped by every stop(): a file read that finishes after Clear, the sample, Cancel or another file is discarded.
@@ -448,14 +456,8 @@ export function Dat19ToolUi({ initialFile }: { initialFile?: File }) {
     setStatus(`Saved ${out.cleaned.name}: ${n(out.cleaned.records)} ${out.cleaned.records === 1 ? 'record' : 'records'}. Built in this tab; nothing was uploaded.`);
   }
 
-  // Prevent a file dropped outside the drop area from replacing the page; stop a run on leaving.
   useEffect(() => {
-    const prevent = (e: DragEvent) => e.preventDefault();
-    window.addEventListener('dragover', prevent);
-    window.addEventListener('drop', prevent);
     return () => {
-      window.removeEventListener('dragover', prevent);
-      window.removeEventListener('drop', prevent);
       generation.current += 1;
       if (timer.current) clearTimeout(timer.current);
       worker.current?.terminate();
@@ -475,45 +477,15 @@ export function Dat19ToolUi({ initialFile }: { initialFile?: File }) {
       <section
         className={`tool-panel dat19-drop${dragging ? ' dat19-drop-active' : ''}`}
         aria-label="File and options"
-        onDragEnter={(e) => {
-          e.preventDefault();
-          setDragging(true);
-        }}
-        onDragOver={(e) => {
-          e.preventDefault();
-          if (!dragging) setDragging(true);
-        }}
-        onDragLeave={(e) => {
-          if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setDragging(false);
-        }}
-        onDrop={(e) => {
-          e.preventDefault();
-          setDragging(false);
-          void open(e.dataTransfer.files[0]);
-        }}
+        {...dropProps}
       >
         <h2 className="panel-title">File</h2>
-        <p>
-          <strong>Drop a CSV or other delimited text file here</strong>, or choose it below. It is read in this tab and never uploaded.
-        </p>
-        <div className="field-group">
-          <label className="field-label" htmlFor={fileId}>
-            CSV or text file
-          </label>
-          <input
-            id={fileId}
-            className="dat19-file"
-            type="file"
+        <div data-field="file">
+          <FilePicker {...picker} label="CSV or text file"
             accept=".csv,.tsv,.txt,.psv,.dat,.tab,text/csv,text/plain,text/tab-separated-values"
-            aria-describedby={`${fileId}-hint`}
-            onChange={(e) => {
-              void open(e.target.files?.[0]);
-              e.target.value = '';
-            }}
+            hint={`Up to ${MAX_INPUT_BYTES / MiB} MiB. Files stay in this tab.`}
+            selection={file ? [{ name: file.name, size: file.bytes.length }] : []}
           />
-          <p className="field-hint" id={`${fileId}-hint`} data-field="file">
-            {file ? `${file.name}, ${size(file.bytes.length)}` : `Up to ${MAX_INPUT_BYTES / MiB} MiB.`}
-          </p>
         </div>
 
         <fieldset className="dat19-fieldset">

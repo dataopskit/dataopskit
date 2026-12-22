@@ -1,3 +1,4 @@
+import { FilePicker, useFileDrop, type FileDropOptions } from '@dataopskit/ui';
 import { useId, useEffect, useState, useRef } from 'react';
 import { isSampleHash } from '@dataopskit/core';
 import { sample, defaults } from './tool.ts';
@@ -68,6 +69,33 @@ export function Dat23ToolUi() {
   useEffect(() => {
     if (isSampleHash(location.hash)) demo();
   }, []);
+  const picker: FileDropOptions = {
+    mode: 'folder',
+    onFiles(list) {
+      reset();
+      if (list.length > MAX) setError('Too many files');
+      else setInput(list.map((f) => metadata(f)));
+    },
+    onReject(message) {
+      reset();
+      setError(message);
+    },
+    async onFolders(roots) {
+      reset();
+      const token = seq.current;
+      setBusy(true);
+      try {
+        const files: Entry[] = [];
+        for (const root of roots) await walk(root, files);
+        if (token === seq.current) setInput(files);
+      } catch (err) {
+        if (token === seq.current) setError(String(err));
+      } finally {
+        if (token === seq.current) setBusy(false);
+      }
+    },
+  };
+  const { dropProps } = useFileDrop(picker);
   return (
     <form
       className="dat23"
@@ -75,28 +103,7 @@ export function Dat23ToolUi() {
         e.preventDefault();
         run();
       }}
-      onDragOver={(e) => e.preventDefault()}
-      onDrop={async (e) => {
-        e.preventDefault();
-        reset();
-        const token = seq.current;
-        setBusy(true);
-        try {
-          const roots = Array.from(e.dataTransfer.items, (item) => item.webkitGetAsEntry());
-          if (!roots.length || roots.some((root) => root?.isFile))
-            throw Error('Drop a folder or paste the contents of your manifest into the listing field.');
-          const files: Entry[] = [];
-          for (const root of roots) {
-            if (!root) throw Error('Use Choose folder instead.');
-            await walk(root, files);
-          }
-          if (token === seq.current) setInput(files);
-        } catch (err) {
-          if (token === seq.current) setError(String(err));
-        } finally {
-          if (token === seq.current) setBusy(false);
-        }
-      }}
+      {...dropProps}
     >
       <section className="tool-panel">
         <div className="field-group">
@@ -126,23 +133,9 @@ export function Dat23ToolUi() {
             root name in the pattern.
           </p>
         </div>
-        <label className="field-label">
-          Choose folder{' '}
-          <input
-            type="file"
-            {...{ webkitdirectory: '' }}
-            multiple
-            onChange={(e) => {
-              const list = e.target.files;
-              if (!list?.length) return;
-              reset();
-              if (list.length > MAX) {
-                setError('Too many files');
-              } else setInput(Array.from(list, (f) => metadata(f)));
-              e.target.value = '';
-            }}
-          />
-        </label>
+        <FilePicker {...picker} label="Local folder" hint="Only paths, sizes and modification dates are read."
+          selection={Array.isArray(input) ? input.map((f) => ({ name: f.path, size: f.size })) : []}
+        />
         {busy && <span role="status">Reading names…</span>}
         {Array.isArray(input) && (
           <p>

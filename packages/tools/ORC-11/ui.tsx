@@ -1,3 +1,4 @@
+import { FilePicker, useFileDrop, type FileDropOptions } from '@dataopskit/ui';
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { isSampleHash, type Diagnostic, type ToolResult } from '@dataopskit/core';
 import { trustedWorker } from '@dataopskit/core/trusted-types';
@@ -584,14 +585,17 @@ const WORKER_FAILED = 'Could not start the local worker. Reload and try again.';
 
 /** `initialFile` opens on mount: the home page's drop zone hands over a manifest or run results (issue #62). */
 export function Orc11ToolUi({ initialFile }: { initialFile?: File }) {
-  const manifestId = useId();
-  const runId = useId();
   const [files, setFiles] = useState<Files>(EMPTY);
   const [result, setResult] = useState<ToolResult<Orc11Output> | null>(null);
   const [status, setStatus] = useState('');
   const [busy, setBusy] = useState(false);
   const [readErrors, setReadErrors] = useState<Diagnostic[]>([]);
-  const [dragging, setDragging] = useState(false);
+  const picker: FileDropOptions = {
+    mode: 'multiple',
+    onFiles: (list) => void open(list),
+    onReject: (message) => setReadErrors([{ level: 'error', code: 'FILE_INPUT', message }]),
+  };
+  const { dragging, dropProps } = useFileDrop(picker);
   const [focus, setFocusState] = useState('');
   const [direction, setDirection] = useState<LineageDirection>('both');
   const [depth, setDepth] = useState(DEFAULT_LINEAGE_DEPTH);
@@ -788,17 +792,6 @@ export function Orc11ToolUi({ initialFile }: { initialFile?: File }) {
     document.getElementById('orc11-lineage-section')?.focus();
   }
 
-  // Prevent a file dropped outside the drop area from replacing the page.
-  useEffect(() => {
-    const prevent = (e: DragEvent) => e.preventDefault();
-    window.addEventListener('dragover', prevent);
-    window.addEventListener('drop', prevent);
-    return () => {
-      window.removeEventListener('dragover', prevent);
-      window.removeEventListener('drop', prevent);
-    };
-  }, []);
-
   useEffect(() => {
     if (initialFile) void open([initialFile]);
     else if (version.current === 0 && isSampleHash(location.hash)) trySample();
@@ -809,36 +802,18 @@ export function Orc11ToolUi({ initialFile }: { initialFile?: File }) {
   const lineageIds = useMemo(() => new Set(output?.nodes.map((node) => node.id) ?? []), [output]);
   const hasLineage = (id: string) => lineageIds.has(id);
 
-  const fileRow = (kind: ArtifactKind, inputId: string, label: string, hint: string) => {
+  const fileRow = (kind: ArtifactKind, label: string, hint: string) => {
     const f = files[kind];
     return (
-      <div className="field-group">
-        <label className="field-label" htmlFor={inputId}>
-          {label}
-        </label>
-        <input
-          id={inputId}
-          className="orc11-file"
-          type="file"
-          multiple
-          accept=".json,application/json"
-          aria-describedby={`${inputId}-hint`}
-          onChange={(e) => {
-            void open(Array.from(e.target.files ?? []), kind);
-            e.target.value = '';
-          }}
+      <div className="field-group" data-field={`${kind}-file`}>
+        <FilePicker {...picker} label={label} hint={hint} accept=".json,application/json"
+          onFiles={(list) => void open(list, kind)} selection={f ? [f] : []}
         />
-        <p className="field-hint" id={`${inputId}-hint`} data-field={`${kind}-file`}>
-          {f ? `${f.name}, ${size(f.size)}` : hint}
-          {f && (
-            <>
-              {' '}
-              <button type="button" className="btn btn-subtle orc11-remove" onClick={() => remove(kind)}>
-                Remove {FILE_LABEL[kind]}
-              </button>
-            </>
-          )}
-        </p>
+        {f && (
+          <button type="button" className="btn btn-subtle orc11-remove" onClick={() => remove(kind)}>
+            Remove {FILE_LABEL[kind]}
+          </button>
+        )}
       </div>
     );
   };
@@ -870,22 +845,7 @@ export function Orc11ToolUi({ initialFile }: { initialFile?: File }) {
         <section
           className={`tool-panel orc11-drop${dragging ? ' orc11-drop-active' : ''}`}
           aria-label="dbt artifacts"
-          onDragEnter={(e) => {
-            e.preventDefault();
-            setDragging(true);
-          }}
-          onDragOver={(e) => {
-            e.preventDefault();
-            if (!dragging) setDragging(true);
-          }}
-          onDragLeave={(e) => {
-            if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setDragging(false);
-          }}
-          onDrop={(e) => {
-            e.preventDefault();
-            setDragging(false);
-            void open(Array.from(e.dataTransfer.files));
-          }}
+          {...dropProps}
         >
           <h2 className="panel-title">dbt artifacts</h2>
           <p>
@@ -894,8 +854,8 @@ export function Orc11ToolUi({ initialFile }: { initialFile?: File }) {
           </p>
           <p>Choose or drop two manifests together to compare them. Check which is the baseline and use Swap if needed.</p>
           <div className="orc11-files">
-            {fileRow('manifest', manifestId, 'manifest.json', `Coverage and lineage. Up to ${MAX_MANIFEST_BYTES / MIB} MiB.`)}
-            {fileRow('run-results', runId, 'run_results.json (optional)', `Failures and timing. Up to ${MAX_RUN_RESULTS_BYTES / MIB} MiB.`)}
+            {fileRow('manifest', 'manifest.json', `Coverage and lineage. Up to ${MAX_MANIFEST_BYTES / MIB} MiB.`)}
+            {fileRow('run-results', 'run_results.json (optional)', `Failures and timing. Up to ${MAX_RUN_RESULTS_BYTES / MIB} MiB.`)}
           </div>
           <div className="button-row">
             <button type="button" className="btn" onClick={trySample}>

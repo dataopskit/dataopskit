@@ -1,3 +1,4 @@
+import { FilePicker, useFileDrop, type FileDropOptions } from '@dataopskit/ui';
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import type { Diagnostic, ToolResult } from '@dataopskit/core';
 import { trustedWorker } from '@dataopskit/core/trusted-types';
@@ -297,14 +298,21 @@ export function CompareUi({ analyzed, pair, onLoaded }: {
   pair: Record<CompareSlot, Loaded> | null;
   onLoaded: () => void;
 }) {
-  const ids: Record<CompareSlot, string> = { baseline: useId(), current: useId() };
   const start: Slots = { baseline: null, current: analyzed };
   const [files, setFiles] = useState<Slots>(start);
   const [result, setResult] = useState<ToolResult<CompareOutput> | null>(null);
   const [errors, setErrors] = useState(NO_ERRORS);
   const [status, setStatus] = useState(analyzed ? `${analyzed.name} is the current manifest. Choose a baseline to compare it with.` : '');
   const [busy, setBusy] = useState(false);
-  const [over, setOver] = useState<CompareSlot | null>(null);
+  const slotOptions = (slot: CompareSlot): FileDropOptions => ({
+    onFiles: (list) => void open(slot, list),
+    onReject: (message) => setErrors((e) => ({
+      ...e, [slot]: [{ level: 'error', code: 'ONE_FILE_PER_SLOT', message }],
+    })),
+  });
+  const baseline = useFileDrop(slotOptions('baseline'));
+  const current = useFileDrop(slotOptions('current'));
+  const zones = { baseline, current };
   // The slots as they are now, for a read that finishes after the other slot changed.
   const slots = useRef<Slots>(start);
   const committed = useRef<Committed>({ files: start, result: null });
@@ -476,46 +484,19 @@ export function CompareUi({ analyzed, pair, onLoaded }: {
             return (
               <div
                 key={slot}
-                className={`field-group orc11-slot${over === slot ? ' orc11-drop-active' : ''}`}
+                className={`field-group orc11-slot${zones[slot].dragging ? ' orc11-drop-active' : ''}`}
                 data-slot={slot}
-                onDragOver={(e) => {
-                  e.preventDefault();
-                  if (over !== slot) setOver(slot);
-                }}
-                onDragLeave={(e) => {
-                  if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setOver(null);
-                }}
-                onDrop={(e) => {
-                  e.preventDefault();
-                  setOver(null);
-                  void open(slot, Array.from(e.dataTransfer.files));
-                }}
+                {...zones[slot].dropProps}
+                data-field={`compare-${slot}-file`}
               >
-                <label className="field-label" htmlFor={ids[slot]}>
-                  {LABEL[slot]}
-                </label>
-                <input
-                  id={ids[slot]}
-                  className="orc11-file"
-                  type="file"
-                  accept=".json,application/json"
-                  aria-describedby={`${ids[slot]}-hint`}
-                  onChange={(e) => {
-                    void open(slot, Array.from(e.target.files ?? []));
-                    e.target.value = '';
-                  }}
+                <FilePicker {...slotOptions(slot)} label={LABEL[slot]} hint={HINT[slot]}
+                  accept=".json,application/json" selection={f ? [f] : []}
                 />
-                <p className="field-hint" id={`${ids[slot]}-hint`} data-field={`compare-${slot}-file`}>
-                  {f ? `${f.name}, ${size(f.size)}` : `${HINT[slot]} Choose it or drop it here.`}
-                  {f && (
-                    <>
-                      {' '}
-                      <button type="button" className="btn btn-subtle orc11-remove" onClick={() => remove(slot)}>
-                        Remove {slot}
-                      </button>
-                    </>
-                  )}
-                </p>
+                {f && (
+                  <button type="button" className="btn btn-subtle orc11-remove" onClick={() => remove(slot)}>
+                    Remove {slot}
+                  </button>
+                )}
                 <Diagnostics items={errors[slot]} alert />
               </div>
             );

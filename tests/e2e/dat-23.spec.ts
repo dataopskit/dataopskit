@@ -1,3 +1,4 @@
+import { resolve } from 'node:path';
 import { expect, test } from '@playwright/test';
 import { watch, expectCleanNetwork } from './data-studio.ts';
 test('DAT-23 checks a listing locally', async ({ page, context, request, baseURL }) => {
@@ -51,4 +52,20 @@ test('DAT-23 preserves pasted text after a rejected file drop', async ({ page })
   await listing.dispatchEvent('drop', { dataTransfer });
   await expect(page.locator('.dat23 [role=alert]')).toContainText('MANIFEST_CHECK');
   await expect(listing).toHaveValue(text);
+});
+
+test('DAT-23 walks a dropped local folder and keeps the root in paths', async ({ page, browserName }) => {
+  test.skip(browserName !== 'chromium', 'Native directory drag needs CDP.');
+  await page.goto('/tools/file-manifest-checker/', { waitUntil: 'networkidle' });
+  const zone = page.locator('.dat23 .file-picker');
+  await zone.scrollIntoViewIfNeeded();
+  const box = await zone.boundingBox();
+  const session = await page.context().newCDPSession(page);
+  const data = { items: [], files: [resolve('packages/tools/DAT-23')], dragOperationsMask: 1 };
+  for (const type of ['dragEnter', 'dragOver', 'drop'] as const) {
+    await session.send('Input.dispatchDragEvent', { type, x: box!.x + 20, y: box!.y + 12, data });
+  }
+  await expect(page.locator('.dat23')).toContainText('First path: DAT-23/');
+  await page.getByRole('button', { name: 'Check files' }).click();
+  await expect(page.locator('.dat23-results')).toContainText('DAT-23/logic.ts');
 });

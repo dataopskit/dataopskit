@@ -10,7 +10,7 @@ const PRIVATE = 'PRIVATE_CUSTOMER_SENTINEL';
 const XSS = `<img src=https://${PRIVATE}.invalid/x onerror=alert(1)>`;
 
 const field = (page: Page, name: string) => page.locator(`[data-field="${name}"]`);
-const fileInput = (page: Page) => page.getByLabel('CSV or text file', { exact: true });
+const fileInput = (page: Page) => page.locator('input[type=file][aria-label="CSV or text file"]');
 const result = (page: Page) => page.getByRole('region', { name: 'File diagnosis' });
 
 test.describe('DAT-19 CSV file load doctor', () => {

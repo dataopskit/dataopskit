@@ -13,8 +13,8 @@ const PRIVATE_HOST = 'PRIVATE_MODEL_SENTINEL';
 const XSS_NAME = `<img src=https://${PRIVATE_HOST}.invalid/x onerror=alert(1)>`;
 
 const field = (page: Page, name: string) => page.locator(`[data-field="${name}"]`);
-const manifestInput = (page: Page) => page.getByLabel('manifest.json', { exact: true });
-const runInput = (page: Page) => page.getByLabel('run_results.json (optional)', { exact: true });
+const manifestInput = (page: Page) => page.locator('input[type=file][aria-label="manifest.json"]');
+const runInput = (page: Page) => page.locator('input[type=file][aria-label="run_results.json (optional)"]');
 const showTree = (page: Page) => page.getByRole('group', { name: 'Lineage view' }).getByRole('button', { name: 'Tree' }).click();
 const graph = (page: Page) => page.locator('.orc11-graph');
 const json = (name: string, value: unknown) => ({ name, mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(value)) });
@@ -131,8 +131,8 @@ test.describe('ORC-11 dbt artifact analyzer', () => {
     await expect(field(page, 'status')).toHaveText('Analysis ready.');
     await runInput(page).setInputFiles(json('run_results.json', run));
     await expect(field(page, 'status')).toHaveText('Analysis ready.');
-    await expect(field(page, 'manifest-file')).toContainText('manifest.json,');
-    await expect(field(page, 'run-results-file')).toContainText('run_results.json,');
+    await expect(field(page, 'manifest-file')).toContainText('manifest.json ·');
+    await expect(field(page, 'run-results-file')).toContainText('run_results.json ·');
 
     // Failures first.
     await expect(field(page, 'problemCount')).toHaveText('2');
@@ -200,7 +200,7 @@ test.describe('ORC-11 dbt artifact analyzer', () => {
     await page.getByRole('button', { name: 'Clear', exact: true }).click();
     // A run_results.json chosen as the manifest is routed by its content.
     await manifestInput(page).setInputFiles(json('run_results.json', run));
-    await expect(field(page, 'run-results-file')).toContainText('run_results.json,');
+    await expect(field(page, 'run-results-file')).toContainText('run_results.json ·');
     await expect(field(page, 'diagnostics')).toContainText('NO_MANIFEST');
     await page.getByRole('button', { name: 'Remove run_results.json' }).click();
     await expect(page.getByRole('region', { name: 'dbt analysis' })).toHaveCount(0);
@@ -257,7 +257,7 @@ test.describe('ORC-11 dbt artifact analyzer', () => {
     await offers.getByRole('button', { name: 'Open in dbt Artifact Analyzer' }).click();
     const root = page.locator('#home-tool-root');
     await expect(root.locator('[data-field="models"]')).toHaveText('10');
-    await expect(root.locator('[data-field="manifest-file"]')).toContainText('manifest.json,');
+    await expect(root.locator('[data-field="manifest-file"]')).toContainText('manifest.json ·');
     await expect(root.locator('.orc11-graph').getByRole('img', { name: /^Lineage of / })).toBeVisible();
     // The in-place tool has its own and the chart styles: graph nodes are drawn with a border.
     expect(await root.locator('.dok-viz-node rect').first().evaluate((r) => getComputedStyle(r).strokeWidth)).not.toBe('0px');
@@ -503,8 +503,8 @@ test.describe('ORC-11 dbt artifact analyzer', () => {
 
 // #70: compare an earlier manifest with the current one.
 test.describe('ORC-11 manifest comparison', () => {
-  const baselineInput = (page: Page) => page.getByLabel('Baseline manifest', { exact: true });
-  const currentInput = (page: Page) => page.getByLabel('Current manifest', { exact: true });
+  const baselineInput = (page: Page) => page.locator('input[type=file][aria-label="Baseline manifest"]');
+  const currentInput = (page: Page) => page.locator('input[type=file][aria-label="Current manifest"]');
   const status = (page: Page) => field(page, 'compare-status');
   const report = (page: Page) => page.getByRole('region', { name: 'Manifest comparison' });
   const openCompare = (page: Page) => page.getByRole('button', { name: 'Compare two manifests', exact: true }).click();
@@ -532,8 +532,8 @@ test.describe('ORC-11 manifest comparison', () => {
     await expect(status(page)).toHaveText('Baseline ready. Choose the current manifest.');
     await currentInput(page).setInputFiles(json('branch.json', after));
     await expect(status(page)).toHaveText('Comparison ready.');
-    await expect(field(page, 'compare-baseline-file')).toContainText('main.json,');
-    await expect(field(page, 'compare-current-file')).toContainText('branch.json,');
+    await expect(field(page, 'compare-baseline-file')).toContainText('main.json ·');
+    await expect(field(page, 'compare-current-file')).toContainText('branch.json ·');
 
     await expect(field(page, 'compare-resources')).toHaveText('0');
     await expect(field(page, 'compare-columns')).toHaveText('1');
@@ -550,14 +550,14 @@ test.describe('ORC-11 manifest comparison', () => {
     // The analyzer keeps its own state, and coming back keeps the comparison.
     await page.getByRole('button', { name: 'Analyze a build', exact: true }).click();
     await expect(report(page)).toBeHidden();
-    await expect(manifestInput(page)).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Choose files for manifest.json', exact: true })).toBeVisible();
     await openCompare(page);
     await expect(report(page)).toBeVisible();
 
     // A bad baseline says which file it is and leaves the other slot alone.
     await baselineInput(page).setInputFiles(json('run_results.json', JSON.parse(RUN.toString())));
     await expect(page.getByRole('alert')).toContainText('Baseline: This is a dbt run_results.json');
-    await expect(field(page, 'compare-current-file')).toContainText('branch.json,');
+    await expect(field(page, 'compare-current-file')).toContainText('branch.json ·');
 
     // The same file twice.
     await baselineInput(page).setInputFiles(json('branch.json', after));
@@ -565,11 +565,11 @@ test.describe('ORC-11 manifest comparison', () => {
 
     // A file dropped on a slot fills that slot only.
     await dropFile(page, '[data-slot="baseline"]', 'dropped.json', Buffer.from(JSON.stringify(before)), 'application/json');
-    await expect(field(page, 'compare-baseline-file')).toContainText('dropped.json,');
-    await expect(field(page, 'compare-current-file')).toContainText('branch.json,');
+    await expect(field(page, 'compare-baseline-file')).toContainText('dropped.json ·');
+    await expect(field(page, 'compare-current-file')).toContainText('branch.json ·');
     await expect(field(page, 'compare-columns')).toHaveText('1');
     await page.getByRole('button', { name: 'Swap', exact: true }).click();
-    await expect(field(page, 'compare-current-file')).toContainText('dropped.json,');
+    await expect(field(page, 'compare-current-file')).toContainText('dropped.json ·');
     await expect(field(page, 'compare-columns')).toHaveText('0');
 
     expect(page.url()).not.toContain('#');
@@ -600,7 +600,7 @@ test.describe('ORC-11 manifest comparison', () => {
     await expect(page.getByRole('alert')).toContainText('COMBINED_TOO_LARGE');
     await choose('huge.json', 64 * 1024 * 1024 + 1);
     await expect(page.getByRole('alert')).toContainText('FILE_TOO_LARGE');
-    await expect(field(page, 'compare-baseline-file')).toContainText('main.json,');
+    await expect(field(page, 'compare-baseline-file')).toContainText('main.json ·');
     await expect(status(page)).toContainText('Baseline ready.');
   });
 
@@ -625,7 +625,7 @@ test.describe('ORC-11 manifest comparison', () => {
     await expect(status(page)).toHaveText('Comparing locally…');
     await page.getByRole('button', { name: 'Cancel', exact: true }).click();
     await expect(status(page)).toHaveText('Cancelled. The comparison from before is shown again.');
-    await expect(field(page, 'compare-current-file')).toContainText('branch.json,');
+    await expect(field(page, 'compare-current-file')).toContainText('branch.json ·');
     await expect(field(page, 'compare-columns')).toHaveText('1');
     await again.release();
   });
@@ -635,7 +635,7 @@ test.describe('ORC-11 manifest comparison', () => {
     await manifestInput(page).setInputFiles(json('manifest.json', JSON.parse(MANIFEST.toString())));
     await expect(field(page, 'status')).toHaveText('Analysis ready.');
     await openCompare(page);
-    await expect(field(page, 'compare-current-file')).toContainText('manifest.json,');
+    await expect(field(page, 'compare-current-file')).toContainText('manifest.json ·');
     await page.getByRole('button', { name: 'Try a sample', exact: true }).click();
     await expect(status(page)).toHaveText('Comparison ready.');
     await page.setViewportSize({ width: 320, height: 720 });
