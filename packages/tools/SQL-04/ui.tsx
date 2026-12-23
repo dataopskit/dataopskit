@@ -226,7 +226,7 @@ export function SqlPanel({ engine, table, importId, active, incoming, runSample,
     openSample(loadSample, untouched ? SAMPLE_NOTE : 'Loaded the sample orders file. Your query is unchanged; press Run when ready.');
   }
 
-  const canRun = Boolean(engine && table) && run.phase !== 'running' && tables.reading === '';
+  const hasTable = Boolean(engine && table) && tables.reading === '';
   const result = run.phase === 'done' && run.table === table ? run : null;
 
   const download: DownloadSource | undefined =
@@ -371,7 +371,8 @@ export function SqlPanel({ engine, table, importId, active, incoming, runSample,
             </p>
           )}
           <div className="button-row" ref={runRowRef}>
-            <button type="button" className="btn btn-primary" onClick={runEditor} disabled={!canRun}>
+            {/* While running, aria-disabled rather than disabled, which would drop focus from Run (#220). */}
+            <button type="button" className="btn btn-primary" onClick={runEditor} disabled={!hasTable} aria-disabled={run.phase === 'running' || undefined}>
               {run.phase === 'running' ? 'Running…' : selected ? 'Run selection' : 'Run'}
             </button>
             <button type="button" className="btn" onClick={() => controller.current?.abort()} disabled={run.phase !== 'running'}>
