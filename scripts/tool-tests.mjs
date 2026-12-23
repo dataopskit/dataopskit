@@ -51,9 +51,9 @@ function plan(tools, ownSpecs = true) {
   if (ids.some(id => studio.includes(id))) shared.push('data-studio-gate');
   const whole = [...dedicated, ...shared.map(name => 'tests/e2e/' + name + '.spec.ts')];
   // Playwright greps the full title (including file). Run whole specs above, but
-  // only matching slug/ID titles in the two parameterized suites. Live coverage
+  // only matching slug/ID titles in the three parameterized suites. Live coverage
   // comes directly from live-results.spec.ts, without a second list of live IDs.
-  const files = [...whole, 'tests/e2e/result-markup.spec.ts', 'tests/e2e/live-results.spec.ts'];
+  const files = [...whole, 'tests/e2e/result-markup.spec.ts', 'tests/e2e/live-results.spec.ts', 'tests/e2e/result-cue.spec.ts'];
   const grep = whole.map(file => file.split('/').pop().replaceAll('.', '\\.')).join('|')
     + '| (?:' + [...ids, ...slugs].join('|') + ') ';
   return { ids, slugs, unit, dedicated, playwrightArgs: [...files, '--grep', grep],

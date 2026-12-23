@@ -1,7 +1,7 @@
 import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import { executeTool, type Diagnostic, type ToolResult } from '@dataopskit/core';
 import { useLiveRun } from '@dataopskit/core/live';
-import { CodeBlock, copyText, COPY_MESSAGES, FieldError, LiveStatus, StaleNotice } from '@dataopskit/ui';
+import { CodeBlock, copyText, COPY_MESSAGES, FieldError, LiveStatus, ResultCue, StaleNotice, useResultCue } from '@dataopskit/ui';
 import {
   groupValues,
   liveSized,
@@ -99,6 +99,7 @@ export function Dat21ToolUi({ initialListA }: Dat21ToolUiProps) {
   const stale = Boolean(result?.ok && fieldErrors.length > 0);
   const updating = live.pending || busy;
   const outputLocked = updating || stale;
+  const cue = useResultCue({ ready: !!result?.ok && !outputLocked });
 
   async function runCompare(
     nextInput: CompareListsInput,
@@ -173,14 +174,14 @@ export function Dat21ToolUi({ initialListA }: Dat21ToolUiProps) {
 
   function handleSubmit(e: FormEvent) {
     e.preventDefault();
-    void runCompare(input, options, 'manual');
+    cue.arm(runCompare(input, options, 'manual'));
   }
 
   function handleSample() {
     setInput(DEFAULT_INPUT);
     setOptions(DEFAULT_OPTIONS);
     setActiveGroup('onlyA');
-    void runCompare(DEFAULT_INPUT, DEFAULT_OPTIONS, 'manual');
+    cue.arm(runCompare(DEFAULT_INPUT, DEFAULT_OPTIONS, 'manual'));
   }
 
   function handleClear() {
@@ -311,9 +312,11 @@ export function Dat21ToolUi({ initialListA }: Dat21ToolUiProps) {
             Clear
           </button>
         </div>
+        <ResultCue cue={cue} />
       </form>
 
       <section
+        ref={cue.resultRef}
         className="tool-panel result-panel"
         aria-label="List comparison result"
         data-live={updating ? 'updating' : stale ? 'stale' : undefined}

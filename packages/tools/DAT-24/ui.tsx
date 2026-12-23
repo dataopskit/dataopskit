@@ -3,7 +3,7 @@ import { isSampleHash } from '@dataopskit/core';
 import type { DuckDBEngine } from '@dataopskit/engines';
 import { importFile, prepareImport, type InputFile, type ImportedTable } from '@dataopskit/tool-dat-03/logic';
 import { workerScanner } from '@dataopskit/tool-dat-03/scan-client';
-import { CodeBlock, FilePicker } from '@dataopskit/ui';
+import { CodeBlock, FilePicker, ResultCue, useResultCue } from '@dataopskit/ui';
 import { usesDates, analyze, defaults, type Options, type Version } from './logic.ts';
 import { sample } from './tool.ts';
 function download(rows: unknown[][]) {
@@ -64,6 +64,7 @@ export function Dat24ToolUi() {
   const [report, setReport] = useState<Awaited<ReturnType<typeof analyze>>>();
   const [error, setError] = useState('');
   const [busy, setBusy] = useState('');
+  const cue = useResultCue({ ready: !!report, busy: !!busy });
   const engine = useRef<DuckDBEngine | null>(null);
   const controller = useRef<AbortController | null>(null);
   function stop() {
@@ -143,6 +144,8 @@ export function Dat24ToolUi() {
       aria-busy={!!busy}
       onSubmit={(e) => {
         e.preventDefault();
+        if (busy) return;
+        cue.arm();
         void execute();
       }}
     >
@@ -240,19 +243,30 @@ export function Dat24ToolUi() {
             </div>
           </>
         )}
+        {/* While busy, aria-disabled rather than disabled, which would drop focus from the button just used (#220). */}
         <div className="button-row">
-          <button type="submit" disabled={!table || !!busy} className="btn btn-primary">
+          <button type="submit" disabled={!table} aria-disabled={!!busy || undefined} className="btn btn-primary">
             Check history
           </button>
-          <button type="button" disabled={!!busy} className="btn" onClick={() => void execute(sample, true)}>
+          <button
+            type="button"
+            aria-disabled={!!busy || undefined}
+            className="btn"
+            onClick={() => {
+              if (busy) return;
+              cue.arm();
+              void execute(sample, true);
+            }}
+          >
             Try a sample
           </button>
           <button type="button" className="btn" onClick={clear}>
             {busy ? 'Cancel' : 'Clear'}
           </button>
         </div>
+        <ResultCue cue={cue} />
       </section>
-      <section className="tool-panel result-panel" aria-label="History report">
+      <section ref={cue.resultRef} className="tool-panel result-panel" aria-label="History report">
         <h2 className="panel-title">History checks</h2>
         {busy ? (
           <p role="status">{busy}</p>

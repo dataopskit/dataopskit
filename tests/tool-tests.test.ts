@@ -46,6 +46,8 @@ it('unions paths once, scopes parameterized tests and ignores unrelated paths', 
   expect('chrome live-results.spec.ts CLD-03 live results').toMatch(grep);
   expect('chrome live-results.spec.ts DAT-21 live results').not.toMatch(grep);
   expect('chrome result-markup.spec.ts sql-studio sample result').not.toMatch(grep);
+  expect('chrome result-cue.spec.ts result cue at 320 px aws-arn-builder says').toMatch(grep);
+  expect('chrome result-cue.spec.ts result cue at 320 px sql-studio says').not.toMatch(grep);
   expect(testsForChanges(['apps/site/src/scripts/mount-data-studio.ts'])!.ids).toHaveLength(6);
   expect(testsForChanges(['packages/core/src/live.ts', 'packages/tools/DAT-020/tool.ts'])).toBeNull();
   expect(testsForChanges([])).toBeNull();

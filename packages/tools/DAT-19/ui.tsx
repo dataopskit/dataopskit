@@ -1,4 +1,4 @@
-import { FilePicker, useFileDrop, type FileDropOptions } from '@dataopskit/ui';
+import { FilePicker, ResultCue, useFileDrop, useResultCue, type FileDropOptions } from '@dataopskit/ui';
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { isSampleHash, type Diagnostic, type ToolResult } from '@dataopskit/core';
 import { trustedWorker } from '@dataopskit/core/trusted-types';
@@ -349,9 +349,13 @@ export function Dat19ToolUi({ initialFile }: { initialFile?: File }) {
   const [result, setResult] = useState<ToolResult<Dat19Output> | null>(null);
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState('');
+  const cue = useResultCue({ ready: !!result?.ok, busy });
   const picker: FileDropOptions = {
     mode: 'single',
-    onFiles: (list) => void open(list[0]),
+    onFiles: (list) => {
+      cue.arm();
+      void open(list[0]);
+    },
     onReject: (message) => {
       stop();
       setResult({ ok: false, diagnostics: [{ level: 'error', code: 'FILE_INPUT', message }] });
@@ -530,7 +534,7 @@ export function Dat19ToolUi({ initialFile }: { initialFile?: File }) {
         </fieldset>
 
         <div className="button-row">
-          <button type="button" className="btn" onClick={trySample}>
+          <button type="button" className="btn" onClick={() => { cue.arm(); trySample(); }}>
             Try a sample
           </button>
           <button type="button" className="btn" onClick={clear}>
@@ -549,9 +553,10 @@ export function Dat19ToolUi({ initialFile }: { initialFile?: File }) {
             </button>
           )}
         </div>
+        <ResultCue cue={cue} />
       </section>
 
-      <section className="tool-panel result-panel dat19-result" aria-label="File diagnosis" aria-busy={busy}>
+      <section ref={cue.resultRef} className="tool-panel result-panel dat19-result" aria-label="File diagnosis" aria-busy={busy}>
         <h2 className="panel-title">Local result</h2>
         {busy && <p className="muted-copy">Reading {file?.name ?? 'the file'} in this tab…</p>}
         {!busy && !result && <p className="muted-copy">Choose a file or try the sample. Nothing is uploaded or stored.</p>}

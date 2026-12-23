@@ -16,7 +16,7 @@ import {
   type ToolResult,
 } from '@dataopskit/core';
 import { useLiveRun } from '@dataopskit/core/live';
-import { FieldError, LiveStatus, StaleNotice } from '@dataopskit/ui';
+import { FieldError, LiveStatus, ResultCue, StaleNotice, useResultCue } from '@dataopskit/ui';
 import {
   findSecretHints,
   liveSized,
@@ -253,6 +253,7 @@ export function Dat02ToolUi() {
   // can't be copied until it matches the input again (#81).
   const pendingRun = live.pending || updating;
   const stale = fieldErrors.length > 0 && !!result?.ok;
+  const cue = useResultCue({ ready: !!result?.ok && !pendingRun && !stale, busy });
   const warnings = result?.ok ? result.diagnostics.filter((d) => d.level === 'warning') : [];
   // Below 64 KiB an edit keeps the result until the live run replaces it (#6). Above, nothing
   // runs until Format JSON, so the old result goes, as before.
@@ -268,6 +269,8 @@ export function Dat02ToolUi() {
     <div className="tool-workbench" data-tool-id="DAT-02">
       <form className="tool-panel" onSubmit={(event: FormEvent) => {
         event.preventDefault();
+        if (!ready || busy) return;
+        cue.arm();
         format(text, options);
       }} noValidate>
         <div className="field-group">
@@ -345,11 +348,13 @@ export function Dat02ToolUi() {
             Sort object keys recursively
           </label>
         </div>
+        {/* While busy, aria-disabled rather than disabled, which would drop focus from the button just used (#220). */}
         <div className="button-row">
           <button
             type="submit"
             className="btn btn-primary"
-            disabled={!ready || busy}
+            disabled={!ready}
+            aria-disabled={busy || undefined}
           >
             {busy ? 'Formatting…' : 'Format JSON'}
           </button>
@@ -364,11 +369,14 @@ export function Dat02ToolUi() {
           <button
             type="button"
             className="btn"
-            disabled={!ready || busy}
+            disabled={!ready}
+            aria-disabled={busy || undefined}
             onClick={() => {
+              if (busy) return;
               const { input, options } = dat02Tool.sample;
               setText(input.text);
               setOptions(options);
+              cue.arm();
               format(input.text, options);
             }}
           >
@@ -391,6 +399,7 @@ export function Dat02ToolUi() {
             Clear
           </button>
         </div>
+        <ResultCue cue={cue} />
         <p className="field-hint">
           {!ready
             ? 'Starting the local formatter…'
@@ -442,6 +451,7 @@ export function Dat02ToolUi() {
         </div>
       </form>
       <section
+        ref={cue.resultRef}
         className="tool-panel result-panel"
         aria-label="JSON formatting result"
         data-live={pendingRun ? 'updating' : stale ? 'stale' : undefined}

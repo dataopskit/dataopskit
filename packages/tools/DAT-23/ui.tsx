@@ -1,4 +1,4 @@
-import { FilePicker, useFileDrop, type FileDropOptions } from '@dataopskit/ui';
+import { FilePicker, ResultCue, useFileDrop, useResultCue, type FileDropOptions } from '@dataopskit/ui';
 import { useId, useEffect, useState, useRef } from 'react';
 import { isSampleHash } from '@dataopskit/core';
 import { sample, defaults } from './tool.ts';
@@ -48,6 +48,7 @@ export function Dat23ToolUi() {
   const [page, setPage] = useState(0);
   const [busy, setBusy] = useState(false);
   const seq = useRef(0);
+  const cue = useResultCue({ ready: !!report });
   function reset() {
     seq.current++;
     setBusy(false);
@@ -103,6 +104,7 @@ export function Dat23ToolUi() {
       className="dat23"
       onSubmit={(e) => {
         e.preventDefault();
+        cue.arm();
         run();
       }}
       {...dropProps}
@@ -126,6 +128,7 @@ export function Dat23ToolUi() {
             onKeyDown={(e) => {
               if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
                 e.preventDefault();
+                cue.arm();
                 run();
               }
             }}
@@ -185,7 +188,14 @@ export function Dat23ToolUi() {
           <button className="btn btn-primary" disabled={busy} type="submit">
             Check files
           </button>
-          <button className="btn" type="button" onClick={demo}>
+          <button
+            className="btn"
+            type="button"
+            onClick={() => {
+              cue.arm();
+              demo();
+            }}
+          >
             Try a sample
           </button>
           <button
@@ -200,8 +210,9 @@ export function Dat23ToolUi() {
             Clear
           </button>
         </div>
+        <ResultCue cue={cue} />
       </section>
-      <section className="tool-panel result-panel" aria-label="Manifest report">
+      <section ref={cue.resultRef} className="tool-panel result-panel" aria-label="Manifest report">
         <h2 className="panel-title">Delivery checks</h2>
         {error ? (
           <div role="alert" className="diagnostic-list">

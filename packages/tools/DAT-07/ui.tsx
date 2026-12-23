@@ -7,8 +7,9 @@
  * - Only the exact #sample fragment starts the example. No file data goes into a URL.
  * - Values are rendered with React text only (ValueText); never innerHTML.
  */
-import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useId, useRef, useState, type ReactNode, type Ref } from 'react';
 import { isSampleHash, type QueryEngine } from '@dataopskit/core';
+import { ResultCue, useResultCue } from '@dataopskit/ui';
 import {
   engineDiagnostic,
   ensureInput,
@@ -337,6 +338,7 @@ export function Dat07ToolUi({ createEngine = defaultEngine }: { createEngine?: E
   };
 
   const anyBusy = sides.left.busy || sides.right.busy || running;
+  const cue = useResultCue({ ready: !!(result || totals), busy: anyBusy });
   const nullsName = `${ids}-nulls`;
 
   return (
@@ -345,8 +347,10 @@ export function Dat07ToolUi({ createEngine = defaultEngine }: { createEngine?: E
         <p className="studio-drop-title">
           <strong>Choose two Parquet, CSV or JSON files</strong> to compare by key. They stay in this browser.
         </p>
+        {/* While busy, aria-disabled rather than disabled, which would drop focus from the button just used (#220). */}
         <div className="button-row">
-          <button type="button" className="btn btn-primary" onClick={() => void trySample()} disabled={anyBusy}>
+          {/* The sample is two files and then a comparison, so the cue waits for the whole promise. */}
+          <button type="button" className="btn btn-primary" onClick={() => !anyBusy && cue.arm(trySample())} aria-disabled={anyBusy || undefined}>
             Try a sample
           </button>
           {sides.left.name || sides.right.name ? (
@@ -419,7 +423,7 @@ export function Dat07ToolUi({ createEngine = defaultEngine }: { createEngine?: E
           aria-label="Comparison options"
           onSubmit={(e) => {
             e.preventDefault();
-            if (left && right) void compare(left, right, options, choice);
+            if (left && right && !anyBusy) cue.arm(compare(left, right, options, choice));
           }}
         >
           <fieldset className="diff-keys">
@@ -516,7 +520,7 @@ export function Dat07ToolUi({ createEngine = defaultEngine }: { createEngine?: E
             </div>
           </fieldset>
           <div className="button-row">
-            <button type="submit" className="btn btn-primary" disabled={anyBusy || !left || !right}>
+            <button type="submit" className="btn btn-primary" disabled={!left || !right} aria-disabled={anyBusy || undefined}>
               {running ? 'Comparing…' : 'Compare'}
             </button>
             {running ? (
@@ -528,6 +532,7 @@ export function Dat07ToolUi({ createEngine = defaultEngine }: { createEngine?: E
         </form>
       ) : null}
 
+      <ResultCue cue={cue} />
       <DiagnosticList diagnostics={diagnostics} />
       {diagnostics.some((d) => d.code === 'DUPLICATE_KEYS') ? (
         <p className="result-note">
@@ -535,13 +540,13 @@ export function Dat07ToolUi({ createEngine = defaultEngine }: { createEngine?: E
         </p>
       ) : null}
 
-      {totals && <MeasureView result={totals} />}
-      {result ? <DiffResultView key={runSeq.current} view={result} engine={engine} /> : null}
+      {totals && <MeasureView result={totals} resultRef={cue.resultRef} />}
+      {result ? <DiffResultView key={runSeq.current} view={result} engine={engine} resultRef={totals ? undefined : cue.resultRef} /> : null}
     </div>
   );
 }
 
-function MeasureView({ result }: { result: MeasureResult }) {
+function MeasureView({ result, resultRef }: { result: MeasureResult; resultRef?: Ref<HTMLElement> }) {
   const { overall, groups, group, measure } = result;
   const sum = (side: MeasureSide | null) => {
     if (!side) return 'Absent';
@@ -558,7 +563,7 @@ function MeasureView({ result }: { result: MeasureResult }) {
   };
   const columns = ['Left sum', 'Right sum', 'Change', 'Left non-NULL', 'Right non-NULL', 'Left rows', 'Right rows'];
   return (
-    <section className="diff-result" aria-label="Measure results">
+    <section ref={resultRef} className="diff-result" aria-label="Measure results">
       <h2>Measure reconciliation</h2>
       <p>
         Sum of <strong>{measure}</strong>. Change is right minus left, before row tolerances.
@@ -626,7 +631,7 @@ function SchemaSection({ schema }: { schema: SchemaDiff }) {
   );
 }
 
-function DiffResultView({ view, engine }: { view: { result: DiffResult; plan: DiffPlan; left: ImportedTable; right: ImportedTable }; engine: Engine | null }) {
+function DiffResultView({ view, engine, resultRef }: { view: { result: DiffResult; plan: DiffPlan; left: ImportedTable; right: ImportedTable }; engine: Engine | null; resultRef?: Ref<HTMLElement> }) {
   const { result, plan, left, right } = view;
   const s = result.summary;
   const kpis: Array<[string, number, string]> = [
@@ -652,7 +657,7 @@ function DiffResultView({ view, engine }: { view: { result: DiffResult; plan: Di
       }
     : undefined;
   return (
-    <section className="diff-result" aria-label="Comparison result">
+    <section ref={resultRef} className="diff-result" aria-label="Comparison result">
       <h2>Result</h2>
       <div className="kpi-grid diff-kpis">
         {kpis.map(([label, value, sub]) => (

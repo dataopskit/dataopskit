@@ -138,6 +138,31 @@ test.describe('DAT-07 data diff', () => {
     expect(network.consoleErrors).toEqual([]);
   });
 
+  test('on a phone, Compare keeps focus and View result goes to the first result (#220)', async ({ page }) => {
+    await page.setViewportSize({ width: 320, height: 640 });
+    await page.goto(PAGE, { waitUntil: 'networkidle' });
+    const cue = page.locator('[data-field="result-cue"]');
+    await choose(page, 'left', 'before.csv', Buffer.from('id,amount\n1,10\n2,20\n'));
+    await choose(page, 'right', 'after.csv', Buffer.from('id,amount\n1,10\n2,25\n'));
+    // Reading the files isn't a result.
+    const compare = page.getByRole('button', { name: 'Compare', exact: true });
+    await expect(compare).toBeEnabled();
+    await expect(cue).toHaveCount(0);
+    await page.getByLabel('Numeric measure', { exact: true }).selectOption('amount');
+    await compare.press('Enter');
+    await expect(kpi(page, 'changed')).toHaveText('1');
+    await expect(compare).toBeFocused();
+    // The totals come first, so that is where the cue leads.
+    const totals = page.getByRole('region', { name: 'Measure results' });
+    if (await cue.count()) await cue.getByRole('button', { name: 'View result', exact: true }).press('Enter');
+    else expect(await totals.evaluate((el) => el.getBoundingClientRect().top)).toBeLessThanOrEqual(480);
+    await expect(cue).toHaveCount(0);
+    await expect(totals).toBeInViewport();
+    // A changed option clears the result, so nothing is left to view.
+    await page.getByLabel('Numeric measure', { exact: true }).selectOption('');
+    await expect(cue).toHaveCount(0);
+  });
+
   test('refuses duplicate keys and a key missing on one side', async ({ page }) => {
     await page.goto(PAGE, { waitUntil: 'networkidle' });
     await choose(page, 'left', 'dup_left.csv', fixture('duplicate_keys_left.csv'));

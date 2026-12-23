@@ -1,0 +1,6 @@
+{
+  "id": "result-ready-on-phones",
+  "published": "2026-12-23T20:04:00Z",
+  "title": "On a phone, tools tell you when a result is ready below",
+  "detail": "On a small screen, most results start below the button that made them, so running a tool could look as if nothing had happened. If the result is off the screen, \"Result ready\" now appears at the bottom with a View result button that takes you there. It goes away once you reach the result, and it stays away when the result is already in view. Tools that take a moment to run, such as Data Diff and SQL Studio, also keep keyboard focus on the button you pressed."
+}

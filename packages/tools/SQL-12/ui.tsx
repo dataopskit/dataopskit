@@ -8,7 +8,7 @@ import {
   type ToolResult,
 } from '@dataopskit/core';
 import { useLiveRun } from '@dataopskit/core/live';
-import { FieldError, LiveStatus, StaleNotice } from '@dataopskit/ui';
+import { FieldError, LiveStatus, ResultCue, StaleNotice, useResultCue } from '@dataopskit/ui';
 import {
   DIALECT_LABELS,
   EPOCH_TOOL_PATH,
@@ -158,7 +158,7 @@ export function Sql12ToolUi() {
   function switchToExample() {
     const next: TranslateOptions = { from: EXAMPLE };
     setOptions(next);
-    void translate(pattern, next);
+    cue.arm(translate(pattern, next));
   }
   function choose(r: ExampleReading) {
     setChosenOrder(r.order);
@@ -166,7 +166,7 @@ export function Sql12ToolUi() {
   }
   function run(e: FormEvent) {
     e.preventDefault();
-    void translate();
+    cue.arm(translate());
   }
   async function copy(text: string, note: string) {
     try {
@@ -206,6 +206,7 @@ export function Sql12ToolUi() {
   // copied until it matches the input again (#81).
   const stale = fieldErrors.length > 0 && !!output;
   const locked = live.pending || stale;
+  const cue = useResultCue({ ready: !!output && !locked });
   return (
     <div className="tool-workbench sql12" data-tool-id="SQL-12">
       <form className="tool-panel" onSubmit={run} noValidate>
@@ -271,7 +272,7 @@ export function Sql12ToolUi() {
             onClick={() => {
               setPattern(sql12Tool.sample.input.pattern);
               setOptions(sql12Tool.sample.options);
-              void translate(sql12Tool.sample.input.pattern, sql12Tool.sample.options);
+              cue.arm(translate(sql12Tool.sample.input.pattern, sql12Tool.sample.options));
             }}
           >
             Try a sample
@@ -293,6 +294,7 @@ export function Sql12ToolUi() {
             Clear
           </button>
         </div>
+        <ResultCue cue={cue} />
         <div className="share-box">
           <div className="share-row">
             <button type="button" className="btn btn-subtle" onClick={() => void share()}>
@@ -316,6 +318,7 @@ export function Sql12ToolUi() {
         </div>
       </form>
       <section
+        ref={cue.resultRef}
         className="tool-panel result-panel"
         aria-label="Translated date formats"
         data-live={live.pending ? 'updating' : stale ? 'stale' : undefined}

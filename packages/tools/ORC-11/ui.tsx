@@ -1,4 +1,4 @@
-import { FilePicker, useFileDrop, type FileDropOptions } from '@dataopskit/ui';
+import { FilePicker, ResultCue, useFileDrop, useResultCue, type FileDropOptions } from '@dataopskit/ui';
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { isSampleHash, type Diagnostic, type ToolResult } from '@dataopskit/core';
 import { trustedWorker } from '@dataopskit/core/trusted-types';
@@ -589,11 +589,26 @@ export function Orc11ToolUi({ initialFile }: { initialFile?: File }) {
   const [result, setResult] = useState<ToolResult<Orc11Output> | null>(null);
   const [status, setStatus] = useState('');
   const [busy, setBusy] = useState(false);
+  // Cancel and failed reads can restore a previous success. Only announce a new result.
+  const [requested, setRequested] = useState(false);
+  const cue = useResultCue({ ready: requested && !!result?.ok, busy });
+
+  function requestResult() {
+    setRequested(true);
+    cue.arm();
+  }
+
   const [readErrors, setReadErrors] = useState<Diagnostic[]>([]);
   const picker: FileDropOptions = {
     mode: 'multiple',
-    onFiles: (list) => void open(list),
-    onReject: (message) => setReadErrors([{ level: 'error', code: 'FILE_INPUT', message }]),
+    onFiles: (list) => {
+      requestResult();
+      void open(list);
+    },
+    onReject: (message) => {
+      setRequested(false);
+      setReadErrors([{ level: 'error', code: 'FILE_INPUT', message }]);
+    },
   };
   const { dragging, dropProps } = useFileDrop(picker);
   const [focus, setFocusState] = useState('');
@@ -625,6 +640,7 @@ export function Orc11ToolUi({ initialFile }: { initialFile?: File }) {
 
   /** Back to what the page last finished analyzing. */
   function restore() {
+    setRequested(false);
     setFiles(committed.current.files);
     setResult(committed.current.result);
     setReadErrors([]);
@@ -750,6 +766,7 @@ export function Orc11ToolUi({ initialFile }: { initialFile?: File }) {
     if (list.length > 2) errors.push({ level: 'warning', code: 'TOO_MANY_FILES', message: 'Only the first two files were read: a manifest.json and a run_results.json.' });
     setReadErrors(errors);
     // Nothing new to read and nothing was in flight: the analysis shown still stands.
+    if (!added) setRequested(false);
     if (!added && files === committed.current.files) {
       setBusy(false);
       setStatus('');
@@ -768,6 +785,7 @@ export function Orc11ToolUi({ initialFile }: { initialFile?: File }) {
   }
 
   function remove(kind: ArtifactKind) {
+    setRequested(false);
     setReadErrors([]);
     analyze({ ...files, [kind]: null }, focus);
   }
@@ -780,6 +798,7 @@ export function Orc11ToolUi({ initialFile }: { initialFile?: File }) {
   }
 
   function clear() {
+    setRequested(false);
     stop();
     commit(EMPTY, null);
     setReadErrors([]);
@@ -807,7 +826,11 @@ export function Orc11ToolUi({ initialFile }: { initialFile?: File }) {
     return (
       <div className="field-group" data-field={`${kind}-file`}>
         <FilePicker {...picker} label={label} hint={hint} accept=".json,application/json"
-          onFiles={(list) => void open(list, kind)} selection={f ? [f] : []}
+          onFiles={(list) => {
+            requestResult();
+            void open(list, kind);
+          }}
+          selection={f ? [f] : []}
         />
         {f && (
           <button type="button" className="btn btn-subtle orc11-remove" onClick={() => remove(kind)}>
@@ -829,6 +852,7 @@ export function Orc11ToolUi({ initialFile }: { initialFile?: File }) {
           className="chip"
           aria-pressed={mode === 'compare'}
           onClick={() => {
+            setRequested(false);
             setMode('compare');
             setCompareOpened(true);
           }}
@@ -858,7 +882,14 @@ export function Orc11ToolUi({ initialFile }: { initialFile?: File }) {
             {fileRow('run-results', 'run_results.json (optional)', `Failures and timing. Up to ${MAX_RUN_RESULTS_BYTES / MIB} MiB.`)}
           </div>
           <div className="button-row">
-            <button type="button" className="btn" onClick={trySample}>
+            <button
+              type="button"
+              className="btn"
+              onClick={() => {
+                requestResult();
+                trySample();
+              }}
+            >
               Try a sample
             </button>
             <button type="button" className="btn" onClick={clear}>
@@ -870,6 +901,7 @@ export function Orc11ToolUi({ initialFile }: { initialFile?: File }) {
               </button>
             )}
           </div>
+          <ResultCue cue={cue} />
           <p className="toast-status" role="status" aria-live="polite" aria-busy={busy} data-field="status">
             {status}
           </p>
@@ -885,7 +917,7 @@ export function Orc11ToolUi({ initialFile }: { initialFile?: File }) {
         )}
 
         {result?.ok && output && (
-          <section className="tool-panel result-panel orc11-results" aria-label="dbt analysis">
+          <section ref={cue.resultRef} className="tool-panel result-panel orc11-results" aria-label="dbt analysis">
             <Diagnostics items={result.diagnostics} />
             <Summary out={output} />
             {output.run && <Problems run={output.run} hasLineage={hasLineage} onFocus={setFocus} />}
