@@ -310,9 +310,11 @@ test.describe('SQL-04 empty state, #sample and SQL Crack (#25)', () => {
     expect(await sent()).toBe(0);
     expect(new URL(page.url()).search).toBe('');
 
-    await run.click();
+    await run.press('Enter');
     await expect(results(page).getByRole('columnheader', { name: /orders/ })).toBeVisible();
     expect(await sent()).toBeGreaterThan(0);
+    // Run stays focused: it isn't disabled while the query runs (#220).
+    await expect(run).toBeFocused();
 
     expect(await cspViolations(page)).toEqual([]);
     expect(w.consoleErrors).toEqual([]);

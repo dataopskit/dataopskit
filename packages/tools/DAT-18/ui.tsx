@@ -318,8 +318,9 @@ export function Dat18ToolUi({ createEngine = defaultEngine }: { createEngine?: E
         <p className="studio-drop-title">
           <strong>Choose two Parquet, CSV or JSON files</strong> and the keys you would join them on. They stay in this browser.
         </p>
+        {/* While busy, aria-disabled rather than disabled, which would drop focus from the button just used (#220). */}
         <div className="button-row">
-          <button type="button" className="btn btn-primary" data-check-action onClick={() => void trySample()} disabled={anyBusy}>
+          <button type="button" className="btn btn-primary" data-check-action onClick={() => !anyBusy && void trySample()} aria-disabled={anyBusy || undefined}>
             Try a sample
           </button>
           {sides.left.name || sides.right.name ? (
@@ -461,7 +462,7 @@ export function Dat18ToolUi({ createEngine = defaultEngine }: { createEngine?: E
             </label>
           </fieldset>
           <div className="button-row">
-            <button type="submit" data-check-action className="btn btn-primary" disabled={anyBusy || !complete}>
+            <button type="submit" data-check-action className="btn btn-primary" disabled={!complete} aria-disabled={anyBusy || undefined}>
               {running ? 'Checking…' : 'Check join'}
             </button>
             {running ? (

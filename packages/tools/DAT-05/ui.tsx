@@ -1,4 +1,4 @@
-import { FilePicker } from '@dataopskit/ui';
+import { FilePicker, ResultCue, useResultCue } from '@dataopskit/ui';
 import { useEffect, useId, useRef, useState } from 'react';
 import { decodeToolHash, encodeToolHash, sessionStore, takeHandoff, watchSharedLinks, type ToolResult } from '@dataopskit/core';
 import { trustedWorker } from '@dataopskit/core/trusted-types';
@@ -51,6 +51,7 @@ export function Dat05ToolUi({ initialFile }: { initialFile?: File }) {
   const [message, setMessage] = useState('');
   const [busy, setBusy] = useState(false);
   const revision = useRef(0);
+  const cue = useResultCue({ ready: !!output, busy });
   const stop = useRef(() => {});
 
   function reset() {
@@ -187,7 +188,7 @@ export function Dat05ToolUi({ initialFile }: { initialFile?: File }) {
   }
 
   return <div className="tool-workbench dat05" data-tool-id="DAT-05">
-    <form className="tool-panel" onSubmit={(e) => { e.preventDefault(); if (!busy) run(); }}>
+    <form className="tool-panel" onSubmit={(e) => { e.preventDefault(); if (!busy) { cue.arm(); run(); } }}>
       <FilePicker label="Open JSON or NDJSON" accept=".json,.jsonl,.ndjson" hint="UTF-8, up to 2 MiB."
         selection={picked ? [picked] : []} onFiles={files => void open(files[0]!)}
         onReject={message => { reset(); setError(message); }} />
@@ -206,12 +207,14 @@ export function Dat05ToolUi({ initialFile }: { initialFile?: File }) {
       {select('separator', 'Path separator', [['.', 'Dot (.)'], ['_', 'Underscore (_)'], ['/', 'Slash (/)']])}
       {select('collisions', 'Column name collisions', [['suffix', 'Add a suffix'], ['first', 'Keep first path'], ['error', 'Report an error']])}
       {select('depth', 'Maximum depth', Array.from({ length: 32 }, (_, i) => [i + 1, String(i + 1)]))}
+      {/* While busy, aria-disabled rather than disabled, which would drop focus from the button just used (#220). */}
       <div className="button-row">
-        <button className="btn btn-primary" type="submit" disabled={busy}>Flatten</button>
-        <button className="btn" type="button" onClick={() => run(true)}>Try a sample</button>
+        <button className="btn btn-primary" type="submit" aria-disabled={busy || undefined}>Flatten</button>
+        <button className="btn" type="button" onClick={() => { cue.arm(); run(true); }}>Try a sample</button>
         <button className="btn" type="button" onClick={() => { reset(); replaceText(''); }}>Clear</button>
         {busy && <button className="btn" type="button" onClick={() => reset()}>Cancel</button>}
       </div>
+      <ResultCue cue={cue} />
       <div className="share-box">
         <div className="share-row">
           <button className="btn btn-subtle" type="button" onClick={share}>Copy share link</button>
@@ -223,7 +226,7 @@ export function Dat05ToolUi({ initialFile }: { initialFile?: File }) {
         <p className="field-hint">{fromFile ? 'This input stays out of links. Clear to start with new text.' : include ? 'Anyone with this link can read the input. Never include secrets.' : 'Only settings are shared.'}</p>
       </div>
     </form>
-    <section aria-busy={busy} className="tool-panel result-panel" aria-label="Flattened JSON result">
+    <section ref={cue.resultRef} aria-busy={busy} className="tool-panel result-panel" aria-label="Flattened JSON result">
       <h2 className="panel-title">Local result</h2>
       {!busy && !output && !error && <p className="muted-copy">Paste or open JSON, then select Flatten. Tables over the limits stop before they are built.</p>}
       {error && <div className="diagnostic-list" role="alert"><p className="diagnostic diagnostic-error"><strong>FLATTEN</strong> — {error}</p></div>}

@@ -127,6 +127,19 @@ test.describe('DAT-18 join checker', () => {
     await expect(explanation).not.toContainText('How can I fix this?');
   });
 
+  test('keeps keyboard focus on the button that ran the check (#220)', async ({ page }) => {
+    await page.setViewportSize({ width: 320, height: 640 });
+    await page.goto(PAGE, { waitUntil: 'networkidle' });
+    const sample = page.getByRole('button', { name: 'Try a sample', exact: true });
+    await sample.press('Enter');
+    await expect(kpi(page, 'inner')).toBeVisible();
+    await expect(sample).toBeFocused();
+    const button = page.getByRole('button', { name: 'Check join', exact: true });
+    await button.press('Enter');
+    await expect(kpi(page, 'inner')).toBeVisible();
+    await expect(button).toBeFocused();
+  });
+
   test('counts a 4.9-billion-row N:M join without running it, and warns about mixed key types', async ({ page }) => {
     await page.goto(PAGE, { waitUntil: 'networkidle' });
     await choose(page, 'left', 'fanout_nm_left.csv', fixture('fanout_nm_left.csv'));
