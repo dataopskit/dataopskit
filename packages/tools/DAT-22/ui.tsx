@@ -104,7 +104,7 @@ export function Dat22ToolUi({ createEngine = defaultEngine, initialFile }: { cre
   const [analysisDiagnostics, setAnalysisDiagnostics] = useState<DataDiagnostic[]>([]);
   const [report, setReport] = useState<DuplicateReport | null>(null);
   const busy = loading || running;
-  const cue = useResultCue(!!report && !busy);
+  const cue = useResultCue({ ready: !!report, busy });
 
   const adoptEngine = useEngineOwner(() => {
     engineRef.current = null;

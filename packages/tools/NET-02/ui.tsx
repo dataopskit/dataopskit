@@ -105,8 +105,7 @@ export function Net02ToolUi() {
   }
   function run(e: FormEvent) {
     e.preventDefault();
-    cue.arm();
-    void classify(address);
+    cue.arm(classify(address));
   }
   async function copy(value: string, note: string) {
     try {
@@ -144,7 +143,7 @@ export function Net02ToolUi() {
   // copied until it matches the input again (#81).
   const stale = fieldErrors.length > 0 && !!output;
   const locked = live.pending || stale;
-  const cue = useResultCue(!!output && !locked);
+  const cue = useResultCue({ ready: !!output && !locked });
   return (
     <div className="tool-workbench" data-tool-id="NET-02">
       <form className="tool-panel" onSubmit={run} noValidate>
@@ -182,9 +181,8 @@ export function Net02ToolUi() {
             type="button"
             className="btn"
             onClick={() => {
-              cue.arm();
               setAddress(net02Tool.sample.input.address);
-              void classify(net02Tool.sample.input.address);
+              cue.arm(classify(net02Tool.sample.input.address));
             }}
           >
             Try a sample

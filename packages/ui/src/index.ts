@@ -15,5 +15,5 @@ export {
   type LiveStatusProps,
   type StaleNoticeProps,
 } from './live.tsx';
-export { ResultCue, useResultCue, type ResultCueState } from './result-cue.tsx';
+export { ResultCue, useResultCue, type ResultCueInput, type ResultCueState } from './result-cue.tsx';
 export { FilePicker, useFileDrop, type FilePickerProps, type FileDropOptions } from './file-picker.tsx';

@@ -8,8 +8,11 @@ const RESULT_START_PX = 160;
 export interface ResultCueState {
   /** Put this on the result panel. */
   resultRef: RefObject<HTMLElement | null>;
-  /** Call this when someone starts a run by hand: the main button, Try a sample or a chosen file. */
-  arm: () => void;
+  /**
+   * Call this when someone starts a run by hand: the main button, Try a sample or a chosen file.
+   * Pass the run's promise, or nothing if the result is set at once or `busy` covers the run.
+   */
+  arm: (work?: Promise<unknown>) => void;
   shown: boolean;
   cueRef: RefObject<HTMLDivElement | null>;
   view: () => void;
@@ -24,38 +27,51 @@ function focusResult(result: HTMLElement) {
   result.focus({ preventScroll: true });
 }
 
+/** One run someone asked for. `ended` is false while the promise given to `arm()` is pending. */
+interface Run {
+  id: number;
+  ended: boolean;
+}
+
+export interface ResultCueInput {
+  /** A finished result is showing that matches the input: not one that is updating or stale. */
+  ready: boolean;
+  /** The tool's own busy flag, for a run that isn't one promise: a worker, or a file then a query. */
+  busy?: boolean;
+}
+
 /**
  * Says a result is ready when it is off the screen (#220). On a phone, most results start below
  * the button that made them, so a run can look as if nothing happened.
  *
- * `ready` is whether a finished result is showing: not while it runs, updates or is stale. A tool
- * that takes time must stop being ready in the same event that calls `arm()`, or the last result
- * is taken for the new one.
+ * Each `arm()` is good for one run. The run has ended once its promise settles and `busy` is
+ * false. If a result is ready then, the cue shows while the start of that result is off the
+ * screen. If not (it failed, was cleared or was replaced by an edit), the run is dropped, so a
+ * later result nobody asked for, such as a live one, never picks up its cue.
  *
- * The cue goes away once the start of the result is on screen, or when the result is cleared or
- * changes. It never scrolls the page or moves focus by itself.
+ * It never scrolls the page or moves focus by itself.
  */
-export function useResultCue(ready: boolean): ResultCueState {
+export function useResultCue({ ready, busy = false }: ResultCueInput): ResultCueState {
   const resultRef = useRef<HTMLElement>(null);
   const cueRef = useRef<HTMLDivElement>(null);
-  /** The run being waited for or shown; 0 for none. */
-  const [run, setRun] = useState(0);
+  const lastId = useRef(0);
+  /** The run being waited for or shown. */
+  const [run, setRun] = useState<Run | null>(null);
   const [shown, setShown] = useState(false);
-  const wasReady = useRef(false);
 
-  const arm = useCallback(() => {
-    wasReady.current = false;
-    setRun((n) => n + 1);
+  const arm = useCallback((work?: Promise<unknown>) => {
+    const id = ++lastId.current;
+    setRun({ id, ended: !work });
+    // finally, not then: a rejection still reaches the console, as it would without the cue.
+    void work?.finally(() => setRun((current) => (current?.id === id ? { id, ended: true } : current)));
   }, []);
 
   useEffect(() => {
-    if (!run) return;
+    if (!run?.ended || busy) return;
     if (!ready) {
-      // This run's result came and went, so a later result needs its own arm().
-      if (wasReady.current) setRun(0);
+      setRun(null);
       return;
     }
-    wasReady.current = true;
     const result = resultRef.current;
     if (!result || typeof IntersectionObserver === 'undefined') return;
     const observer = new IntersectionObserver(
@@ -66,7 +82,7 @@ export function useResultCue(ready: boolean): ResultCueState {
         }
         // Removing a focused button would drop focus to the top of the page.
         if (cueRef.current?.contains(document.activeElement)) focusResult(result);
-        setRun(0);
+        setRun(null);
       },
       { rootMargin: `-${HEADER_PX}px 0px -${RESULT_START_PX}px 0px` },
     );
@@ -75,7 +91,7 @@ export function useResultCue(ready: boolean): ResultCueState {
       observer.disconnect();
       setShown(false);
     };
-  }, [run, ready]);
+  }, [run, ready, busy]);
 
   const view = useCallback(() => {
     const result = resultRef.current;
@@ -83,7 +99,7 @@ export function useResultCue(ready: boolean): ResultCueState {
     focusResult(result);
     const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     result.scrollIntoView({ block: 'start', behavior: reduced ? 'instant' : 'smooth' });
-    setRun(0);
+    setRun(null);
   }, []);
 
   return { resultRef, arm, shown, cueRef, view };

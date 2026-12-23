@@ -111,9 +111,14 @@ happened (#220). `ResultCue` from `@dataopskit/ui` then shows "Result ready" wit
 button at the bottom of the screen. It stays away when the start of the result is already in view.
 
 ```tsx
-const cue = useResultCue(!!output && !busy);        // live tools: !!output && !locked
+// A live tool passes the run's promise (NET-02).
+const cue = useResultCue({ ready: !!output && !locked });
+cue.arm(classify(address));
 
-function trySample() { cue.arm(); … }               // also the main button and a chosen file
+// A tool with its own busy flag passes that instead (DAT-22).
+const cue = useResultCue({ ready: !!report, busy });
+cue.arm();
+setBusy(true);
 
 <div className="button-row">…</div>
 <ResultCue cue={cue} />
@@ -122,8 +127,10 @@ function trySample() { cue.arm(); … }               // also the main button an
 
 - Call `cue.arm()` only for a run someone asked for: the main button, Try a sample or a chosen file.
   Not for live runs, or for a sample shown as the page opens.
-- Set `busy`, or clear the old result, in the same event as `cue.arm()`. Otherwise the old result
-  counts as the new one.
+- Each `cue.arm()` is good for one run. A run that fails, is cleared or is replaced by an edit shows
+  no cue, and leaves none for the next live result.
+- Without a promise, set `busy` in the same event as `cue.arm()`. Otherwise the run counts as over
+  before it has started.
 - Don't use `disabled` on the button that was just pressed while its run is busy: that drops keyboard
   focus to the top of the page. Use `aria-disabled={busy || undefined}` and return early in its
   handler (DAT-22).

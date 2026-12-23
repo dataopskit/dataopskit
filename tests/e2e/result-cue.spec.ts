@@ -29,6 +29,10 @@ const panel = (page: Page, slug: string) =>
 
 const centre = (button: Locator) => button.evaluate((el) => el.scrollIntoView({ block: 'center', behavior: 'instant' }));
 
+/** Two frames: long enough for the cue to have appeared, if it was going to. */
+const settled = (page: Page) =>
+  page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
+
 /** Opens a tool with its sample button mid-screen, where a thumb would find it, and presses it by keyboard. */
 async function trySample(page: Page, slug: string) {
   await page.goto(`/tools/${slug}/`, { waitUntil: 'networkidle' });
@@ -101,6 +105,41 @@ test.describe('result cue at 320 px', () => {
     await expect(cue(page)).toHaveCount(0);
   });
 
+  test('ipv4-address-classifier cue never carries over from a run that failed or was cleared', async ({ page }) => {
+    const address = page.getByLabel('IPv4 address', { exact: true });
+    const classify = page.getByRole('button', { name: 'Classify IPv4', exact: true });
+    const output = page.locator(tools['ipv4-address-classifier']!.output);
+    await page.goto('/tools/ipv4-address-classifier/', { waitUntil: 'networkidle' });
+    const clear = page.getByRole('button', { name: 'Clear', exact: true });
+    for (const clearFirst of [true, false]) {
+      // From an empty form, so the failed run has no older result to fall back on.
+      await clear.click();
+      await address.fill('bad');
+      await centre(classify);
+      await classify.click();
+      await expect(page.locator('.result-panel').getByRole('alert')).toBeVisible();
+      await expect(cue(page)).toHaveCount(0);
+      if (clearFirst) await clear.click();
+      // Typing runs the tool on its own. Nobody asked for this result, so there is no cue.
+      await address.fill(clearFirst ? '10.1.2.7' : '10.1.2.8');
+      await expect(output).toHaveText(clearFirst ? '10.1.2.7' : '10.1.2.8');
+      expect((await panel(page, 'ipv4-address-classifier')).top).toBeGreaterThan(SMALL.height - RESULT_START);
+      await settled(page);
+      await expect(cue(page)).toHaveCount(0);
+    }
+  });
+
+  test('duplicate-finder shows no cue for a file it can\'t read, then one for the next good run', async ({ page }) => {
+    await page.goto('/tools/duplicate-finder/', { waitUntil: 'networkidle' });
+    await page.locator('input[type="file"]').setInputFiles({ name: 'empty.csv', mimeType: 'text/csv', buffer: Buffer.from('') });
+    await expect(page.locator('.result-panel')).toContainText('The file is empty.', { timeout: 20_000 });
+    await settled(page);
+    await expect(cue(page)).toHaveCount(0);
+    await centre(sampleButton(page));
+    await sampleButton(page).click();
+    await expect(cue(page)).toBeVisible({ timeout: 20_000 });
+  });
+
   test('duplicate-finder cue also follows a chosen file, and waits until it has been read', async ({ page }) => {
     await page.goto('/tools/duplicate-finder/', { waitUntil: 'networkidle' });
     await page.locator('input[type="file"]').setInputFiles({ name: 'a.csv', mimeType: 'text/csv', buffer: Buffer.from('id,v\n1,a\n1,b\n') });
@@ -115,7 +154,7 @@ test.describe('result cue at 320 px', () => {
 test('ipv4-address-classifier shows no cue when the result is beside the form', async ({ page }) => {
   await page.setViewportSize({ width: 1366, height: 800 });
   await trySample(page, 'ipv4-address-classifier');
-  await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
+  await settled(page);
   await expect(cue(page)).toHaveCount(0);
   await expect(sampleButton(page)).toBeFocused();
 });
