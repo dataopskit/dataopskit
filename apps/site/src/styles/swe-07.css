@@ -11,5 +11,6 @@
 }
 
 .swe07-warnings {
+  overflow-wrap: anywhere; /* a warning can quote a number as long as the input */
   margin-block: 0.75rem;
 }

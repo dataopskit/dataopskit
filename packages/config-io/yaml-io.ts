@@ -20,7 +20,9 @@ import {
   isSeq,
   parseAllDocuments,
   type ParsedNode,
+  type ScalarTag,
 } from 'yaml';
+import { exactText, isRounded } from '@dataopskit/config-io/decimal';
 import {
   ConfigParseError,
   isConfigDate,
@@ -57,6 +59,18 @@ export interface YamlReadReport {
   yaml11Booleans: string[];
 }
 
+/** A number written digit for digit. The yaml library would print the 64-bit float instead. */
+class ExactFloat {
+  constructor(readonly text: string) {}
+}
+const EXACT_FLOAT: ScalarTag = {
+  tag: 'tag:yaml.org,2002:float',
+  default: true,
+  identify: (value) => value instanceof ExactFloat,
+  resolve: (text) => text,
+  stringify: ({ value }) => (value as ExactFloat).text,
+};
+
 export interface YamlWriteReport {
   text: string;
   tomlDatesConverted: number;
@@ -84,7 +98,10 @@ function stringifyNonStringKey(value: ConfigValue): string {
   if (typeof value === 'boolean') return value ? 'true' : 'false';
   if (typeof value === 'string') return value;
   if (isConfigInt(value)) return value.value.toString();
-  if (isConfigFloat(value)) return Number.isFinite(value.value) ? String(value.value) : value.raw;
+  if (isConfigFloat(value)) {
+    if (isRounded(value)) return exactText(value.raw);
+    return Number.isFinite(value.value) ? String(value.value) : value.raw;
+  }
   if (isConfigDate(value)) return value.iso;
   if (Array.isArray(value)) return `[${value.map(stringifyNonStringKey).join(', ')}]`;
   if (isConfigMap(value)) {
@@ -399,6 +416,7 @@ export function stringifyYamlDocuments(documents: ConfigValue[], indent: 2 | 4):
       return new Scalar(value.value);
     }
     if (isConfigFloat(value)) {
+      if (isRounded(value)) return new Scalar(new ExactFloat(exactText(value.raw)));
       const scalar = new Scalar(value.value);
       // Preserve float type for integer-valued floats (e.g. 1.0 -> 1.0, not integer 1).
       if (Number.isFinite(value.value) && Number.isInteger(value.value)) {
@@ -432,7 +450,7 @@ export function stringifyYamlDocuments(documents: ConfigValue[], indent: 2 | 4):
   }
 
   const parts = documents.map((docValue) => {
-    const doc = new Document();
+    const doc = new Document(undefined, { customTags: (tags) => [EXACT_FLOAT, ...tags] });
     doc.contents = toNode(docValue);
     return doc.toString({ indent, lineWidth: 0 });
   });

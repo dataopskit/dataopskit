@@ -38,3 +38,31 @@ it('compares decimal JSON values independently of formatting without rounding di
   expect(diff('[1,0,12.3400]', '[1e0,-0.0,1234e-2]')).toMatchObject({ output: { total: 0 } });
   expect(diff('9007199254740992.0', '9007199254740993.0')).toMatchObject({ output: { total: 1 } });
 });
+it('shows added, removed and type-changed JSON numbers as they were typed', () => {
+  const both = '{"n":9007199254740993.0,"m":1e-400,"p":1.50}';
+  expect(diff('{}', both)).toMatchObject({
+    output: { changes: [{ after: '9007199254740993.0' }, { after: '1e-400' }, { after: '1.50' }] },
+  });
+  expect(diff(both, '{}')).toMatchObject({
+    output: { changes: [{ before: '9007199254740993.0' }, { before: '1e-400' }, { before: '1.50' }] },
+  });
+  expect(diff('{"n":"x"}', '{"n":0.1234567890123456789}')).toMatchObject({
+    output: { changes: [{ kind: 'Type changed', after: '0.1234567890123456789' }] },
+  });
+  expect(diff('{"n":0.1234567890123456789}', '{"n":"x"}')).toMatchObject({
+    output: { report: 'Type changed · $.n\n− 0.1234567890123456789\n+ "x"' },
+  });
+});
+it('sees YAML decimals that a 64-bit float would make equal, and ignores how one is written', () => {
+  expect(diff('n: 9007199254740992.0', 'n: 9007199254740993.0', 'yaml')).toMatchObject({
+    output: { changes: [{ kind: 'Changed', before: '9007199254740992.0', after: '9007199254740993.0' }] },
+  });
+  expect(diff('n: 1e-400', 'n: 0.0', 'yaml')).toMatchObject({ output: { total: 1 } });
+  for (const [a, b] of [
+    ['0.1234567890123456789', '0.12345678901234567890'],
+    ['1.50', '15e-1'],
+    ['.inf', '.Inf'],
+    ['.nan', '.NaN'],
+  ])
+    expect(diff('n: ' + a, 'n: ' + b, 'yaml')).toMatchObject({ output: { total: 0 } });
+});

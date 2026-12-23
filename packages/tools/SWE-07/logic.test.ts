@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
+import { decimalKey } from '@dataopskit/config-io/decimal';
 import { convertConfig, MAX_INPUT_BYTES } from './logic.ts';
 import { hasTomlComments } from './toml-io.ts';
 import { swe07Tool } from './tool.ts';
@@ -452,5 +453,140 @@ describe('SWE-07 YAML, JSON & TOML Converter', () => {
     expect(jsonToToml.output.formatted).toContain('f = 1.0');
     expect(jsonToToml.output.formatted).toContain('z = 0.0');
     expect(jsonToToml.output.formatted).toMatch(/^i = 1$/m);
+  });
+
+  describe('decimals that a 64-bit float changes', () => {
+    const source = {
+      yaml: (n: string) => `n: ${n}\n`,
+      json: (n: string) => `{"n": ${n}}`,
+      toml: (n: string) => `n = ${n}\n`,
+    };
+    type Format = keyof typeof source;
+    const formats = ['yaml', 'json', 'toml'] as const;
+    const convert = (n: string, from: Format, to: Format) => {
+      const result = convertConfig({ text: source[from](n) }, { sourceFormat: from, targetFormat: to, indent: 2 });
+      if (!result.ok) throw new Error(result.diagnostics[0]!.message);
+      return {
+        written: result.output.formatted.match(/n"?\s*[:=]\s*(\S+)/)![1]!,
+        codes: result.diagnostics.map((d) => d.code),
+        message: result.diagnostics[0]?.message ?? '',
+      };
+    };
+
+    it('keeps every digit in JSON and YAML output, and says a reader may change them', () => {
+      for (const from of ['yaml', 'json'] as const)
+        for (const to of ['yaml', 'json'] as const)
+          for (const n of ['9007199254740993.0', '-9007199254740993.0', '0.1234567890123456789', '1e-400', '123456789012345678901.5e-3']) {
+            const { written, codes, message } = convert(n, from, to);
+            expect(written, `${from} to ${to}`).toBe(n);
+            expect(codes, `${from} to ${to}`).toEqual(['LONG_DECIMAL']);
+            expect(message).toContain(n);
+          }
+    });
+
+    it('shows both values when TOML rounds one, on the way in or out', () => {
+      for (const [from, to] of [['yaml', 'toml'], ['json', 'toml'], ['toml', 'json'], ['toml', 'yaml'], ['toml', 'toml']] as const) {
+        const { written, codes, message } = convert('9007199254740993.0', from, to);
+        expect(written, `${from} to ${to}`).toBe('9007199254740992.0');
+        expect(codes, `${from} to ${to}`).toEqual(['TOML_FLOAT_ROUNDED']);
+        expect(message).toContain('9007199254740993.0 → 9007199254740992.0');
+      }
+      expect(convert('1e400', 'yaml', 'toml').message).toContain('1e400 → inf');
+      expect(convert('9_007_199_254_740_993.0', 'toml', 'json').message).toContain('9_007_199_254_740_993.0 → 9007199254740992.0');
+    });
+
+    it('leaves numbers that were already right as they were, with no warning', () => {
+      for (const [n, written] of [['1.50', '1.5'], ['-1.0', '-1.0'], ['1e25', '1e+25'], ['0.1', '0.1'], ['1.7976931348623157e308', '1.7976931348623157e+308']] as const)
+        for (const from of formats)
+          for (const to of formats) expect(convert(n, from, to), `${n}: ${from} to ${to}`).toMatchObject({ written, codes: [] });
+      // smol-toml writes a large whole number in full, which can change digits that JavaScript keeps.
+      for (const from of formats) {
+        expect(convert('1.234567890123e20', from, 'json')).toMatchObject({ written: '123456789012300000000.0', codes: [] });
+        const toToml = convert('1.234567890123e20', from, 'toml');
+        expect(decimalKey(toToml.written)).not.toBe(decimalKey('1.234567890123e20'));
+        expect(toToml.codes, from).toEqual(['TOML_FLOAT_ROUNDED']);
+      }
+      // 2^60 fits a float exactly, but JavaScript prints it as 1152921504606847000. TOML output has every digit.
+      for (const from of formats)
+        expect(convert('1152921504606846976.0', from, 'toml')).toMatchObject({ written: '1152921504606846976.0', codes: [] });
+    });
+
+    it('writes YAML-only and long number forms as valid JSON', () => {
+      for (const [n, written] of [
+        ['+.12345678901234567890', '0.12345678901234567890'],
+        ['-001234567890123456789.', '-1234567890123456789.0'],
+        ['1234567890123456789.E+3', '1234567890123456789.0e+3'],
+      ] as const) {
+        expect(convert(n, 'yaml', 'json').written).toBe(written);
+        expect(convert(n, 'yaml', 'yaml').written).toBe(written);
+      }
+    });
+
+    it('never changes a value without a warning', () => {
+      // A fixed sequence, so a failure repeats.
+      let seed = 7;
+      const next = (max: number) => (seed = (seed * 48271) % 2147483647) % max;
+      for (let i = 0; i < 400; i++) {
+        const digits = (count: number) => Array.from({ length: count }, () => next(10)).join('');
+        const exponent = next(2) ? `e${next(2) ? '-' : ''}${next(next(2) ? 25 : 280)}` : '';
+        const n = `${next(2) ? '-' : ''}${1 + next(9)}${digits(next(22))}.${digits(1 + next(22))}${exponent}`;
+        for (const from of formats)
+          for (const to of formats) {
+            const { written, codes } = convert(n, from, to);
+            const same = decimalKey(written) === decimalKey(n);
+            if (from !== 'toml' && to !== 'toml') expect(same, `${n}: ${from} to ${to}`).toBe(true);
+            else expect(codes, `${n}: ${from} to ${to}`).toEqual(same ? [] : ['TOML_FLOAT_ROUNDED']);
+          }
+      }
+    });
+
+    it('finds TOML decimals, but not in strings, comments, dates or dotted keys', () => {
+      const text = 'a = "0.1234567890123456789" # 0.1234567890123456789\n1.1234567890123456789 = 1\nt = 07:32:00.123\n';
+      const result = convertConfig({ text }, { sourceFormat: 'toml', targetFormat: 'json', indent: 2 });
+      expect(result.diagnostics.map((d) => d.code)).not.toContain('TOML_FLOAT_ROUNDED');
+      // A quoted key on the next line doesn't make the value before it a key.
+      const beforeQuotedKey = convertConfig(
+        { text: 'a = 0.1234567890123456789\n"b" = 1\n' },
+        { sourceFormat: 'toml', targetFormat: 'json', indent: 2 },
+      );
+      expect(beforeQuotedKey.diagnostics.map((d) => d.code)).toEqual(['TOML_FLOAT_ROUNDED']);
+      const warned = (text: string) =>
+        convertConfig({ text }, { sourceFormat: 'toml', targetFormat: 'json', indent: 2 })
+          .diagnostics.filter((d) => d.code === 'TOML_FLOAT_ROUNDED')
+          .map((d) => d.message.match(/\S+ → \S+[^\s,:.]/g));
+      // A bare key can look like a number, also with spaces around its dots, in a table header or in an inline table.
+      for (const key of ['1e-400 . x = 2', '1e-400\t.\tx = 2', 'x . 1e-400 = 2', '"q" . 1e-400 = 2', 'a = { 1e-400 . x = 2 }',
+        'a = { b = 1, 1e-400 . x = 2 }', '[1e-400]', '[ 1e-400 . x ]', '[[1e-400]]', 'a = "["\n1e-400 . x = 2', 'a = [ # [\n]\n[1e-400]',
+        "a = '''\n[{'''\n1e-400 . x = 2", 'a = [{ b = [] }]\r\n1e-400 . x = 2']) {
+        expect(warned(key), key).toEqual([]);
+      }
+      for (const value of ['a = 1e-400', 'x = [\n[1e-400]\n]', 'x = [\n  1,\n  1e-400\n]', 'x = [[1], 1e-400]', '[1e-401]\n1e-402 = 1e-400',
+        'x = [{ 1e-401 = 1 }, 1e-400]', 'x = { 1e-401 = [2, 1e-400] }', 'x = { a = { b = 1 }, c = 1e-400 }', 'x = ["]", 1e-400]', 'x = [ # ]\n1e-400]']) {
+        expect(warned(value), value).toEqual([['1e-400 → 0.0']]);
+      }
+      // Five keys can't push the one real change out of the examples.
+      const keys = [1, 2, 3, 4, 5].map((n) => `1e-40${n} . k = ${n}\n`).join('');
+      expect(warned(`${keys}real = 9007199254740993.0\n`)).toEqual([['9007199254740993.0 → 9007199254740992.0']]);
+      const nested = convertConfig(
+        { text: 'a = [\n  [0.1234567890123456789],\n  { b = 1e-400 },\n]\n' },
+        { sourceFormat: 'toml', targetFormat: 'json', indent: 2 },
+      );
+      expect(nested.diagnostics[0]?.message).toMatch(/2 different numbers: 0\.1234567890123456789 → 0\.12345678901234568, 1e-400 → 0\.0/);
+    });
+
+    it('keeps the digits of a long decimal used as a YAML key', () => {
+      const result = convertConfig({ text: '0.1234567890123456789: a\n' }, { sourceFormat: 'yaml', targetFormat: 'json', indent: 2 });
+      expect(result.ok && result.output.formatted).toContain('"0.1234567890123456789": "a"');
+    });
+
+    it('stays quick, and brief, with a number as long as the input limit', () => {
+      const long = `0.${'123456789'.repeat(110_000)}`;
+      for (const from of formats) {
+        const started = performance.now();
+        const { message } = convert(long, from, 'yaml');
+        expect(performance.now() - started, from).toBeLessThan(2_000);
+        expect(message.length).toBeLessThan(400);
+      }
+    });
   });
 });

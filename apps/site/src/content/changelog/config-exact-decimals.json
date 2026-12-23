@@ -1,0 +1,7 @@
+{
+  "id": "config-exact-decimals",
+  "published": "2026-12-23T20:15:00Z",
+  "title": "YAML, JSON and TOML decimals keep every digit",
+  "detail": "Converting or tidying YAML and JSON no longer rounds decimals that are too long or too small for a 64-bit float, such as 9007199254740993.0 or 1e-400. TOML's own decimals are 64-bit, so when one has to be rounded, the tool now shows the number before and after. The config diff also shows such numbers exactly as you typed them, and finds YAML changes it used to miss.",
+  "tools": ["SWE-07", "SWE-03"]
+}
