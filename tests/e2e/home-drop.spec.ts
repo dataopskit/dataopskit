@@ -285,12 +285,12 @@ test.describe('Home drop zone (issue #62)', () => {
     await expect(offers(page).getByRole('button')).toHaveText(STUDIO_BUTTONS);
     await expect(offers(page).locator('[data-tool-id="DAT-05"]')).toHaveCount(0);
 
-    // Pasted nested NDJSON opens in place too, never through storage.
+    // Pasted NDJSON opens in place in JSON Flattener alone, never through storage.
     const ndjson = '{"id":1,"meta":{"note":"PRIVATE_PASTE_VALUE"}}\n{"id":2,"meta":{"note":"second"}}';
     expect(await pasteText(page, ndjson)).toBe(true);
-    await expect(status(page)).toHaveText('Pasted text: NDJSON. Open it in a tool below; nothing runs until you run it there.');
+    await expect(status(page)).toHaveText('Pasted text: NDJSON. Open it in the tool below; nothing runs until you run it there.');
     const pasteOffers = page.getByRole('list', { name: 'Tools that can open this paste' });
-    await expect(pasteOffers.getByRole('button')).toHaveText(['Open in JSON Flattener', 'Open in JSON Formatter & Validator']);
+    await expect(pasteOffers.getByRole('button')).toHaveText(['Open in JSON Flattener']);
     await expect(page.locator('#home-drop')).not.toContainText('PRIVATE_PASTE_VALUE');
     await pasteOffers.getByRole('button', { name: 'Open in JSON Flattener' }).click();
     await expect(status(page)).toHaveText('Opened JSON Flattener below.');
