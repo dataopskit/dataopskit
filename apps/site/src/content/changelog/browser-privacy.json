@@ -1,0 +1,6 @@
+{
+  "id": "browser-privacy",
+  "published": "2026-12-23T07:42:00Z",
+  "title": "Clearer privacy wording on tool pages",
+  "detail": "The privacy note now explains that your data stays in the browser. When you choose to send a value to another tool, the transfer happens locally."
+}
