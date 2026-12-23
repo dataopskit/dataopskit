@@ -15,7 +15,7 @@
 
 Your browser's own `JSON.parse` decides whether the document is valid. JSON5, comments, single-quoted strings, trailing commas, `undefined`, `NaN`, and newline-delimited documents are refused. A scalar such as `null`, `true` or `42` is valid JSON too. See [RFC 8259](https://www.rfc-editor.org/rfc/rfc8259).
 
-Numbers are written exactly as they were read: `9007199254740993`, `1.10` and `1e400` keep every digit and their notation. A warning appears when a number doesn't fit a 64-bit float, because JavaScript and other programs that read numbers that way will change it. Quote exact identifiers or monetary values as strings before passing the document on.
+Numbers are written exactly as they were read: `9007199254740993`, `1.10` and `1e400` keep every digit and their notation. A warning appears when a number's value would change if JavaScript read it with `JSON.parse` and wrote it back with `JSON.stringify`. Other programs that use 64-bit floats may change it too. The warning doesn't cover every rounded number: JavaScript stores `1152921504606847000` as a slightly different value, but writes the same digits back. Quote exact identifiers or monetary values as strings before passing the document on.
 
 When a key is repeated in one object, only its last value is kept, as `JSON.parse` does. A warning names up to three repeated keys and their lines, and the statistics count each key once. Keys otherwise stay in the order you wrote them unless you sort them. String escapes are normalized, so `\u00e9` becomes `é`.
 

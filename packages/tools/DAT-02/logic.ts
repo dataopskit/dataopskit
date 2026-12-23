@@ -91,8 +91,8 @@ interface JsonDocument {
   value: JsonValue;
   /** Keys written again in the same object, in document order. `offset` is the later one's. */
   repeated: { key: string; offset: number }[];
-  /** The first number that a 64-bit float can't hold exactly, or null. */
-  inexact: { text: string; offset: number } | null;
+  /** The first number whose value JavaScript changes when it reads and rewrites it, or null. */
+  changed: { text: string; offset: number } | null;
 }
 
 /**
@@ -111,10 +111,15 @@ function decimalValue(text: string): string {
 }
 
 /**
- * True when reading the number as a 64-bit float, as JavaScript does, and writing it back gives a
- * different value: 9007199254740993, a 19-digit decimal, or 1e400 (infinity).
+ * True when JavaScript's JSON.parse and JSON.stringify give back a different value:
+ * 9007199254740993, a 19-digit decimal, or 1e400 (which becomes null). A new spelling of the same
+ * value, such as 1.10 to 1.1, doesn't count.
+ *
+ * This isn't the same as fitting a 64-bit float exactly, because JavaScript writes the shortest
+ * digits that read back as the same float. 1152921504606846976 (2^60) fits, but comes back as
+ * 1152921504606847000. That second number doesn't fit, but comes back unchanged.
  */
-function roundsAsDouble(text: string): boolean {
+function changesInJavaScript(text: string): boolean {
   // Up to 15 significant digits always survive; only the exponent can then be out of range.
   if (text.length <= 15 && !/[eE]/.test(text)) return false;
   const value = Number(text);
@@ -129,7 +134,7 @@ function roundsAsDouble(text: string): boolean {
  */
 function readDocument(text: string): JsonDocument {
   const repeated: JsonDocument['repeated'] = [];
-  let inexact: JsonDocument['inexact'] = null;
+  let changed: JsonDocument['changed'] = null;
   const open: Array<{ container: JsonValue[] | Map<string, JsonValue>; key: string }> = [];
   let root: JsonValue = null;
   let nodes = 0;
@@ -186,7 +191,7 @@ function readDocument(text: string): JsonDocument {
     } else if (ch === '-' || (ch >= '0' && ch <= '9')) {
       while (i < text.length && /[-+.0-9eE]/.test(text[i]!)) i++;
       const number = text.slice(start, i);
-      if (!inexact && roundsAsDouble(number)) inexact = { text: number, offset: start };
+      if (!changed && changesInJavaScript(number)) changed = { text: number, offset: start };
       place(new NumberText(number));
     } else if (ch === 't') {
       place(true);
@@ -199,7 +204,7 @@ function readDocument(text: string): JsonDocument {
       i += 4;
     } else i++; // Whitespace, or the colon after a key.
   }
-  return { value: root, repeated, inexact };
+  return { value: root, repeated, changed };
 }
 
 const lineAt = (text: string, offset: number): number =>
@@ -277,7 +282,7 @@ export function formatJson(
     if (e instanceof DocumentLimit) return error(e.code, e.message);
     throw e;
   }
-  const { value, repeated, inexact } = document;
+  const { value, repeated, changed } = document;
 
   const output: JsonOutput = {
     formatted: '',
@@ -347,11 +352,11 @@ export function formatJson(
       code: 'DUPLICATE_KEY',
       message: repeatedKeysMessage(text, repeated),
     });
-  if (inexact)
+  if (changed)
     diagnostics.push({
       level: 'warning',
-      code: 'INEXACT_NUMBER',
-      message: `Numbers are kept exactly as written here, but ${shorten(inexact.text, 40)} on line ${lineAt(text, inexact.offset)} doesn't fit a 64-bit float. JavaScript and other programs that read numbers that way will change it. Quote exact IDs and amounts as strings.`,
+      code: 'NUMBER_ROUND_TRIP',
+      message: `Numbers are kept exactly as written here. But if JavaScript reads ${shorten(changed.text, 40)} (line ${lineAt(text, changed.offset)}) and writes it back as JSON, its value changes. Other programs that use 64-bit floats may change it too. Quote exact IDs and amounts as strings.`,
     });
   diagnostics.push({
     level: 'info',

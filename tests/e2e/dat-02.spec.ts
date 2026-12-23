@@ -114,7 +114,7 @@ test('DAT-02 keeps exact numbers and warns above the output (#218)', async ({ pa
   await expect(result.getByText('Valid JSON, with 2 warnings.', { exact: true })).toBeVisible();
   const duplicate = result.locator('[data-warning-code="DUPLICATE_KEY"]');
   await expect(duplicate).toContainText('"id" on line 1');
-  await expect(result.locator('[data-warning-code="INEXACT_NUMBER"]')).toContainText('9007199254740993');
+  await expect(result.locator('[data-warning-code="NUMBER_ROUND_TRIP"]')).toContainText('9007199254740993');
   const [warningBox, outputBox] = [await duplicate.boundingBox(), await output.boundingBox()];
   expect(warningBox!.y + warningBox!.height).toBeLessThan(outputBox!.y);
   await input.fill('{"id":1}');

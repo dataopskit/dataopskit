@@ -2,7 +2,7 @@
   "id": "json-exact-numbers",
   "published": "2026-12-23T07:42:00Z",
   "title": "JSON Formatter keeps every digit",
-  "detail": "Large integers and long decimals now come out exactly as you wrote them, instead of being rounded. A warning above the output names numbers that other programs may still round, and keys repeated in the same object, where only the last value is kept. Keys stay in the order you wrote them, including number-like ones. Search also finds the right tool first for \"check json\", \"format json\", \"read parquet\", \"read csv\" and \"check yaml\".",
+  "detail": "Large integers and long decimals now come out exactly as you wrote them, instead of being rounded. A warning above the output names the first number that JavaScript would change, and keys repeated in the same object, where only the last value is kept. Keys stay in the order you wrote them, including number-like ones. Search also finds the right tool first for \"check json\", \"format json\", \"read parquet\", \"read csv\" and \"check yaml\".",
   "tools": [
     "DAT-02",
     "DAT-03",

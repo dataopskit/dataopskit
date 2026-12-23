@@ -106,10 +106,21 @@ describe('numbers are written as they were read (#218)', () => {
     'warns that other programs will change %s',
     (number) => {
       const result = run(`[1,\n${number}]`);
-      expect(result.diagnostics.map((d) => [d.level, d.code])).toContainEqual(['warning', 'INEXACT_NUMBER']);
-      expect(result.diagnostics[0]!.message).toContain(`${number} on line 2`);
+      expect(result.diagnostics.map((d) => [d.level, d.code])).toContainEqual(['warning', 'NUMBER_ROUND_TRIP']);
+      expect(result.diagnostics[0]!.message).toContain(`${number} (line 2)`);
     },
   );
+  it('checks what JavaScript writes back, not whether a 64-bit float is exact', () => {
+    const warns = (n: string) => run(n).diagnostics.some((d) => d.code === 'NUMBER_ROUND_TRIP');
+    // 2^60 is stored exactly, but JavaScript writes it back with other digits.
+    expect(BigInt(Number('1152921504606846976'))).toBe(1152921504606846976n);
+    expect(JSON.stringify(JSON.parse('1152921504606846976'))).toBe('1152921504606847000');
+    expect(warns('1152921504606846976')).toBe(true);
+    // This one is stored as 2^60, but JavaScript writes the same digits back.
+    expect(BigInt(Number('1152921504606847000'))).toBe(1152921504606846976n);
+    expect(JSON.stringify(JSON.parse('1152921504606847000'))).toBe('1152921504606847000');
+    expect(warns('1152921504606847000')).toBe(false);
+  });
   it.each(['0', '-0', '9007199254740991', '9007199254740992', '1.10', '0.1', '0.30000000000000004', '1e5', '100000000000000000000', '1.50e1', '1e300'])(
     'has no warning for %s',
     (number) => expect(run(number).diagnostics.filter((d) => d.level === 'warning')).toEqual([]),
