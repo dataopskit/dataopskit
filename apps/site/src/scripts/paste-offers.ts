@@ -8,10 +8,10 @@
  * NDJSON is also offered to the JSON Flattener on Home only, in place (#153). Nothing runs:
  * the tool fills its form and says so, and the user runs it (#42).
  */
-import { detectPaste, PASTE_SOURCE, type PasteCandidate } from '@dataopskit/core/detect-text';
+import { detectPaste, PASTE_SOURCE, type PasteCandidate, type PasteKind } from '@dataopskit/core/detect-text';
 import { sendHandoff, sessionStore } from '@dataopskit/core/handoff';
 import { FLATTENER_ID } from '../lib/home-drop.ts';
-import { PASTE_AS_FILE, pasteStatus, withFlattener, type PasteTool } from '../lib/paste-offers.ts';
+import { exceedsToolLimit, PASTE_AS_FILE, pasteStatus, tooLargeNote, withFlattener, withHomeJwt, type PasteTool } from '../lib/paste-offers.ts';
 
 export interface PasteOffers {
   /** For the status line: what the paste looks like and what to do next. */
@@ -22,7 +22,7 @@ export interface PasteOffers {
 
 export interface PasteActions {
   /** Opens an in-place tool with the paste; absent where there is nowhere to open it (Quick-Open). */
-  openInPlace?: (tool: PasteTool, candidate: PasteCandidate) => void;
+  openInPlace?: (tool: PasteTool, candidate: PasteCandidate, rawText: string, snippet: PasteKind) => void;
   /** Says why a tool could not be opened, such as session storage being blocked. */
   report: (message: string) => void;
 }
@@ -31,15 +31,22 @@ function toolHref(tool: PasteTool): string {
   return `/tools/${tool.slug}/`;
 }
 
-function offerItem(tool: PasteTool, candidate: PasteCandidate, actions: PasteActions): HTMLLIElement {
+function offerItem(
+  tool: PasteTool,
+  candidate: PasteCandidate,
+  actions: PasteActions,
+  isTooLarge: boolean,
+  rawText: string,
+  snippet: PasteKind,
+): HTMLLIElement {
   const li = document.createElement('li');
   li.className = 'paste-offer';
   li.dataset.toolId = tool.id;
   const reason = document.createElement('span');
   reason.className = 'paste-offer-reason';
   let note = candidate.reason;
-  const handoff = !candidate.tooLarge && !tool.inPlace;
-  const inPlace = !candidate.tooLarge && tool.inPlace && actions.openInPlace;
+  const handoff = !isTooLarge && !tool.inPlace;
+  const inPlace = !isTooLarge && tool.inPlace && Boolean(actions.openInPlace);
   if (handoff || inPlace) {
     const button = document.createElement('button');
     button.type = 'button';
@@ -47,7 +54,7 @@ function offerItem(tool: PasteTool, candidate: PasteCandidate, actions: PasteAct
     button.textContent = `Open in ${tool.name}`;
     button.addEventListener('click', () => {
       if (inPlace) {
-        actions.openInPlace!(tool, candidate);
+        actions.openInPlace!(tool, candidate, rawText, snippet);
         return;
       }
       const sent = sendHandoff(sessionStore(), PASTE_SOURCE, tool, candidate.handoff);
@@ -62,14 +69,28 @@ function offerItem(tool: PasteTool, candidate: PasteCandidate, actions: PasteAct
     link.href = toolHref(tool);
     link.textContent = `Open ${tool.name}`;
     li.append(link);
-    note += candidate.tooLarge
-      ? '. Too large to pass on: paste it there.'
+    note += isTooLarge
+      ? tooLargeNote(tool)
       : tool.id === 'IDN-01'
         ? '. Paste it there: tokens are never passed between pages.'
         : '. Paste it there: private input is never passed between pages.';
   }
   reason.textContent = note;
   li.append(reason);
+  return li;
+}
+
+function csvHomeOfferItem(): HTMLLIElement {
+  const li = document.createElement('li');
+  li.className = 'paste-offer';
+  const link = document.createElement('a');
+  link.className = 'btn';
+  link.href = '/';
+  link.textContent = 'Go to home page';
+  const reason = document.createElement('span');
+  reason.className = 'paste-offer-reason';
+  reason.textContent = 'CSV can be pasted on the home page, or opened as a file in a CSV tool.';
+  li.append(link, reason);
   return li;
 }
 
@@ -80,18 +101,34 @@ function offerItem(tool: PasteTool, candidate: PasteCandidate, actions: PasteAct
 export function offersFor(text: string, tools: ReadonlyMap<string, PasteTool>, actions: PasteActions): PasteOffers | null {
   let detection = detectPaste(text);
   if (detection.kind === 'empty') return null;
-  // Only where it can open in place: the Flattener's paste is never passed between pages.
-  if (actions.openInPlace) detection = withFlattener(detection, text, tools.get(FLATTENER_ID));
+  // Only where it can open in place: the Flattener's and JWT Inspector's pastes are never passed between pages.
+  if (actions.openInPlace) {
+    detection = withHomeJwt(detection, text, tools.get('IDN-01'));
+    detection = withFlattener(detection, text, tools.get(FLATTENER_ID));
+  }
   const items: HTMLLIElement[] = [];
   let tooLarge = 0;
+  let skippedFileOnly = false;
   if (detection.kind === 'match') {
     for (const candidate of detection.candidates) {
       const tool = tools.get(candidate.id);
       if (!tool) continue;
       // These read files only: without a page to open them in place, there is nowhere to paste.
-      if (!actions.openInPlace && PASTE_AS_FILE.has(tool.id)) continue;
-      if (candidate.tooLarge) tooLarge += 1;
-      items.push(offerItem(tool, candidate, actions));
+      if (!actions.openInPlace && PASTE_AS_FILE.has(tool.id)) {
+        skippedFileOnly = true;
+        continue;
+      }
+      // In-place tools on Home use their own input limit, not the 16 KiB cross-page hand-off cap (#217).
+      const isTooLarge =
+        tool.inPlace && actions.openInPlace
+          ? exceedsToolLimit(text, tool.maxInputBytes)
+          : candidate.tooLarge;
+      if (isTooLarge) tooLarge += 1;
+      items.push(offerItem(tool, candidate, actions, isTooLarge, text, detection.snippet));
+    }
+    if (items.length === 0 && skippedFileOnly && detection.snippet === 'csv') {
+      items.push(csvHomeOfferItem());
+      return { status: pasteStatus(detection, 0, 0, { csvHomeOnly: true }), items };
     }
   }
   return { status: pasteStatus(detection, items.length, tooLarge), items };

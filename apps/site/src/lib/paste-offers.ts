@@ -6,7 +6,7 @@
  */
 import type { PasteCandidate, PasteDetection } from '@dataopskit/core/detect-text';
 import type { ToolDef } from '@dataopskit/core';
-import { FLATTENER_ID, looksNested } from './home-drop.ts';
+import { FLATTENER_ID, formatSize, looksNested } from './home-drop.ts';
 
 /**
  * Tools whose own page reads a paste through the sessionStorage hand-off (takeHandoff), fills its
@@ -47,6 +47,41 @@ export const PASTE_IN_PLACE: ReadonlySet<string> = new Set([
 /** In-place tools that read files only: their own page has no field to paste into. */
 export const PASTE_AS_FILE: ReadonlySet<string> = new Set(['DAT-03', 'DAT-19']);
 
+const JWT_TOKEN = /^eyJ[A-Za-z0-9_-]*\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]*$/;
+const JWT_BEARER = /^(?:authorization:\s*)?bearer\s+/i;
+
+/**
+ * Extracts a bare compact JWT from a pasted string (stripping optional whitespace and
+ * "Bearer " / "Authorization: Bearer " prefixes), or returns null if it is not a whole JWT.
+ */
+export function stripJwtPaste(raw: string): string | null {
+  const trimmed = raw.trim();
+  const bearer = JWT_BEARER.exec(trimmed);
+  const token = bearer ? trimmed.slice(bearer[0].length).trim() : trimmed;
+  return JWT_TOKEN.test(token) ? token : null;
+}
+
+/** True when `text` exceeds a tool's UTF-8 byte limit (`ToolDef.limits.maxInputBytes`). */
+export function exceedsToolLimit(text: string, maxInputBytes: number | undefined): boolean {
+  if (maxInputBytes === undefined) return false;
+  if (text.length > maxInputBytes) return true;
+  return new TextEncoder().encode(text).byteLength > maxInputBytes;
+}
+
+/**
+ * Resolves the paste byte limit for an in-place tool. File-only tools that declare per-format
+ * limits in `detects` (like DAT-03's 256 MiB CSV limit vs 512 MiB Parquet limit) use their `.csv`
+ * limit rather than the overall maximum (#226).
+ */
+function pasteMaxInputBytes(t: ToolDef<unknown, unknown, unknown>): number | undefined {
+  if (!PASTE_IN_PLACE.has(t.id)) return undefined;
+  if (PASTE_AS_FILE.has(t.id) && t.detects?.length) {
+    const csvLimit = t.detects.find((m) => m.extensions?.includes('.csv'))?.maxInputBytes;
+    if (csvLimit !== undefined) return csvLimit;
+  }
+  return t.limits.maxInputBytes;
+}
+
 export interface PasteTool {
   id: string;
   name: string;
@@ -64,9 +99,34 @@ export function pasteCatalog(tools: readonly ToolDef<unknown, unknown, unknown>[
     if (!inPlace && !PASTE_RECEIVERS.has(t.id)) return [];
     // A tool that never shares its input must never get it through storage either.
     if (!inPlace && t.shareInput === 'never') return [];
-    const max = inPlace ? t.limits.maxInputBytes : undefined;
+    const max = pasteMaxInputBytes(t);
     return [{ id: t.id, name: t.name, slug: t.slug, inPlace, ...(max !== undefined ? { maxInputBytes: max } : {}) }];
   });
+}
+
+/**
+ * Recognises bounded whole JWTs above detectPaste's 16 KiB cap on Home, up to IDN-01's own limit
+ * (128 KiB), so large valid tokens open in place without ever touching browser storage (#226).
+ */
+export function withHomeJwt(d: PasteDetection, text: string, tool: PasteTool | undefined): PasteDetection {
+  if (d.kind !== 'unknown' || !tool || !tool.inPlace) return d;
+  if (exceedsToolLimit(text, tool.maxInputBytes)) return d;
+  const trimmed = text.trim();
+  const bearer = JWT_BEARER.test(trimmed);
+  if (!stripJwtPaste(trimmed)) return d;
+  return {
+    kind: 'match',
+    snippet: 'jwt',
+    label: 'JWT',
+    candidates: [{
+      id: tool.id,
+      reason: bearer ? 'A bearer token: a JWT after "Bearer"' : 'A JWT: three base64url parts, the header a JSON object',
+      likely: true,
+      tooLarge: false,
+      // Never put the token in handoff: Home recovers the cleaned token from rawText in memory.
+      handoff: { what: 'the pasted JWT' },
+    }],
+  };
 }
 
 /** True when the text is one JSON value. */
@@ -124,14 +184,37 @@ export function withFlattener(d: PasteDetection, text: string, tool: PasteTool |
 export const PASTE_KINDS_TEXT =
   'a JWT, AWS ARN, UUID or SHA hash, cron expression, Unix or ISO time, IP address or CIDR, JSON, YAML, TOML, SQL, CSV, table or list of IDs';
 
+/** Explanation appended to an offer when a paste exceeds its limit. */
+export function tooLargeNote(tool: PasteTool): string {
+  if (PASTE_AS_FILE.has(tool.id)) {
+    return tool.maxInputBytes !== undefined
+      ? `. Over this tool's ${formatSize(tool.maxInputBytes)} limit: split the file into smaller parts first.`
+      : '. Too large for this tool: split the file into smaller parts first.';
+  }
+  return '. Too large to pass on: paste it there.';
+}
+
 /** The status line for a paste, given how many tools it can be opened in. Never repeats the paste. */
-export function pasteStatus(d: PasteDetection, offered: number, tooLarge: number): string {
+export function pasteStatus(
+  d: PasteDetection,
+  offered: number,
+  tooLarge: number,
+  opts: { csvHomeOnly?: boolean } = {},
+): string {
+  if (d.kind === 'match' && opts.csvHomeOnly) {
+    const intro = d.candidates.every((c) => !c.likely) ? `This may be ${d.label}.` : `Pasted text: ${d.label}.`;
+    return `${intro} Paste CSV on the home page, or save it as a file to open in a CSV tool.`;
+  }
   if (d.kind !== 'match' || offered === 0) {
     return `No tool here recognizes that paste. Try ${PASTE_KINDS_TEXT}.`;
   }
   if (tooLarge === offered) {
+    if (d.snippet === 'csv') {
+      return `Pasted text: ${d.label}. It exceeds the CSV tools' size limits; split the file into smaller parts before opening it.`;
+    }
     return `Pasted text: ${d.label}. It is too large to pass on, so open the tool and paste it there.`;
   }
+  const usable = offered - tooLarge;
   const uncertain =
     (d.snippet === 'csv' || d.snippet === 'hash' || d.snippet === 'yaml') &&
     d.candidates.every((c) => !c.likely);
@@ -139,7 +222,7 @@ export function pasteStatus(d: PasteDetection, offered: number, tooLarge: number
     ? `This may be ${d.snippet === 'hash' ? `a ${d.label}` : d.label}.`
     : `Pasted text: ${d.label}.`;
   if (d.snippet === 'csv') {
-    return `${intro} Open it in ${offered === 1 ? 'the tool' : 'a tool'} below, which reads it right away.`;
+    return `${intro} Open it in ${usable === 1 ? 'the tool' : 'a tool'} below, which reads it right away.`;
   }
-  return `${intro} Open it in ${offered === 1 ? 'the tool' : 'a tool'} below; nothing runs until you run it there.`;
+  return `${intro} Open it in ${usable === 1 ? 'the tool' : 'a tool'} below; nothing runs until you run it there.`;
 }
