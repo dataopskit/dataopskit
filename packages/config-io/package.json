@@ -6,6 +6,7 @@
   "type": "module",
   "exports": {
     "./types": "./types.ts",
+    "./decimal": "./decimal.ts",
     "./yaml-io": "./yaml-io.ts",
     "./json-exact": "./json-exact.ts"
   },

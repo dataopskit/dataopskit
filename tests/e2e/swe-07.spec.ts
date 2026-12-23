@@ -60,6 +60,23 @@ test('SWE-07 keeps 320 px layout without horizontal overflow in light and dark t
   }
 });
 
+test('SWE-07 keeps every digit of a decimal, and a warning about a long one fits a phone', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 640 });
+  await page.goto(PAGE, { waitUntil: 'networkidle' });
+  const input = page.getByLabel('Config document (YAML, JSON, or TOML)');
+  await input.fill('n: 9007199254740993.0\nm: 1e-400\n');
+  await page.getByRole('button', { name: 'Convert locally' }).click();
+  await expect(page.locator('.result-panel textarea')).toHaveValue('{\n  "n": 9007199254740993.0,\n  "m": 1e-400\n}\n');
+  await expect(page.locator('[data-warning-code="LONG_DECIMAL"]')).toContainText('9007199254740993.0, 1e-400');
+
+  const digits = '123456789'.repeat(12);
+  await input.fill(`n: ${digits}\nm: 0.${digits}\n`);
+  await page.getByRole('button', { name: 'Convert locally' }).click();
+  await expect(page.locator('[data-warning-code="LARGE_INTEGER_JSON"]')).toContainText(digits);
+  await expect(page.locator('[data-warning-code="LONG_DECIMAL"]')).toContainText('…');
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
+});
+
 test('SWE-07 reads UTF-8 files, rejects invalid bytes and holds large input for Convert', async ({ page, context, request, baseURL }) => {
   const network = await watch(page, context);
   await page.goto(PAGE, { waitUntil: 'networkidle' });
@@ -83,4 +100,40 @@ test('SWE-07 reads UTF-8 files, rejects invalid bytes and holds large input for 
   await page.getByRole('button', { name: 'Convert locally' }).click();
   await expect(page.locator('.result-panel textarea')).toHaveValue(/"n": 1/);
   await expectCleanNetwork(request, baseURL, network, ['PRIVATE_CONFIG', 'PRIVATE_VALUE']);
+});
+
+test('SWE-07 dismisses Result ready when an unreadable file is chosen (#220)', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 640 });
+  await page.goto(PAGE, { waitUntil: 'networkidle' });
+  const sample = page.getByRole('button', { name: 'Try a sample', exact: true });
+  await sample.evaluate((el) => el.scrollIntoView({ block: 'center', behavior: 'instant' }));
+  await sample.click();
+  const cue = page.locator('[data-field="result-cue"]');
+  await expect(cue).toBeVisible();
+
+  await page.locator('input[type=file]').setInputFiles({
+    name: 'bad.json',
+    mimeType: 'application/json',
+    buffer: Buffer.from([0xff]),
+  });
+  await expect(page.locator('form [role=alert]').filter({ hasText: 'FILE_INPUT' })).toContainText('UTF-8');
+  // Wait two frames for IntersectionObserver to settle so a lingering cue would have reappeared.
+  await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
+  await expect(cue).toHaveCount(0);
+});
+
+test('SWE-07 announces Result ready when a valid file is chosen (#220)', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 640 });
+  await page.goto(PAGE, { waitUntil: 'networkidle' });
+  const cue = page.locator('[data-field="result-cue"]');
+  await expect(cue).toHaveCount(0);
+
+  await page.locator('input[type=file]').setInputFiles({
+    name: 'ok.yaml',
+    mimeType: 'application/yaml',
+    buffer: Buffer.from('name: chosen\n'),
+  });
+  await expect(cue).toBeVisible();
+  await cue.getByRole('button', { name: 'View result', exact: true }).click();
+  await expect(page.getByLabel('Converted JSON', { exact: true })).toHaveValue(/"name": "chosen"/);
 });

@@ -1,7 +1,8 @@
 import type { ToolResult } from '@dataopskit/core';
+import { decimalKey, exactText, floatText, isRounded } from '@dataopskit/config-io/decimal';
 import { parseExactJson } from '@dataopskit/config-io/json-exact';
 import { parseYamlDocuments } from '@dataopskit/config-io/yaml-io';
-import { ConfigParseError, type ConfigValue } from '@dataopskit/config-io/types';
+import { ConfigParseError, isConfigFloat, type ConfigValue } from '@dataopskit/config-io/types';
 
 export type Input = { before: string; after: string };
 export type Options = { format: 'text' | 'json' | 'yaml' };
@@ -66,38 +67,30 @@ function kind(v: ConfigValue): string {
   if (v instanceof Map) return 'object';
   return typeof v === 'object' ? v.kind : typeof v;
 }
-function display(v: ConfigValue): string {
+/** JSON shows each number as it was typed. YAML shows its value: 0x1F is 31. Neither loses a digit. */
+function display(v: ConfigValue, json: boolean): string {
   if (v instanceof Map) return 'Object (' + v.size + ' keys)';
   if (Array.isArray(v)) return 'List (' + v.length + ' items)';
   if (v === null || typeof v !== 'object') return JSON.stringify(v);
   if (v.kind === 'date') return v.iso;
+  if (json) return v.raw;
   if (v.kind === 'int') return String(v.value);
-  return Object.is(v.value, -0)
-    ? '-0.0'
-    : Number.isInteger(v.value) && Math.abs(v.value) < 1e21
-      ? String(v.value) + '.0'
-      : String(v.value);
+  return isRounded(v) ? exactText(v.raw) : floatText(v.value);
 }
-// JSON has a single numeric type. Compare decimal coefficients, without expanding
-// exponents or treating two large IDs as the same JavaScript number.
-function decimal(raw: string) {
-  const [mantissa = '', power = '0'] = raw.toLowerCase().split('e');
-  const [whole = '', fraction = ''] = mantissa.replace(/^-/, '').split('.');
-  const digits = (whole + fraction).replace(/^0+/, '');
-  if (!digits) return '0';
-  let end = digits.length;
-  while (digits[end - 1] === '0') end--;
-  const scale = BigInt(power) + BigInt(digits.length - end - fraction.length);
-  return (raw.startsWith('-') ? '-' : '') + digits.slice(0, end) + 'e' + scale;
+
+function sameDecimal(a: ConfigValue, b: ConfigValue): boolean {
+  if (!isConfigFloat(a) || !isConfigFloat(b)) return false;
+  const key = decimalKey(a.raw);
+  return key !== null && key === decimalKey(b.raw);
 }
 
 function walk(a: ConfigValue | undefined, b: ConfigValue | undefined, path: string, emit: Emit, json: boolean) {
   if (a === undefined && b !== undefined) {
-    emit({ kind: 'Added', path, after: display(b) });
+    emit({ kind: 'Added', path, after: display(b, json) });
     return;
   }
   if (b === undefined && a !== undefined) {
-    emit({ kind: 'Removed', path, before: display(a) });
+    emit({ kind: 'Removed', path, before: display(a, json) });
     return;
   }
   if (a === undefined || b === undefined) return;
@@ -109,14 +102,17 @@ function walk(a: ConfigValue | undefined, b: ConfigValue | undefined, path: stri
   } else if (Array.isArray(a) && Array.isArray(b)) {
     for (let i = 0; i < Math.max(a.length, b.length); i++) walk(a[i], b[i], path + '[' + i + ']', emit, json);
   } else {
+    // JSON has a single numeric type. Compare decimal values, without treating two large IDs as
+    // the same JavaScript number.
     if (json && a && b && typeof a === 'object' && typeof b === 'object' && 'raw' in a && 'raw' in b) {
-      if (decimal(a.raw) !== decimal(b.raw)) emit({ kind: 'Changed', path, before: a.raw, after: b.raw });
+      if (decimalKey(a.raw) !== decimalKey(b.raw)) emit({ kind: 'Changed', path, before: a.raw, after: b.raw });
       return;
     }
-    const before = display(a),
-      after = display(b);
+    const before = display(a, json),
+      after = display(b, json);
     if (kind(a) !== kind(b)) emit({ kind: 'Type changed', path, before, after });
-    else if (before !== after) emit({ kind: 'Changed', path, before, after });
+    // Digits kept from the source can differ without the value differing, as in …789 and …7890.
+    else if (before !== after && !sameDecimal(a, b)) emit({ kind: 'Changed', path, before, after });
   }
 }
 

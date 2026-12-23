@@ -13,6 +13,14 @@ const files = ['packages', 'apps/site', 'tests']
   .filter((path) => SOURCE.test(path) && !SKIP.test(path) && path !== SELF)
   .sort();
 
+/** The tool screens that also open on the home page, from what its home-open-*.ts scripts import. */
+const opensOnHome = new Set(
+  files
+    .filter((path) => /^apps\/site\/src\/scripts\/home-open-[a-z]+\.ts$/.test(path))
+    .flatMap((path) => [...readFileSync(new URL(path, root), 'utf8').matchAll(/@dataopskit\/tool-([a-z]+-\d+)\/ui'/g)])
+    .map((match) => `packages/tools/${match[1]!.toUpperCase()}/ui.tsx`),
+);
+
 const isTest = (path: string) => /\.test\.tsx?$/.test(path) || path.startsWith('tests/');
 
 interface Rule {
@@ -103,6 +111,14 @@ const RULES: Rule[] = [
       "import { z } from\n  '@dataopskit/core/zod';",
     ],
   },
+  {
+    name: "no page address in a tool that opens on the home page",
+    fix: 'Build a share link from the tool, as in `${location.origin}/tools/${tool.slug}/${link.hash}`. On the home page, location.pathname is / and the link would open Home without the tool.',
+    applies: (path) => opensOnHome.has(path),
+    pattern: /\blocation\.(?:pathname|href)\b/,
+    bad: ['copy(location.origin + location.pathname + link.hash);', 'const url = window.location.href;'],
+    good: ['copy(`${location.origin}/tools/${tool.slug}/${link.hash}`);', 'if (isSampleHash(location.hash)) demo();'],
+  },
 ];
 
 const asList = (value: string | readonly string[]): readonly string[] =>
@@ -114,6 +130,8 @@ describe('source rules', () => {
     expect(files).toContain('apps/site/src/layouts/ToolLayout.astro');
     expect(files).toContain('apps/site/public/sw.js');
     expect(files.some((path) => path.includes('node_modules'))).toBe(false);
+    expect([...opensOnHome]).toEqual(expect.arrayContaining(['packages/tools/DAT-05/ui.tsx', 'packages/tools/SWE-04/ui.tsx']));
+    expect([...opensOnHome].filter((path) => !files.includes(path))).toEqual([]);
   });
 
   describe.each(RULES.map((rule) => [rule.name, rule] as const))('%s', (_, rule) => {

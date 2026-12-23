@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState } from 'react';
-import { CodeBlock, FilePicker, useFileDrop, type FileDropOptions } from '@dataopskit/ui';
+import { CodeBlock, FilePicker, ResultCue, useFileDrop, useResultCue, type FileDropOptions } from '@dataopskit/ui';
 import { swe03Tool as tool } from './tool.ts';
 import { MAX_BYTES, run, type Options } from './logic.ts';
 
@@ -56,11 +56,15 @@ export function Swe03ToolUi({ initialFile, initialBefore, initialFormat }: Swe03
     }
   }
   const out = result?.ok ? result.output : null;
+  const cue = useResultCue({ ready: !!out, busy });
   useEffect(() => {
     if (initialFile) void open('before', initialFile);
   }, []);
   function compare() {
-    if (!busy) setResult(run(input, options));
+    if (!busy) {
+      cue.arm();
+      setResult(run(input, options));
+    }
   }
   const pickerFor = (side: Side): FileDropOptions => ({
     onFiles: list => void open(side, list[0]!),
@@ -147,6 +151,7 @@ export function Swe03ToolUi({ initialFile, initialBefore, initialFormat }: Swe03
               resetSide('after');
               setInput(tool.sample.input);
               setOptions(tool.sample.options);
+              cue.arm();
               setResult(run(tool.sample.input, tool.sample.options));
             }}
           >
@@ -165,8 +170,9 @@ export function Swe03ToolUi({ initialFile, initialBefore, initialFormat }: Swe03
             Clear
           </button>
         </div>
+        <ResultCue cue={cue} />
       </form>
-      <section className="tool-panel result-panel" aria-label="Comparison result">
+      <section ref={cue.resultRef} className="tool-panel result-panel" aria-label="Comparison result">
         <h2 className="panel-title">Local result</h2>
         {!result && <p className="muted-copy">Compare both versions to see what changed.</p>}
         {result && !result.ok && (

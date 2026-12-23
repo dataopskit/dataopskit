@@ -176,3 +176,70 @@ test('SWE-08 wraps long names, cursors and fields at 320 px (#148)', async ({ pa
   await expect(page.getByRole('region', { name: 'Changed fields table' })).toContainText(long);
   expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBe(0);
 });
+
+test('SWE-08 hides Result ready while a replacement file is being read, then announces the new result (#220)', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 640 });
+  await page.goto(path, { waitUntil: 'networkidle' });
+  const sample = button(page, 'Try a sample');
+  await sample.evaluate((el) => el.scrollIntoView({ block: 'center', behavior: 'instant' }));
+  await sample.click();
+  const cue = page.locator('[data-field="result-cue"]');
+  await expect(cue).toBeVisible();
+
+  // Delay File.prototype.arrayBuffer so the read stays in flight long enough to verify the old cue is gone.
+  await page.evaluate(() => {
+    const orig = File.prototype.arrayBuffer;
+    File.prototype.arrayBuffer = function (...args) {
+      return new Promise((resolve, reject) => {
+        setTimeout(() => orig.apply(this, args).then(resolve, reject), 600);
+      });
+    };
+  });
+  await page.locator('input[type=file]').setInputFiles({
+    name: 'replacement.json',
+    mimeType: 'application/json',
+    buffer: Buffer.from('[{"x":1}]'),
+  });
+  // During the 600 ms read (before replace() starts), the old cue must already be dismissed.
+  await expect(cue).toHaveCount(0, { timeout: 250 });
+  // Once the replacement finishes, the cue returns for the new result (1 page, 1 record).
+  await expect(cue).toBeVisible({ timeout: 10_000 });
+  await cue.getByRole('button', { name: 'View result', exact: true }).click();
+  await expect(field(page, 'summary')).toContainText('1 page, 1 record');
+});
+
+test('SWE-08 still shows Result ready after a manual run interrupts an in-flight file read (#220)', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 640 });
+  await page.goto(path, { waitUntil: 'networkidle' });
+  const sample = button(page, 'Try a sample');
+  await sample.evaluate((el) => el.scrollIntoView({ block: 'center', behavior: 'instant' }));
+  await sample.click();
+  const cue = page.locator('[data-field="result-cue"]');
+  await expect(cue).toBeVisible();
+
+  // Hold File.prototype.arrayBuffer open until we explicitly release it after interrupting with a sample run.
+  await page.evaluate(() => {
+    const orig = File.prototype.arrayBuffer;
+    const w = window as unknown as { __releaseRead?: () => void };
+    File.prototype.arrayBuffer = function (...args) {
+      return new Promise((resolve, reject) => {
+        w.__releaseRead = () => orig.apply(this, args).then(resolve, reject);
+      });
+    };
+  });
+  await page.locator('input[type=file]').setInputFiles({
+    name: 'slow.json',
+    mimeType: 'application/json',
+    buffer: Buffer.from('[{"x":1}]'),
+  });
+  await expect(cue).toHaveCount(0, { timeout: 250 });
+
+  // Interrupt the in-flight read with Try a GraphQL sample.
+  await button(page, 'Try a GraphQL sample').click();
+  await expect(cue).toBeVisible();
+  // Release the superseded read, then run Try a sample again and confirm the cue still appears.
+  await page.evaluate(() => (window as unknown as { __releaseRead?: () => void }).__releaseRead?.());
+  await page.waitForTimeout(100);
+  await sample.click();
+  await expect(cue).toBeVisible();
+});

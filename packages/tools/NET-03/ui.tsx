@@ -17,7 +17,7 @@ import type {
   SplitOutput,
 } from './logic.ts';
 import { net03Tool } from './tool.ts';
-import { CodeBlock, FieldError, LiveStatus, StaleNotice } from '@dataopskit/ui';
+import { CodeBlock, FieldError, LiveStatus, ResultCue, StaleNotice, useResultCue } from '@dataopskit/ui';
 
 const SAMPLE = net03Tool.sample;
 
@@ -592,13 +592,13 @@ export function Net03ToolUi() {
 
   function submit(e: FormEvent) {
     e.preventDefault();
-    void run();
+    cue.arm(run());
   }
 
   function submitOnCtrlEnter(e: KeyboardEvent<HTMLTextAreaElement>) {
     if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
       e.preventDefault();
-      void run();
+      cue.arm(run());
     }
   }
 
@@ -606,7 +606,7 @@ export function Net03ToolUi() {
     const nextForm = { ...toFormOptions(SAMPLE.options), mode: form.mode };
     setInput(SAMPLE.input);
     setForm(nextForm);
-    void run(SAMPLE.input, nextForm);
+    cue.arm(run(SAMPLE.input, nextForm));
   }
 
   function clear() {
@@ -651,6 +651,7 @@ export function Net03ToolUi() {
   // can be copied until it matches the input again (#81).
   const stale = invalid && !!output;
   const locked = live.pending || stale;
+  const cue = useResultCue({ ready: !!output && !locked });
 
   return (
     <div className="tool-workbench" data-tool-id="NET-03">
@@ -828,6 +829,7 @@ export function Net03ToolUi() {
             Clear
           </button>
         </div>
+        <ResultCue cue={cue} />
         <p className="field-hint">
           For one IPv4 block, use the <a href="/tools/ipv4-cidr-calculator/">IPv4 CIDR Calculator</a>.
         </p>
@@ -860,6 +862,7 @@ export function Net03ToolUi() {
       </form>
 
       <section
+        ref={cue.resultRef}
         className="tool-panel result-panel"
         aria-label="CIDR planner result"
         data-live={live.pending ? 'updating' : stale ? 'stale' : undefined}

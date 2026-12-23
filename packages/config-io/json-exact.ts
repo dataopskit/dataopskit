@@ -1,9 +1,10 @@
 /**
  * Strict RFC 8259 JSON parser and serializer that preserves exact arbitrary-precision
- * integers (avoiding IEEE-754 rounding above 2^53), preserves key order via Map
+ * integers and decimals (avoiding IEEE-754 rounding), preserves key order via Map
  * (keeping "__proto__" harmless), and rejects duplicate object keys with line/column.
  * Pure TypeScript, no DOM.
  */
+import { exactText, floatText, isRounded } from '@dataopskit/config-io/decimal';
 import {
   ConfigParseError,
   isConfigDate,
@@ -247,12 +248,7 @@ export function stringifyExactJson(value: ConfigValue, indentSpaces: 2 | 4): Jso
           `Cannot write non-finite number (${node.raw}) at ${path} to JSON: RFC 8259 JSON does not support NaN or Infinity.`,
         );
       }
-      if (Object.is(node.value, -0)) return '-0.0';
-      if (Number.isInteger(node.value)) {
-        const s = String(node.value);
-        return s.includes('e') || s.includes('E') ? s : `${s}.0`;
-      }
-      return String(node.value);
+      return isRounded(node) ? exactText(node.raw) : floatText(node.value);
     }
     if (isConfigDate(node)) {
       tomlDatesConverted++;

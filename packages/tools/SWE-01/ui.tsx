@@ -8,7 +8,7 @@ import {
   type ToolResult,
 } from '@dataopskit/core';
 import { useLiveRun } from '@dataopskit/core/live';
-import { FieldError, LiveStatus, StaleNotice } from '@dataopskit/ui';
+import { FieldError, LiveStatus, ResultCue, StaleNotice, useResultCue } from '@dataopskit/ui';
 import { type CodecOptions, type CodecOutput } from './logic.ts';
 import { swe01Tool } from './tool.ts';
 export function Swe01ToolUi() {
@@ -95,7 +95,7 @@ export function Swe01ToolUi() {
   }
   function run(e: FormEvent) {
     e.preventDefault();
-    void transform();
+    cue.arm(transform());
   }
   async function copy(value: string, note: string) {
     try {
@@ -121,6 +121,7 @@ export function Swe01ToolUi() {
   // can't be copied or reused until it matches the input again (#81).
   const stale = fieldErrors.length > 0 && !!out;
   const locked = live.pending || stale;
+  const cue = useResultCue({ ready: !!out && !locked });
   return (
     <div className="tool-workbench" data-tool-id="SWE-01">
       <form className="tool-panel" onSubmit={run} noValidate>
@@ -175,7 +176,7 @@ export function Swe01ToolUi() {
             onKeyDown={(e) => {
               if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
                 e.preventDefault();
-                void transform();
+                cue.arm(transform());
               }
             }}
             value={text}
@@ -244,9 +245,11 @@ export function Swe01ToolUi() {
             onClick={() => {
               setText(swe01Tool.sample.input.text);
               setOptions(swe01Tool.sample.options);
-              void transform(
-                swe01Tool.sample.input.text,
-                swe01Tool.sample.options,
+              cue.arm(
+                transform(
+                  swe01Tool.sample.input.text,
+                  swe01Tool.sample.options,
+                ),
               );
             }}
           >
@@ -267,6 +270,7 @@ export function Swe01ToolUi() {
             Clear
           </button>
         </div>
+        <ResultCue cue={cue} />
         <div className="share-box">
           <div className="share-row">
             <button
@@ -284,6 +288,7 @@ export function Swe01ToolUi() {
         </div>
       </form>
       <section
+        ref={cue.resultRef}
         className="tool-panel result-panel"
         aria-label="Codec result"
         data-live={live.pending ? 'updating' : stale ? 'stale' : undefined}
