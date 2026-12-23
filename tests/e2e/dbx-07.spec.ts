@@ -91,6 +91,25 @@ test('the sample replays 24 commits: history, schema change, protocol and small 
   expect(await cspViolations(page)).toEqual([]);
 });
 
+test('DBX-07 refuses an empty replay and names unreadable commits alongside readable ones', async ({ page }) => {
+  const requests = await settle(page);
+  const picker = page.locator('input[type=file]:not([webkitdirectory])');
+  const empty = { name: '00000000000000000000.json', mimeType: 'application/json', buffer: Buffer.alloc(0) };
+  const r = report(page);
+  await picker.setInputFiles(empty);
+  await expect(r.getByRole('alert')).toContainText(empty.name);
+  await expect(r.locator('[data-field="activeFiles"]')).toHaveCount(0);
+  await expect(r).not.toContainText('complete from version 0');
+
+  const unreadable = { ...empty, name: '00000000000000000001.json' };
+  await picker.setInputFiles([{ ...empty, buffer: Buffer.from('{"commitInfo":{"operation":"WRITE"}}') }, unreadable]);
+  await expect(r.locator('[data-code="INCOMPLETE_COMMITS"]')).toContainText(unreadable.name);
+  await expect(r).toContainText('1 commit, partial history');
+  await expect(r).not.toContainText('No active files after the last commit read.');
+  await expect(r.getByRole('alert')).toHaveCount(0);
+  expect(requests).toEqual([]);
+});
+
 test('a partial log with a checkpoint and a bad line is read with warnings, and nothing leaves the page', async ({ page }) => {
   const requests = await settle(page);
   const files = buildSampleLog().slice(5);
@@ -108,7 +127,7 @@ test('a partial log with a checkpoint and a bad line is read with warnings, and 
   await expect(r.locator('[data-code="MALFORMED_LINE"]')).toContainText('00000000000000000023.json line 2');
   await expect(r.locator('[data-code="UNMATCHED_REMOVE"]')).toBeVisible();
   await expect(page.locator('[data-code="NOT_JSON"]')).toContainText('Left out 1 file');
-  await expect(r.getByText('Files from earlier versions are not counted.')).toBeVisible();
+  await expect(r.getByText('These counts reflect only readable actions.')).toBeVisible();
 
   expect(requests).toEqual([]);
   expect(await cspViolations(page)).toEqual([]);

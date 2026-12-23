@@ -3,7 +3,7 @@
 1. Open the `_delta_log` folder of a Delta table. Copy it down from storage first if it lives in S3, ADLS or GCS, for example with `aws s3 cp --recursive`, `azcopy` or `gsutil cp -r`.
 2. Drop its `.json` commit files on the tool, or choose them, or choose the whole folder. Checkpoints and other files are left out and named in the report.
 3. Read the report:
-   - **Versions:** the range opened, and whether the history is complete from version 0.
+   - **Versions:** the range of readable commits and whether the history is complete from version 0.
    - **Table:** current columns, partition columns, properties and table features.
    - **Commit history:** each commit's operation, files and bytes added and removed, and the active files after it.
    - **Schema changes:** which columns were added, removed, retyped or made nullable, and in which version.
@@ -22,6 +22,7 @@
 - **Files are keyed by path and deletion vector.** A remove cancels the add with the same `path` and deletion-vector id. Re-adding a file with a deletion vector replaces it rather than adding a second file. ([Delta protocol: Action Reconciliation](https://github.com/delta-io/delta/blob/master/PROTOCOL.md#action-reconciliation))
 - **`numRecords` counts physical records.** A file's statistics still include the rows its deletion vector removes. Live rows subtract each vector's `cardinality`, and are left out when a file has no `numRecords` or a vector has no `cardinality`. ([Delta protocol: Per-file Statistics](https://github.com/delta-io/delta/blob/master/PROTOCOL.md#per-file-statistics))
 - **The latest `metaData` and `protocol` win.** The schema shown is the last one in the commits you open. ([Delta protocol: Action Reconciliation](https://github.com/delta-io/delta/blob/master/PROTOCOL.md#action-reconciliation))
+- **Unreadable commits.** Empty files and files with no recognized, readable actions are excluded from the commit count. If nothing can be read, the tool stops. Otherwise, skipped actions or unreadable commits make the history partial. Check the named files before relying on totals.
 - **Without version 0 the file counts are partial.** Delta cleans up old commits after a checkpoint. This tool doesn't read Parquet checkpoints, so it counts only the files your commits added. A remove of an older file is reported as unmatched.
 - **Commit times can be missing.** Without in-commit timestamps, Delta takes a commit's time from the log file's modification time. A dropped file doesn't carry that, so this tool uses `commitInfo` only. ([Delta protocol: Commit Provenance Information](https://github.com/delta-io/delta/blob/master/PROTOCOL.md#commit-provenance-information))
 - **`commitInfo` is free-form.** Operation names such as `WRITE`, `STREAMING UPDATE`, `OPTIMIZE`, `VACUUM START` and `VACUUM END` come from Delta Lake's source code ([DeltaOperations.scala](https://github.com/delta-io/delta/blob/master/spark/src/main/scala/org/apache/spark/sql/delta/DeltaOperations.scala)), not from the protocol. Other writers may record other names, or no `commitInfo` at all.

@@ -1,0 +1,9 @@
+{
+  "id": "delta-readable-commits",
+  "published": "2026-12-23T07:46:00Z",
+  "title": "Delta log reports flag unreadable commits",
+  "detail": "The explorer names files with missing or unreadable actions and marks the history partial. If no actions can be read, it shows an error instead of reporting zero active files.",
+  "tools": [
+    "DBX-07"
+  ]
+}

@@ -55,7 +55,7 @@ function Summary({ out, options }: { out: Dbx07Output; options: Dbx07Options }) 
         <dd className="kpi-sub">{plural(out.commitCount, 'commit')}{out.complete ? ', complete from version 0' : ', partial history'}</dd>
       </div>
       <div className="kpi-card">
-        <dt className="kpi-label">Active files</dt>
+        <dt className="kpi-label">{out.complete ? 'Active files' : 'Active files in partial history'}</dt>
         <dd className="kpi-value" data-field="activeFiles">{count(f.activeFiles)}</dd>
         <dd className="kpi-sub" data-field="activeSize">{formatBytes(f.totalBytes)}</dd>
         {f.totalRecords !== null && (
@@ -320,7 +320,9 @@ function FileSizes({ out, options }: { out: Dbx07Output; options: Dbx07Options }
     <section className="dbx07-section" aria-labelledby="dbx07-files-heading">
       <h2 id="dbx07-files-heading" className="dbx07-heading">Active file sizes</h2>
       {f.activeFiles === 0 ? (
-        <p className="muted-copy">No active files after the last commit read.</p>
+        <p className="muted-copy">
+          {out.complete ? 'No active files after the last commit read.' : 'No active files found in the readable actions. The full file count is unknown.'}
+        </p>
       ) : (
         <>
           <dl className="kv-grid">
@@ -363,7 +365,7 @@ function FileSizes({ out, options }: { out: Dbx07Output; options: Dbx07Options }
             </tbody>
           </TableWrap>
           {!out.complete && (
-            <p className="result-note">These are the files the opened commits added and did not remove. Files from earlier versions are not counted.</p>
+            <p className="result-note">These counts reflect only readable actions. Missing changes can increase or decrease the actual file count.</p>
           )}
         </>
       )}
@@ -484,6 +486,8 @@ export function Dbx07ToolUi({ initialFile }: { initialFile?: File }) {
       try {
         next.push({ name: file.webkitRelativePath || file.name, size: file.size, text: await file.text() });
       } catch {
+        // Keep the version in the replay so a failed read cannot silently shorten the history.
+        next.push({ name: file.webkitRelativePath || file.name, size: file.size, text: '' });
         errors.push({ level: 'error', code: 'FILE_ERROR', message: `${file.name} could not be read.` });
       }
       if (token !== latest.current) return;

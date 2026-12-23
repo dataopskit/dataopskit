@@ -113,7 +113,7 @@ export interface Dbx07Output {
   commitCount: number;
   /** Ranges of versions missing between the first and the last, such as "4" or "7–9". */
   missing: string[];
-  /** True when the replay starts at version 0 with no gaps, so the file list is the whole table. */
+  /** True when replay starts at version 0 with no gaps or skipped actions. */
   complete: boolean;
   table: TableInfo | null;
   commits: CommitRow[];
@@ -366,6 +366,7 @@ export function exploreDeltaLog(input: Dbx07Input, options: Dbx07Options): ToolR
   const schemaChanges: SchemaChange[] = [];
   const operations = new Map<string, number>();
   const problems: string[] = [];
+  const incomplete: string[] = [];
   let malformed = 0;
   let unknownActions = 0;
   let unmatchedRemoves = 0;
@@ -391,6 +392,9 @@ export function exploreDeltaLog(input: Dbx07Input, options: Dbx07Options): ToolR
       activeFiles: 0,
       activeBytes: 0,
     };
+    // Metadata-only commits are valid too. Mark an action readable only after its validation succeeds.
+    let hasAction = false;
+    const skippedBefore = malformed + unknownActions;
     let fileActions = 0;
     let dataChanges = 0;
     const lines = file.text.split('\n');
@@ -405,12 +409,13 @@ export function exploreDeltaLog(input: Dbx07Input, options: Dbx07Options): ToolR
         if (problems.length < MAX_LISTED_PROBLEMS) problems.push(`${name} line ${index + 1}`);
         continue;
       }
-      if (!isObject(parsed)) {
+      const actions = isObject(parsed) ? Object.entries(parsed) : [];
+      if (!actions.length) {
         malformed++;
         if (problems.length < MAX_LISTED_PROBLEMS) problems.push(`${name} line ${index + 1}`);
         continue;
       }
-      for (const [action, body] of Object.entries(parsed)) {
+      for (const [action, body] of actions) {
         if (!ACTIONS.has(action)) {
           unknownActions++;
           continue;
@@ -497,8 +502,11 @@ export function exploreDeltaLog(input: Dbx07Input, options: Dbx07Options): ToolR
           row.engine = str(body.engineInfo);
           row.user = str(body.userName);
         }
+        hasAction = true;
       }
     }
+    if (!hasAction || malformed + unknownActions > skippedBefore) incomplete.push(name);
+    if (!hasAction) continue;
     row.rearrangeOnly = fileActions > 0 && dataChanges === 0;
     if (!row.operation) row.operation = 'No commitInfo';
     if (row.time === null) untimed++;
@@ -508,6 +516,16 @@ export function exploreDeltaLog(input: Dbx07Input, options: Dbx07Options): ToolR
     operations.set(row.operation, (operations.get(row.operation) ?? 0) + 1);
   }
 
+  if (incomplete.length) {
+    const names = incomplete.slice(0, MAX_LISTED_PROBLEMS).join(', ');
+    const affected = incomplete.length > MAX_LISTED_PROBLEMS ? `${names} and ${incomplete.length - MAX_LISTED_PROBLEMS} more` : names;
+    if (!rows.length) {
+      diagnostics.push(diag('error', 'NO_READABLE_ACTIONS', `No readable Delta actions in ${affected}. Choose commit JSON files with one action per line.`));
+      return { ok: false, diagnostics };
+    }
+    diagnostics.push(diag('warning', 'INCOMPLETE_COMMITS',
+      `Could not read all actions in ${affected}. Counts and schema reflect only the actions that could be read.`));
+  }
   if (malformed) {
     diagnostics.push(diag('warning', 'MALFORMED_LINE', `${malformed} ${malformed === 1 ? 'line was' : 'lines were'} not a valid action and ${malformed === 1 ? 'was' : 'were'} left out: ${problems.join(', ')}${malformed > problems.length ? ', …' : ''}.`));
   }
@@ -558,11 +576,11 @@ export function exploreDeltaLog(input: Dbx07Input, options: Dbx07Options): ToolR
   return {
     ok: true,
     output: {
-      firstVersion,
-      lastVersion,
-      commitCount: versions.length,
+      firstVersion: rows[0]!.version,
+      lastVersion: rows[rows.length - 1]!.version,
+      commitCount: rows.length,
       missing,
-      complete: firstVersion === 0 && missing.length === 0,
+      complete: firstVersion === 0 && missing.length === 0 && incomplete.length === 0,
       table,
       commits: rows,
       schemaChanges,
