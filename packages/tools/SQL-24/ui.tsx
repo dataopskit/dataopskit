@@ -1,7 +1,7 @@
 import { useEffect, useId, useMemo, useRef, useState, type FormEvent } from 'react';
 import { decodeToolHash, encodeToolHash, executeTool, watchSharedLinks, type Diagnostic, type ToolResult } from '@dataopskit/core';
 import { useLiveRun } from '@dataopskit/core/live';
-import { CodeBlock, copyText, COPY_MESSAGES, FieldError, LiveStatus, StaleNotice } from '@dataopskit/ui';
+import { CodeBlock, copyText, COPY_MESSAGES, FieldError, LiveStatus, ResultCue, StaleNotice, useResultCue } from '@dataopskit/ui';
 import {
   buildCsv,
   DIALECT_LABELS,
@@ -116,6 +116,7 @@ export function Sql24ToolUi() {
   const stale = Boolean(result?.ok && fieldErrors.length > 0);
   const updating = live.pending;
   const outputLocked = updating || stale;
+  const cue = useResultCue({ ready: !!result?.ok && !outputLocked });
 
   const startErrors = useMemo(() => fieldErrors.filter((d) => d.path === 'startDate'), [fieldErrors]);
   const endErrors = useMemo(() => fieldErrors.filter((d) => d.path === 'endDate'), [fieldErrors]);
@@ -181,13 +182,13 @@ export function Sql24ToolUi() {
 
   function handleSubmit(e: FormEvent) {
     e.preventDefault();
-    void runGenerate(options, 'manual');
+    cue.arm(runGenerate(options, 'manual'));
   }
 
   function handleSample() {
     setOptions(DEFAULT_OPTIONS);
     setLinkError('');
-    void runGenerate(DEFAULT_OPTIONS, 'manual');
+    cue.arm(runGenerate(DEFAULT_OPTIONS, 'manual'));
   }
 
   function handleClear() {
@@ -500,6 +501,7 @@ export function Sql24ToolUi() {
           </button>
         </div>
 
+        <ResultCue cue={cue} />
         <div className="share-box">
           <div className="button-row">
             <button className="btn btn-subtle" type="button" onClick={() => void handleCopyLink()}>
@@ -513,6 +515,7 @@ export function Sql24ToolUi() {
       </form>
 
       <section
+        ref={cue.resultRef}
         className="tool-panel result-panel"
         aria-label="Generated calendar result"
         data-live={updating ? 'updating' : stale ? 'stale' : undefined}

@@ -5,7 +5,7 @@
 import { useEffect, useId, useRef, useState, type FormEvent, type KeyboardEvent } from 'react';
 import { decodeToolHash, watchSharedLinks, encodeToolHash, sessionStore, takeHandoff, type Diagnostic, type ToolResult } from '@dataopskit/core';
 import { useLiveRun } from '@dataopskit/core/live';
-import { FieldError, LiveStatus, StaleNotice } from '@dataopskit/ui';
+import { FieldError, LiveStatus, ResultCue, StaleNotice, useResultCue } from '@dataopskit/ui';
 import { trustedWorker } from '@dataopskit/core/trusted-types';
 // Vite builds the worker and gives its hashed /_astro/ URL; new Worker goes through the Trusted
 // Types policy (#115), as in ORC-01.
@@ -335,6 +335,7 @@ export function Orc02ToolUi() {
     setLinkError('');
     const id = latest.current;
     if (mode === 'manual') {
+      cue.arm();
       setResult(null);
       // Only here: a live run must not wipe "Link copied" when the copy comes right after an edit.
       setMessage('');
@@ -424,6 +425,7 @@ export function Orc02ToolUi() {
   // A kept result is marked while a change waits to run or the input has errors (#6, #81).
   const pendingRun = live.pending || updating;
   const stale = fieldErrors.length > 0 && !!result?.ok;
+  const cue = useResultCue({ ready: !!result?.ok && !pendingRun && !stale, busy });
   return (
     <div className="tool-workbench orc02" data-tool-id="ORC-02">
       <form onSubmit={submit} className="tool-panel">
@@ -565,6 +567,7 @@ export function Orc02ToolUi() {
             </button>
           ) : null}
         </div>
+        <ResultCue cue={cue} />
         <div className="share-box">
           <div className="share-row">
             <button type="button" className="btn btn-subtle" onClick={() => void copyLink()}>
@@ -584,6 +587,7 @@ export function Orc02ToolUi() {
       </form>
 
       <section
+        ref={cue.resultRef}
         className="tool-panel result-panel orc02-result"
         aria-label="DAG runs"
         data-live={pendingRun ? 'updating' : stale ? 'stale' : undefined}

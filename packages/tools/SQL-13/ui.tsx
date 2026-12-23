@@ -1,7 +1,7 @@
 import { useEffect, useId, useMemo, useRef, useState, type FormEvent } from 'react';
 import { decodeToolHash, watchSharedLinks, encodeToolHash, executeTool, type Diagnostic, type ToolResult } from '@dataopskit/core';
 import { useLiveRun } from '@dataopskit/core/live';
-import { FieldError, LiveStatus, StaleNotice } from '@dataopskit/ui';
+import { FieldError, LiveStatus, ResultCue, StaleNotice, useResultCue } from '@dataopskit/ui';
 import {
   CONCEPTS,
   matrixRow,
@@ -222,7 +222,7 @@ export function Sql13ToolUi() {
 
   function submit(e: FormEvent) {
     e.preventDefault();
-    void mapNow();
+    cue.arm(mapNow());
   }
 
   /** A platform change keeps the result until the live run replaces it (#6). */
@@ -254,6 +254,7 @@ export function Sql13ToolUi() {
   // copied until it matches the input again (#81).
   const stale = fieldErrors.length > 0 && !!output;
   const locked = live.pending || stale;
+  const cue = useResultCue({ ready: !!output && !locked });
   return (
     <div className="tool-workbench sql13" data-tool-id="SQL-13">
       <form className="tool-panel" onSubmit={submit} noValidate aria-label="Types to map">
@@ -302,7 +303,7 @@ export function Sql13ToolUi() {
             onClick={() => {
               setTypes(sql13Tool.sample.input.types);
               setOptions(sql13Tool.sample.options);
-              void mapNow(sql13Tool.sample.input.types, sql13Tool.sample.options);
+              cue.arm(mapNow(sql13Tool.sample.input.types, sql13Tool.sample.options));
             }}
           >
             Try a sample
@@ -323,6 +324,7 @@ export function Sql13ToolUi() {
             Clear
           </button>
         </div>
+        <ResultCue cue={cue} />
         <div className="share-box">
           <div className="share-row">
             <button type="button" className="btn btn-subtle" onClick={() => void share()}>
@@ -342,6 +344,7 @@ export function Sql13ToolUi() {
       </form>
 
       <section
+        ref={cue.resultRef}
         className="tool-panel result-panel"
         aria-label="Mapped types"
         data-live={live.pending ? 'updating' : stale ? 'stale' : undefined}

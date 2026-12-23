@@ -12,7 +12,7 @@ import {
 import { useLiveRun } from '@dataopskit/core/live';
 import { conversionKey, conversionOptions, type Occurrence, type TimezoneOutput } from './logic.ts';
 import { orc03Tool } from './tool.ts';
-import { CodeBlock, FieldError, LiveStatus, StaleNotice } from '@dataopskit/ui';
+import { CodeBlock, FieldError, LiveStatus, ResultCue, StaleNotice, useResultCue } from '@dataopskit/ui';
 
 const COMMON_ZONES = [
   'UTC',
@@ -65,6 +65,7 @@ export function Orc03ToolUi() {
   const kept = !current && run !== null && run.result.ok && (live.pending || fieldErrors.length > 0);
   const result = current || kept ? run!.result : null;
   const stale = run !== null && result === null;
+  const cue = useResultCue({ ready: current && !!result?.ok && !live.pending });
   // A kept result's output can't be copied, and an invalid input says so in the result (#81).
   const invalidKept = kept && fieldErrors.length > 0;
   // Each error goes under its own field; anything without one goes under the instant.
@@ -158,7 +159,7 @@ export function Orc03ToolUi() {
 
   function handleSubmit(e: FormEvent) {
     e.preventDefault();
-    void runConversion(instant, timezone, sourceTimezone, occurrence);
+    cue.arm(runConversion(instant, timezone, sourceTimezone, occurrence));
   }
 
   function handleTrySample() {
@@ -168,7 +169,7 @@ export function Orc03ToolUi() {
     setTimezone(sampleZone);
     setSourceTimezone('');
     setOccurrence('earlier');
-    void runConversion(sampleInstant, sampleZone);
+    cue.arm(runConversion(sampleInstant, sampleZone));
   }
 
   function handleClear() {
@@ -339,6 +340,7 @@ export function Orc03ToolUi() {
           </button>
         </div>
 
+        <ResultCue cue={cue} />
         <div className="share-box">
           <div className="share-row">
             <button type="button" className="btn btn-subtle" onClick={handleCopyLink}>
@@ -369,6 +371,7 @@ export function Orc03ToolUi() {
       </form>
 
       <section
+        ref={cue.resultRef}
         className="tool-panel result-panel"
         aria-label="Timezone conversion result"
         data-live={live.pending ? 'updating' : kept ? 'stale' : undefined}

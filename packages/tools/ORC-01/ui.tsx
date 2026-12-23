@@ -10,7 +10,7 @@ import {
   type ToolResult,
 } from '@dataopskit/core';
 import { useLiveRun } from '@dataopskit/core/live';
-import { FieldError, LiveStatus, StaleNotice } from '@dataopskit/ui';
+import { FieldError, LiveStatus, ResultCue, StaleNotice, useResultCue } from '@dataopskit/ui';
 import { ChartFrame } from '@dataopskit/charts';
 import {
   heatLevel,
@@ -243,6 +243,7 @@ export function Orc01ToolUi() {
     cancel();
     setLinkError('');
     if (mode === 'manual') {
+      cue.arm();
       setResult(null);
       // Only here: a live run must not wipe "Link copied" when the copy comes right after an edit.
       setMessage('');
@@ -306,6 +307,7 @@ export function Orc01ToolUi() {
   // A kept result is marked while a change waits to run or the expression has errors (#6, #81).
   const pendingRun = live.pending || updating;
   const stale = fieldErrors.length > 0 && !!result?.ok;
+  const cue = useResultCue({ ready: !!result?.ok && !pendingRun && !stale, busy });
 
   return (
     <div className="tool-workbench orc01" data-tool-id="ORC-01">
@@ -313,7 +315,7 @@ export function Orc01ToolUi() {
         className="tool-panel"
         onSubmit={(event: FormEvent) => {
           event.preventDefault();
-          run(expression, options);
+          if (!busy) run(expression, options);
         }}
       >
         <div className="field-group">
@@ -398,7 +400,7 @@ export function Orc01ToolUi() {
           <FieldError id={`${ids}-after-error`} problems={errorsFor('after')} />
         </div>
         <div className="button-row">
-          <button type="submit" className="btn btn-primary" disabled={busy}>
+          <button type="submit" className="btn btn-primary" aria-disabled={busy || undefined}>
             Explain and preview
           </button>
           <button
@@ -438,6 +440,7 @@ export function Orc01ToolUi() {
             </button>
           )}
         </div>
+        <ResultCue cue={cue} />
         <div className="share-box">
           <div className="share-row">
             <button type="button" className="btn btn-subtle" onClick={() => void copyLink()}>
@@ -461,6 +464,7 @@ export function Orc01ToolUi() {
         </div>
       </form>
       <section
+        ref={cue.resultRef}
         className="tool-panel result-panel"
         aria-label="Cron explanation"
         data-live={pendingRun ? 'updating' : stale ? 'stale' : undefined}

@@ -1,4 +1,4 @@
-import { FilePicker, useFileDrop, type FileDropOptions } from '@dataopskit/ui';
+import { FilePicker, ResultCue, useFileDrop, useResultCue, type FileDropOptions } from '@dataopskit/ui';
 import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { useFrameWidth } from '@dataopskit/charts';
 import type { Diagnostic, ToolResult } from '@dataopskit/core';
@@ -393,10 +393,25 @@ export function Dbx07ToolUi({ initialFile }: { initialFile?: File }) {
   const [readErrors, setReadErrors] = useState<Diagnostic[]>([]);
   const [status, setStatus] = useState('');
   const [busy, setBusy] = useState(false);
+  // Cancel and failed reads can restore a previous success. Only announce a new result.
+  const [requested, setRequested] = useState(false);
+  const cue = useResultCue({ ready: requested && !!result?.ok, busy });
+
+  function requestResult() {
+    setRequested(true);
+    cue.arm();
+  }
+
   const picker: FileDropOptions = {
     mode: 'files-and-folder',
-    onFiles: (list) => void open(list),
-    onReject: (message) => setReadErrors([{ level: 'error', code: 'FILE_INPUT', message }]),
+    onFiles: (list) => {
+      requestResult();
+      void open(list);
+    },
+    onReject: (message) => {
+      setRequested(false);
+      setReadErrors([{ level: 'error', code: 'FILE_INPUT', message }]);
+    },
   };
   const { dragging, dropProps } = useFileDrop(picker);
   const latest = useRef(0);
@@ -417,6 +432,7 @@ export function Dbx07ToolUi({ initialFile }: { initialFile?: File }) {
 
   /** Back to what the page last finished reading. */
   function restore() {
+    setRequested(false);
     setFiles(committed.current.files);
     setResult(committed.current.result);
     setShownOptions(committed.current.options);
@@ -474,6 +490,7 @@ export function Dbx07ToolUi({ initialFile }: { initialFile?: File }) {
     const totalSize = wanted.reduce((sum, f) => sum + f.size, 0);
     // Too much to read: say so, and leave whatever is shown or still parsing alone.
     if (wanted.length > MAX_FILES || totalSize > MAX_TOTAL_BYTES) {
+      setRequested(false);
       setReadErrors([{ level: 'error', code: 'INPUT_TOO_LARGE', message: `Choose at most ${count(MAX_FILES)} commit files and ${MAX_TOTAL_BYTES / MIB} MiB; these are ${plural(wanted.length, 'file')}, ${formatBytes(totalSize)}.` }]);
       return;
     }
@@ -499,10 +516,12 @@ export function Dbx07ToolUi({ initialFile }: { initialFile?: File }) {
 
   function submit(e: FormEvent) {
     e.preventDefault();
+    requestResult();
     explore(files, readOptions());
   }
 
   function trySample() {
+    requestResult();
     setSmallText(String(DBX07_DEFAULT_OPTIONS.smallMiB));
     setMediumText(String(DBX07_DEFAULT_OPTIONS.mediumMiB));
     setReadErrors([]);
@@ -516,6 +535,7 @@ export function Dbx07ToolUi({ initialFile }: { initialFile?: File }) {
   }
 
   function clear() {
+    setRequested(false);
     stop();
     committed.current = { files: [], result: null, options: DBX07_DEFAULT_OPTIONS };
     setFiles([]);
@@ -563,7 +583,10 @@ export function Dbx07ToolUi({ initialFile }: { initialFile?: File }) {
               min={1}
               max={4096}
               value={smallText}
-              onChange={(e) => setSmallText(e.target.value)}
+              onChange={(e) => {
+                setRequested(false);
+                setSmallText(e.target.value);
+              }}
             />
           </div>
           <div className="field-group">
@@ -578,7 +601,10 @@ export function Dbx07ToolUi({ initialFile }: { initialFile?: File }) {
               min={2}
               max={8192}
               value={mediumText}
-              onChange={(e) => setMediumText(e.target.value)}
+              onChange={(e) => {
+                setRequested(false);
+                setMediumText(e.target.value);
+              }}
             />
           </div>
         </div>
@@ -598,10 +624,11 @@ export function Dbx07ToolUi({ initialFile }: { initialFile?: File }) {
             </button>
           )}
         </div>
+        <ResultCue cue={cue} />
         <Diagnostics items={readErrors} alert />
       </form>
 
-      <section className="tool-panel result-panel dbx07-results" aria-label="Delta log report">
+      <section ref={cue.resultRef} className="tool-panel result-panel dbx07-results" aria-label="Delta log report">
         <h2 className="panel-title">Local result</h2>
         {!result && !busy && <p className="muted-copy">Open commit files or try the sample. Files are read in this tab: nothing is uploaded or stored.</p>}
         {result && <Diagnostics items={result.diagnostics} alert={!result.ok} />}

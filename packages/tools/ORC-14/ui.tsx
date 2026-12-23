@@ -6,7 +6,7 @@ import { useEffect, useId, useRef, useState, type FormEvent, type KeyboardEvent 
 import { useFrameWidth } from '@dataopskit/charts';
 import { decodeToolHash, encodeToolHash, executeTool, watchSharedLinks, type Diagnostic, type ToolResult } from '@dataopskit/core';
 import { useLiveRun } from '@dataopskit/core/live';
-import { CodeBlock, FieldError, LiveStatus, StaleNotice } from '@dataopskit/ui';
+import { CodeBlock, FieldError, LiveStatus, ResultCue, StaleNotice, useResultCue } from '@dataopskit/ui';
 import {
   DIALECT_LABELS,
   DIALECTS,
@@ -325,12 +325,12 @@ export function Orc14ToolUi() {
   function apply(scenario: Scenario) {
     const next = toForm(scenario.input, scenario.options);
     setForm(next);
-    void run(next);
+    cue.arm(run(next));
   }
 
   function submit(e: FormEvent) {
     e.preventDefault();
-    void run(form);
+    cue.arm(run(form));
   }
 
   /** Clear empties the rows and the result and unticks "Include rows in link"; the settings stay. */
@@ -372,6 +372,7 @@ export function Orc14ToolUi() {
   const report = result?.ok ? result.output : null;
   const stale = fieldErrors.length > 0 && !!report;
   const locked = live.pending || stale;
+  const cue = useResultCue({ ready: !!report && !locked });
   const selected = report ? Math.min(picked ?? firstOfInterest(report.runs), report.runs.length - 1) : 0;
   const current = report?.runs[selected];
   const rowNames = (list: readonly number[]) =>
@@ -404,7 +405,7 @@ export function Orc14ToolUi() {
               onKeyDown={(e) => {
                 if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
                   e.preventDefault();
-                  void run(form);
+                  cue.arm(run(form));
                 }
               }}
               {...describe('rows', true)}
@@ -492,6 +493,7 @@ export function Orc14ToolUi() {
             Clear
           </button>
         </div>
+        <ResultCue cue={cue} />
         <div className="share-box">
           <div className="share-row">
             <button type="button" className="btn btn-subtle" onClick={() => void share()}>
@@ -510,7 +512,7 @@ export function Orc14ToolUi() {
         </div>
       </form>
 
-      <section className="tool-panel result-panel" aria-label="Simulated runs" data-live={live.pending ? 'updating' : stale ? 'stale' : undefined}>
+      <section ref={cue.resultRef} className="tool-panel result-panel" aria-label="Simulated runs" data-live={live.pending ? 'updating' : stale ? 'stale' : undefined}>
         <div className="result-header">
           <h2 className="panel-title">Local result</h2>
           <LiveStatus updating={live.pending} stale={stale} />
