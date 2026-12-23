@@ -6,6 +6,7 @@
  * Pure TypeScript, no DOM.
  */
 import { parse, stringify, TomlDate, TomlError } from 'smol-toml';
+import { changesDecimal, floatText } from '@dataopskit/config-io/decimal';
 import {
   ConfigParseError,
   isConfigDate,
@@ -26,6 +27,19 @@ export interface TomlReadReport {
   dateCount: number;
   /** Raw TOML date/time literals whose sub-millisecond fractional digits were truncated by JS Date. */
   truncatedFractionalDates: string[];
+  /** Raw decimal literals that aren't written back the same after being read as 64-bit floats. */
+  roundedFloats: string[];
+}
+
+/** A decimal outside strings and comments that isn't part of a date, a time or a dotted key. */
+const TOML_FLOAT_RE =
+  /(?<![\w.+:-])[+-]?\d[\d_]*(?:\.\d[\d_]*)?(?:[eE][+-]?\d[\d_]*)?(?![\w.:-])(?!\s*=)/g;
+
+/** How a float is written in TOML output. smol-toml gives every digit of a whole number, unlike String(). */
+export function tomlFloatText(value: number): string {
+  if (Number.isNaN(value)) return 'nan';
+  if (!Number.isFinite(value)) return value < 0 ? '-inf' : 'inf';
+  return Number.isInteger(value) ? value.toFixed(1) : String(value);
 }
 
 const SUB_MS_TOML_DATE_RE =
@@ -35,9 +49,12 @@ const SUB_MS_TOML_DATE_RE =
  * Single pass over TOML source outside of basic/literal strings to detect:
  * 1) whether `#` comments exist, and
  * 2) any date/time literal with non-zero fractional seconds beyond milliseconds (3 digits),
- *    which JavaScript `Date` (used by `smol-toml` `TomlDate`) truncates to milliseconds.
+ *    which JavaScript `Date` (used by `smol-toml` `TomlDate`) truncates to milliseconds, and
+ * 3) any decimal that a 64-bit float changes. smol-toml gives only the float, not the literal.
  */
-function scanTomlSource(text: string): { hasComments: boolean; truncatedFractionalDates: string[] } {
+function scanTomlSource(
+  text: string,
+): Pick<TomlReadReport, 'hasComments' | 'truncatedFractionalDates' | 'roundedFloats'> {
   let hasComments = false;
   let codeOnly = '';
   let segStart = 0;
@@ -137,7 +154,14 @@ function scanTomlSource(text: string): { hasComments: boolean; truncatedFraction
     }
   }
 
-  return { hasComments, truncatedFractionalDates };
+  const roundedFloats = new Set<string>();
+  for (const [literal] of codeOnly.matchAll(TOML_FLOAT_RE)) {
+    if (/[.eE]/.test(literal) && changesDecimal(literal, floatText(Number(literal.replaceAll('_', ''))))) {
+      roundedFloats.add(literal);
+    }
+  }
+
+  return { hasComments, truncatedFractionalDates, roundedFloats: [...roundedFloats] };
 }
 
 /**
@@ -150,7 +174,7 @@ export function hasTomlComments(text: string): boolean {
 
 export function parseTomlDocument(rawText: string): TomlReadReport {
   const text = rawText.charCodeAt(0) === 0xfeff ? rawText.slice(1) : rawText;
-  const { hasComments, truncatedFractionalDates } = scanTomlSource(text);
+  const { hasComments, truncatedFractionalDates, roundedFloats } = scanTomlSource(text);
 
   // Reject blank or comment-only TOML inputs so Clear/empty behaves consistently.
   const stripped = text
@@ -202,7 +226,7 @@ export function parseTomlDocument(rawText: string): TomlReadReport {
       return { kind: 'int', value: node, raw: node.toString() };
     }
     if (typeof node === 'number') {
-      const raw = Number.isNaN(node) ? 'nan' : !Number.isFinite(node) ? (node < 0 ? '-inf' : 'inf') : String(node);
+      const raw = Number.isFinite(node) ? String(node) : tomlFloatText(node);
       return { kind: 'float', value: node, raw };
     }
     if (node instanceof TomlDate) {
@@ -227,7 +251,7 @@ export function parseTomlDocument(rawText: string): TomlReadReport {
     throw new ConfigParseError('TOML_ROOT_TABLE_REQUIRED', 'TOML root must be a table.');
   }
 
-  return { value: root, hasComments, dateCount, truncatedFractionalDates };
+  return { value: root, hasComments, dateCount, truncatedFractionalDates, roundedFloats };
 }
 
 /**

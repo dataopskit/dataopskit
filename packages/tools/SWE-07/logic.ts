@@ -3,10 +3,12 @@
  * No DOM access. Enforced by tsconfig.logic.json.
  */
 import type { Diagnostic, ToolResult } from '@dataopskit/core';
+import { changesDecimal, floatText, isRounded } from '@dataopskit/config-io/decimal';
 import { parseExactJson, stringifyExactJson } from '@dataopskit/config-io/json-exact';
-import { parseTomlDocument, stringifyTomlFromConfig } from './toml-io.ts';
+import { parseTomlDocument, stringifyTomlFromConfig, tomlFloatText } from './toml-io.ts';
 import {
   ConfigParseError,
+  isConfigFloat,
   isConfigMap,
   LIVE_INPUT_BYTES,
   MAX_INPUT_BYTES,
@@ -131,6 +133,8 @@ interface ParsedSource {
   yaml11Booleans: string[];
   tomlDateCount: number;
   truncatedFractionalDates: string[];
+  /** TOML source only: the decimals its 64-bit floats change. */
+  roundedTomlFloats: string[];
 }
 
 function parseAs(format: ConfigFormat, text: string): ParsedSource {
@@ -146,6 +150,7 @@ function parseAs(format: ConfigFormat, text: string): ParsedSource {
       yaml11Booleans: [],
       tomlDateCount: 0,
       truncatedFractionalDates: [],
+      roundedTomlFloats: [],
     };
   }
   if (format === 'toml') {
@@ -160,6 +165,7 @@ function parseAs(format: ConfigFormat, text: string): ParsedSource {
       yaml11Booleans: [],
       tomlDateCount: report.dateCount,
       truncatedFractionalDates: report.truncatedFractionalDates,
+      roundedTomlFloats: report.roundedFloats,
     };
   }
   const report = parseYamlDocuments(text);
@@ -173,6 +179,7 @@ function parseAs(format: ConfigFormat, text: string): ParsedSource {
     yaml11Booleans: report.yaml11Booleans,
     tomlDateCount: 0,
     truncatedFractionalDates: [],
+    roundedTomlFloats: [],
   };
 }
 
@@ -207,6 +214,58 @@ function parseAuto(text: string): ParsedSource {
     }
   }
   throw primaryError;
+}
+
+/**
+ * JSON and YAML output keeps every digit of a decimal, so the warning is about who reads it next.
+ * TOML's floats are 64-bit by its specification, so a decimal that doesn't fit is rounded on the way
+ * in or out, and the warning shows what it became. One warning each, with up to five examples.
+ */
+function decimalWarnings(parsed: ParsedSource, target: ConfigFormat): Diagnostic[] {
+  const toToml = target === 'toml';
+  // Source digits to the text shown for them, so each literal counts once.
+  const kept = new Map<string, string>();
+  const rounded = new Map<string, string>();
+  const addRounded = (raw: string, value: number) => {
+    const written = toToml ? tomlFloatText(value) : floatText(value);
+    if (changesDecimal(raw, written)) rounded.set(raw, `${shorten(raw)} → ${written}`);
+  };
+  // smol-toml gives the float without its digits, so for TOML input only the scan knows the literal.
+  for (const literal of parsed.roundedTomlFloats) addRounded(literal, Number(literal.replaceAll('_', '')));
+  const visit = (node: ConfigValue): void => {
+    if (Array.isArray(node)) node.forEach(visit);
+    else if (isConfigMap(node)) for (const child of node.values()) visit(child);
+    else if (isConfigFloat(node)) {
+      if (toToml) addRounded(node.raw, node.value);
+      else if (isRounded(node)) kept.set(node.raw, shorten(node.raw));
+    }
+  };
+  if (parsed.format !== 'toml') parsed.documents.forEach(visit);
+
+  const warnings: Diagnostic[] = [];
+  if (rounded.size > 0) {
+    warnings.push({
+      level: 'warning',
+      code: 'TOML_FLOAT_ROUNDED',
+      message: `TOML floats are 64-bit, so the output has ${rounded.size === 1 ? 'a different number' : `${rounded.size} different numbers`}: ${examples(rounded)}. To keep every digit, write the value as a string.`,
+    });
+  }
+  if (kept.size > 0) {
+    warnings.push({
+      level: 'warning',
+      code: 'LONG_DECIMAL',
+      message: `Every digit of ${examples(kept)} was kept in the ${target === 'json' ? 'JSON' : 'YAML'} text, but a reader that uses 64-bit floats, as ${target === 'json' ? 'JSON.parse' : 'PyYAML'} does, may change ${kept.size === 1 ? 'it' : 'them'}.`,
+    });
+  }
+  return warnings;
+}
+
+/** A literal can be as long as the input. */
+const shorten = (raw: string) => (raw.length > 60 ? `${raw.slice(0, 60)}…` : raw);
+
+function examples(items: ReadonlyMap<string, string>): string {
+  const shown = [...items.values()].slice(0, 5);
+  return shown.join(', ') + (items.size > shown.length ? ` and ${items.size - shown.length} more` : '');
 }
 
 export function convertConfig(
@@ -309,6 +368,8 @@ export function convertConfig(
       message: `TOML date/time value(s) with sub-millisecond precision (${parsed.truncatedFractionalDates.join(', ')}) were truncated to millisecond precision (3 fractional digits).`,
     });
   }
+
+  diagnostics.push(...decimalWarnings(parsed, target));
 
   let formatted = '';
   let rootForStats: ConfigValue = parsed.documents[0]!;

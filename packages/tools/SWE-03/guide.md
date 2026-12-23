@@ -10,7 +10,7 @@ The sample moves the service key without changing its value. That move is ignore
 
 ## Gotchas
 
-Line mode represents a replacement as a removal followed by an addition. Structured mode compares parsed values and ignores comments. Choose line mode to review formatting or comments. Quote YAML keys such as `true` when they are intended as text.
+Line mode represents a replacement as a removal followed by an addition. Structured mode compares parsed values and ignores comments. Numbers are compared digit for digit, so `9007199254740992.0` and `9007199254740993.0` are different even though JavaScript reads both as the same number. Choose line mode to review formatting or comments. Quote YAML keys such as `true` when they are intended as text.
 
 ## FAQ
 
