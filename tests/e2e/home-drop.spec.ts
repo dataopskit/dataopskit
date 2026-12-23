@@ -314,6 +314,41 @@ test.describe('Home drop zone (issue #62)', () => {
     await expectCleanNetwork(request, baseURL, w, markers);
   });
 
+  test('a share link copied from a tool opened on the home page opens that tool, with its settings', async ({ page, context, browserName }) => {
+    test.skip(browserName !== 'chromium', 'Reading the clipboard requires Chromium-only Playwright permissions.');
+    await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+    const root = page.locator('#home-tool-root');
+    const openLink = async () => {
+      const link = await page.evaluate(() => navigator.clipboard.readText());
+      const opened = await context.newPage();
+      await opened.goto(link, { waitUntil: 'networkidle' });
+      return { link, opened };
+    };
+
+    await gotoHome(page);
+    await pasteText(page, '{"id":1,"meta":{"note":"PRIVATE_PASTE_VALUE"}}\n{"id":2,"meta":{"note":"second"}}');
+    await page.getByRole('button', { name: 'Open in JSON Flattener' }).click();
+    await root.getByLabel('Path separator', { exact: true }).selectOption('/');
+    await root.getByRole('button', { name: 'Copy share link', exact: true }).click();
+    await expect(root.getByText('Settings link copied.', { exact: true })).toBeVisible();
+    const flattener = await openLink();
+    expect(new URL(flattener.link).pathname).toBe('/tools/json-flattener/');
+    await expect(flattener.opened.getByLabel('Path separator', { exact: true })).toHaveValue('/');
+    await expect(flattener.opened.getByLabel('JSON or NDJSON', { exact: true })).toHaveValue('');
+
+    await gotoHome(page);
+    await pasteText(page, '017f22e2-79b0-7cc3-98c4-dc0c0c07398f');
+    await page.getByRole('button', { name: 'Open in Hash & UUID Workbench' }).click();
+    await root.getByRole('radio', { name: 'Generate IDs' }).check();
+    await root.getByLabel('How many', { exact: true }).fill('12');
+    await root.getByRole('button', { name: 'Copy share link', exact: true }).click();
+    await expect(root.getByText('Link copied with the settings only', { exact: false })).toBeVisible();
+    const hash = await openLink();
+    expect(new URL(hash.link).pathname).toBe('/tools/hash-uuid-workbench/');
+    await expect(hash.opened.getByRole('radio', { name: 'Generate IDs' })).toBeChecked();
+    await expect(hash.opened.getByLabel('How many', { exact: true })).toHaveValue('12');
+  });
+
   // #148: the Flattener's status line repeats the file name, which must wrap at 320 px, in both themes.
   test('a 70-letter file name opened in JSON Flattener keeps the page 320 px wide (#153, #148)', async ({ page }) => {
     await page.setViewportSize({ width: 320, height: 800 });
