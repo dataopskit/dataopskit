@@ -1,0 +1,10 @@
+{
+  "id": "hash-and-manifest-wording",
+  "published": "2026-12-23T07:47:00Z",
+  "title": "Clearer file instructions and counts",
+  "detail": "The hash workbench explains how to switch to file comparison after pasting a hash. File Manifest Checker now uses singular labels for one file, partition or finding.",
+  "tools": [
+    "SWE-04",
+    "DAT-23"
+  ]
+}

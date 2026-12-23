@@ -3,6 +3,8 @@ import { useId, useEffect, useState, useRef } from 'react';
 import { isSampleHash } from '@dataopskit/core';
 import { sample, defaults } from './tool.ts';
 import { check, MAX, type Entry } from './logic.ts';
+const plural = (n: number, noun: string) => `${n} ${noun}${n === 1 ? '' : 's'}`;
+
 function download(rows: unknown[][]) {
   const csv = rows
     .map((row) =>
@@ -139,7 +141,7 @@ export function Dat23ToolUi() {
         {busy && <span role="status">Reading names…</span>}
         {Array.isArray(input) && (
           <p>
-            {input.length} files · First path: {input[0]?.path}
+            {plural(input.length, 'file')} · First path: {input[0]?.path}
           </p>
         )}
         <div className="fields">
@@ -210,10 +212,10 @@ export function Dat23ToolUi() {
         ) : report ? (
           <div className="dat23-results">
             <p role="status">
-              {report.covered} of {report.total} partitions present · {report.files} files · {report.findings.length}{' '}
-              findings
+              {report.covered} of {plural(report.total, 'partition')} present · {plural(report.files, 'file')} ·{' '}
+              {plural(report.findings.length, 'finding')}
             </p>
-            {report.undated > 0 && <p>Arrival checks skipped for {report.undated} undated files.</p>}
+            {report.undated > 0 && <p>Arrival checks skipped for {plural(report.undated, 'undated file')}.</p>}
             <button
               type="button"
               className="btn"
