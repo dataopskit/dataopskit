@@ -27,13 +27,13 @@ export interface TomlReadReport {
   dateCount: number;
   /** Raw TOML date/time literals whose sub-millisecond fractional digits were truncated by JS Date. */
   truncatedFractionalDates: string[];
-  /** Raw decimal literals that aren't written back the same after being read as 64-bit floats. */
+  /** Raw decimal literals that JSON, YAML or TOML output would write with another value. */
   roundedFloats: string[];
 }
 
 /** A decimal outside strings and comments that isn't part of a date, a time or a dotted key. */
 const TOML_FLOAT_RE =
-  /(?<![\w.+:-])[+-]?\d[\d_]*(?:\.\d[\d_]*)?(?:[eE][+-]?\d[\d_]*)?(?![\w.:-])(?!\s*=)/g;
+  /(?<![\w.+:-])[+-]?\d[\d_]*(?:\.\d[\d_]*)?(?:[eE][+-]?\d[\d_]*)?(?![\w.:-])(?![ \t]*=)/g;
 
 /** How a float is written in TOML output. smol-toml gives every digit of a whole number, unlike String(). */
 export function tomlFloatText(value: number): string {
@@ -156,7 +156,9 @@ function scanTomlSource(
 
   const roundedFloats = new Set<string>();
   for (const [literal] of codeOnly.matchAll(TOML_FLOAT_RE)) {
-    if (/[.eE]/.test(literal) && changesDecimal(literal, floatText(Number(literal.replaceAll('_', ''))))) {
+    if (!/[.eE]/.test(literal)) continue;
+    const value = Number(literal.replaceAll('_', ''));
+    if (changesDecimal(literal, floatText(value)) || changesDecimal(literal, tomlFloatText(value))) {
       roundedFloats.add(literal);
     }
   }

@@ -499,6 +499,13 @@ describe('SWE-07 YAML, JSON & TOML Converter', () => {
       for (const [n, written] of [['1.50', '1.5'], ['-1.0', '-1.0'], ['1e25', '1e+25'], ['0.1', '0.1'], ['1.7976931348623157e308', '1.7976931348623157e+308']] as const)
         for (const from of formats)
           for (const to of formats) expect(convert(n, from, to), `${n}: ${from} to ${to}`).toMatchObject({ written, codes: [] });
+      // smol-toml writes a large whole number in full, which can change digits that JavaScript keeps.
+      for (const from of formats) {
+        expect(convert('1.234567890123e20', from, 'json')).toMatchObject({ written: '123456789012300000000.0', codes: [] });
+        const toToml = convert('1.234567890123e20', from, 'toml');
+        expect(decimalKey(toToml.written)).not.toBe(decimalKey('1.234567890123e20'));
+        expect(toToml.codes, from).toEqual(['TOML_FLOAT_ROUNDED']);
+      }
       // 2^60 fits a float exactly, but JavaScript prints it as 1152921504606847000. TOML output has every digit.
       for (const from of formats)
         expect(convert('1152921504606846976.0', from, 'toml')).toMatchObject({ written: '1152921504606846976.0', codes: [] });
@@ -521,7 +528,8 @@ describe('SWE-07 YAML, JSON & TOML Converter', () => {
       const next = (max: number) => (seed = (seed * 48271) % 2147483647) % max;
       for (let i = 0; i < 400; i++) {
         const digits = (count: number) => Array.from({ length: count }, () => next(10)).join('');
-        const n = `${next(2) ? '-' : ''}${1 + next(9)}${digits(next(22))}.${digits(1 + next(22))}${next(3) ? '' : `e${next(2) ? '-' : ''}${next(280)}`}`;
+        const exponent = next(2) ? `e${next(2) ? '-' : ''}${next(next(2) ? 25 : 280)}` : '';
+        const n = `${next(2) ? '-' : ''}${1 + next(9)}${digits(next(22))}.${digits(1 + next(22))}${exponent}`;
         for (const from of formats)
           for (const to of formats) {
             const { written, codes } = convert(n, from, to);
@@ -532,10 +540,16 @@ describe('SWE-07 YAML, JSON & TOML Converter', () => {
       }
     });
 
-    it('ignores strings, comments, dates and dotted keys in TOML', () => {
+    it('finds TOML decimals, but not in strings, comments, dates or dotted keys', () => {
       const text = 'a = "0.1234567890123456789" # 0.1234567890123456789\n1.1234567890123456789 = 1\nt = 07:32:00.123\n';
       const result = convertConfig({ text }, { sourceFormat: 'toml', targetFormat: 'json', indent: 2 });
       expect(result.diagnostics.map((d) => d.code)).not.toContain('TOML_FLOAT_ROUNDED');
+      // A quoted key on the next line doesn't make the value before it a key.
+      const beforeQuotedKey = convertConfig(
+        { text: 'a = 0.1234567890123456789\n"b" = 1\n' },
+        { sourceFormat: 'toml', targetFormat: 'json', indent: 2 },
+      );
+      expect(beforeQuotedKey.diagnostics.map((d) => d.code)).toEqual(['TOML_FLOAT_ROUNDED']);
       const nested = convertConfig(
         { text: 'a = [\n  [0.1234567890123456789],\n  { b = 1e-400 },\n]\n' },
         { sourceFormat: 'toml', targetFormat: 'json', indent: 2 },
