@@ -104,6 +104,32 @@ action to run. Examples include SQL Studio (SQL-04), Join checker (DAT-18) and H
 - Run in the tool's worker where it has one, and ignore a reply to an older run. Turn live runs off
   (`enabled: false`) for input too large to run on every pause (DAT-02 above 64 KiB).
 
+### Results off the screen
+
+On a phone, most results start below the button that made them, so a run can look as if nothing
+happened (#220). `ResultCue` from `@dataopskit/ui` then shows "Result ready" with a **View result**
+button at the bottom of the screen. It stays away when the start of the result is already in view.
+
+```tsx
+const cue = useResultCue(!!output && !busy);        // live tools: !!output && !locked
+
+function trySample() { cue.arm(); … }               // also the main button and a chosen file
+
+<div className="button-row">…</div>
+<ResultCue cue={cue} />
+<section ref={cue.resultRef} className="tool-panel result-panel" …>
+```
+
+- Call `cue.arm()` only for a run someone asked for: the main button, Try a sample or a chosen file.
+  Not for live runs, or for a sample shown as the page opens.
+- Set `busy`, or clear the old result, in the same event as `cue.arm()`. Otherwise the old result
+  counts as the new one.
+- Don't use `disabled` on the button that was just pressed while its run is busy: that drops keyboard
+  focus to the top of the page. Use `aria-disabled={busy || undefined}` and return early in its
+  handler (DAT-22).
+- A tool that scrolls to its result itself doesn't need the cue (DAT-18, SQL-04).
+- `tests/e2e/result-cue.spec.ts` finds and checks every tool that uses the cue. It needs no entry.
+
 ### Share link
 
 Below the actions, a `.share-box`: **Copy share link** (`btn btn-subtle`) and, for
@@ -192,6 +218,8 @@ Accessibility (WCAG 2.1 AA):
 - [ ] Every input has a visible label. Errors use `role="alert"`, and status messages use `role="status"`.
   The exception is live-run errors under a field (`FieldError`), which are polite (see Live results).
 - [ ] Everything works at 320 px wide without the page scrolling sideways, in light and dark.
+- [ ] On a small screen, a run whose result is off the screen says so (`ResultCue`), and keyboard focus
+  stays on the button.
   Include a long name with no spaces, such as a 70-letter file name: text that repeats a file or
   column name needs `overflow-wrap: anywhere` (#148).
 - [ ] Focus stays visible in forced-colors mode (Windows High Contrast drops `box-shadow`): use an

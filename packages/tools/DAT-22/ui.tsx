@@ -1,4 +1,4 @@
-import { FilePicker, useFileDrop, type FileDropOptions } from '@dataopskit/ui';
+import { FilePicker, ResultCue, useFileDrop, useResultCue, type FileDropOptions } from '@dataopskit/ui';
 /**
  * DAT-22 · Duplicate Finder page: open one CSV, Parquet or JSON file, pick key columns (or whole row),
  * inspect repeated groups with differing columns highlighted, and download repeated or deduplicated rows.
@@ -103,6 +103,8 @@ export function Dat22ToolUi({ createEngine = defaultEngine, initialFile }: { cre
   /** Run-level diagnostics (cleared whenever settings change before rerunning). */
   const [analysisDiagnostics, setAnalysisDiagnostics] = useState<DataDiagnostic[]>([]);
   const [report, setReport] = useState<DuplicateReport | null>(null);
+  const busy = loading || running;
+  const cue = useResultCue(!!report && !busy);
 
   const adoptEngine = useEngineOwner(() => {
     engineRef.current = null;
@@ -193,6 +195,7 @@ export function Dat22ToolUi({ createEngine = defaultEngine, initialFile }: { cre
       loadAbort.current?.abort();
       const controller = new AbortController();
       loadAbort.current = controller;
+      cue.arm();
       clearReport();
       setLoading(true);
       setFileName(input.name);
@@ -244,7 +247,7 @@ export function Dat22ToolUi({ createEngine = defaultEngine, initialFile }: { cre
         if (id === loadSeq.current) setLoading(false);
       }
     },
-    [clearReport, runAnalysis, serial, startEngine],
+    [clearReport, cue.arm, runAnalysis, serial, startEngine],
   );
 
   const loadSample = useCallback(() => {
@@ -322,7 +325,6 @@ export function Dat22ToolUi({ createEngine = defaultEngine, initialFile }: { cre
     clearReport();
   }
 
-  const busy = loading || running;
   const diagnostics = [...fileDiagnostics, ...analysisDiagnostics];
 
   return (
@@ -444,29 +446,34 @@ export function Dat22ToolUi({ createEngine = defaultEngine, initialFile }: { cre
           </div>
         )}
 
+        {/* While busy, aria-disabled rather than disabled, which would drop focus from the button just used (#220). */}
         <div className="button-row">
           <button
             type="button"
             className="btn btn-primary"
-            disabled={!table || busy}
+            disabled={!table}
+            aria-disabled={busy || undefined}
             onClick={() => {
-              if (table) void runAnalysis(table, options);
+              if (!table || busy) return;
+              cue.arm();
+              void runAnalysis(table, options);
             }}
           >
             Find duplicates
           </button>
-          <button type="button" className="btn" disabled={busy} onClick={loadSample}>
+          <button type="button" className="btn" aria-disabled={busy || undefined} onClick={() => !busy && loadSample()}>
             Try a sample
           </button>
           <button type="button" className="btn" disabled={busy && !table} onClick={handleClear}>
             Clear
           </button>
         </div>
+        <ResultCue cue={cue} />
 
         <EngineDownload percent={enginePercent} />
       </section>
 
-      <section className="tool-panel result-panel" aria-label="Duplicate finder result" aria-busy={busy}>
+      <section ref={cue.resultRef} className="tool-panel result-panel" aria-label="Duplicate finder result" aria-busy={busy}>
         <div className="result-header">
           <h2 className="panel-title">Local result</h2>
         </div>

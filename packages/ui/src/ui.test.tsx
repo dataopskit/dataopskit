@@ -10,6 +10,8 @@ import {
   isSelectAll,
   keepSelectAllInside,
   LiveStatus,
+  ResultCue,
+  type ResultCueState,
   StaleNotice,
   STALE_MESSAGE,
 } from './index.ts';
@@ -134,5 +136,27 @@ describe('live results pieces (#6)', () => {
     // Not announced a second time: the field's error region already speaks.
     expect(html).not.toMatch(/role=|aria-live|aria-hidden/);
     expect(renderToStaticMarkup(createElement(StaleNotice, { stale: false }))).toBe('');
+  });
+});
+
+describe('ResultCue markup (#220)', () => {
+  const cue = (shown: boolean): ResultCueState => ({
+    resultRef: { current: null },
+    cueRef: { current: null },
+    arm: () => undefined,
+    view: () => undefined,
+    shown,
+  });
+
+  it('keeps an empty live region in the page, so the first cue is announced', () => {
+    const html = renderToStaticMarkup(createElement(ResultCue, { cue: cue(false) }));
+    expect(html).toBe('<span class="visually-hidden" aria-live="polite" data-field="result-cue-status"></span>');
+  });
+
+  it('announces once, and keeps the button out of the live region and the form', () => {
+    const html = renderToStaticMarkup(createElement(ResultCue, { cue: cue(true) }));
+    expect(html).toContain('data-field="result-cue-status">Result ready.</span>');
+    expect(html).toContain('<span aria-hidden="true">Result ready</span>');
+    expect(html).toContain('<button type="button" class="btn btn-primary">View result</button>');
   });
 });
