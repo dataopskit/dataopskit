@@ -550,6 +550,23 @@ describe('SWE-07 YAML, JSON & TOML Converter', () => {
         { sourceFormat: 'toml', targetFormat: 'json', indent: 2 },
       );
       expect(beforeQuotedKey.diagnostics.map((d) => d.code)).toEqual(['TOML_FLOAT_ROUNDED']);
+      const warned = (text: string) =>
+        convertConfig({ text }, { sourceFormat: 'toml', targetFormat: 'json', indent: 2 })
+          .diagnostics.filter((d) => d.code === 'TOML_FLOAT_ROUNDED')
+          .map((d) => d.message.match(/\S+ → \S+[^\s,:.]/g));
+      // A bare key can look like a number, also with spaces around its dots, in a table header or in an inline table.
+      for (const key of ['1e-400 . x = 2', '1e-400\t.\tx = 2', 'x . 1e-400 = 2', '"q" . 1e-400 = 2', 'a = { 1e-400 . x = 2 }',
+        'a = { b = 1, 1e-400 . x = 2 }', '[1e-400]', '[ 1e-400 . x ]', '[[1e-400]]', 'a = "["\n1e-400 . x = 2', 'a = [ # [\n]\n[1e-400]',
+        "a = '''\n[{'''\n1e-400 . x = 2", 'a = [{ b = [] }]\r\n1e-400 . x = 2']) {
+        expect(warned(key), key).toEqual([]);
+      }
+      for (const value of ['a = 1e-400', 'x = [\n[1e-400]\n]', 'x = [\n  1,\n  1e-400\n]', 'x = [[1], 1e-400]', '[1e-401]\n1e-402 = 1e-400',
+        'x = [{ 1e-401 = 1 }, 1e-400]', 'x = { 1e-401 = [2, 1e-400] }', 'x = { a = { b = 1 }, c = 1e-400 }', 'x = ["]", 1e-400]', 'x = [ # ]\n1e-400]']) {
+        expect(warned(value), value).toEqual([['1e-400 → 0.0']]);
+      }
+      // Five keys can't push the one real change out of the examples.
+      const keys = [1, 2, 3, 4, 5].map((n) => `1e-40${n} . k = ${n}\n`).join('');
+      expect(warned(`${keys}real = 9007199254740993.0\n`)).toEqual([['9007199254740993.0 → 9007199254740992.0']]);
       const nested = convertConfig(
         { text: 'a = [\n  [0.1234567890123456789],\n  { b = 1e-400 },\n]\n' },
         { sourceFormat: 'toml', targetFormat: 'json', indent: 2 },

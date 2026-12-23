@@ -31,9 +31,28 @@ export interface TomlReadReport {
   roundedFloats: string[];
 }
 
-/** A decimal outside strings and comments that isn't part of a date, a time or a dotted key. */
-const TOML_FLOAT_RE =
-  /(?<![\w.+:-])[+-]?\d[\d_]*(?:\.\d[\d_]*)?(?:[eE][+-]?\d[\d_]*)?(?![\w.:-])(?![ \t]*=)/g;
+/** What decides between a key and a value, or a number that isn't part of a date or a time. */
+const TOML_TOKEN_RE =
+  /[=,[\]{}\n]|(?<![\w.+:-])[+-]?\d[\d_]*(?:\.\d[\d_]*)?(?:[eE][+-]?\d[\d_]*)?(?![\w.:-])/g;
+
+/** The number literals used as values. A key can look the same: `1e-400 . x = 2`, or `[1e-400]`. */
+function* tomlNumbers(codeOnly: string): Generator<string> {
+  /** The arrays and inline tables around this point. */
+  const open: string[] = [];
+  let atValue = false;
+  for (const [token] of codeOnly.matchAll(TOML_TOKEN_RE)) {
+    if (token === '=') atValue = true;
+    else if (token === ',') atValue = open.at(-1) === '[';
+    else if (token === '\n') atValue &&= open.length > 0;
+    else if (token === '[' || token === '{') {
+      // Not at a value, a bracket opens a table header, which is a key up to the end of its line.
+      if (!atValue) continue;
+      open.push(token);
+      atValue = token === '[';
+    } else if (token === ']' || token === '}') open.pop();
+    else if (atValue) yield token;
+  }
+}
 
 /** How a float is written in TOML output. smol-toml gives every digit of a whole number, unlike String(). */
 export function tomlFloatText(value: number): string {
@@ -155,7 +174,7 @@ function scanTomlSource(
   }
 
   const roundedFloats = new Set<string>();
-  for (const [literal] of codeOnly.matchAll(TOML_FLOAT_RE)) {
+  for (const literal of tomlNumbers(codeOnly)) {
     if (!/[.eE]/.test(literal)) continue;
     const value = Number(literal.replaceAll('_', ''));
     if (changesDecimal(literal, floatText(value)) || changesDecimal(literal, tomlFloatText(value))) {
