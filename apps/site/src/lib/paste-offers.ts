@@ -47,6 +47,13 @@ export const PASTE_IN_PLACE: ReadonlySet<string> = new Set([
 /** In-place tools that read files only: their own page has no field to paste into. */
 export const PASTE_AS_FILE: ReadonlySet<string> = new Set(['DAT-03', 'DAT-19']);
 
+/** True when `text` exceeds a tool's UTF-8 byte limit (`ToolDef.limits.maxInputBytes`). */
+export function exceedsToolLimit(text: string, maxInputBytes: number | undefined): boolean {
+  if (maxInputBytes === undefined) return false;
+  if (text.length > maxInputBytes) return true;
+  return new TextEncoder().encode(text).byteLength > maxInputBytes;
+}
+
 export interface PasteTool {
   id: string;
   name: string;
@@ -125,11 +132,23 @@ export const PASTE_KINDS_TEXT =
   'a JWT, AWS ARN, UUID or SHA hash, cron expression, Unix or ISO time, IP address or CIDR, JSON, YAML, TOML, SQL, CSV, table or list of IDs';
 
 /** The status line for a paste, given how many tools it can be opened in. Never repeats the paste. */
-export function pasteStatus(d: PasteDetection, offered: number, tooLarge: number): string {
+export function pasteStatus(
+  d: PasteDetection,
+  offered: number,
+  tooLarge: number,
+  opts: { csvHomeOnly?: boolean } = {},
+): string {
+  if (d.kind === 'match' && opts.csvHomeOnly) {
+    const intro = d.candidates.every((c) => !c.likely) ? `This may be ${d.label}.` : `Pasted text: ${d.label}.`;
+    return `${intro} Paste CSV on the home page, or save it as a file to open in a CSV tool.`;
+  }
   if (d.kind !== 'match' || offered === 0) {
     return `No tool here recognizes that paste. Try ${PASTE_KINDS_TEXT}.`;
   }
   if (tooLarge === offered) {
+    if (d.snippet === 'csv') {
+      return `Pasted text: ${d.label}. It is too large to open from a paste, so save it as a file and drop it into the tool.`;
+    }
     return `Pasted text: ${d.label}. It is too large to pass on, so open the tool and paste it there.`;
   }
   const uncertain =

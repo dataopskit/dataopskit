@@ -13,8 +13,8 @@
  */
 import { rememberTool } from '../lib/tool-preferences.ts';
 import { detectFile, SNIFF_BYTES, type Detection, type ToolMatch } from '@dataopskit/core/detect';
-import type { PasteCandidate } from '@dataopskit/core/detect-text';
-import { formatSize, IN_PLACE, offersDiagnosis, offersFlattener, type DropTool, type Opener } from '../lib/home-drop.ts';
+import type { PasteCandidate, PasteKind } from '@dataopskit/core/detect-text';
+import { formatSize, IN_PLACE, multiFileNotice, offersDiagnosis, offersFlattener, type DropTool, type MultiFileNotice, type Opener } from '../lib/home-drop.ts';
 import type { PasteTool } from '../lib/paste-offers.ts';
 import { offersFor, readPasteCatalog } from './paste-offers.ts';
 
@@ -52,6 +52,7 @@ function element<T extends HTMLElement = HTMLElement>(id: string): T {
 const section = element('home-drop');
 const choose = element<HTMLButtonElement>('home-drop-choose');
 const status = element('home-drop-status');
+const extra = document.getElementById('home-drop-extra');
 const offers = element('home-drop-offers');
 const unknown = element('home-drop-unknown');
 const workbench = element('home-workbench');
@@ -73,6 +74,27 @@ function clearOffers() {
   offers.replaceChildren();
   offers.hidden = true;
   unknown.hidden = true;
+  if (extra) {
+    extra.replaceChildren();
+    extra.hidden = true;
+  }
+}
+
+function showExtra(notice: MultiFileNotice | null) {
+  if (!extra) return;
+  extra.replaceChildren();
+  if (!notice?.compareLinks) {
+    extra.hidden = true;
+    return;
+  }
+  const diff = document.createElement('a');
+  diff.href = '/tools/data-diff/';
+  diff.textContent = 'Data Diff and Reconciliation';
+  const join = document.createElement('a');
+  join.href = '/tools/join-checker/';
+  join.textContent = 'Join Checker';
+  extra.append('To compare or join two data files, open ', diff, ' or ', join, '.');
+  extra.hidden = false;
 }
 
 async function closeTool() {
@@ -104,12 +126,14 @@ function offerItem(file: File, match: ToolMatch, tool: DropTool, label = `Open i
   return li;
 }
 
-function show(file: File, d: Detection, head: Uint8Array) {
+function show(file: File, d: Detection, head: Uint8Array, notice: MultiFileNotice | null = null) {
   clearOffers();
   offers.setAttribute('aria-label', 'Tools that can open this file');
+  const suffix = notice?.statusSuffix ?? '';
+  showExtra(notice);
   const size = formatSize(file.size);
   if (d.kind === 'empty') {
-    status.textContent = `${file.name} is empty. Choose a file with data in it.`;
+    status.textContent = `${file.name} is empty. Choose a file with data in it.${suffix}`;
     return;
   }
   if (d.kind === 'unknown' && doctor && offersDiagnosis(file.name)) {
@@ -118,13 +142,13 @@ function show(file: File, d: Detection, head: Uint8Array) {
     const match: ToolMatch = { id: doctor.id, specific: false, tooLarge, ...(doctor.maxInputBytes !== undefined ? { maxInputBytes: doctor.maxInputBytes } : {}) };
     offers.append(offerItem(file, match, doctor, `Diagnose in ${doctor.name}`));
     offers.hidden = false;
-    status.textContent = tooLarge
+    status.textContent = (tooLarge
       ? `${file.name} (${d.label}, ${size}): no tool can open it here, and it is too large for ${doctor.name}.`
-      : `${file.name} (${d.label}, ${size}): no tool can open it as data. ${doctor.name} can find out why.`;
+      : `${file.name} (${d.label}, ${size}): no tool can open it as data. ${doctor.name} can find out why.`) + suffix;
     return;
   }
   if (d.kind === 'unknown') {
-    status.textContent = `${file.name} (${d.label}, ${size}): no tool for this file yet.`;
+    status.textContent = `${file.name} (${d.label}, ${size}): no tool for this file yet.${suffix}`;
     unknown.hidden = false;
     return;
   }
@@ -142,13 +166,13 @@ function show(file: File, d: Detection, head: Uint8Array) {
   offers.append(...offered.map(([m, tool]) => offerItem(file, m, tool)));
   offers.hidden = false;
   status.textContent =
-    usable === 0
+    (usable === 0
       ? `${file.name} (${d.label}, ${size}) is too large for the tools that read it.`
-      : `${file.name} (${d.label}, ${size}): ${usable === 1 ? '1 tool' : `${usable} tools`} can open it here.`;
+      : `${file.name} (${d.label}, ${size}): ${usable === 1 ? '1 tool' : `${usable} tools`} can open it here.`) + suffix;
 }
 
-/** Checks a dropped or chosen file and offers the tools that can open it. */
-export async function take(file: File): Promise<void> {
+/** Checks a dropped or chosen file (and notes if additional files were dropped) and offers tools. */
+export async function take(file: File, allFiles: readonly File[] = [file]): Promise<void> {
   const id = ++selection;
   clearOffers();
   status.textContent = `Checking ${file.name}…`;
@@ -161,14 +185,14 @@ export async function take(file: File): Promise<void> {
     return;
   }
   if (id !== selection) return;
-  show(file, detectFile({ name: file.name, size: file.size, type: file.type, head }, catalog), head);
+  show(file, detectFile({ name: file.name, size: file.size, type: file.type, head }, catalog), head, multiFileNotice(allFiles));
 }
 
 /** Offers the tools that can open a paste. Pasted text is never shown back, only what it looks like. */
 export function takePaste(text: string): void {
   const id = ++selection;
   const view = offersFor(text, pasteTools, {
-    openInPlace: (tool, candidate) => void openPaste(tool, candidate),
+    openInPlace: (tool, candidate, rawText, snippet) => void openPaste(tool, candidate, rawText, snippet),
     report: (message) => {
       if (id === selection) status.textContent = message;
     },
@@ -182,7 +206,7 @@ export function takePaste(text: string): void {
 }
 
 /** Opens an in-place tool with the paste, as a file that never leaves this page. */
-async function openPaste(tool: PasteTool, candidate: PasteCandidate) {
+async function openPaste(tool: PasteTool, candidate: PasteCandidate, rawText: string, snippet: PasteKind) {
   const opener = IN_PLACE[tool.id];
   const drop: DropTool | undefined =
     byId.get(tool.id) ??
@@ -190,18 +214,22 @@ async function openPaste(tool: PasteTool, candidate: PasteCandidate) {
     (tool.id === doctor?.id ? doctor : undefined) ??
     (opener ? { id: tool.id, name: tool.name, slug: tool.slug, opener, detects: [] } : undefined);
   const input = candidate.handoff.input;
+  // Keep cleaned tokens for single-token tools (IDN-01, SWE-04); use the original raw paste for
+  // content tools so large pastes (> 16 KiB) and whitespace/line endings survive intact (#217).
   const text =
-    input?.token ??
-    input?.text ??
-    input?.before ??
-    input?.id ??
-    input?.expected ??
-    input?.listA;
+    tool.id === 'IDN-01' || tool.id === 'SWE-04'
+      ? (input?.token ?? input?.id ?? input?.expected)
+      : rawText;
   if (!drop || typeof text !== 'string') return;
+  const options =
+    candidate.handoff.options ??
+    (snippet === 'yaml' || snippet === 'toml'
+      ? { sourceFormat: snippet, format: snippet }
+      : undefined);
   const isCsv = tool.id === 'DAT-03' || tool.id === 'DAT-19';
   const fileName = isCsv ? 'pasted.csv' : (candidate.handoff.what ?? 'the paste');
   const mime = isCsv ? 'text/csv' : 'text/plain';
-  await openTool(new File([text], fileName, { type: mime }), drop, true, candidate.handoff.options);
+  await openTool(new File([text], fileName, { type: mime }), drop, true, options);
 }
 
 async function openTool(file: File, tool: DropTool, pasted = false, options?: Record<string, unknown>) {

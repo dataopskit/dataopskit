@@ -1,0 +1,14 @@
+{
+  "id": "home-paste-and-drops",
+  "published": "2026-12-23T11:55:00Z",
+  "title": "Home page keeps pastes exact and opens larger CSVs",
+  "detail": "Pasting on the home page now keeps leading and trailing spaces, CRLF line endings and trailing blank lines intact. NDJSON pastes go to JSON Flattener instead of JSON Formatter. In-place tools (including CSV Viewer, CSV File Load Doctor and List Comparator) now use their own size limits past 16 KiB. Quick-Open explains where to open pasted CSV. Dropping multiple files on the home page notes that only the first was used, and links to Data Diff and Join Checker when you drop two data files.",
+  "tools": [
+    "DAT-03",
+    "DAT-05",
+    "DAT-07",
+    "DAT-18",
+    "DAT-19",
+    "DAT-21"
+  ]
+}

@@ -4,7 +4,7 @@ import { detectFile, SNIFF_BYTES, type FileSample } from '@dataopskit/core';
 import { idn01Tool } from '@dataopskit/tool-idn-01';
 import { snf01Tool } from '@dataopskit/tool-snf-01';
 import { LIVE_TOOLS } from './registry.ts';
-import { doctorTool, dropCatalog, flattenerTool, formatSize, IN_PLACE, looksNested, offersDiagnosis, offersFlattener } from './home-drop.ts';
+import { doctorTool, dropCatalog, flattenerTool, formatSize, IN_PLACE, isCompareDataFile, looksNested, multiFileNotice, offersDiagnosis, offersFlattener } from './home-drop.ts';
 import { dat19Tool } from '@dataopskit/tool-dat-19';
 import { STUDIO_PANELS } from './data-studio.ts';
 import { FILE_LIMITS } from '@dataopskit/tool-dat-03/logic';
@@ -256,5 +256,32 @@ describe('JSON Flattener on the home page (#153)', () => {
     const nested = '{"a":{"b":1}}';
     for (const name of ['nested.txt', 'nested.csv', 'nested', 'nested.json.gz']) expect(file(name, nested), name).toBe(false);
     expect(offersFlattener(flattener, { name: 'x.json', size: 9 }, new Uint8Array([0x7b, 0x22, 0x61, 0x22, 0x3a, 0x7b, 0xe9, 0x7d, 0x7d]))).toBe(false);
+  });
+});
+
+describe('multi-file drop notice (#217)', () => {
+  it('returns null for a single file and notes when only the first of multiple files is used', () => {
+    expect(multiFileNotice([{ name: 'a.csv' }])).toBeNull();
+    expect(multiFileNotice([{ name: 'left.csv' }, { name: 'right.parquet' }])).toEqual({
+      statusSuffix: ' Only the first of 2 dropped files was used.',
+      compareLinks: true,
+    });
+    expect(multiFileNotice([{ name: 'a.sql' }, { name: 'b.sql' }])).toEqual({
+      statusSuffix: ' Only the first of 2 dropped files was used.',
+      compareLinks: false,
+    });
+    expect(multiFileNotice([{ name: 'a.csv' }, { name: 'b.csv' }, { name: 'c.csv' }])).toEqual({
+      statusSuffix: ' Only the first of 3 dropped files was used.',
+      compareLinks: false,
+    });
+  });
+
+  it('recognises tabular and JSON data extensions for Data Diff and Join Checker', () => {
+    for (const name of ['a.csv', 'A.TSV', 'b.parquet', 'c.json', 'd.ndjson', 'e.jsonl']) {
+      expect(isCompareDataFile(name), name).toBe(true);
+    }
+    for (const name of ['a.sql', 'b.yml', 'c.txt', 'd.png']) {
+      expect(isCompareDataFile(name), name).toBe(false);
+    }
   });
 });

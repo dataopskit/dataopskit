@@ -4,7 +4,7 @@ import { detectPaste, PASTE_SOURCE, type PasteDetection } from '@dataopskit/core
 import { sendHandoff, takeHandoff } from '@dataopskit/core/handoff';
 import type { ToolDef } from '@dataopskit/core';
 import { LIVE_TOOLS } from './registry.ts';
-import { PASTE_IN_PLACE, PASTE_RECEIVERS, pasteCatalog, pasteStatus, withFlattener } from './paste-offers.ts';
+import { exceedsToolLimit, PASTE_IN_PLACE, PASTE_RECEIVERS, pasteCatalog, pasteStatus, withFlattener } from './paste-offers.ts';
 import { MAX_HANDOFF_BYTES } from '@dataopskit/core/handoff';
 import { MAX_BYTES as FLATTEN_MAX_BYTES } from '@dataopskit/tool-dat-05/logic';
 
@@ -226,7 +226,30 @@ describe('pasteStatus', () => {
     );
   });
 
-  it('says when a paste is too large to pass on', () => {
+  it('says when a paste is too large to pass on, and advises saving CSV as a file (#217)', () => {
     expect(pasteStatus(match('{}'), 1, 1)).toBe('Pasted text: JSON. It is too large to pass on, so open the tool and paste it there.');
+    expect(pasteStatus(match('id,name,amount\n1,Alice,12.5\n2,Bob,9.0'), 2, 2)).toBe(
+      'Pasted text: CSV (3 rows, 3 columns). It is too large to open from a paste, so save it as a file and drop it into the tool.',
+    );
+  });
+
+  it('explains where to open pasted CSV in Quick-Open (#217)', () => {
+    expect(pasteStatus(match('id,name,amount\n1,Alice,12.5\n2,Bob,9.0'), 0, 0, { csvHomeOnly: true })).toBe(
+      'Pasted text: CSV (3 rows, 3 columns). Paste CSV on the home page, or save it as a file to open in a CSV tool.',
+    );
+    expect(pasteStatus(match('Hello, world\nGoodbye, moon'), 0, 0, { csvHomeOnly: true })).toBe(
+      'This may be CSV (2 rows, 2 columns). Paste CSV on the home page, or save it as a file to open in a CSV tool.',
+    );
+  });
+});
+
+describe('exceedsToolLimit (#217)', () => {
+  it('checks UTF-8 byte length against the tool input limit', () => {
+    expect(exceedsToolLimit('abc', undefined)).toBe(false);
+    expect(exceedsToolLimit('abc', 3)).toBe(false);
+    expect(exceedsToolLimit('abcd', 3)).toBe(true);
+    // "é" is 2 bytes in UTF-8: 2 characters = 4 bytes.
+    expect(exceedsToolLimit('éé', 4)).toBe(false);
+    expect(exceedsToolLimit('éé', 3)).toBe(true);
   });
 });

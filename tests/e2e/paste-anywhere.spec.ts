@@ -185,11 +185,44 @@ test('Quick-Open links to the JWT Inspector without the token, which never goes 
   await expectNotStored(page, ['PRIVATE_PASTE_SUBJECT', JWT.split('.')[1]!]);
 });
 
-test('Quick-Open leaves pasted CSV as a normal search instead of linking to file-only tools (#206)', async ({ page }) => {
+test('Quick-Open explains where to open pasted CSV instead of showing No tools match (#217)', async ({ page }) => {
   await page.goto('/about/');
   await page.locator('#quick-open-toggle').click();
-  expect(await paste(page, 'id,name,amount\n1,Alice,12.5\n2,Bob,9.0', '#quick-open-input')).toBe(false);
-  await expect(page.getByRole('list', { name: 'Tools that can open this paste' })).toBeHidden();
+  expect(await paste(page, 'id,name,amount\n1,Alice,12.5\n2,Bob,9.0', '#quick-open-input')).toBe(true);
+  await expect(page.locator('#quick-open-empty')).toBeHidden();
+  await expect(page.locator('#quick-open-status')).toContainText('Paste CSV on the home page, or save it as a file');
+  const offers = page.getByRole('list', { name: 'Tools that can open this paste' });
+  await expect(offers).toBeVisible();
+  await expect(offers.getByRole('link', { name: 'Go to home page' })).toHaveAttribute('href', '/');
+});
+
+test('Home preserves pasted whitespace and opens > 16 KiB CSV and flat NDJSON in place (#217)', async ({ page }) => {
+  await page.goto('/', { waitUntil: 'networkidle' });
+
+  // Leading/trailing spaces survive handoff to List Comparator (DAT-21).
+  const spaced = ' A100\nA200\nA300 ';
+  expect(await paste(page, spaced)).toBe(true);
+  await homeOffers(page).getByRole('button', { name: 'Open in List Comparator' }).click();
+  await expect(page.locator('#home-workbench')).toBeVisible();
+  await expect(page.locator('#home-tool-root').getByLabel('List A (one value per line)', { exact: true })).toHaveValue(spaced);
+  await page.getByRole('button', { name: 'Close' }).first().click();
+
+  // Flat NDJSON goes to JSON Flattener, not JSON Formatter.
+  expect(await paste(page, '{"id":1}\n{"id":2}')).toBe(true);
+  await expect(status(page)).toHaveText('Pasted text: NDJSON. Open it in the tool below; nothing runs until you run it there.');
+  await expect(homeOffers(page).getByRole('button')).toHaveText(['Open in JSON Flattener']);
+
+  // A > 16 KiB CSV opens in place using the CSV tools' own limits (never "paste it there").
+  const bigCsv = 'id,label\n' + '1,"quoted,value,for,size"\n'.repeat(800);
+  expect(bigCsv.length).toBeGreaterThan(16384);
+  expect(await paste(page, bigCsv)).toBe(true);
+  await expect(status(page)).toHaveText('Pasted text: CSV. Open it in a tool below, which reads it right away.');
+  await expect(homeOffers(page).getByRole('button')).toHaveText([
+    'Open in Parquet, CSV and JSON Viewer',
+    'Open in CSV File Load Doctor',
+  ]);
+  await homeOffers(page).getByRole('button', { name: 'Open in Parquet, CSV and JSON Viewer' }).click();
+  await expect(page.locator('#home-tool-root .studio-status')).toContainText('pasted.csv: 800 records, 2 columns.');
 });
 
 test('a #state= link wins over a pending paste, which is deleted unread', async ({ page }) => {

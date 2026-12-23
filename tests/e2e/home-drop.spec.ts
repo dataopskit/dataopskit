@@ -480,6 +480,44 @@ test.describe('Home drop zone (issue #62)', () => {
     await expect(page.getByLabel('AWS ARN', { exact: true })).toHaveValue(arn);
     expect(w.requests.some((r) => r.url.includes('private-demo-bucket'))).toBe(false);
   });
+
+  test('dropping two files on Home says only one was used, and points to Data Diff and Join Checker for two data files (#217)', async ({
+    page,
+  }) => {
+    await page.goto('/', { waitUntil: 'networkidle' });
+    const dropMultiple = (files: Array<{ name: string; content: string; type: string }>) =>
+      page.evaluate((items) => {
+        const dt = new DataTransfer();
+        for (const item of items) dt.items.add(new File([item.content], item.name, { type: item.type }));
+        const target = document.querySelector('main')!;
+        target.dispatchEvent(new DragEvent('dragover', { bubbles: true, cancelable: true, dataTransfer: dt }));
+        target.dispatchEvent(new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer: dt }));
+      }, files);
+
+    await dropMultiple([
+      { name: 'left.csv', content: 'id,val\n1,a\n', type: 'text/csv' },
+      { name: 'right.csv', content: 'id,val\n1,b\n', type: 'text/csv' },
+    ]);
+    await expect(status(page)).toContainText('left.csv (CSV, 11 bytes): 7 tools can open it here.');
+    await expect(status(page)).toContainText('Only the first of 2 dropped files was used.');
+    const extra = page.locator('#home-drop-extra');
+    await expect(extra).toBeVisible();
+    await expect(extra.getByRole('link', { name: 'Data Diff and Reconciliation' })).toHaveAttribute('href', '/tools/data-diff/');
+    await expect(extra.getByRole('link', { name: 'Join Checker' })).toHaveAttribute('href', '/tools/join-checker/');
+
+    // Two non-data files: still says only the first was used, without the data-comparison links.
+    await dropMultiple([
+      { name: 'a.sql', content: 'SELECT 1;', type: 'text/plain' },
+      { name: 'b.sql', content: 'SELECT 2;', type: 'text/plain' },
+    ]);
+    await expect(status(page)).toContainText('Only the first of 2 dropped files was used.');
+    await expect(extra).toBeHidden();
+
+    // A single file clears the multi-file notice.
+    await dropFile(page, 'main', 'single.sql', Buffer.from('SELECT 1;'), 'text/plain');
+    await expect(status(page)).not.toContainText('Only the first');
+    await expect(extra).toBeHidden();
+  });
 });
 
 test.describe('Read the guide (#59)', () => {

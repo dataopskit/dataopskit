@@ -175,3 +175,28 @@ export function formatSize(bytes: number): string {
   if (bytes < 1024 * 1024 * 1024) return `${(bytes / 1024 / 1024).toFixed(1)} MiB`;
   return `${(bytes / 1024 / 1024 / 1024).toFixed(1)} GiB`;
 }
+
+const COMPARE_EXTENSIONS: readonly string[] = ['.csv', '.tsv', '.parquet', '.json', '.ndjson', '.jsonl'];
+
+/** True when a file name has a tabular/data extension that Data Diff and Join Checker read. */
+export function isCompareDataFile(fileName: string): boolean {
+  const name = fileName.trim().toLowerCase();
+  return COMPARE_EXTENSIONS.some((ext) => name.endsWith(ext));
+}
+
+export interface MultiFileNotice {
+  /** Appended to the drop status line so screen readers announce it too. */
+  statusSuffix: string;
+  /** True when two data files were dropped, so Home can link to Data Diff and Join Checker. */
+  compareLinks: boolean;
+}
+
+/** Notice for dropping 2+ files on Home, where only the first file is checked (#217). */
+export function multiFileNotice(files: readonly { name: string }[]): MultiFileNotice | null {
+  if (files.length < 2) return null;
+  const compareLinks = files.length === 2 && files.every((f) => isCompareDataFile(f.name));
+  return {
+    statusSuffix: ` Only the first of ${files.length} dropped files was used.`,
+    compareLinks,
+  };
+}

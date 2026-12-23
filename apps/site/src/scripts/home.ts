@@ -306,10 +306,12 @@ function initDropZone() {
   const bench: HTMLElement = benchEl;
   const root: HTMLElement = rootEl;
 
-  async function take(file: File) {
+  async function take(files: readonly File[]) {
+    const file = files[0];
+    if (!file) return;
     try {
       const { take: detect } = await import('./home-drop-zone.ts');
-      await detect(file);
+      await detect(file, files);
     } catch {
       status.textContent = 'The file check could not load. Check your connection, then try again.';
     }
@@ -321,9 +323,9 @@ function initDropZone() {
 
   choose.addEventListener('click', () => picker.click());
   picker.addEventListener('change', () => {
-    const file = picker.files?.[0];
+    const files = picker.files ? [...picker.files] : [];
     picker.value = '';
-    if (file) void take(file);
+    if (files.length > 0) void take(files);
   });
 
   let dragDepth = 0;
@@ -348,8 +350,8 @@ function initDropZone() {
     // Stop here, so the browser doesn't open the file and an open tool's page-wide drop handler doesn't take it too.
     e.preventDefault();
     e.stopPropagation();
-    const file = e.dataTransfer?.files[0];
-    if (file) void take(file);
+    const files = e.dataTransfer?.files ? [...e.dataTransfer.files] : [];
+    if (files.length > 0) void take(files);
   });
 
   // A paste into a field (the search, an open tool's editor) belongs to that field.
