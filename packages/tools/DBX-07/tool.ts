@@ -51,6 +51,15 @@ export const dbx07Tool: ToolDef<Dbx07Input, Dbx07Options, Dbx07Output> = {
   roles: ['D', 'P'],
   inputs: ['File', 'JSON'],
   outputs: ['Table'],
+  detects: [
+    {
+      extensions: ['.json'],
+      namePattern: '^\\d{20}\\.json$',
+      jsonKeys: [],
+      label: 'Delta transaction log commit',
+      maxInputBytes: MAX_FILE_BYTES,
+    },
+  ],
   network: 'assets-only',
   // Commit logs name storage paths, users, notebooks, clusters and table properties.
   shareInput: 'never',

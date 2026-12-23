@@ -1,9 +1,10 @@
 import { useState, useEffect, useId } from 'react';
-import { decodeToolHash, encodeToolHash, watchSharedLinks, type Diagnostic } from '@dataopskit/core';
+import { decodeToolHash, encodeToolHash, sessionStore, takeHandoff, watchSharedLinks, type Diagnostic } from '@dataopskit/core';
 import { useLiveRun } from '@dataopskit/core/live';
 import { FieldError, CodeBlock, LiveStatus, StaleNotice } from '@dataopskit/ui';
 import { blank, run, parts, partitions, type Input, type Options } from './logic.ts';
-import { cld03Tool as tool } from './tool.ts';
+import { cld03Tool } from './tool.ts';
+const tool = cld03Tool;
 
 const labels = {
   arn: 'AWS ARN',
@@ -41,9 +42,22 @@ export function Cld03ToolUi() {
     setResult(clear ? null : run(next, { mode: m }));
   }
   useEffect(() => {
-    function load(hash: string) {
+    function restoreLink(hash: string, checkHandoff = false) {
       const state = decodeToolHash(tool, hash);
       if (state.ok && !state.input && !state.options) {
+        if (checkHandoff) {
+          const h = takeHandoff(sessionStore(), cld03Tool);
+          if (h.ok && h.handoff) {
+            live.pause();
+            setInclude(false);
+            setErrors([]);
+            setResult(null);
+            setInput(h.handoff.input);
+            setMode(h.handoff.options.mode);
+            say(`Opened ${h.handoff.what ?? 'from your paste'}. Run to check the ARN.`);
+            return;
+          }
+        }
         apply(tool.sample.input, 'parse');
         return;
       }
@@ -59,8 +73,8 @@ export function Cld03ToolUi() {
       setMode(state.options?.mode ?? 'parse');
       say('Shared settings loaded. Run to check the ARN.');
     }
-    load(location.hash);
-    return watchSharedLinks(load);
+    restoreLink(window.location.hash, true);
+    return watchSharedLinks((hash) => restoreLink(hash, false));
   }, []);
   const stale = errors.length > 0 && !!result?.ok;
   const locked = stale || live.pending;

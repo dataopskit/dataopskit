@@ -10,7 +10,19 @@ import type { DetectableTool, ToolDef } from '@dataopskit/core';
  * ORC-11 with the manifest or run results; "doctor" mounts DAT-19 with a CSV no tool could open;
  * "flatten" mounts DAT-05 with nested JSON or NDJSON, from a file or a paste.
  */
-export type Opener = 'studio' | 'jwt' | 'metering' | 'dbt' | 'doctor' | 'flatten';
+export type Opener =
+  | 'studio'
+  | 'jwt'
+  | 'metering'
+  | 'dbt'
+  | 'doctor'
+  | 'flatten'
+  | 'config'
+  | 'diff'
+  | 'hash'
+  | 'lists'
+  | 'duplicates'
+  | 'delta';
 
 export const IN_PLACE: Readonly<Record<string, Opener>> = {
   'DAT-03': 'studio',
@@ -19,9 +31,15 @@ export const IN_PLACE: Readonly<Record<string, Opener>> = {
   'SQL-04': 'studio',
   'DAT-12': 'studio',
   'DAT-04': 'studio',
+  'DAT-22': 'duplicates',
+  'DBX-07': 'delta',
   'IDN-01': 'jwt',
   'SNF-01': 'metering',
   'ORC-11': 'dbt',
+  'SWE-07': 'config',
+  'SWE-03': 'diff',
+  'SWE-04': 'hash',
+  'DAT-21': 'lists',
 };
 
 export interface DropTool extends DetectableTool {

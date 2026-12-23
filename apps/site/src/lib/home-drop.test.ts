@@ -23,7 +23,7 @@ const catalog = dropCatalog(LIVE_TOOLS);
 const detect = (name: string, bytes: Uint8Array, size?: number) => detectFile(sample(name, bytes, size), catalog);
 const ids = (d: ReturnType<typeof detect>) => (d.kind === 'match' ? d.matches.map((m) => m.id) : []);
 
-const STUDIO = ['DAT-03', 'DAT-01', 'SQL-07', 'SQL-04', 'DAT-12', 'DAT-04'];
+const STUDIO = ['DAT-03', 'DAT-01', 'SQL-07', 'SQL-04', 'DAT-12', 'DAT-22', 'DAT-04'];
 
 describe('home drop zone catalog (issue #62)', () => {
   it('lists every live tool that declares detects, and each one opens in place', () => {
@@ -80,6 +80,21 @@ describe('home drop zone catalog (issue #62)', () => {
     expect(ids(big)[0]).toBe('ORC-11');
     expect(big.kind === 'match' && big.matches[0]!.tooLarge).toBe(false);
     expect(ids(detect('run_results.json', read('packages/tools/ORC-11/fixtures/sample/run_results.json')))[0]).toBe('ORC-11');
+  });
+
+  it('offers YAML, TOML, Delta commit logs and Duplicate Finder (#206)', () => {
+    const yml = detect('schema.yml', text('version: 2\nmodels:\n  - name: orders\n'));
+    expect(ids(yml)).toEqual(['SWE-03', 'SWE-07']);
+    expect(yml.kind === 'match' && yml.label).toBe('YAML');
+
+    const toml = detect('pyproject.toml', text('[tool.pytest]\naddopts = "-q"\n'));
+    expect(ids(toml)).toEqual(['SWE-07']);
+    expect(toml.kind === 'match' && toml.label).toBe('TOML');
+
+    const delta = detect('00000000000000000000.json', text('{"commitInfo":{"timestamp":1700000000000}}\n'));
+    expect(ids(delta)).toEqual(['DBX-07', ...STUDIO]);
+    expect(delta.kind === 'match' && delta.label).toBe('Delta transaction log commit');
+    expect(delta.kind === 'match' && delta.matches[0]!.specific).toBe(true);
   });
 
     it('says there is no tool for an unknown file', () => {

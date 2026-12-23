@@ -381,7 +381,7 @@ interface Committed {
 const spawnWorker = () => trustedWorker(workerUrl, { type: 'module' });
 const WORKER_FAILED = 'Could not start the local worker. Reload and try again.';
 
-export function Dbx07ToolUi() {
+export function Dbx07ToolUi({ initialFile }: { initialFile?: File }) {
   const ids = useId();
   const [files, setFiles] = useState<OpenedLog[]>([]);
   const [smallText, setSmallText] = useState(String(DBX07_DEFAULT_OPTIONS.smallMiB));
@@ -519,6 +519,10 @@ export function Dbx07ToolUi() {
     setReadErrors([]);
     setStatus('');
   }
+
+  useEffect(() => {
+    if (initialFile) void open([initialFile]);
+  }, []);
 
   const out = result?.ok ? result.output : null;
 

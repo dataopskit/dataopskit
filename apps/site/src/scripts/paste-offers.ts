@@ -11,7 +11,7 @@
 import { detectPaste, PASTE_SOURCE, type PasteCandidate } from '@dataopskit/core/detect-text';
 import { sendHandoff, sessionStore } from '@dataopskit/core/handoff';
 import { FLATTENER_ID } from '../lib/home-drop.ts';
-import { pasteStatus, withFlattener, type PasteTool } from '../lib/paste-offers.ts';
+import { PASTE_AS_FILE, pasteStatus, withFlattener, type PasteTool } from '../lib/paste-offers.ts';
 
 export interface PasteOffers {
   /** For the status line: what the paste looks like and what to do next. */
@@ -62,7 +62,11 @@ function offerItem(tool: PasteTool, candidate: PasteCandidate, actions: PasteAct
     link.href = toolHref(tool);
     link.textContent = `Open ${tool.name}`;
     li.append(link);
-    note += candidate.tooLarge ? '. Too large to pass on: paste it there.' : '. Paste it there: tokens are never passed between pages.';
+    note += candidate.tooLarge
+      ? '. Too large to pass on: paste it there.'
+      : tool.id === 'IDN-01'
+        ? '. Paste it there: tokens are never passed between pages.'
+        : '. Paste it there: private input is never passed between pages.';
   }
   reason.textContent = note;
   li.append(reason);
@@ -84,6 +88,8 @@ export function offersFor(text: string, tools: ReadonlyMap<string, PasteTool>, a
     for (const candidate of detection.candidates) {
       const tool = tools.get(candidate.id);
       if (!tool) continue;
+      // These read files only: without a page to open them in place, there is nowhere to paste.
+      if (!actions.openInPlace && PASTE_AS_FILE.has(tool.id)) continue;
       if (candidate.tooLarge) tooLarge += 1;
       items.push(offerItem(tool, candidate, actions));
     }

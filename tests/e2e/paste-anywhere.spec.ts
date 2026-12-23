@@ -115,7 +115,7 @@ test('Home leaves pastes into fields alone, and says what it reads when nothing 
 
   expect(await paste(page, 'release notes for Tuesday')).toBe(true);
   await expect(status(page)).toHaveText(
-    'No tool here recognizes that paste. Try a JWT, cron expression, Unix time, ISO 8601 time, IP address or CIDR, JSON or SQL.',
+    'No tool here recognizes that paste. Try a JWT, AWS ARN, UUID or SHA hash, cron expression, Unix or ISO time, IP address or CIDR, JSON, YAML, TOML, SQL, CSV, table or list of IDs.',
   );
   await expect(homeOffers(page)).toBeHidden();
 });
@@ -183,6 +183,13 @@ test('Quick-Open links to the JWT Inspector without the token, which never goes 
   expect(new URL(page.url()).hash).toBe('');
   await expect(page.getByLabel('JWT / JWS token (3-part dot-separated)')).not.toHaveValue(JWT);
   await expectNotStored(page, ['PRIVATE_PASTE_SUBJECT', JWT.split('.')[1]!]);
+});
+
+test('Quick-Open leaves pasted CSV as a normal search instead of linking to file-only tools (#206)', async ({ page }) => {
+  await page.goto('/about/');
+  await page.locator('#quick-open-toggle').click();
+  expect(await paste(page, 'id,name,amount\n1,Alice,12.5\n2,Bob,9.0', '#quick-open-input')).toBe(false);
+  await expect(page.getByRole('list', { name: 'Tools that can open this paste' })).toBeHidden();
 });
 
 test('a #state= link wins over a pending paste, which is deleted unread', async ({ page }) => {

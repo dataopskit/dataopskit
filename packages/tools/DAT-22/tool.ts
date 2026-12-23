@@ -1,5 +1,6 @@
 import { z } from '@dataopskit/core/zod';
 import type { ToolDef } from '@dataopskit/core';
+import { DATA_FILE_DETECTS } from '@dataopskit/tool-dat-03';
 import { FILE_LIMITS, formatLimit } from '@dataopskit/tool-dat-03/logic';
 import { EXPORT_ROW_CAP } from '@dataopskit/tool-dat-03/export';
 import { MAX_GROUPS_PREVIEW, MAX_KEYS, MAX_ROWS_PER_GROUP, type DuplicateOptions } from './logic.ts';
@@ -49,6 +50,7 @@ export const dat22Tool: ToolDef<{ fileName: string }, DuplicateOptions, { status
   roles: ['D', 'A'],
   inputs: ['File'],
   outputs: ['Table', 'File'],
+  detects: DATA_FILE_DETECTS,
   network: 'assets-only',
   shareInput: 'never',
   status: 'beta',

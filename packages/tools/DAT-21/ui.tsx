@@ -64,9 +64,15 @@ function visibleSpaces(text: string): string {
   return `${'·'.repeat(lead)}${text.trim()}${'·'.repeat(trail)}`;
 }
 
-export function Dat21ToolUi() {
+export interface Dat21ToolUiProps {
+  initialListA?: string;
+}
+
+export function Dat21ToolUi({ initialListA }: Dat21ToolUiProps) {
   const ids = useId();
-  const [input, setInput] = useState<CompareListsInput>(DEFAULT_INPUT);
+  const [input, setInput] = useState<CompareListsInput>(
+    initialListA !== undefined ? { listA: initialListA, listB: '' } : DEFAULT_INPUT,
+  );
   const [options, setOptions] = useState<CompareListsOptions>(DEFAULT_OPTIONS);
   const [activeGroup, setActiveGroup] = useState<ResultGroup>('onlyA');
   const [result, setResult] = useState<ToolResult<CompareListsOutput> | null>(null);
@@ -127,6 +133,11 @@ export function Dat21ToolUi() {
   }
 
   useEffect(() => {
+    if (initialListA !== undefined) {
+      live.pause();
+      setMessage('Loaded your pasted list in List A. Add List B or select Compare lists to run.');
+      return;
+    }
     void runCompare(DEFAULT_INPUT, DEFAULT_OPTIONS, 'manual');
   }, []);
 

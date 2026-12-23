@@ -22,6 +22,13 @@ const JWT = `${b64url('{"alg":"HS256","typ":"JWT"}')}.${b64url('{"sub":"syntheti
 const PASTES = [
   "id\tname\n007\tAlex",
   `Bearer ${JWT}`,
+  'arn:aws:s3:::my-bucket/key.csv',
+  '017F22E2-79B0-7CC3-98C4-DC0C0C07398F',
+  'ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad',
+  '[tool.pytest]\naddopts = "-q"',
+  'version: 2\nmodels:\n  - name: orders',
+  'id,name,amount\n1,Alice,12.5\n2,Bob,9.0',
+  'ORD-1001\nORD-1002\nORD-1003',
   '*/5 * * * *',
   '0 9 * * MON-FRI',
   '0 0/15 9-17 ? * MON-FRI',
@@ -194,8 +201,20 @@ describe('pasteStatus', () => {
   });
 
   it('says what the tools read when nothing matched, or when no live tool takes the match', () => {
-    expect(pasteStatus(unknown, 0, 0)).toMatch(/^No tool here recognizes that paste\. Try a JWT, cron expression/);
+    expect(pasteStatus(unknown, 0, 0)).toMatch(/^No tool here recognizes that paste\. Try a JWT, AWS ARN, UUID or SHA hash/);
     expect(pasteStatus(match('*/5 * * * *'), 0, 0)).toBe(pasteStatus(unknown, 0, 0));
+  });
+
+  it('says pasted CSV is read right away, and hedges uncertain CSV, SHA-1 and flat YAML guesses (#206)', () => {
+    expect(pasteStatus(match('id,name,amount\n1,Alice,12.5\n2,Bob,9.0'), 2, 0)).toBe(
+      'Pasted text: CSV (3 rows, 3 columns). Open it in a tool below, which reads it right away.',
+    );
+    expect(pasteStatus(match('Hello, world\nGoodbye, moon'), 2, 0)).toBe(
+      'This may be CSV (2 rows, 2 columns). Open it in a tool below, which reads it right away.',
+    );
+    expect(pasteStatus(match('a'.repeat(40)), 1, 0)).toBe(
+      'This may be a SHA-1 hash. Open it in the tool below; nothing runs until you run it there.',
+    );
   });
 
   it('says when a paste is too large to pass on', () => {

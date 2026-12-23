@@ -59,9 +59,9 @@ test.describe('Home drop zone (issue #62)', () => {
     expect(w.requests.some((r) => /\/_astro\/home-(drop-zone|open-)/.test(r.url) || r.url.includes('/duckdb/'))).toBe(false);
     w.inputStarted();
 
-    // A CSV dropped anywhere on the page: every Data Studio tool is offered, the viewer first.
+    // A CSV dropped anywhere on the page: every Data Studio tool and Duplicate Finder are offered, the viewer first.
     await dropFile(page, 'main', 'PRIVATE_HOME_FILE.csv', Buffer.from(CSV), 'text/csv');
-    await expect(status(page)).toHaveText(/^PRIVATE_HOME_FILE\.csv \(CSV, 53 bytes\): 6 tools can open it here\.$/);
+    await expect(status(page)).toHaveText(/^PRIVATE_HOME_FILE\.csv \(CSV, 53 bytes\): 7 tools can open it here\.$/);
     const buttons = offers(page).getByRole('button');
     await expect(buttons).toHaveText([
       'Open in Parquet, CSV and JSON Viewer',
@@ -69,6 +69,7 @@ test.describe('Home drop zone (issue #62)', () => {
       'Open in Schema to DDL',
       'Open in SQL Studio',
       'Open in Data Quality Rule Generator',
+      'Open in Duplicate Finder',
       'Open in CSV, JSON and Parquet Converter',
     ]);
     await buttons.first().click();
@@ -164,7 +165,7 @@ test.describe('Home drop zone (issue #62)', () => {
     // The result is a polite live region, so screen readers announce it without moving focus.
     await expect(status(page)).toHaveAttribute('role', 'status');
     await expect(status(page)).toHaveAttribute('aria-live', 'polite');
-    await expect(status(page)).toContainText('6 tools can open it here.');
+    await expect(status(page)).toContainText('7 tools can open it here.');
     await expect(choose).toBeFocused();
 
     // WebKit's Tab skips buttons unless Option is held, as in Safari.
@@ -240,13 +241,14 @@ test.describe('Home drop zone (issue #62)', () => {
       'Open in Schema to DDL',
       'Open in SQL Studio',
       'Open in Data Quality Rule Generator',
+      'Open in Duplicate Finder',
       'Open in CSV, JSON and Parquet Converter',
     ];
 
-    // A nested JSON file: the Flattener first, then every Data Studio tool.
+    // A nested JSON file: the Flattener first, then every Data Studio tool and Duplicate Finder.
     const json = '[{"order":101,"buyer":{"name":"PRIVATE_HOME_VALUE"},"items":[{"sku":"A"},{"sku":"B"}]}]';
     await dropFile(page, 'main', 'PRIVATE_HOME_FILE.json', Buffer.from(json), 'application/json');
-    await expect(status(page)).toHaveText(`PRIVATE_HOME_FILE.json (JSON, ${json.length} bytes): 7 tools can open it here.`);
+    await expect(status(page)).toHaveText(`PRIVATE_HOME_FILE.json (JSON, ${json.length} bytes): 8 tools can open it here.`);
     await expect(offers(page).getByRole('button')).toHaveText(['Open in JSON Flattener', ...STUDIO_BUTTONS]);
     await offers(page).getByRole('button', { name: 'Open in JSON Flattener' }).click();
 
@@ -266,20 +268,20 @@ test.describe('Home drop zone (issue #62)', () => {
     await expect(rows.locator('.studio-table')).toHaveCSS('border-collapse', 'collapse');
     expect(new URL(page.url()).pathname + new URL(page.url()).search + new URL(page.url()).hash).toBe('/');
 
-    // Nested NDJSON is offered too; flat records stay with Data Studio alone.
+    // Nested NDJSON is offered too; flat records stay with Data Studio and Duplicate Finder.
     await dropFile(page, 'main', 'events.ndjson', Buffer.from('{"id":1,"meta":{"tag":"a"}}\n{"id":2}\n'));
     await expect(offers(page).getByRole('button').first()).toHaveText('Open in JSON Flattener');
     await dropFile(page, 'main', 'flat.ndjson', Buffer.from('{"id":1,"tag":"a"}\n{"id":2}\n'));
-    await expect(status(page)).toHaveText(/^flat\.ndjson \(NDJSON, \d+ bytes\): 6 tools can open it here\.$/);
+    await expect(status(page)).toHaveText(/^flat\.ndjson \(NDJSON, \d+ bytes\): 7 tools can open it here\.$/);
     await expect(offers(page).getByRole('button')).toHaveText(STUDIO_BUTTONS);
 
     // Up to the Flattener's own input limit; one byte over, it is not offered. Detection reads only the first 64 KiB.
     const head = '[{"id":1,"meta":{"tag":"a"}}]';
     await chooseSizedFile(page, '#home-drop-input', 'at-limit.json', FLATTEN_MAX_BYTES, { head });
-    await expect(status(page)).toHaveText('at-limit.json (JSON, 2.0 MiB): 7 tools can open it here.');
+    await expect(status(page)).toHaveText('at-limit.json (JSON, 2.0 MiB): 8 tools can open it here.');
     await expect(offers(page).locator('li').first()).toHaveAttribute('data-tool-id', 'DAT-05');
     await chooseSizedFile(page, '#home-drop-input', 'over-limit.json', FLATTEN_MAX_BYTES + 1, { head });
-    await expect(status(page)).toHaveText('over-limit.json (JSON, 2.0 MiB): 6 tools can open it here.');
+    await expect(status(page)).toHaveText('over-limit.json (JSON, 2.0 MiB): 7 tools can open it here.');
     await expect(offers(page).getByRole('button')).toHaveText(STUDIO_BUTTONS);
     await expect(offers(page).locator('[data-tool-id="DAT-05"]')).toHaveCount(0);
 
@@ -422,6 +424,61 @@ test.describe('Home drop zone (issue #62)', () => {
       await expect.poll(() => engineWorkers(page)).toBe(0);
       expect(w).toEqual([]);
     });
+  });
+
+  test('recognises newer tool pastes and files in place without sending input (#206)', async ({
+    page,
+    context,
+    request,
+    baseURL,
+  }) => {
+    const w = await watch(page, context);
+    await page.goto('/', { waitUntil: 'networkidle' });
+    w.inputStarted();
+
+    // Pasted TOML opens YAML, JSON & TOML Converter in place, never through sessionStorage.
+    const toml = '[tool.private_demo]\nsecret = "PRIVATE_TOML_VALUE"';
+    expect(await pasteText(page, toml)).toBe(true);
+    await expect(status(page)).toHaveText('Pasted text: TOML. Open it in the tool below; nothing runs until you run it there.');
+    const pasteOffers = page.getByRole('list', { name: 'Tools that can open this paste' });
+    await pasteOffers.getByRole('button', { name: 'Open in YAML, JSON & TOML Converter' }).click();
+    await expect(workbench(page)).toBeVisible();
+    await expect(status(page)).toHaveText('Opened YAML, JSON & TOML Converter below.');
+    await expect(page.locator('#home-tool-root textarea')).toHaveValue(toml);
+    expect(await page.evaluate(() => sessionStorage.length)).toBe(0);
+
+    // Dropped YAML file offers SWE-03 and SWE-07, and opening in SWE-07 converts right away.
+    const yml = 'version: 2\nmodels:\n  - name: PRIVATE_YML_MODEL\n';
+    await dropFile(page, 'main', 'schema.yml', Buffer.from(yml), 'application/x-yaml');
+    await expect(status(page)).toHaveText(`schema.yml (YAML, ${yml.length} bytes): 2 tools can open it here.`);
+    await expect(offers(page).getByRole('button')).toHaveText([
+      'Open in Text, JSON and YAML Diff',
+      'Open in YAML, JSON & TOML Converter',
+    ]);
+    await offers(page).getByRole('button', { name: 'Open in YAML, JSON & TOML Converter' }).click();
+    await expect(status(page)).toHaveText('Opened YAML, JSON & TOML Converter below.');
+    await expect(page.locator('#home-tool-root .result-panel')).toContainText('"PRIVATE_YML_MODEL"');
+
+    const commit = '{"commitInfo":{"timestamp":1700000000000,"operation":"WRITE"}}\n';
+    await dropFile(page, 'main', '00000000000000000000.json', Buffer.from(commit), 'application/json');
+    await expect(offers(page).getByRole('button').first()).toHaveText('Open in Delta Lake Transaction Log Explorer');
+    await offers(page).getByRole('button', { name: 'Open in Delta Lake Transaction Log Explorer' }).click();
+    await expect(status(page)).toHaveText('Opened Delta Lake Transaction Log Explorer below.');
+    await expect(page.locator('#home-tool-root [data-field="loaded"]')).toContainText('1 file open.');
+
+    await expectCleanNetwork(request, baseURL, w, [
+      'PRIVATE_TOML_VALUE',
+      'PRIVATE_YML_MODEL',
+    ]);
+
+    // Pasted AWS ARN hands off to CLD-03 without auto-running.
+    const arn = 'arn:aws:s3:::private-demo-bucket/key.csv';
+    expect(await pasteText(page, arn)).toBe(true);
+    await expect(pasteOffers.getByRole('button', { name: 'Open in AWS ARN Builder and Parser' })).toBeVisible();
+    await pasteOffers.getByRole('button', { name: 'Open in AWS ARN Builder and Parser' }).click();
+    await page.waitForURL('**/tools/aws-arn-builder/');
+    await expect(page.getByLabel('AWS ARN', { exact: true })).toHaveValue(arn);
+    expect(w.requests.some((r) => r.url.includes('private-demo-bucket'))).toBe(false);
   });
 });
 

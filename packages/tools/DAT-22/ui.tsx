@@ -73,7 +73,7 @@ function keepSummary(options: DuplicateOptions): string {
   }
 }
 
-export function Dat22ToolUi({ createEngine = defaultEngine }: { createEngine?: EngineFactory }) {
+export function Dat22ToolUi({ createEngine = defaultEngine, initialFile }: { createEngine?: EngineFactory; initialFile?: File }) {
   const ids = useId();
   const engineRef = useRef<Promise<Engine> | null>(null);
   const queue = useRef(Promise.resolve());
@@ -300,10 +300,14 @@ export function Dat22ToolUi({ createEngine = defaultEngine }: { createEngine?: E
   }, [clearReport, serial, table]);
 
   useEffect(() => {
+    if (initialFile) {
+      void openFile({ name: initialFile.name, file: initialFile });
+      return;
+    }
     if (isSampleHash(window.location.hash)) {
       loadSample();
     }
-  }, [loadSample]);
+  }, [initialFile, loadSample, openFile]);
 
   function toggleKey(col: string, checked: boolean) {
     setOptions((prev) => {

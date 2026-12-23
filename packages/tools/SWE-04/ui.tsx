@@ -217,20 +217,33 @@ function InspectResult({ out }: { out: InspectOutput }) {
   );
 }
 
-export function Swe04ToolUi() {
+export interface Swe04ToolUiProps {
+  initialPaste?: { id?: string; expected?: string; mode?: WorkbenchOptions['mode'] };
+}
+
+export function Swe04ToolUi({ initialPaste }: Swe04ToolUiProps) {
   const ids = useId();
   const id = (s: string) => `${ids}-${s}`;
-  const [options, setOptions] = useState<WorkbenchOptions>(DEFAULT_OPTIONS);
+  const [options, setOptions] = useState<WorkbenchOptions>({
+    ...DEFAULT_OPTIONS,
+    ...(initialPaste?.mode ? { mode: initialPaste.mode } : {}),
+  });
   const [countText, setCountText] = useState(String(DEFAULT_OPTIONS.count));
   const [source, setSource] = useState<'text' | 'file'>('text');
   const [text, setText] = useState('');
-  const [expected, setExpected] = useState('');
+  const [expected, setExpected] = useState(initialPaste?.expected ?? '');
   const [file, setFile] = useState<File | null>(null);
-  const [idText, setIdText] = useState('');
+  const [idText, setIdText] = useState(initialPaste?.id ?? '');
   const [result, setResult] = useState<ToolResult<WorkbenchOutput> | null>(null);
   const [resultFile, setResultFile] = useState('');
   const [busy, setBusy] = useState(false);
-  const [message, setMessage] = useState('');
+  const [message, setMessage] = useState(
+    initialPaste?.id
+      ? 'Loaded the pasted UUID. Select Inspect ID to run.'
+      : initialPaste?.expected
+        ? 'Loaded the pasted hash as Expected hash. Enter text or drop a file to compare.'
+        : '',
+  );
   // The polite status for a comparison re-read after an edit to Expected hash (#154).
   const [announcement, setAnnouncement] = useState('');
   const announceTimer = useRef<number | undefined>(undefined);

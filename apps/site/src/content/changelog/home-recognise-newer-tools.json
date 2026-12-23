@@ -1,0 +1,7 @@
+{
+  "id": "home-recognise-newer-tools",
+  "published": "2026-12-22T23:30:00Z",
+  "title": "Home page and Quick-Open recognise pastes and files for newer tools",
+  "detail": "Pasting an AWS ARN, YAML, TOML, UUID, SHA hash or one-per-line ID list on the home page or in Quick-Open (and CSV on the home page) now offers the matching tool. Dropping .yaml/.yml, .toml, Delta transaction log commits (20-digit .json) or CSV files can now open in YAML/TOML Converter, Text/JSON/YAML Diff, Delta Lake Transaction Log Explorer and Duplicate Finder in place without uploading or storing private input.",
+  "tools": ["CLD-03", "DAT-21", "DAT-22", "DBX-07", "SWE-03", "SWE-04", "SWE-07"]
+}

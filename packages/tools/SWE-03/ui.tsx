@@ -1,11 +1,27 @@
-import { useId, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { CodeBlock, FilePicker, useFileDrop, type FileDropOptions } from '@dataopskit/ui';
 import { swe03Tool as tool } from './tool.ts';
 import { MAX_BYTES, run, type Options } from './logic.ts';
-export function Swe03ToolUi() {
+
+export interface Swe03ToolUiProps {
+  initialFile?: File;
+  initialBefore?: string;
+  initialFormat?: Options['format'];
+}
+
+export function Swe03ToolUi({ initialFile, initialBefore, initialFormat }: Swe03ToolUiProps) {
   const id = useId();
-  const [input, setInput] = useState(tool.sample.input);
-  const [options, setOptions] = useState(tool.sample.options);
+  const [input, setInput] = useState(
+    initialBefore !== undefined
+      ? { before: initialBefore, after: '' }
+      : initialFile
+        ? { before: '', after: '' }
+        : tool.sample.input,
+  );
+  const [options, setOptions] = useState<Options>({
+    ...tool.sample.options,
+    ...(initialFormat ? { format: initialFormat } : {}),
+  });
   const [result, setResult] = useState<ReturnType<typeof run> | null>(null);
   type Side = 'before' | 'after';
   const revision = useRef({ before: 0, after: 0 });
@@ -40,6 +56,9 @@ export function Swe03ToolUi() {
     }
   }
   const out = result?.ok ? result.output : null;
+  useEffect(() => {
+    if (initialFile) void open('before', initialFile);
+  }, []);
   function compare() {
     if (!busy) setResult(run(input, options));
   }
