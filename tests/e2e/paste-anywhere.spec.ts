@@ -6,7 +6,7 @@
  */
 import { expect, test, type Page } from '@playwright/test';
 import { cspViolations, expectCleanNetwork, watch } from './data-studio.ts';
-import { pasteText as paste } from './paste.ts';
+import { gotoHome, pasteText as paste } from './paste.ts';
 
 const KEY = 'dok:handoff';
 const b64url = (s: string) => Buffer.from(s).toString('base64url');
@@ -34,7 +34,7 @@ async function expectNotStored(page: Page, markers: string[]) {
 
 test('a CIDR pasted on Home opens the CIDR calculator filled in, not run, with nothing in the URL', async ({ page, context, request, baseURL }) => {
   const w = await watch(page, context);
-  await page.goto('/', { waitUntil: 'networkidle' });
+  await gotoHome(page);
   w.inputStarted();
 
   expect(await paste(page, `  ${CIDR}\n`)).toBe(true);
@@ -78,7 +78,7 @@ test('a bearer token pasted on Home opens the JWT Inspector in place, filled in 
   baseURL,
 }) => {
   const w = await watch(page, context);
-  await page.goto('/', { waitUntil: 'networkidle' });
+  await gotoHome(page);
   w.inputStarted();
   await paste(page, `Authorization: Bearer ${JWT}`);
   await expect(status(page)).toHaveText('Pasted text: JWT. Open it in the tool below; nothing runs until you run it there.');
@@ -103,7 +103,7 @@ test('a bearer token pasted on Home opens the JWT Inspector in place, filled in 
 });
 
 test('Home leaves pastes into fields alone, and says what it reads when nothing matches', async ({ page }) => {
-  await page.goto('/');
+  await gotoHome(page);
   await page.getByLabel('Find a tool').focus();
   expect(await paste(page, CIDR, '#tool-filter')).toBe(false);
   await expect(homeOffers(page)).toBeHidden();
@@ -197,7 +197,7 @@ test('Quick-Open explains where to open pasted CSV instead of showing No tools m
 });
 
 test('Home preserves pasted whitespace and opens > 16 KiB CSV and flat NDJSON in place (#217)', async ({ page }) => {
-  await page.goto('/', { waitUntil: 'networkidle' });
+  await gotoHome(page);
 
   // Leading/trailing spaces survive handoff to List Comparator (DAT-21).
   const spaced = ' A100\nA200\nA300 ';
@@ -231,7 +231,7 @@ test('Home opens large valid JWTs (16,352 and 16,699 chars) in place without sto
       .map((o) => Buffer.from(JSON.stringify(o)).toString('base64url'))
       .join('.') + '.';
 
-  await page.goto('/', { waitUntil: 'networkidle' });
+  await gotoHome(page);
   const workbench = page.locator('#home-workbench');
 
   for (const [label, raw, expected] of [
@@ -264,7 +264,7 @@ test('a #state= link wins over a pending paste, which is deleted unread', async 
 });
 
 test('a cron expression pasted on Home is offered to Cron Lab and the Airflow explainer, and opens filled in', async ({ page }) => {
-  await page.goto('/');
+  await gotoHome(page);
   await paste(page, '*/7 4 * * MON-FRI');
   await expect(status(page)).toHaveText(
     'Pasted text: Cron expression (5 fields). Open it in a tool below; nothing runs until you run it there.',
@@ -281,7 +281,7 @@ test('a cron expression pasted on Home is offered to Cron Lab and the Airflow ex
 });
 
 test('an IPv4 address pasted on Home opens the classifier filled in, not run', async ({ page }) => {
-  await page.goto('/');
+  await gotoHome(page);
   await paste(page, '192.0.2.77');
   await homeOffers(page).getByRole('button', { name: 'Open in IPv4 Address Classifier' }).click();
   await page.waitForURL('**/tools/ipv4-address-classifier/');
@@ -308,7 +308,7 @@ test('JSON pasted into Quick-Open opens the formatter filled in, not run', async
 test('SQL pasted on Home opens SQL Studio with the query in the editor, and the engine never starts', async ({ page, context }) => {
   const sql = 'SELECT region, count(*) AS PRIVATE_PASTE_SQL FROM "input" GROUP BY region';
   const w = await watch(page, context);
-  await page.goto('/', { waitUntil: 'networkidle' });
+  await gotoHome(page);
   await paste(page, `-- weekly report\n${sql}`);
   await expect(status(page)).toHaveText('Pasted text: SQL (SELECT …). Open it in the tool below; nothing runs until you run it there.');
   await homeOffers(page).getByRole('button', { name: 'Open in SQL Studio' }).click();

@@ -1,6 +1,16 @@
 import type { Page } from '@playwright/test';
 
 /**
+ * Navigates to the home page and waits until `home.ts` has finished initialising: `init()` unhides
+ * `#home-search` right before `initDropZone()` attaches the document-level drop and paste
+ * listeners in the same synchronous turn.
+ */
+export async function gotoHome(page: Page): Promise<void> {
+  await page.goto('/', { waitUntil: 'networkidle' });
+  await page.locator('#home-search').waitFor({ state: 'visible' });
+}
+
+/**
  * Pastes text the way a browser does: a `paste` ClipboardEvent carrying a DataTransfer, at the
  * element `selector` names or at the page outside any field. True when the page took it (called
  * `preventDefault`).

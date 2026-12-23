@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { expect, test, type BrowserContext, type Page } from '@playwright/test';
 import { cspViolations, downloadFrom, dropFile, expectCleanNetwork, watch } from './data-studio.ts';
+import { gotoHome } from './paste.ts';
 import { startOfflineCopy } from './harness/offline.ts';
 
 const PAGE = '/tools/dbt-artifact-analyzer/';
@@ -247,7 +248,7 @@ test.describe('ORC-11 dbt artifact analyzer', () => {
 
   test('the home drop zone offers ORC-11 for a manifest and opens it in place', async ({ page, context, request, baseURL }) => {
     const w = await watch(page, context);
-    await page.goto('/', { waitUntil: 'networkidle' });
+    await gotoHome(page);
     w.inputStarted();
     const { manifest } = privateArtifacts();
     await dropFile(page, 'main', 'manifest.json', Buffer.from(JSON.stringify(manifest)), 'application/json');
