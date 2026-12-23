@@ -381,7 +381,8 @@ export function Swe04ToolUi({ initialPaste }: Swe04ToolUiProps) {
       return;
     }
     try {
-      await navigator.clipboard.writeText(location.origin + location.pathname + s.hash);
+      // The tool's own address: on the home page, this tool is open at /.
+      await navigator.clipboard.writeText(`${location.origin}/tools/${swe04Tool.slug}/${s.hash}`);
       setMessage('Link copied with the settings only, never your text, file or IDs.');
     } catch {
       setMessage('Clipboard unavailable. Select and copy the address bar manually.');

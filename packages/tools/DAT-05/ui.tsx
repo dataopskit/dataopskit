@@ -172,7 +172,8 @@ export function Dat05ToolUi({ initialFile }: { initialFile?: File }) {
   function share() {
     const link = encodeToolHash(dat05Tool, { input: { text }, options }, { includeInput: include && !fromFile && !busy });
     if (!link.ok) return setMessage(link.message);
-    void copy(location.origin + location.pathname + link.hash, link.includesInput ? 'Link copied with input.' : 'Settings link copied.');
+    // The tool's own address: on the home page, this tool is open at /.
+    void copy(`${location.origin}/tools/${dat05Tool.slug}/${link.hash}`, link.includesInput ? 'Link copied with input.' : 'Settings link copied.');
   }
 
   function select<K extends keyof Options>(key: K, label: string, choices: [Options[K], string][]) {

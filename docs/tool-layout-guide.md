@@ -144,6 +144,10 @@ Below the actions, a `.share-box`: **Copy share link** (`btn btn-subtle`) and, f
 `.field-hint` under it says what the link will contain. Tools with `shareInput: "never"` show no
 checkbox, and their links never carry input (`url-state.ts` enforces this).
 
+In a tool that also opens on the home page, build the link from the tool's slug
+(`/tools/<slug>/`), not from `location.pathname`, which is `/` there. `tests/source-rules.test.ts`
+checks this.
+
 ## 4. The result panel
 
 ```tsx
