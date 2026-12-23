@@ -4,7 +4,7 @@ import { detectPaste, PASTE_SOURCE, type PasteDetection } from '@dataopskit/core
 import { sendHandoff, takeHandoff } from '@dataopskit/core/handoff';
 import type { ToolDef } from '@dataopskit/core';
 import { LIVE_TOOLS } from './registry.ts';
-import { exceedsToolLimit, PASTE_IN_PLACE, PASTE_RECEIVERS, pasteCatalog, pasteStatus, stripJwtPaste, tooLargeNote, withFlattener, withHomeJwt } from './paste-offers.ts';
+import { exceedsToolLimit, looksLikeLargeTsv, PASTE_IN_PLACE, PASTE_RECEIVERS, pasteCatalog, pasteStatus, stripJwtPaste, tooLargeNote, withFlattener, withHomeJwt, withLargeTable } from './paste-offers.ts';
 import { MAX_HANDOFF_BYTES } from '@dataopskit/core/handoff';
 import { FILE_LIMITS } from '@dataopskit/tool-dat-03/logic';
 import { MAX_BYTES as FLATTEN_MAX_BYTES } from '@dataopskit/tool-dat-05/logic';
@@ -299,5 +299,76 @@ describe('exceedsToolLimit, tooLargeNote and Home JWT boundaries (#217, #226)', 
     const hugeJwt = makeJwt(100000);
     expect(exceedsToolLimit(hugeJwt, jwtTool.maxInputBytes)).toBe(true);
     expect(withHomeJwt({ kind: 'unknown' }, hugeJwt, jwtTool).kind).toBe('unknown');
+  });
+
+  it('recognises large TSV pastes around 16 KiB and 256 KiB boundaries while rejecting tab-indented code and logs', () => {
+    const tableTool = pasteCatalog(LIVE_TOOLS).find((t) => t.id === 'DAT-20')!;
+    expect(tableTool.inPlace).toBe(true);
+    expect(tableTool.maxInputBytes).toBe(256 * 1024);
+
+    // Just below 16 KiB: detectPaste recognises it directly.
+    const row = '1001\t"line1\r\nline2"\t\r\n';
+    const under16k = 'id\tnote\tempty\r\n' + row.repeat(Math.floor((MAX_HANDOFF_BYTES - 100) / row.length));
+    expect(under16k.length).toBeLessThan(MAX_HANDOFF_BYTES);
+    expect(detectPaste(under16k)).toMatchObject({ kind: 'match', snippet: 'table' });
+
+    // Just above 16 KiB: withLargeTable recognises it (including empty cells, trailing empty col, CRLF, quoted line breaks).
+    const over16k = 'id\tnote\tempty\r\n' + row.repeat(Math.ceil((MAX_HANDOFF_BYTES + 200) / row.length));
+    expect(over16k.length).toBeGreaterThan(MAX_HANDOFF_BYTES);
+    expect(exceedsToolLimit(over16k, tableTool.maxInputBytes)).toBe(false);
+    expect(withLargeTable(detectPaste(over16k), over16k, tableTool)).toMatchObject({
+      kind: 'match',
+      snippet: 'table',
+      candidates: [{ id: 'DAT-20', tooLarge: true }],
+    });
+
+    // TSV > 16 KiB whose cells contain commas still goes to DAT-20 instead of CSV.
+    const commaTsv = 'id\taddr\n' + '1\t"123 Main, Apt 4"\n'.repeat(1000);
+    expect(commaTsv.length).toBeGreaterThan(MAX_HANDOFF_BYTES);
+    expect(withLargeTable(detectPaste(commaTsv), commaTsv, tableTool)).toMatchObject({
+      kind: 'match',
+      snippet: 'table',
+      candidates: [{ id: 'DAT-20' }],
+    });
+
+    // At 256 KiB exact vs 256 KiB + 1 byte.
+    const header = 'id\tval\n';
+    const fillRow = '1\t' + 'x'.repeat(100) + '\n';
+    const reps = Math.floor((256 * 1024 - header.length) / fillRow.length);
+    const base = header + fillRow.repeat(reps - 1);
+    const exact256k = base + '1\t' + 'x'.repeat(256 * 1024 - base.length - 2);
+    expect(exact256k.length).toBe(256 * 1024);
+    expect(exceedsToolLimit(exact256k, tableTool.maxInputBytes)).toBe(false);
+    expect(exceedsToolLimit(exact256k + 'x', tableTool.maxInputBytes)).toBe(true);
+
+    // Tab-indented code and logs > 16 KiB must NOT match as a table.
+    const indentedCode = '\tconst value = compute(a, b);\n'.repeat(700);
+    const indentedLogs = '2026-12-23 INFO request failed\n' + '\tat handler (/app/server.ts:42:10)\n'.repeat(600);
+    expect(looksLikeLargeTsv(indentedCode)).toBe(false);
+    expect(looksLikeLargeTsv(indentedLogs)).toBe(false);
+
+    // Over-limit and Quick-Open messaging.
+    expect(tooLargeNote(tableTool, { overToolLimit: true })).toBe(
+      ". Over this tool's 256.0 KiB limit: paste a smaller slice or split the table.",
+    );
+    expect(tooLargeNote(tableTool, { inQuickOpen: true })).toBe(
+      '. Too large to pass from Quick-Open (up to 256.0 KiB): paste it on the home page or in Paste to Table.',
+    );
+    expect(
+      pasteStatus(
+        { kind: 'match', snippet: 'table', label: 'Pasted table', candidates: [{ id: 'DAT-20', reason: '', likely: true, tooLarge: true, handoff: {} }] },
+        1,
+        1,
+        { overLimitBytes: 256 * 1024, overLimitTool: 'Paste to Table' },
+      ),
+    ).toBe("Pasted text: Pasted table. It exceeds Paste to Table's 256.0 KiB limit; paste a smaller slice or split it first.");
+    expect(
+      pasteStatus(
+        { kind: 'match', snippet: 'table', label: 'Pasted table', candidates: [{ id: 'DAT-20', reason: '', likely: true, tooLarge: true, handoff: {} }] },
+        1,
+        1,
+        { quickOpenHomeHint: true },
+      ),
+    ).toBe('Pasted text: Pasted table. It is too large to pass from Quick-Open; paste it on the home page or open the tool and paste it there.');
   });
 });

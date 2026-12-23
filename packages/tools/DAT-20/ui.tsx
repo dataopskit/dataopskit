@@ -29,13 +29,22 @@ const labels = {
   ...SQL_LIST_DIALECT_LABELS,
 };
 const sample = dat20Tool.sample;
-export function Dat20ToolUi() {
+export interface Dat20ToolUiProps {
+  /** Pasted table opened in place from the home page, keeping raw text intact without running. */
+  initialPaste?: { text: string };
+}
+
+export function Dat20ToolUi({ initialPaste }: Dat20ToolUiProps) {
   const id = useId();
-  const [input, setInput] = useState(sample.input);
+  const [input, setInput] = useState(() =>
+    initialPaste ? { ...sample.input, text: initialPaste.text } : sample.input,
+  );
   const [options, setOptions] = useState(sample.options);
   const [result, setResult] = useState<ReturnType<typeof run> | null>(null);
   const [include, setInclude] = useState(false);
-  const [status, say] = useState('');
+  const [status, say] = useState(
+    initialPaste ? 'Pasted table loaded. Check the header setting before converting.' : '',
+  );
   const [columns, setColumns] = useState<string[]>([]);
   const out = result?.ok ? result.output : null;
   const list = options.format === 'in' || options.format === 'values';
@@ -79,6 +88,7 @@ export function Dat20ToolUi() {
     if (r.ok) setColumns(r.output.columns);
   }
   useEffect(() => {
+    if (initialPaste) return;
     function restoreLink(hash: string) {
       const state = decodeToolHash(dat20Tool, hash);
       if (state.ok && !state.input && !state.options) return false;

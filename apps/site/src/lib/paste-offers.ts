@@ -5,6 +5,7 @@
  * so the paste scripts load no tool code.
  */
 import type { PasteCandidate, PasteDetection } from '@dataopskit/core/detect-text';
+import { MAX_HANDOFF_BYTES } from '@dataopskit/core/handoff';
 import type { ToolDef } from '@dataopskit/core';
 import { FLATTENER_ID, formatSize, looksNested } from './home-drop.ts';
 
@@ -16,7 +17,6 @@ import { FLATTENER_ID, formatSize, looksNested } from './home-drop.ts';
 export const PASTE_RECEIVERS: ReadonlySet<string> = new Set([
   'CLD-03',
   'DAT-02',
-  'DAT-20',
   'NET-01',
   'NET-02',
   'NET-03',
@@ -29,8 +29,8 @@ export const PASTE_RECEIVERS: ReadonlySet<string> = new Set([
 
 /**
  * Tools the home page opens in place with the paste, as it does a dropped file, so the paste is
- * never put in browser storage: those whose input is never stored (shareInput "never"), and the
- * JSON Flattener (#153), whose input runs to 2 MiB, far past what the hand-off carries. Elsewhere
+ * never put in browser storage: those whose input is never stored (shareInput "never"), and tools
+ * whose input limit runs far past what the 16 KiB hand-off carries (DAT-05, DAT-20). Elsewhere
  * they are offered as a plain link to the tool, without the paste.
  */
 export const PASTE_IN_PLACE: ReadonlySet<string> = new Set([
@@ -39,6 +39,7 @@ export const PASTE_IN_PLACE: ReadonlySet<string> = new Set([
   'SWE-07',
   'SWE-03',
   'SWE-04',
+  'DAT-20',
   'DAT-21',
   'DAT-03',
   'DAT-19',
@@ -184,12 +185,99 @@ export function withFlattener(d: PasteDetection, text: string, tool: PasteTool |
 export const PASTE_KINDS_TEXT =
   'a JWT, AWS ARN, UUID or SHA hash, cron expression, Unix or ISO time, IP address or CIDR, JSON, YAML, TOML, SQL, CSV, table or list of IDs';
 
+const TSV_SAMPLE_CHARS = MAX_HANDOFF_BYTES;
+const TSV_SAMPLE_ROWS = 200;
+
+/**
+ * True when a bounded 16 KiB prefix of `pasted` parses as at least 2 complete rectangular
+ * tab-separated rows (2+ columns), handling Excel-style quoted cells with embedded line breaks.
+ * Rejects tab-indented code and logs by requiring at least one non-empty cell before a tab.
+ */
+export function looksLikeLargeTsv(pasted: string): boolean {
+  const sample = pasted.slice(0, TSV_SAMPLE_CHARS).replace(/\r\n?/g, '\n').replace(/^\n+/, '');
+  if (!sample.includes('\t')) return false;
+  const rows: string[][] = [];
+  let row: string[] = [];
+  let cell = '';
+  let quoted = false;
+  let closed = false;
+  for (let i = 0; i < sample.length && rows.length < TSV_SAMPLE_ROWS; i += 1) {
+    const c = sample[i]!;
+    if (quoted) {
+      if (c !== '"') cell += c;
+      else if (sample[i + 1] === '"') {
+        cell += '"';
+        i += 1;
+      } else {
+        quoted = false;
+        closed = true;
+      }
+    } else if (c === '\t' || c === '\n') {
+      row.push(cell);
+      cell = '';
+      closed = false;
+      if (c === '\n') {
+        rows.push(row);
+        row = [];
+      }
+    } else if (closed) {
+      return false;
+    } else if (c === '"' && cell === '') {
+      quoted = true;
+    } else {
+      cell += c;
+    }
+  }
+  if (rows.length < 2) return false;
+  const width = rows[0]!.length;
+  if (width < 2) return false;
+  if (!rows.every((r) => r.length === width)) return false;
+  // Require at least one non-empty cell before a tab so tab-indented code/logs never match.
+  return rows.some((r) => r.slice(0, -1).some((c) => c.trim() !== ''));
+}
+
+/**
+ * Recognises tab-separated spreadsheet pastes above detectPaste's 16 KiB cap for Paste to Table
+ * (DAT-20), on Home (opens in place up to 256 KiB) and in Quick-Open (explains where to open it).
+ */
+export function withLargeTable(d: PasteDetection, text: string, tool: PasteTool | undefined): PasteDetection {
+  if (!tool) return d;
+  const fallbackMatch =
+    d.kind === 'match' &&
+    text.length > MAX_HANDOFF_BYTES &&
+    (d.snippet === 'csv' || d.snippet === 'yaml' || d.snippet === 'id-list');
+  if (d.kind !== 'unknown' && !fallbackMatch) return d;
+  if (!looksLikeLargeTsv(text)) return d;
+  return {
+    kind: 'match',
+    snippet: 'table',
+    label: 'Pasted table',
+    candidates: [{
+      id: tool.id,
+      reason: 'Convert a TSV table',
+      likely: true,
+      tooLarge: true,
+      handoff: { what: 'the pasted table' },
+    }],
+  };
+}
+
 /** Explanation appended to an offer when a paste exceeds its limit. */
-export function tooLargeNote(tool: PasteTool): string {
+export function tooLargeNote(
+  tool: PasteTool,
+  opts: { overToolLimit?: boolean; inQuickOpen?: boolean } = {},
+): string {
   if (PASTE_AS_FILE.has(tool.id)) {
     return tool.maxInputBytes !== undefined
       ? `. Over this tool's ${formatSize(tool.maxInputBytes)} limit: split the file into smaller parts first.`
       : '. Too large for this tool: split the file into smaller parts first.';
+  }
+  if (opts.overToolLimit && tool.maxInputBytes !== undefined) {
+    return `. Over this tool's ${formatSize(tool.maxInputBytes)} limit: paste a smaller slice or split the table.`;
+  }
+  if (opts.inQuickOpen && tool.id === 'DAT-20') {
+    const limit = tool.maxInputBytes !== undefined ? ` (up to ${formatSize(tool.maxInputBytes)})` : '';
+    return `. Too large to pass from Quick-Open${limit}: paste it on the home page or in ${tool.name}.`;
   }
   return '. Too large to pass on: paste it there.';
 }
@@ -199,7 +287,7 @@ export function pasteStatus(
   d: PasteDetection,
   offered: number,
   tooLarge: number,
-  opts: { csvHomeOnly?: boolean } = {},
+  opts: { csvHomeOnly?: boolean; overLimitBytes?: number; overLimitTool?: string; quickOpenHomeHint?: boolean } = {},
 ): string {
   if (d.kind === 'match' && opts.csvHomeOnly) {
     const intro = d.candidates.every((c) => !c.likely) ? `This may be ${d.label}.` : `Pasted text: ${d.label}.`;
@@ -211,6 +299,12 @@ export function pasteStatus(
   if (tooLarge === offered) {
     if (d.snippet === 'csv') {
       return `Pasted text: ${d.label}. It exceeds the CSV tools' size limits; split the file into smaller parts before opening it.`;
+    }
+    if (opts.overLimitBytes !== undefined && opts.overLimitTool) {
+      return `Pasted text: ${d.label}. It exceeds ${opts.overLimitTool}'s ${formatSize(opts.overLimitBytes)} limit; paste a smaller slice or split it first.`;
+    }
+    if (opts.quickOpenHomeHint) {
+      return `Pasted text: ${d.label}. It is too large to pass from Quick-Open; paste it on the home page or open the tool and paste it there.`;
     }
     return `Pasted text: ${d.label}. It is too large to pass on, so open the tool and paste it there.`;
   }
