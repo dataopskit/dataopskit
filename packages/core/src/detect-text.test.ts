@@ -560,4 +560,86 @@ describe('newer tool matchers (#206)', () => {
       }
     });
   });
+
+  describe('raw text preservation, NDJSON and oversized pastes (#217)', () => {
+    it('preserves leading/trailing spaces, CRLF line endings and YAML trailing blank lines in handoff', () => {
+      const idsWithSpaces = ' A100\nA200\nA300 ';
+      const dIds = match(idsWithSpaces);
+      expect(dIds.snippet).toBe('id-list');
+      expect(dIds.candidates[0]!.handoff.input).toEqual({ listA: idsWithSpaces, listB: '' });
+
+      const crlfCsv = 'id,name\r\n1,Alice\r\n2,Bob\r\n';
+      const dCsv = match(crlfCsv);
+      expect(dCsv.snippet).toBe('csv');
+      expect(dCsv.candidates[0]!.handoff.input).toEqual({ text: crlfCsv });
+
+      const yamlKeepNewlines = 'version: 2\ntext: |+\n  hello\n\n';
+      const dYaml = match(yamlKeepNewlines);
+      expect(dYaml.snippet).toBe('yaml');
+      expect(dYaml.candidates[0]!.handoff.input).toEqual({ text: yamlKeepNewlines });
+      expect(dYaml.candidates[1]!.handoff.input).toEqual({ before: yamlKeepNewlines, after: '' });
+    });
+
+    it('measures hand-off size on the original text, not the trimmed text', () => {
+      const payload = '{"a":1}';
+      // Padded with leading/trailing spaces so the raw JSON exceeds MAX_PASTE_CHARS when serialized.
+      const padded = ' '.repeat(MAX_PASTE_CHARS - payload.length) + payload;
+      expect(padded.length).toBe(MAX_PASTE_CHARS);
+      const d = match(padded);
+      expect(d.snippet).toBe('json');
+      expect(d.candidates[0]!.tooLarge).toBe(true);
+      expect(d.candidates[0]!.handoff.input).toBeUndefined();
+    });
+
+    it('recognises flat and nested NDJSON for DAT-05 while keeping pretty-printed JSON on DAT-02', () => {
+      for (const sample of [
+        '{"id":1}\n{"id":2}',
+        '{"id":1,"meta":{"tag":"a"}}\r\n{"id":2,"meta":{"tag":"b"}}\r\n',
+      ]) {
+        const d = match(sample);
+        expect(d.snippet, sample).toBe('ndjson');
+        expect(d.label, sample).toBe('NDJSON');
+        expect(ids(d), sample).toEqual(['DAT-05']);
+        expect(d.candidates[0]!.handoff.input).toEqual({ text: sample });
+      }
+
+      const pretty = '{\n  "id": 1,\n  "name": "orders"\n}';
+      const dPretty = match(pretty);
+      expect(dPretty.snippet).toBe('json');
+      expect(ids(dPretty)).toEqual(['DAT-02']);
+      expect(dPretty.candidates[0]!.handoff.input).toEqual({ text: pretty });
+    });
+
+    it('recognises oversized CSV cut mid-row without reporting a prefix row count', () => {
+      const row = '1001,"Alice, Jr.",42.50\n';
+      const bigCsv = 'id,name,amount\n' + row.repeat(Math.ceil(MAX_PASTE_CHARS / row.length) + 20);
+      expect(bigCsv.length).toBeGreaterThan(MAX_PASTE_CHARS);
+      // Confirm the 1024-char prefix cuts mid-row.
+      expect(bigCsv.slice(0, 1024).endsWith('\n')).toBe(false);
+      const d = match(bigCsv);
+      expect(d.snippet).toBe('csv');
+      expect(d.label).toBe('CSV');
+      expect(ids(d)).toEqual(['DAT-03', 'DAT-19']);
+      expect(d.candidates[0]!.reason).not.toMatch(/\d+ comma-separated rows/);
+    });
+
+    it('recognises oversized flat NDJSON, YAML and one-per-line ID lists', () => {
+      const ndjsonRow = '{"id":1,"status":"paid"}\n';
+      const bigNdjson = ndjsonRow.repeat(Math.ceil(MAX_PASTE_CHARS / ndjsonRow.length) + 10);
+      expect(match(bigNdjson).snippet).toBe('ndjson');
+      expect(ids(match(bigNdjson))).toEqual(['DAT-05']);
+
+      const yamlItem = '  - name: model_item_name\n    owner: data_team\n';
+      const bigYaml = 'version: 2\nmodels:\n' + yamlItem.repeat(Math.ceil(MAX_PASTE_CHARS / yamlItem.length) + 10);
+      expect(match(bigYaml).snippet).toBe('yaml');
+      expect(ids(match(bigYaml))).toEqual(['SWE-07', 'SWE-03']);
+
+      const bigIds = Array.from({ length: 2000 }, (_, i) => `ORD-${10000 + i}`).join('\n');
+      expect(bigIds.length).toBeGreaterThan(MAX_PASTE_CHARS);
+      const dIds = match(bigIds);
+      expect(dIds.snippet).toBe('id-list');
+      expect(dIds.label).toBe('List of values');
+      expect(ids(dIds)).toEqual(['DAT-21']);
+    });
+  });
 });

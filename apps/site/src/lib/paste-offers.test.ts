@@ -138,23 +138,24 @@ describe('JSON Flattener for a pasted nested JSON or NDJSON on Home (#153)', () 
     expect((await flatten(text)).ok).toBe(true);
   });
 
-  it('is offered first for nested NDJSON, which the formatter only guesses at', async () => {
+  it('is offered alone for NDJSON instead of the JSON Formatter (#217)', async () => {
     const text = '{"id":1,"meta":{"tag":"a"}}\r\n{"id":2,"meta":{"tag":"b"}}\r\n';
     const d = offer(text);
     expect(d.kind === 'match' && d.label).toBe('NDJSON');
-    expect(d.kind === 'match' && d.candidates.map((c) => [c.id, c.likely])).toEqual([['DAT-05', true], ['DAT-02', false]]);
+    expect(d.kind === 'match' && d.candidates.map((c) => [c.id, c.likely])).toEqual([['DAT-05', true]]);
     expect(d.kind === 'match' && d.candidates[0]!.handoff.what).toBe('the pasted NDJSON');
-    expect(pasteStatus(d, 2, 0)).toBe('Pasted text: NDJSON. Open it in a tool below; nothing runs until you run it there.');
+    expect(pasteStatus(d, 1, 0)).toBe('Pasted text: NDJSON. Open it in the tool below; nothing runs until you run it there.');
     expect((await flatten(text)).ok).toBe(true);
   });
 
-  it('opens a paste too large for the hand-off, up to its own limit', async () => {
-    const record = '{"id":1,"meta":{"tag":"a"}}\n';
-    const text = record.repeat(Math.ceil((MAX_HANDOFF_BYTES * 4) / record.length));
-    const d = offer(text);
-    expect(d.kind === 'match' && d.candidates.map((c) => [c.id, c.tooLarge])).toEqual([['DAT-05', false], ['DAT-02', true]]);
-    expect(pasteStatus(d, 2, 1)).toBe('Pasted text: NDJSON. Open it in a tool below; nothing runs until you run it there.');
-    expect((await flatten(text)).ok).toBe(true);
+  it('opens flat and nested NDJSON pastes too large for the hand-off, up to its own limit (#217)', async () => {
+    for (const record of ['{"id":1,"meta":{"tag":"a"}}\n', '{"id":1,"tag":"a"}\n']) {
+      const text = record.repeat(Math.ceil((MAX_HANDOFF_BYTES * 4) / record.length));
+      const d = offer(text);
+      expect(d.kind === 'match' && d.candidates.map((c) => [c.id, c.tooLarge]), record).toEqual([['DAT-05', false]]);
+      expect(pasteStatus(d, 1, 0)).toBe('Pasted text: NDJSON. Open it in the tool below; nothing runs until you run it there.');
+      expect((await flatten(text)).ok).toBe(true);
+    }
   });
 
   it('is not offered over its limit, counted in UTF-8 bytes', () => {
@@ -168,8 +169,8 @@ describe('JSON Flattener for a pasted nested JSON or NDJSON on Home (#153)', () 
     expect(ids(offer(fill('é', FLATTEN_MAX_BYTES / 2)))).not.toContain('DAT-05');
   });
 
-  it('leaves flat records, other snippets and broken JSON to the tools that read them', () => {
-    for (const text of ['{"pipeline":"daily_orders","retries":3}', '{"id":1}\n{"id":2}', '[{"a":[],"b":{}}]', '{"a":{"b":1}', '{"a":{"b":1}\n{"c":2}']) {
+  it('leaves flat JSON, other snippets and broken JSON to the tools that read them', () => {
+    for (const text of ['{"pipeline":"daily_orders","retries":3}', '[{"a":[],"b":{}}]', '{"a":{"b":1}', '{"a":{"b":1}\n{"c":2}']) {
       const before = detectPaste(text);
       expect(withFlattener(before, text, flattener), text).toBe(before);
     }

@@ -87,11 +87,24 @@ function parses(text: string): boolean {
  * flat records, or text that is neither is left as it was. Only for Home, which opens it in place.
  */
 export function withFlattener(d: PasteDetection, text: string, tool: PasteTool | undefined): PasteDetection {
-  if (d.kind !== 'match' || d.snippet !== 'json' || !tool || !tool.inPlace) return d;
+  if (d.kind !== 'match' || !tool || !tool.inPlace) return d;
   const max = tool.maxInputBytes;
-  // A UTF-16 code unit is at least one UTF-8 byte: a longer paste is over the limit without encoding it.
-  if (max !== undefined && (text.length > max || new TextEncoder().encode(text).byteLength > max)) return d;
-  if (!looksNested(text)) return d;
+  const fits =
+    max === undefined ||
+    (text.length <= max && new TextEncoder().encode(text).byteLength <= max);
+  if (d.snippet === 'ndjson') {
+    if (!fits) return d;
+    const flatten: PasteCandidate = {
+      id: tool.id,
+      reason: 'Newline-delimited JSON records, to flatten into CSV',
+      likely: true,
+      tooLarge: false,
+      handoff: { input: { text }, what: 'the pasted NDJSON' },
+    };
+    return { ...d, candidates: [flatten, ...d.candidates.filter((c) => c.id !== tool.id)] };
+  }
+  if (d.snippet !== 'json') return d;
+  if (!fits || !looksNested(text)) return d;
   let label: string;
   if (parses(text)) label = 'JSON';
   else if (parses(text.split(/\r\n?|\n/).find((line) => line.trim()) ?? '')) label = 'NDJSON';
