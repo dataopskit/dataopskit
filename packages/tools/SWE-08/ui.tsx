@@ -92,6 +92,9 @@ export function Swe08ToolUi() {
   const [fieldErrors, setFieldErrors] = useState<Diagnostic[]>([]);
   const [busy, setBusy] = useState(false);
   const [updating, setUpdating] = useState(false);
+  const [readingFile, setReadingFile] = useState(false);
+  // Dismiss any earlier cue while replacement files are read or cancelled; only announce a current result.
+  const [requested, setRequested] = useState(false);
   const [message, setMessage] = useState('');
   const picker: FileDropOptions = {
     mode: 'multiple',
@@ -126,6 +129,8 @@ export function Swe08ToolUi() {
   /** Drops the run in flight. Its worker may still be busy with it, so it goes too. */
   function stop() {
     latest.current = { id: latest.current.id + 1, live: false };
+    setRequested(false);
+    setReadingFile(false);
     if (busy || updating) {
       worker.current?.terminate();
       worker.current = null;
@@ -216,6 +221,7 @@ export function Swe08ToolUi() {
     live.handled(values(text, options));
     const read = latest.current.id;
     if (files.reduce((sum, file) => sum + file.size, 0) > MAX_BYTES) return fail('INPUT_LIMIT', 'The files are larger than 8 MiB together. Use fewer pages.');
+    setReadingFile(true);
     let name = '';
     try {
       const parts: string[] = [];
@@ -224,7 +230,8 @@ export function Swe08ToolUi() {
         parts.push(`--- ${file.name.replace(/\s+/g, ' ')}\n${new TextDecoder('utf-8', { fatal: true }).decode(await file.arrayBuffer()).trimEnd()}`);
       }
       if (read === latest.current.id) {
-        cue.arm();
+        setReadingFile(false);
+        requestResult();
         replace(parts.join('\n'), files);
       }
     } catch {
@@ -246,6 +253,7 @@ export function Swe08ToolUi() {
 
   /** Corrects the records path or key. The text was read already, so this runs at any size. */
   function choose(change: Partial<InspectOptions>) {
+    setRequested(false);
     const next = { ...options, ...change };
     setOptions(next);
     live.handled(values(text, next));
@@ -272,7 +280,12 @@ export function Swe08ToolUi() {
   const stale = fieldErrors.length > 0 && !!result?.ok;
   const locked = pendingRun || stale;
   const out = result?.ok ? result.output : null;
-  const cue = useResultCue({ ready: !!out && !locked, busy });
+  const cue = useResultCue({ ready: requested && !!out && !locked, busy: busy || readingFile });
+
+  function requestResult() {
+    setRequested(true);
+    cue.arm();
+  }
 
   return (
     <div className="tool-workbench swe08" data-tool-id="SWE-08">
@@ -281,7 +294,7 @@ export function Swe08ToolUi() {
         onSubmit={(event: FormEvent) => {
           event.preventDefault();
           if (!busy) {
-            cue.arm();
+            requestResult();
             run(text, options);
           }
         }}
@@ -322,8 +335,8 @@ export function Swe08ToolUi() {
         />
         <div className="button-row">
           <button type="submit" className="btn btn-primary" aria-disabled={busy || undefined}>Inspect responses</button>
-          <button type="button" className="btn" onClick={() => { cue.arm(); replace(swe08Tool.sample.input.text); }}>Try a sample</button>
-          <button type="button" className="btn" onClick={() => { cue.arm(); replace(GRAPHQL_SAMPLE); }}>Try a GraphQL sample</button>
+          <button type="button" className="btn" onClick={() => { requestResult(); replace(swe08Tool.sample.input.text); }}>Try a sample</button>
+          <button type="button" className="btn" onClick={() => { requestResult(); replace(GRAPHQL_SAMPLE); }}>Try a GraphQL sample</button>
           <button
             type="button"
             className="btn"

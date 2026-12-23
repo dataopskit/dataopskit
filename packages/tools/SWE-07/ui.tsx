@@ -69,15 +69,19 @@ export function Swe07ToolUi({ initialFile, initialPaste }: Swe07ToolUiProps) {
   const [file, setFile] = useState<File>();
   const [fileError, setFileError] = useState('');
   const [reading, setReading] = useState(false);
+  // Failed reads and rejections can leave a previous result on screen; only announce a requested run.
+  const [requested, setRequested] = useState(false);
 
   function resetFile(error = '') {
     revision.current++;
     setReading(false);
+    setRequested(false);
     setFileError(error);
     if (!error) setFile(undefined);
   }
 
   async function open(next: File) {
+    setRequested(false);
     if (next.size > MAX_INPUT_BYTES) return resetFile('Use a file of 1 MiB or less.');
     const token = ++revision.current;
     setFileError('');
@@ -141,15 +145,21 @@ export function Swe07ToolUi({ initialFile, initialPaste }: Swe07ToolUiProps) {
     setResult(convertConfig({ text: nextText }, nextOptions));
   }
 
+  function requestResult() {
+    setRequested(true);
+    cue.arm();
+  }
+
   function handleSubmit(event: FormEvent) {
     event.preventDefault();
     if (!reading) {
-      cue.arm();
+      requestResult();
       runNow(text, options);
     }
   }
 
   function handleTextChange(nextText: string) {
+    setRequested(false);
     setText(nextText);
     setMessage('');
     if (!liveSized(nextText)) {
@@ -159,6 +169,7 @@ export function Swe07ToolUi({ initialFile, initialPaste }: Swe07ToolUiProps) {
   }
 
   function handleOptionsChange(nextOptions: ConverterOptions) {
+    setRequested(false);
     setOptions(nextOptions);
     setMessage('');
     if (!liveSized(text)) {
@@ -179,7 +190,7 @@ export function Swe07ToolUi({ initialFile, initialPaste }: Swe07ToolUiProps) {
   const pendingRun = live.pending;
   const stale = fieldErrors.length > 0 && !!result?.ok;
   const copyDisabled = reading || !result?.ok || pendingRun || stale;
-  const cue = useResultCue({ ready: !!result?.ok && !pendingRun && !stale, busy: reading });
+  const cue = useResultCue({ ready: requested && !!result?.ok && !pendingRun && !stale, busy: reading });
 
   const picker: FileDropOptions = {
     onFiles: files => void open(files[0]!),
@@ -293,7 +304,7 @@ export function Swe07ToolUi({ initialFile, initialPaste }: Swe07ToolUiProps) {
               resetFile();
               setText(input.text);
               setOptions(sampleOpts);
-              cue.arm();
+              requestResult();
               runNow(input.text, sampleOpts);
             }}
           >

@@ -176,3 +176,34 @@ test('SWE-08 wraps long names, cursors and fields at 320 px (#148)', async ({ pa
   await expect(page.getByRole('region', { name: 'Changed fields table' })).toContainText(long);
   expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBe(0);
 });
+
+test('SWE-08 hides Result ready while a replacement file is being read, then announces the new result (#220)', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 640 });
+  await page.goto(path, { waitUntil: 'networkidle' });
+  const sample = button(page, 'Try a sample');
+  await sample.evaluate((el) => el.scrollIntoView({ block: 'center', behavior: 'instant' }));
+  await sample.click();
+  const cue = page.locator('[data-field="result-cue"]');
+  await expect(cue).toBeVisible();
+
+  // Delay File.prototype.arrayBuffer so the read stays in flight long enough to verify the old cue is gone.
+  await page.evaluate(() => {
+    const orig = File.prototype.arrayBuffer;
+    File.prototype.arrayBuffer = function (...args) {
+      return new Promise((resolve, reject) => {
+        setTimeout(() => orig.apply(this, args).then(resolve, reject), 600);
+      });
+    };
+  });
+  await page.locator('input[type=file]').setInputFiles({
+    name: 'replacement.json',
+    mimeType: 'application/json',
+    buffer: Buffer.from('[{"x":1}]'),
+  });
+  // During the 600 ms read (before replace() starts), the old cue must already be dismissed.
+  await expect(cue).toHaveCount(0, { timeout: 250 });
+  // Once the replacement finishes, the cue returns for the new result (1 page, 1 record).
+  await expect(cue).toBeVisible({ timeout: 10_000 });
+  await cue.getByRole('button', { name: 'View result', exact: true }).click();
+  await expect(field(page, 'summary')).toContainText('1 page, 1 record');
+});

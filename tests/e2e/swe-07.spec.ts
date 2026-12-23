@@ -84,3 +84,23 @@ test('SWE-07 reads UTF-8 files, rejects invalid bytes and holds large input for 
   await expect(page.locator('.result-panel textarea')).toHaveValue(/"n": 1/);
   await expectCleanNetwork(request, baseURL, network, ['PRIVATE_CONFIG', 'PRIVATE_VALUE']);
 });
+
+test('SWE-07 dismisses Result ready when an unreadable file is chosen (#220)', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 640 });
+  await page.goto(PAGE, { waitUntil: 'networkidle' });
+  const sample = page.getByRole('button', { name: 'Try a sample', exact: true });
+  await sample.evaluate((el) => el.scrollIntoView({ block: 'center', behavior: 'instant' }));
+  await sample.click();
+  const cue = page.locator('[data-field="result-cue"]');
+  await expect(cue).toBeVisible();
+
+  await page.locator('input[type=file]').setInputFiles({
+    name: 'bad.json',
+    mimeType: 'application/json',
+    buffer: Buffer.from([0xff]),
+  });
+  await expect(page.locator('form [role=alert]').filter({ hasText: 'FILE_INPUT' })).toContainText('UTF-8');
+  // Wait two frames for IntersectionObserver to settle so a lingering cue would have reappeared.
+  await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
+  await expect(cue).toHaveCount(0);
+});

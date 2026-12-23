@@ -237,6 +237,8 @@ export function Swe04ToolUi({ initialPaste }: Swe04ToolUiProps) {
   const [result, setResult] = useState<ToolResult<WorkbenchOutput> | null>(null);
   const [resultFile, setResultFile] = useState('');
   const [busy, setBusy] = useState(false);
+  // Editing Expected hash keeps the stored digest live but dismisses any earlier result cue.
+  const [requested, setRequested] = useState(false);
   const [message, setMessage] = useState(
     initialPaste?.id
       ? 'Loaded the pasted UUID. Select Inspect ID to run.'
@@ -281,6 +283,7 @@ export function Swe04ToolUi({ initialPaste }: Swe04ToolUiProps) {
 
   function reset() {
     runSeq.current += 1;
+    setRequested(false);
     setResult(null);
     setBusy(false);
     setMessage('');
@@ -293,6 +296,7 @@ export function Swe04ToolUi({ initialPaste }: Swe04ToolUiProps) {
    * compares with whatever the field holds when it finishes.
    */
   function changeExpected(next: string) {
+    setRequested(false);
     setExpected(next);
     setMessage('');
     quiet();
@@ -347,9 +351,14 @@ export function Swe04ToolUi({ initialPaste }: Swe04ToolUiProps) {
     if (seq === runSeq.current) setResult(r);
   }
 
+  function requestResult(work: Promise<unknown>) {
+    setRequested(true);
+    cue.arm(work);
+  }
+
   function submit(e: FormEvent) {
     e.preventDefault();
-    if (!busy) cue.arm(runNow());
+    if (!busy) requestResult(runNow());
   }
 
   function trySample() {
@@ -363,7 +372,7 @@ export function Swe04ToolUi({ initialPaste }: Swe04ToolUiProps) {
       setExpected(s.input.expected);
     }
     if (options.mode === 'inspect') setIdText(s.input.id);
-    cue.arm(runNow(s.options, { text: s.input.text, expected: s.input.expected, id: s.input.id }, 'text', null));
+    requestResult(runNow(s.options, { text: s.input.text, expected: s.input.expected, id: s.input.id }, 'text', null));
   }
 
   function clear() {
@@ -391,13 +400,13 @@ export function Swe04ToolUi({ initialPaste }: Swe04ToolUiProps) {
   const ctrlEnter = (e: KeyboardEvent) => {
     if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
       e.preventDefault();
-      if (!busy) cue.arm(runNow());
+      if (!busy) requestResult(runNow());
     }
   };
 
   const out = result?.ok ? result.output : null;
   const mode = options.mode;
-  const cue = useResultCue({ ready: !!out, busy });
+  const cue = useResultCue({ ready: requested && !!out, busy });
 
   return (
     <div className="tool-workbench swe04" data-tool-id="SWE-04">
