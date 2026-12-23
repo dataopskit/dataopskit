@@ -156,6 +156,14 @@ describe('JSON Flattener for a pasted nested JSON or NDJSON on Home (#153)', () 
       expect(pasteStatus(d, 1, 0)).toBe('Pasted text: NDJSON. Open it in the tool below; nothing runs until you run it there.');
       expect((await flatten(text)).ok).toBe(true);
     }
+    for (const text of [
+      '{"a":1}\n'.repeat(2001),
+      `{"s":"${'a'.repeat(600)}"}\n`.repeat(30),
+    ]) {
+      const d = offer(text);
+      expect(d.kind === 'match' && d.candidates.map((c) => [c.id, c.tooLarge])).toEqual([['DAT-05', false]]);
+      expect((await flatten(text)).ok).toBe(true);
+    }
   });
 
   it('is not offered over its limit, counted in UTF-8 bytes', () => {

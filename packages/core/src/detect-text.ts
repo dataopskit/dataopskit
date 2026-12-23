@@ -19,6 +19,8 @@ export const PASTE_SOURCE = 'paste';
  * its candidates are marked tooLarge: it can't be passed on, so the user pastes it in the tool.
  */
 export const MAX_PASTE_CHARS = MAX_HANDOFF_BYTES;
+/** Bounded character budget for oversized-paste sampling (wide rows fit within 16 KiB). */
+const SAMPLE_CHARS = MAX_PASTE_CHARS;
 const PREFIX_CHARS = 1024;
 
 export type PasteKind =
@@ -473,8 +475,10 @@ function yaml(text: string, raw: string): Found | null {
 function ndjson(text: string, raw: string): Found | null {
   if (text[0] !== '{' && text[0] !== '[') return null;
   const lines = text.split('\n').map((l) => l.trim()).filter(Boolean);
-  if (lines.length < 2 || lines.length > MAX_LIST_LINES) return null;
-  for (const line of lines) {
+  if (lines.length < 2) return null;
+  const limit = Math.min(lines.length, MAX_LIST_LINES);
+  for (let i = 0; i < limit; i += 1) {
+    const line = lines[i]!;
     if (line[0] !== '{' && line[0] !== '[') return null;
     try {
       const parsed: unknown = JSON.parse(line);
@@ -527,26 +531,28 @@ function splitCsvRow(line: string): string[] | null {
  */
 function csv(text: string, raw: string, whole: boolean): Found | null {
   const lines = text.split('\n').filter((l) => l.trim() !== '');
-  if (lines.length < 2 || lines.length > MAX_LIST_LINES) return null;
+  if (lines.length < 2) return null;
   const header = splitCsvRow(lines[0]!);
   if (!header || header.length < 2) return null;
   if (!header.every((c) => c.length > 0 && c.length <= 64 && !/[.!?]$/.test(c) && c.split(/\s+/).length <= 4)) {
     return null;
   }
   const cols = header.length;
-  for (let i = 1; i < lines.length; i += 1) {
+  const limit = Math.min(lines.length, MAX_LIST_LINES);
+  for (let i = 1; i < limit; i += 1) {
     const row = splitCsvRow(lines[i]!);
     if (!row || row.length !== cols) return null;
   }
-  const likely = !whole || lines.length >= 3 || cols >= 3;
+  const exact = whole && lines.length <= MAX_LIST_LINES;
+  const likely = !exact || lines.length >= 3 || cols >= 3;
   return {
     snippet: 'csv',
-    // For oversized pastes, detection only read a prefix: never report a partial row count.
-    label: whole ? `CSV (${lines.length} rows, ${cols} columns)` : 'CSV',
+    // When only a prefix or bounded row sample was inspected, never report a partial row count.
+    label: exact ? `CSV (${lines.length} rows, ${cols} columns)` : 'CSV',
     offers: [
       {
         id: 'DAT-03',
-        reason: whole
+        reason: exact
           ? `${lines.length} comma-separated rows, to inspect, filter or query locally`
           : 'Comma-separated rows, to inspect, filter or query locally',
         likely,
@@ -570,14 +576,18 @@ const ID_TOKEN = /^[A-Za-z0-9][A-Za-z0-9._:@/-]{0,63}$/;
 
 function idList(text: string, raw: string, whole: boolean): Found | null {
   const lines = text.split('\n').map((l) => l.trim()).filter(Boolean);
-  if (lines.length < 3 || lines.length > MAX_LIST_LINES) return null;
-  if (!lines.every((line) => ID_TOKEN.test(line))) return null;
+  if (lines.length < 3) return null;
+  const limit = Math.min(lines.length, MAX_LIST_LINES);
+  for (let i = 0; i < limit; i += 1) {
+    if (!ID_TOKEN.test(lines[i]!)) return null;
+  }
+  const exact = whole && lines.length <= MAX_LIST_LINES;
   return {
     snippet: 'id-list',
-    label: whole ? `List of ${lines.length} values` : 'List of values',
+    label: exact ? `List of ${lines.length} values` : 'List of values',
     offers: [{
       id: 'DAT-21',
-      reason: whole
+      reason: exact
         ? `${lines.length} values, one per line, to compare or turn into a SQL IN list`
         : 'Values, one per line, to compare or turn into a SQL IN list',
       likely: false,
@@ -657,7 +667,7 @@ function completeLines(prefix: string): string {
 export function detectPaste(pasted: string): PasteDetection {
   // Normalise line endings and trim for detection, while passing `pasted` unchanged to content tools.
   const whole = pasted.length <= MAX_PASTE_CHARS;
-  const slice = (whole ? pasted : pasted.slice(0, PREFIX_CHARS)).replace(/\r\n?/g, '\n');
+  const slice = (whole ? pasted : pasted.slice(0, SAMPLE_CHARS)).replace(/\r\n?/g, '\n');
   const text = slice.trim();
   if (text === '') return { kind: 'empty' };
   const prefix = whole ? text : completeLines(slice);

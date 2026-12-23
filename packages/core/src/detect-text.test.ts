@@ -614,13 +614,41 @@ describe('newer tool matchers (#206)', () => {
       const row = '1001,"Alice, Jr.",42.50\n';
       const bigCsv = 'id,name,amount\n' + row.repeat(Math.ceil(MAX_PASTE_CHARS / row.length) + 20);
       expect(bigCsv.length).toBeGreaterThan(MAX_PASTE_CHARS);
-      // Confirm the 1024-char prefix cuts mid-row.
-      expect(bigCsv.slice(0, 1024).endsWith('\n')).toBe(false);
+      // Confirm the 16 KiB sample cuts mid-row.
+      expect(bigCsv.slice(0, MAX_PASTE_CHARS).endsWith('\n')).toBe(false);
       const d = match(bigCsv);
       expect(d.snippet).toBe('csv');
       expect(d.label).toBe('CSV');
       expect(ids(d)).toEqual(['DAT-03', 'DAT-19']);
       expect(d.candidates[0]!.reason).not.toMatch(/\d+ comma-separated rows/);
+    });
+
+    it('samples bounded rows for high row counts and wide rows on both sides of 16 KiB (#217)', () => {
+      const manyNdjson = '{"a":1}\n'.repeat(2001);
+      expect(manyNdjson.length).toBeLessThanOrEqual(MAX_PASTE_CHARS);
+      const dManyNdjson = match(manyNdjson);
+      expect(dManyNdjson.snippet).toBe('ndjson');
+      expect(ids(dManyNdjson)[0]).toBe('DAT-05');
+
+      const manyCsv = 'a,b\n' + '1,2\n'.repeat(2000);
+      expect(manyCsv.length).toBeLessThanOrEqual(MAX_PASTE_CHARS);
+      const dManyCsv = match(manyCsv);
+      expect(dManyCsv.snippet).toBe('csv');
+      expect(dManyCsv.label).toBe('CSV');
+      expect(ids(dManyCsv)).toEqual(['DAT-03', 'DAT-19']);
+
+      const wideNdjson = `{"s":"${'a'.repeat(600)}"}\n`.repeat(30);
+      expect(wideNdjson.length).toBeGreaterThan(MAX_PASTE_CHARS);
+      const dWideNdjson = match(wideNdjson);
+      expect(dWideNdjson.snippet).toBe('ndjson');
+      expect(ids(dWideNdjson)[0]).toBe('DAT-05');
+
+      const wideCsv = 'id,s\n' + `1,${'a'.repeat(1100)}\n`.repeat(16);
+      expect(wideCsv.length).toBeGreaterThan(MAX_PASTE_CHARS);
+      const dWideCsv = match(wideCsv);
+      expect(dWideCsv.snippet).toBe('csv');
+      expect(dWideCsv.label).toBe('CSV');
+      expect(ids(dWideCsv)).toEqual(['DAT-03', 'DAT-19']);
     });
 
     it('recognises oversized flat NDJSON, YAML and one-per-line ID lists', () => {
