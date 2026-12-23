@@ -12,7 +12,7 @@ import {
 import { useLiveRun } from '@dataopskit/core/live';
 import { type ClassifierOutput } from './logic.ts';
 import { net02Tool } from './tool.ts';
-import { CodeBlock, FieldError, LiveStatus, StaleNotice } from '@dataopskit/ui';
+import { CodeBlock, FieldError, LiveStatus, ResultCue, StaleNotice, useResultCue } from '@dataopskit/ui';
 export function Net02ToolUi() {
   const inputId = useId(),
     shareId = useId(),
@@ -105,7 +105,7 @@ export function Net02ToolUi() {
   }
   function run(e: FormEvent) {
     e.preventDefault();
-    void classify(address);
+    cue.arm(classify(address));
   }
   async function copy(value: string, note: string) {
     try {
@@ -143,6 +143,7 @@ export function Net02ToolUi() {
   // copied until it matches the input again (#81).
   const stale = fieldErrors.length > 0 && !!output;
   const locked = live.pending || stale;
+  const cue = useResultCue({ ready: !!output && !locked });
   return (
     <div className="tool-workbench" data-tool-id="NET-02">
       <form className="tool-panel" onSubmit={run} noValidate>
@@ -181,7 +182,7 @@ export function Net02ToolUi() {
             className="btn"
             onClick={() => {
               setAddress(net02Tool.sample.input.address);
-              void classify(net02Tool.sample.input.address);
+              cue.arm(classify(net02Tool.sample.input.address));
             }}
           >
             Try a sample
@@ -202,6 +203,7 @@ export function Net02ToolUi() {
             Clear
           </button>
         </div>
+        <ResultCue cue={cue} />
         <p className="field-hint">
           For subnet calculations, use the{' '}
           <a href="/tools/ipv4-cidr-calculator/">IPv4 CIDR Calculator</a>.
@@ -233,6 +235,7 @@ export function Net02ToolUi() {
         </div>
       </form>
       <section
+        ref={cue.resultRef}
         className="tool-panel result-panel"
         aria-label="IPv4 classification result"
         data-live={live.pending ? 'updating' : stale ? 'stale' : undefined}
