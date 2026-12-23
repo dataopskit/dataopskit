@@ -1,4 +1,4 @@
-import { pasteText } from './paste.ts';
+import { gotoHome, pasteText } from './paste.ts';
 import { expect, test } from '@playwright/test';
 import { cspViolations, dropFile, expectCleanNetwork, watch } from './data-studio.ts';
 
@@ -245,7 +245,7 @@ test('SWE-04 share links carry settings only, and a link never runs', async ({ p
 });
 
 test('SWE-04 tells a visitor with a pasted hash how to enable file drops', async ({ page }) => {
-  await page.goto('/', { waitUntil: 'networkidle' });
+  await gotoHome(page);
   await pasteText(page, ABC_SHA256);
   await page.getByRole('button', { name: 'Open in Hash & UUID Workbench' }).click();
   const bench = page.locator('#home-workbench');
