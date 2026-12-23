@@ -11,7 +11,7 @@
 import { detectPaste, PASTE_SOURCE, type PasteCandidate, type PasteKind } from '@dataopskit/core/detect-text';
 import { sendHandoff, sessionStore } from '@dataopskit/core/handoff';
 import { FLATTENER_ID } from '../lib/home-drop.ts';
-import { exceedsToolLimit, PASTE_AS_FILE, pasteStatus, withFlattener, type PasteTool } from '../lib/paste-offers.ts';
+import { exceedsToolLimit, PASTE_AS_FILE, pasteStatus, tooLargeNote, withFlattener, withHomeJwt, type PasteTool } from '../lib/paste-offers.ts';
 
 export interface PasteOffers {
   /** For the status line: what the paste looks like and what to do next. */
@@ -70,9 +70,7 @@ function offerItem(
     link.textContent = `Open ${tool.name}`;
     li.append(link);
     note += isTooLarge
-      ? PASTE_AS_FILE.has(tool.id)
-        ? '. Too large to open from a paste: save it as a file and drop it there.'
-        : '. Too large to pass on: paste it there.'
+      ? tooLargeNote(tool)
       : tool.id === 'IDN-01'
         ? '. Paste it there: tokens are never passed between pages.'
         : '. Paste it there: private input is never passed between pages.';
@@ -103,8 +101,11 @@ function csvHomeOfferItem(): HTMLLIElement {
 export function offersFor(text: string, tools: ReadonlyMap<string, PasteTool>, actions: PasteActions): PasteOffers | null {
   let detection = detectPaste(text);
   if (detection.kind === 'empty') return null;
-  // Only where it can open in place: the Flattener's paste is never passed between pages.
-  if (actions.openInPlace) detection = withFlattener(detection, text, tools.get(FLATTENER_ID));
+  // Only where it can open in place: the Flattener's and JWT Inspector's pastes are never passed between pages.
+  if (actions.openInPlace) {
+    detection = withHomeJwt(detection, text, tools.get('IDN-01'));
+    detection = withFlattener(detection, text, tools.get(FLATTENER_ID));
+  }
   const items: HTMLLIElement[] = [];
   let tooLarge = 0;
   let skippedFileOnly = false;

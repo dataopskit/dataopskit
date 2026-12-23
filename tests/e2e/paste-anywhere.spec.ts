@@ -225,6 +225,31 @@ test('Home preserves pasted whitespace and opens > 16 KiB CSV and flat NDJSON in
   await expect(page.locator('#home-tool-root .studio-status')).toContainText('pasted.csv: 800 records, 2 columns.');
 });
 
+test('Home opens large valid JWTs (16,352 and 16,699 chars) in place without storing them (#226)', async ({ page }) => {
+  const makeJwt = (repeat: number) =>
+    [{ alg: 'none' }, { sub: 'PRIVATE_LARGE_JWT', x: 'a'.repeat(repeat) }]
+      .map((o) => Buffer.from(JSON.stringify(o)).toString('base64url'))
+      .join('.') + '.';
+
+  await page.goto('/', { waitUntil: 'networkidle' });
+  const workbench = page.locator('#home-workbench');
+
+  for (const [label, raw, expected] of [
+    ['16,352-char boundary JWT', makeJwt(12220), makeJwt(12220)],
+    ['16,699-char Bearer JWT', `Bearer ${makeJwt(12500)}`, makeJwt(12500)],
+  ] as const) {
+    expect(await paste(page, raw), label).toBe(true);
+    await expect(status(page)).toHaveText('Pasted text: JWT. Open it in the tool below; nothing runs until you run it there.');
+    await homeOffers(page).getByRole('button', { name: 'Open in JWT Inspector' }).click();
+    await expect(workbench).toBeVisible();
+    await expect(workbench.getByLabel('JWT / JWS token (3-part dot-separated)')).toHaveValue(expected);
+    await workbench.getByRole('button', { name: 'Decode locally' }).click();
+    await expect(workbench.locator('#idn01-claims')).toContainText('PRIVATE_LARGE_JWT');
+    await expectNotStored(page, ['PRIVATE_LARGE_JWT', expected.split('.')[1]!.slice(0, 40)]);
+    await page.getByRole('button', { name: 'Close' }).first().click();
+  }
+});
+
 test('a #state= link wins over a pending paste, which is deleted unread', async ({ page }) => {
   await page.goto('/');
   // A paste hand-off left pending, as a click writes it; then a link with its own state opens instead.

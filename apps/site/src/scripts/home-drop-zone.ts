@@ -15,7 +15,7 @@ import { rememberTool } from '../lib/tool-preferences.ts';
 import { detectFile, SNIFF_BYTES, type Detection, type ToolMatch } from '@dataopskit/core/detect';
 import type { PasteCandidate, PasteKind } from '@dataopskit/core/detect-text';
 import { formatSize, IN_PLACE, multiFileNotice, offersDiagnosis, offersFlattener, type DropTool, type MultiFileNotice, type Opener } from '../lib/home-drop.ts';
-import type { PasteTool } from '../lib/paste-offers.ts';
+import { stripJwtPaste, type PasteTool } from '../lib/paste-offers.ts';
 import { offersFor, readPasteCatalog } from './paste-offers.ts';
 
 type Close = () => Promise<void>;
@@ -214,12 +214,15 @@ async function openPaste(tool: PasteTool, candidate: PasteCandidate, rawText: st
     (tool.id === doctor?.id ? doctor : undefined) ??
     (opener ? { id: tool.id, name: tool.name, slug: tool.slug, opener, detects: [] } : undefined);
   const input = candidate.handoff.input;
-  // Keep cleaned tokens for single-token tools (IDN-01, SWE-04); use the original raw paste for
-  // content tools so large pastes (> 16 KiB) and whitespace/line endings survive intact (#217).
+  // Keep cleaned tokens for single-token tools (IDN-01, SWE-04), recovering the cleaned JWT from
+  // rawText when handoff.input was stripped or omitted above 16 KiB; use rawText for content tools
+  // so large pastes (> 16 KiB) and whitespace/line endings survive intact (#217, #226).
   const text =
-    tool.id === 'IDN-01' || tool.id === 'SWE-04'
-      ? (input?.token ?? input?.id ?? input?.expected)
-      : rawText;
+    tool.id === 'IDN-01'
+      ? (input?.token ?? stripJwtPaste(rawText))
+      : tool.id === 'SWE-04'
+        ? (input?.id ?? input?.expected)
+        : rawText;
   if (!drop || typeof text !== 'string') return;
   const options =
     candidate.handoff.options ??

@@ -4,8 +4,9 @@ import { detectPaste, PASTE_SOURCE, type PasteDetection } from '@dataopskit/core
 import { sendHandoff, takeHandoff } from '@dataopskit/core/handoff';
 import type { ToolDef } from '@dataopskit/core';
 import { LIVE_TOOLS } from './registry.ts';
-import { exceedsToolLimit, PASTE_IN_PLACE, PASTE_RECEIVERS, pasteCatalog, pasteStatus, withFlattener } from './paste-offers.ts';
+import { exceedsToolLimit, PASTE_IN_PLACE, PASTE_RECEIVERS, pasteCatalog, pasteStatus, stripJwtPaste, tooLargeNote, withFlattener, withHomeJwt } from './paste-offers.ts';
 import { MAX_HANDOFF_BYTES } from '@dataopskit/core/handoff';
+import { FILE_LIMITS } from '@dataopskit/tool-dat-03/logic';
 import { MAX_BYTES as FLATTEN_MAX_BYTES } from '@dataopskit/tool-dat-05/logic';
 
 class MemoryStorage {
@@ -62,7 +63,10 @@ describe('pasteCatalog', () => {
       const keys = tool.inPlace ? ['id', 'inPlace', 'maxInputBytes', 'name', 'slug'] : ['id', 'inPlace', 'name', 'slug'];
       expect(Object.keys(tool).sort()).toEqual(keys);
       expect(tool.inPlace).toBe(PASTE_IN_PLACE.has(tool.id));
-      if (tool.inPlace) expect(tool.maxInputBytes).toBe(byId.get(tool.id)!.limits.maxInputBytes);
+      if (tool.inPlace) {
+        const expectedMax = tool.id === 'DAT-03' ? FILE_LIMITS.CSV : byId.get(tool.id)!.limits.maxInputBytes;
+        expect(tool.maxInputBytes, tool.id).toBe(expectedMax);
+      }
     }
   });
 
@@ -226,10 +230,14 @@ describe('pasteStatus', () => {
     );
   });
 
-  it('says when a paste is too large to pass on, and advises saving CSV as a file (#217)', () => {
+  it('says when a paste is too large to pass on, and advises splitting oversized CSVs (#217, #226)', () => {
     expect(pasteStatus(match('{}'), 1, 1)).toBe('Pasted text: JSON. It is too large to pass on, so open the tool and paste it there.');
     expect(pasteStatus(match('id,name,amount\n1,Alice,12.5\n2,Bob,9.0'), 2, 2)).toBe(
-      'Pasted text: CSV (3 rows, 3 columns). It is too large to open from a paste, so save it as a file and drop it into the tool.',
+      "Pasted text: CSV (3 rows, 3 columns). It exceeds the CSV tools' size limits; split the file into smaller parts before opening it.",
+    );
+    // When one CSV tool fits (e.g. DAT-03 between 128 MiB and 256 MiB) and the other is over limit, point to "the tool".
+    expect(pasteStatus(match('id,name,amount\n1,Alice,12.5\n2,Bob,9.0'), 2, 1)).toBe(
+      'Pasted text: CSV (3 rows, 3 columns). Open it in the tool below, which reads it right away.',
     );
   });
 
@@ -243,7 +251,7 @@ describe('pasteStatus', () => {
   });
 });
 
-describe('exceedsToolLimit (#217)', () => {
+describe('exceedsToolLimit, tooLargeNote and Home JWT boundaries (#217, #226)', () => {
   it('checks UTF-8 byte length against the tool input limit', () => {
     expect(exceedsToolLimit('abc', undefined)).toBe(false);
     expect(exceedsToolLimit('abc', 3)).toBe(false);
@@ -251,5 +259,45 @@ describe('exceedsToolLimit (#217)', () => {
     // "é" is 2 bytes in UTF-8: 2 characters = 4 bytes.
     expect(exceedsToolLimit('éé', 4)).toBe(false);
     expect(exceedsToolLimit('éé', 3)).toBe(true);
+  });
+
+  it('uses CSV-specific 256 MiB limit for DAT-03 and advises splitting files over limit', () => {
+    const catalog = pasteCatalog(LIVE_TOOLS);
+    const viewer = catalog.find((t) => t.id === 'DAT-03')!;
+    const doctor = catalog.find((t) => t.id === 'DAT-19')!;
+    expect(viewer.maxInputBytes).toBe(FILE_LIMITS.CSV);
+    expect(viewer.maxInputBytes).toBeLessThan(FILE_LIMITS.Parquet);
+    expect(tooLargeNote(doctor)).toBe(". Over this tool's 128.0 MiB limit: split the file into smaller parts first.");
+    expect(tooLargeNote(viewer)).toBe(". Over this tool's 256.0 MiB limit: split the file into smaller parts first.");
+    expect(tooLargeNote({ id: 'DAT-02', name: 'JSON Formatter', slug: 'json-formatter', inPlace: false })).toBe(
+      '. Too large to pass on: paste it there.',
+    );
+  });
+
+  it('recognises bounded whole JWTs up to IDN-01 limit on Home and strips Bearer prefix', () => {
+    const jwtTool = pasteCatalog(LIVE_TOOLS).find((t) => t.id === 'IDN-01')!;
+    const makeJwt = (repeat: number) =>
+      [{ alg: 'none' }, { x: 'a'.repeat(repeat) }]
+        .map((o) => Buffer.from(JSON.stringify(o)).toString('base64url'))
+        .join('.') + '.';
+
+    const borderJwt = makeJwt(12240); // 16,352 chars: detectPaste matches, handoffBytes > 16 KiB
+    expect(stripJwtPaste(`Authorization: Bearer ${borderJwt}`)).toBe(borderJwt);
+    expect(exceedsToolLimit(borderJwt, jwtTool.maxInputBytes)).toBe(false);
+
+    const largeJwt = makeJwt(12500); // 16,699 chars: > MAX_PASTE_CHARS, still under 128 KiB
+    expect(detectPaste(largeJwt).kind).toBe('unknown');
+    const matched = withHomeJwt(detectPaste(largeJwt), `Bearer ${largeJwt}`, jwtTool);
+    expect(matched.kind).toBe('match');
+    if (matched.kind === 'match') {
+      expect(matched.snippet).toBe('jwt');
+      expect(matched.candidates[0]).toMatchObject({ id: 'IDN-01', tooLarge: false, handoff: { what: 'the pasted JWT' } });
+      expect(matched.candidates[0]!.handoff.input).toBeUndefined();
+    }
+
+    // Above 128 KiB: stays unknown.
+    const hugeJwt = makeJwt(100000);
+    expect(exceedsToolLimit(hugeJwt, jwtTool.maxInputBytes)).toBe(true);
+    expect(withHomeJwt({ kind: 'unknown' }, hugeJwt, jwtTool).kind).toBe('unknown');
   });
 });
