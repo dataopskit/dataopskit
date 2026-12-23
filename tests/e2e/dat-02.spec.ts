@@ -103,6 +103,24 @@ test('DAT-02 formats, validates and sorts safely with no requests after input', 
   ).not.toContain('PRIVATE_JSON_SENTINEL');
   expect(errors).toEqual([]);
 });
+test('DAT-02 keeps exact numbers and warns above the output (#218)', async ({ page }) => {
+  await page.goto(PATH, { waitUntil: 'networkidle' });
+  const input = page.getByLabel('JSON document', { exact: true });
+  const output = page.getByLabel('Formatted JSON', { exact: true });
+  const result = page.getByRole('region', { name: 'JSON formatting result' });
+  await page.getByLabel('Output style').selectOption('compact');
+  await input.fill('{"id":9007199254740993,"price":1.10,"id":9007199254740995}');
+  await expect(output).toHaveValue('{"id":9007199254740995,"price":1.10}');
+  await expect(result.getByText('Valid JSON, with 2 warnings.', { exact: true })).toBeVisible();
+  const duplicate = result.locator('[data-warning-code="DUPLICATE_KEY"]');
+  await expect(duplicate).toContainText('"id" on line 1');
+  await expect(result.locator('[data-warning-code="NUMBER_ROUND_TRIP"]')).toContainText('9007199254740993');
+  const [warningBox, outputBox] = [await duplicate.boundingBox(), await output.boundingBox()];
+  expect(warningBox!.y + warningBox!.height).toBeLessThan(outputBox!.y);
+  await input.fill('{"id":1}');
+  await expect(result.getByText('Valid JSON.', { exact: true })).toBeVisible();
+  await expect(duplicate).toHaveCount(0);
+});
 test('DAT-02 copies output and shares only with explicit opt-in, without auto-run', async ({
   page,
   context,

@@ -38,6 +38,7 @@ export const swe07Tool: ToolDef<ConverterInput, ConverterOptions, ConverterOutpu
     'yml',
     'json',
     'toml',
+    'check yaml',
     'yaml to json',
     'json to yaml',
     'toml to json',

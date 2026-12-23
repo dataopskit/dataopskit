@@ -14,7 +14,7 @@ export const dat02Tool: ToolDef<JsonInput, JsonOptions, JsonOutput> = {
   name: 'JSON Formatter & Validator',
   summary:
     'Validate strict JSON, pretty-print or minify it, sort nested object keys and inspect document statistics locally.',
-  keywords: ['json lint', 'pretty print', 'beautify', 'minify', 'prettify', 'validate json', 'json viewer'],
+  keywords: ['json lint', 'pretty print', 'beautify', 'minify', 'prettify', 'validate json', 'check json', 'format json', 'json viewer'],
   category: 'data',
   roles: ['D', 'A', 'P', 'S'],
   inputs: ['Text'],
@@ -34,7 +34,7 @@ export const dat02Tool: ToolDef<JsonInput, JsonOptions, JsonOutput> = {
     notes: [
       'Strict JSON only: no comments, JSON5, trailing commas, NDJSON or schema validation.',
       '4 MiB UTF-8 input, 8 MiB output, 128 container levels and 100,000 parsed values. Browser runs stop after 5 seconds and can be cancelled.',
-      'JSON.parse keeps the last duplicate key. JavaScript numbers can round large integers and decimals; quote exact values as strings. Non-finite parsed numbers are refused.',
+      'Numbers are written exactly as they were read. A key repeated in one object keeps only its last value, with a warning.',
       'Key sorting uses UTF-16 lexical order, including numeric-looking keys; array order is preserved. This is not cryptographic JSON canonicalization.',
       'Error locations are shown only when the native parser provides them. Offsets are zero-based UTF-16 code units; lines and columns are one-based.',
       'The secret warning beside the share option only checks key names and JWT-shaped text. It can miss secrets and flag harmless names, and its silence does not make a document safe to share.',

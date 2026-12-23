@@ -79,18 +79,86 @@ it('keeps dangerous-looking keys as inert data', () => {
     expect(JSON.parse(result.output.formatted)).toEqual(JSON.parse(text));
   expect(({} as { polluted?: boolean }).polluted).toBeUndefined();
 });
-it('reports native duplicate-key and numeric semantics', () => {
-  expect(run('{"a":1,"a":2}').diagnostics[0]?.message).toContain(
-    'duplicate keys keep the last',
+describe('numbers are written as they were read (#218)', () => {
+  it.each([
+    '9007199254740993',
+    '-9007199254740993',
+    '0.1234567890123456789',
+    '1.10',
+    '1.0',
+    '1E5',
+    '1e-7',
+    '1e400',
+    '-0',
+    '123456789012345678901234567890.5',
+  ])('keeps %s', (number) => {
+    for (const [text, expected] of [
+      [number, number],
+      [`[${number}, ${number}]`, `[${number},${number}]`],
+      [`{ "n" : ${number} }`, `{"n":${number}}`],
+    ] as const) {
+      const result = run(text);
+      expect(result.ok, text).toBe(true);
+      if (result.ok) expect(result.output.formatted).toBe(expected);
+    }
+  });
+  it.each(['9007199254740993', '0.1234567890123456789', '1e400', '1e-400', '-18014398509481985'])(
+    'warns that other programs will change %s',
+    (number) => {
+      const result = run(`[1,\n${number}]`);
+      expect(result.diagnostics.map((d) => [d.level, d.code])).toContainEqual(['warning', 'NUMBER_ROUND_TRIP']);
+      expect(result.diagnostics[0]!.message).toContain(`${number} (line 2)`);
+    },
   );
-  const rounded = run('9007199254740993');
-  expect(rounded.ok).toBe(true);
-  if (rounded.ok) expect(rounded.output.formatted).toBe('9007199254740992');
-  expect(rounded.diagnostics.map((d) => d.code)).toContain('UNSAFE_INTEGER');
-  expect(code('1e400')).toBe('NUMBER_RANGE');
-  expect(code('-1e400')).toBe('NUMBER_RANGE');
-  const zero = run('-0');
-  if (zero.ok) expect(zero.output.formatted).toBe('0');
+  it('checks what JavaScript writes back, not whether a 64-bit float is exact', () => {
+    const warns = (n: string) => run(n).diagnostics.some((d) => d.code === 'NUMBER_ROUND_TRIP');
+    // 2^60 is stored exactly, but JavaScript writes it back with other digits.
+    expect(BigInt(Number('1152921504606846976'))).toBe(1152921504606846976n);
+    expect(JSON.stringify(JSON.parse('1152921504606846976'))).toBe('1152921504606847000');
+    expect(warns('1152921504606846976')).toBe(true);
+    // This one is stored as 2^60, but JavaScript writes the same digits back.
+    expect(BigInt(Number('1152921504606847000'))).toBe(1152921504606846976n);
+    expect(JSON.stringify(JSON.parse('1152921504606847000'))).toBe('1152921504606847000');
+    expect(warns('1152921504606847000')).toBe(false);
+  });
+  it.each(['0', '-0', '9007199254740991', '9007199254740992', '1.10', '0.1', '0.30000000000000004', '1e5', '100000000000000000000', '1.50e1', '1e300'])(
+    'has no warning for %s',
+    (number) => expect(run(number).diagnostics.filter((d) => d.level === 'warning')).toEqual([]),
+  );
+  it('has the same values as JSON.parse on a mixed document', () => {
+    const text = '{ "s": "a\\"b\\\\", "u": "\\u00e9\\/", "n": [ -1.5e3 , 0, true,false , null ], "e": {}, "x": [ [ ] ] }';
+    for (const mode of ['compact', 'pretty'] as const)
+      for (const sortKeys of [false, true]) {
+        const result = run(text, { mode, indent: '2', sortKeys });
+        expect(result.ok).toBe(true);
+        if (result.ok) expect(JSON.parse(result.output.formatted)).toEqual(JSON.parse(text));
+      }
+  });
+});
+describe('repeated and number-like keys (#218)', () => {
+  const warnings = (text: string) =>
+    run(text).diagnostics.filter((d) => d.code === 'DUPLICATE_KEY');
+  it('names each repeated key and its line, and keeps the last value', () => {
+    const result = run('{"a":1,\n"b":{"a":3},\n"a":2}');
+    expect(result.ok && result.output.formatted).toBe('{"a":2,"b":{"a":3}}');
+    expect(result.ok && result.output.keyCount).toBe(3);
+    const [warning] = warnings('{"a":1,\n"b":{"a":3},\n"a":2}');
+    expect(warning?.level).toBe('warning');
+    expect(warning?.message).toContain('1 key repeats an earlier key in the same object: "a" on line 3.');
+  });
+  it('sees a repeat behind an escape, counts every repeat and names three', () => {
+    expect(warnings('{"a":1,"\\u0061":2}')).toHaveLength(1);
+    const [many] = warnings('[{"a":1,"a":2,"a":3},{"b":1,"b":2},{"c":1,"c":2}]');
+    expect(many?.message).toContain('4 keys repeat an earlier key');
+    expect(many?.message).toContain('"b" on line 1, …');
+    expect(warnings(`{"${'k'.repeat(500)}":1,"${'k'.repeat(500)}":2}`)[0]!.message.length).toBeLessThan(300);
+  });
+  it('is quiet when a key is used in different objects', () =>
+    expect(warnings('[{"a":1},{"a":{"a":2}}]')).toEqual([]));
+  it('keeps number-like keys in the order they were written', () => {
+    const result = run('{"b":1,"2":2,"1":3}');
+    expect(result.ok && result.output.formatted).toBe('{"b":1,"2":2,"1":3}');
+  });
 });
 it('reports offsets from native V8 and Firefox messages and omits unavailable positions', () => {
   expect(

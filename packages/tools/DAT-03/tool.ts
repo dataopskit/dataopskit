@@ -66,6 +66,8 @@ export const dat03Tool: ToolDef<FileInput, ViewerOptions, ViewerOutput> = {
     'parquet viewer',
     'csv viewer',
     'open parquet',
+    'read parquet',
+    'read csv',
     'json viewer',
     'ndjson viewer',
     'file schema',
