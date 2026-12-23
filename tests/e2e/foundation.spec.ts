@@ -251,12 +251,12 @@ test.describe('Network check on NET-01', () => {
     // Static page template checks (release checklist & Issue #2)
     await expect(page.getByRole('heading', { level: 1 })).toHaveText('IPv4 CIDR Calculator');
     await expect(page.getByRole('heading', { name: 'Limits' })).toBeVisible();
-    await expect(page.getByText('Your input never leaves this page.')).toBeVisible();
+    await expect(page.getByText('Your data stays in this browser.')).toBeVisible();
     // Words on both sides of a tag stay apart (Astro's compression once glued them together).
     // One line, with the steps behind "How to verify" (#125).
     const strip = page.locator('.info-strip');
     const privacyText = async () => (await strip.innerText()).replace(/\s+/g, ' ');
-    expect(await privacyText()).toContain('Your input never leaves this page. It runs in your browser: no account, no backend, no uploads.');
+    expect(await privacyText()).toContain('Your data stays in this browser. Nothing is uploaded.');
     await expect(strip.getByText('turn off Wi-Fi')).toBeHidden();
     await strip.getByText('How to verify').click();
     expect(await privacyText()).toContain('Or open Offline in the header, choose Make available offline, wait for Ready, and turn off Wi-Fi.');
