@@ -175,6 +175,7 @@ export function Swe08ToolUi() {
   function run(nextText: string, next: InspectOptions, isLive = false) {
     if (!isLive) live.handled(values(nextText, next));
     setMessage('');
+    setReadingFile(false);
     if (tooLarge(nextText)) return fail('INPUT_LIMIT', 'The responses are larger than 8 MiB together. Use fewer pages.');
     latest.current = { id: latest.current.id + 1, live: isLive };
     if (isLive) setUpdating(true);

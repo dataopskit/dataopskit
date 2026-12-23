@@ -66,6 +66,8 @@ export function Swe07ToolUi({ initialFile, initialPaste }: Swe07ToolUiProps) {
   const [message, setMessage] = useState('');
 
   const revision = useRef(0);
+  const optionsRef = useRef(options);
+  optionsRef.current = options;
   const [file, setFile] = useState<File>();
   const [fileError, setFileError] = useState('');
   const [reading, setReading] = useState(false);
@@ -80,7 +82,7 @@ export function Swe07ToolUi({ initialFile, initialPaste }: Swe07ToolUiProps) {
     if (!error) setFile(undefined);
   }
 
-  async function open(next: File) {
+  async function open(next: File, announce = true) {
     setRequested(false);
     if (next.size > MAX_INPUT_BYTES) return resetFile('Use a file of 1 MiB or less.');
     const token = ++revision.current;
@@ -93,7 +95,13 @@ export function Swe07ToolUi({ initialFile, initialPaste }: Swe07ToolUiProps) {
       const value = new TextDecoder('utf-8', { fatal: true }).decode(bytes);
       setReading(false);
       setFile(next);
-      handleTextChange(value);
+      if (liveSized(value)) {
+        setText(value);
+        if (announce) requestResult();
+        runNow(value, optionsRef.current);
+      } else {
+        handleTextChange(value);
+      }
     } catch {
       if (token === revision.current) resetFile('Could not read the file as UTF-8.');
     }
@@ -125,7 +133,7 @@ export function Swe07ToolUi({ initialFile, initialPaste }: Swe07ToolUiProps) {
   // Run the sample automatically on initial load without triggering a follow-up live run.
   useEffect(() => {
     if (initialFile) {
-      void open(initialFile);
+      void open(initialFile, false);
       return;
     }
     if (initialPaste) {

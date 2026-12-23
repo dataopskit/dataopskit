@@ -104,3 +104,19 @@ test('SWE-07 dismisses Result ready when an unreadable file is chosen (#220)', a
   await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
   await expect(cue).toHaveCount(0);
 });
+
+test('SWE-07 announces Result ready when a valid file is chosen (#220)', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 640 });
+  await page.goto(PAGE, { waitUntil: 'networkidle' });
+  const cue = page.locator('[data-field="result-cue"]');
+  await expect(cue).toHaveCount(0);
+
+  await page.locator('input[type=file]').setInputFiles({
+    name: 'ok.yaml',
+    mimeType: 'application/yaml',
+    buffer: Buffer.from('name: chosen\n'),
+  });
+  await expect(cue).toBeVisible();
+  await cue.getByRole('button', { name: 'View result', exact: true }).click();
+  await expect(page.getByLabel('Converted JSON', { exact: true })).toHaveValue(/"name": "chosen"/);
+});
