@@ -17,6 +17,7 @@ import { FLATTENER_ID, formatSize, looksNested } from './home-drop.ts';
 export const PASTE_RECEIVERS: ReadonlySet<string> = new Set([
   'CLD-03',
   'DAT-02',
+  'DAT-20',
   'NET-01',
   'NET-02',
   'NET-03',
@@ -87,8 +88,10 @@ export interface PasteTool {
   id: string;
   name: string;
   slug: string;
-  /** True when the paste is never passed to the tool's page, only opened in place on Home. */
+  /** True when the home page opens this tool in place with the paste. */
   inPlace: boolean;
+  /** True when an in-place tool's own page also accepts bounded Quick-Open hand-offs. */
+  handoff?: boolean;
   /** The tool's input limit in bytes, for a tool opened in place (ToolDef.limits.maxInputBytes). */
   maxInputBytes?: number;
 }
@@ -97,11 +100,17 @@ export interface PasteTool {
 export function pasteCatalog(tools: readonly ToolDef<unknown, unknown, unknown>[]): PasteTool[] {
   return tools.flatMap((t) => {
     const inPlace = PASTE_IN_PLACE.has(t.id);
-    if (!inPlace && !PASTE_RECEIVERS.has(t.id)) return [];
-    // A tool that never shares its input must never get it through storage either.
-    if (!inPlace && t.shareInput === 'never') return [];
+    const canHandoff = PASTE_RECEIVERS.has(t.id) && t.shareInput !== 'never';
+    if (!inPlace && !canHandoff) return [];
     const max = pasteMaxInputBytes(t);
-    return [{ id: t.id, name: t.name, slug: t.slug, inPlace, ...(max !== undefined ? { maxInputBytes: max } : {}) }];
+    return [{
+      id: t.id,
+      name: t.name,
+      slug: t.slug,
+      inPlace,
+      ...(inPlace && canHandoff ? { handoff: true } : {}),
+      ...(max !== undefined ? { maxInputBytes: max } : {}),
+    }];
   });
 }
 
@@ -186,22 +195,28 @@ export const PASTE_KINDS_TEXT =
   'a JWT, AWS ARN, UUID or SHA hash, cron expression, Unix or ISO time, IP address or CIDR, JSON, YAML, TOML, SQL, CSV, table or list of IDs';
 
 const TSV_SAMPLE_CHARS = MAX_HANDOFF_BYTES;
+const TSV_MAX_SCAN_CHARS = 256 * 1024;
 const TSV_SAMPLE_ROWS = 200;
 
 /**
- * True when a bounded 16 KiB prefix of `pasted` parses as at least 2 complete rectangular
- * tab-separated rows (2+ columns), handling Excel-style quoted cells with embedded line breaks.
- * Rejects tab-indented code and logs by requiring at least one non-empty cell before a tab.
+ * True when a bounded prefix of `pasted` parses as at least 2 rectangular tab-separated rows
+ * (2+ columns), handling Excel-style quoted cells with embedded line breaks. Scans beyond 16 KiB
+ * up to `maxScanChars` when wide rows mean fewer than 2 rows fit in the first 16 KiB, counts a
+ * complete final row at EOF, and accepts bounded 2-row evidence when an oversized second row runs
+ * past the scan cap. Rejects tab-indented code and logs by requiring a non-empty cell before a tab.
  */
-export function looksLikeLargeTsv(pasted: string): boolean {
-  const sample = pasted.slice(0, TSV_SAMPLE_CHARS).replace(/\r\n?/g, '\n').replace(/^\n+/, '');
+export function looksLikeLargeTsv(pasted: string, maxScanChars = TSV_MAX_SCAN_CHARS): boolean {
+  const limit = Math.max(TSV_SAMPLE_CHARS, maxScanChars);
+  const truncated = pasted.length > limit;
+  const sample = pasted.slice(0, limit).replace(/\r\n?/g, '\n').replace(/^\n+/, '');
   if (!sample.includes('\t')) return false;
   const rows: string[][] = [];
   let row: string[] = [];
   let cell = '';
   let quoted = false;
   let closed = false;
-  for (let i = 0; i < sample.length && rows.length < TSV_SAMPLE_ROWS; i += 1) {
+  let i = 0;
+  for (; i < sample.length && rows.length < TSV_SAMPLE_ROWS; i += 1) {
     const c = sample[i]!;
     if (quoted) {
       if (c !== '"') cell += c;
@@ -219,6 +234,10 @@ export function looksLikeLargeTsv(pasted: string): boolean {
       if (c === '\n') {
         rows.push(row);
         row = [];
+        if (rows.length >= 2 && i + 1 >= TSV_SAMPLE_CHARS) {
+          i += 1;
+          break;
+        }
       }
     } else if (closed) {
       return false;
@@ -228,12 +247,30 @@ export function looksLikeLargeTsv(pasted: string): boolean {
       cell += c;
     }
   }
-  if (rows.length < 2) return false;
-  const width = rows[0]!.length;
-  if (width < 2) return false;
-  if (!rows.every((r) => r.length === width)) return false;
-  // Require at least one non-empty cell before a tab so tab-indented code/logs never match.
-  return rows.some((r) => r.slice(0, -1).some((c) => c.trim() !== ''));
+  if (!truncated && i === sample.length) {
+    if (quoted) return false;
+    if (row.length > 0 || cell !== '') {
+      row.push(cell);
+      rows.push(row);
+      row = [];
+      cell = '';
+    }
+  }
+  if (rows.length >= 2) {
+    const width = rows[0]!.length;
+    if (width < 2) return false;
+    if (!rows.every((r) => r.length === width)) return false;
+    // Require at least one non-empty cell before a tab so tab-indented code/logs never match.
+    return rows.some((r) => r.slice(0, -1).some((c) => c.trim() !== ''));
+  }
+  // Oversized wide row: row 0 completed with >= 2 columns and row 1 is still running at the scan cap.
+  if (truncated && rows.length === 1) {
+    const width = rows[0]!.length;
+    if (width < 2) return false;
+    if (row.length < 1 || row.length >= width) return false;
+    return rows[0]!.slice(0, -1).some((c) => c.trim() !== '') || row.some((c) => c.trim() !== '');
+  }
+  return false;
 }
 
 /**
@@ -247,7 +284,7 @@ export function withLargeTable(d: PasteDetection, text: string, tool: PasteTool 
     text.length > MAX_HANDOFF_BYTES &&
     (d.snippet === 'csv' || d.snippet === 'yaml' || d.snippet === 'id-list');
   if (d.kind !== 'unknown' && !fallbackMatch) return d;
-  if (!looksLikeLargeTsv(text)) return d;
+  if (!looksLikeLargeTsv(text, tool.maxInputBytes)) return d;
   return {
     kind: 'match',
     snippet: 'table',

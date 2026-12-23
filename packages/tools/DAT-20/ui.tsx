@@ -58,7 +58,7 @@ export function Dat20ToolUi({ initialPaste }: Dat20ToolUiProps) {
     );
     if (!state.ok) return say(state.message);
     try {
-      await navigator.clipboard.writeText(location.origin + location.pathname + state.hash);
+      await navigator.clipboard.writeText(`${location.origin}/tools/${dat20Tool.slug}/${state.hash}`);
       say(include ? 'Link copied with the pasted table.' : 'Link copied without input.');
     } catch {
       say('Clipboard unavailable.');

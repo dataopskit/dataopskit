@@ -57,12 +57,18 @@ const match = (text: string) => {
 describe('pasteCatalog', () => {
   it('lists the live receivers and in-place tools, by registry order, with names and slugs only', () => {
     const catalog = pasteCatalog(LIVE_TOOLS);
-    expect(catalog.map((t) => t.id).sort()).toEqual([...PASTE_RECEIVERS, ...PASTE_IN_PLACE].sort());
+    const expectedIds = [...new Set([...PASTE_RECEIVERS, ...PASTE_IN_PLACE])].sort();
+    expect(catalog.map((t) => t.id).sort()).toEqual(expectedIds);
     for (const tool of catalog) {
-      // An in-place tool also carries its input limit, which Home checks a paste against (#153).
-      const keys = tool.inPlace ? ['id', 'inPlace', 'maxInputBytes', 'name', 'slug'] : ['id', 'inPlace', 'name', 'slug'];
+      // An in-place tool also carries its input limit, and DAT-20 also carries handoff: true for small Quick-Open transfers.
+      const keys = tool.inPlace
+        ? tool.handoff
+          ? ['handoff', 'id', 'inPlace', 'maxInputBytes', 'name', 'slug']
+          : ['id', 'inPlace', 'maxInputBytes', 'name', 'slug']
+        : ['id', 'inPlace', 'name', 'slug'];
       expect(Object.keys(tool).sort()).toEqual(keys);
       expect(tool.inPlace).toBe(PASTE_IN_PLACE.has(tool.id));
+      expect(Boolean(tool.handoff)).toBe(tool.id === 'DAT-20');
       if (tool.inPlace) {
         const expectedMax = tool.id === 'DAT-03' ? FILE_LIMITS.CSV : byId.get(tool.id)!.limits.maxInputBytes;
         expect(tool.maxInputBytes, tool.id).toBe(expectedMax);
@@ -72,7 +78,10 @@ describe('pasteCatalog', () => {
 
   it('never passes input through storage to a tool whose input is never shared', () => {
     for (const tool of pasteCatalog(LIVE_TOOLS)) {
-      if (byId.get(tool.id)!.shareInput === 'never') expect(tool.inPlace, tool.id).toBe(true);
+      if (byId.get(tool.id)!.shareInput === 'never') {
+        expect(tool.inPlace, tool.id).toBe(true);
+        expect(tool.handoff, tool.id).toBeUndefined();
+      }
     }
     const fake = { ...byId.get('NET-01')!, shareInput: 'never' as const };
     expect(pasteCatalog([fake])).toEqual([]);
@@ -346,6 +355,31 @@ describe('exceedsToolLimit, tooLargeNote and Home JWT boundaries (#217, #226)', 
     const indentedLogs = '2026-12-23 INFO request failed\n' + '\tat handler (/app/server.ts:42:10)\n'.repeat(600);
     expect(looksLikeLargeTsv(indentedCode)).toBe(false);
     expect(looksLikeLargeTsv(indentedLogs)).toBe(false);
+
+    // Wide first data row (> 16 KiB) with/without final newline, with extra row, with quoted multiline, and over 256 KiB.
+    const wideNoEol = 'id\tnote\n1\t' + 'a'.repeat(17_000);
+    const wideWithEol = wideNoEol + '\n';
+    const wideWithSecondRow = wideWithEol + '2\tshort';
+    const wideQuotedMultiline = 'id\tnote\n1\t"line1\n' + 'a'.repeat(17_000) + '"';
+    for (const sample of [wideNoEol, wideWithEol, wideWithSecondRow, wideQuotedMultiline]) {
+      expect(exceedsToolLimit(sample, tableTool.maxInputBytes)).toBe(false);
+      expect(withLargeTable(detectPaste(sample), sample, tableTool)).toMatchObject({
+        kind: 'match',
+        snippet: 'table',
+        candidates: [{ id: 'DAT-20', tooLarge: true }],
+      });
+    }
+    const wideOverLimit = 'id\tnote\n1\t' + 'a'.repeat(267_000);
+    expect(exceedsToolLimit(wideOverLimit, tableTool.maxInputBytes)).toBe(true);
+    expect(withLargeTable(detectPaste(wideOverLimit), wideOverLimit, tableTool)).toMatchObject({
+      kind: 'match',
+      snippet: 'table',
+      candidates: [{ id: 'DAT-20', tooLarge: true }],
+    });
+    // Non-rectangular wide rows and oversized prose without tabs stay rejected.
+    expect(looksLikeLargeTsv('id\tnote\n1\t' + 'a'.repeat(17_000) + '\textra')).toBe(false);
+    expect(looksLikeLargeTsv('id\tnote\n' + 'prose without tabs '.repeat(20_000))).toBe(false);
+    expect(looksLikeLargeTsv('id\tnote\n1\t2\t' + 'a'.repeat(267_000))).toBe(false);
 
     // Over-limit and Quick-Open messaging.
     expect(tooLargeNote(tableTool, { overToolLimit: true })).toBe(

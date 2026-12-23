@@ -367,6 +367,51 @@ test('large spreadsheet TSV (> 16 KiB) opens in Paste to Table in place with exa
   expect(await paste(page, '\tconst x = 1;\n'.repeat(1400))).toBe(true);
   await expect(status(page)).toContainText('No tool here recognizes that paste');
 
+  // Wide first data row (> 16 KiB, no trailing newline) opens in place and converts cleanly.
+  const wideTsv = 'id\tnote\n1\t' + 'a'.repeat(17_000);
+  expect(await paste(page, wideTsv)).toBe(true);
+  await expect(status(page)).toHaveText('Pasted text: Pasted table. Open it in the tool below; nothing runs until you run it there.');
+  await homeOffers(page).getByRole('button', { name: 'Open in Paste to Table' }).click();
+  await expect(workbench.getByLabel('Pasted table', { exact: true })).toHaveValue(wideTsv);
+  await workbench.getByRole('button', { name: 'Convert table' }).click();
+  await expect(workbench.locator('[data-field="output"]')).toContainText('id,note');
+  await page.getByRole('button', { name: 'Close' }).first().click();
+
+  // Wide over-limit row (> 256 KiB) still shows the 256.0 KiB limit guidance.
+  const wideHugeTsv = 'id\tnote\n1\t' + 'a'.repeat(267_000);
+  expect(await paste(page, wideHugeTsv)).toBe(true);
+  await expect(status(page)).toContainText('256.0 KiB');
+  await expect(homeOffers(page).getByRole('listitem')).toContainText('256.0 KiB');
+
+  // Share links copied from Home's in-place DAT-20 point to /tools/paste-to-table/ and restore in a fresh tab.
+  await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+  const smallTsv = 'id\tname\n1\tAbby\n2\tEve';
+  expect(await paste(page, smallTsv)).toBe(true);
+  await homeOffers(page).getByRole('button', { name: 'Open in Paste to Table' }).click();
+  await expect(workbench.getByLabel('Pasted table', { exact: true })).toHaveValue(smallTsv);
+  await workbench.getByLabel('Output format').selectOption('markdown');
+
+  await workbench.getByRole('button', { name: 'Copy share link' }).click();
+  const settingsOnlyUrl = await page.evaluate(() => navigator.clipboard.readText());
+  expect(new URL(settingsOnlyUrl).pathname).toBe('/tools/paste-to-table/');
+  expect(new URL(settingsOnlyUrl).hash).toMatch(/^#state=/);
+  const settingsTab = await context.newPage();
+  await settingsTab.goto(settingsOnlyUrl, { waitUntil: 'networkidle' });
+  await expect(settingsTab.getByLabel('Output format')).toHaveValue('markdown');
+  await expect(settingsTab.getByLabel('Pasted table', { exact: true })).not.toHaveValue(smallTsv);
+  await settingsTab.close();
+
+  await workbench.getByLabel('Include input in link').check();
+  await workbench.getByRole('button', { name: 'Copy share link' }).click();
+  const withInputUrl = await page.evaluate(() => navigator.clipboard.readText());
+  expect(new URL(withInputUrl).pathname).toBe('/tools/paste-to-table/');
+  const inputTab = await context.newPage();
+  await inputTab.goto(withInputUrl, { waitUntil: 'networkidle' });
+  await expect(inputTab.getByLabel('Output format')).toHaveValue('markdown');
+  await expect(inputTab.getByLabel('Pasted table', { exact: true })).toHaveValue(smallTsv);
+  await inputTab.close();
+  await page.getByRole('button', { name: 'Close' }).first().click();
+
   // Quick-Open tells the user where a > 16 KiB TSV paste can be opened.
   await page.goto('/about/', { waitUntil: 'networkidle' });
   await page.locator('#quick-open-toggle').click();
@@ -376,5 +421,13 @@ test('large spreadsheet TSV (> 16 KiB) opens in Paste to Table in place with exa
     'href',
     '/tools/paste-to-table/',
   );
+
+  // Quick-Open still transfers small TSV pastes via bounded sessionStorage handoff to Paste to Table.
+  expect(await paste(page, smallTsv, '#quick-open-input')).toBe(true);
+  await page.getByRole('list', { name: 'Tools that can open this paste' }).getByRole('button', { name: 'Open in Paste to Table' }).click();
+  await page.waitForURL('**/tools/paste-to-table/');
+  expect(await pending(page)).toBeNull();
+  await expect(page.getByLabel('Pasted table', { exact: true })).toHaveValue(smallTsv);
+  await expect(page.getByRole('status').filter({ hasText: 'Pasted table loaded.' })).toBeVisible();
   expect(await cspViolations(page)).toEqual([]);
 });

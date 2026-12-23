@@ -46,8 +46,8 @@ function offerItem(
   const reason = document.createElement('span');
   reason.className = 'paste-offer-reason';
   let note = candidate.reason;
-  const handoff = !isTooLarge && !tool.inPlace;
   const inPlace = !isTooLarge && tool.inPlace && Boolean(actions.openInPlace);
+  const handoff = !isTooLarge && !inPlace && (!tool.inPlace || Boolean(tool.handoff));
   if (handoff || inPlace) {
     const button = document.createElement('button');
     button.type = 'button';
