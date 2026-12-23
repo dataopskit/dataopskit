@@ -253,6 +253,7 @@ export function Dat02ToolUi() {
   // can't be copied until it matches the input again (#81).
   const pendingRun = live.pending || updating;
   const stale = fieldErrors.length > 0 && !!result?.ok;
+  const warnings = result?.ok ? result.diagnostics.filter((d) => d.level === 'warning') : [];
   // Below 64 KiB an edit keeps the result until the live run replaces it (#6). Above, nothing
   // runs until Format JSON, so the old result goes, as before.
   const edited = (nextText: string) => {
@@ -476,7 +477,20 @@ export function Dat02ToolUi() {
         )}
         {result?.ok && (
           <>
-            {stale ? <StaleNotice stale /> : <p role="status">Valid JSON.</p>}
+            {stale ? (
+              <StaleNotice stale />
+            ) : (
+              <p role="status">
+                {warnings.length
+                  ? `Valid JSON, with ${warnings.length === 1 ? '1 warning' : `${warnings.length} warnings`}.`
+                  : 'Valid JSON.'}
+              </p>
+            )}
+            {warnings.map((d) => (
+              <p className="diagnostic diagnostic-warning" key={d.code} data-warning-code={d.code}>
+                <strong>{d.code}</strong>: {d.message}
+              </p>
+            ))}
             <dl className="kv-grid">
               {[
                 ['Root type', result.output.rootType],
@@ -504,7 +518,7 @@ export function Dat02ToolUi() {
               spellCheck={false}
               value={result.output.formatted}
             />
-            {result.diagnostics.map((d) => (
+            {result.diagnostics.filter((d) => d.level !== 'warning').map((d) => (
               <p className="result-note" key={d.code}>
                 <strong>{d.code}</strong>: {d.message}
               </p>

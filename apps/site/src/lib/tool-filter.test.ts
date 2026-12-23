@@ -272,6 +272,14 @@ describe('search over the live registry (#187)', () => {
     ['jsonl', 'DAT-04'],
     ['parquet viewer', 'DAT-03'],
     ['open parquet', 'DAT-03'],
+    // "Check", "read" and "format" are how people ask for these (#218).
+    ['read parquet', 'DAT-03'],
+    ['read csv', 'DAT-03'],
+    ['check json', 'DAT-02'],
+    ['format json', 'DAT-02'],
+    ['validate json', 'DAT-02'],
+    ['check yaml', 'SWE-07'],
+    ['validate yaml', 'SWE-07'],
     // Duplicate Finder came after this list and is the closer fit for the word alone (#207).
     ['duplicates', 'DAT-22'],
     ['duplicate rows', 'DAT-22'],

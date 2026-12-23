@@ -35,8 +35,15 @@ export interface JsonOutput {
   arrayCount: number;
   maxDepth: number;
 }
+/** A number exactly as the document writes it: a JavaScript number would round long ones (#218). */
+class NumberText {
+  readonly text: string;
+  constructor(text: string) {
+    this.text = text;
+  }
+}
 type JsonValue =
-  null | boolean | number | string | JsonValue[] | { [key: string]: JsonValue };
+  null | boolean | string | NumberText | JsonValue[] | Map<string, JsonValue>;
 const encoder = new TextEncoder();
 const error = (code: string, message: string): ToolResult<JsonOutput> => ({
   ok: false,
@@ -71,8 +78,162 @@ export function syntaxDiagnostic(text: string, message: string): Diagnostic {
   };
 }
 
+/** Thrown by readDocument() when the document is over a limit. */
+class DocumentLimit extends Error {
+  readonly code: string;
+  constructor(code: string, message: string) {
+    super(message);
+    this.code = code;
+  }
+}
+
+interface JsonDocument {
+  value: JsonValue;
+  /** Keys written again in the same object, in document order. `offset` is the later one's. */
+  repeated: { key: string; offset: number }[];
+  /** The first number that a 64-bit float can't hold exactly, or null. */
+  inexact: { text: string; offset: number } | null;
+}
+
+/**
+ * A number's digits without leading or trailing zeros, and the power of ten they are scaled by, so
+ * that two spellings of one value compare equal: "1.50", "15e-1" and "1.5" are all 15 × 10^-1.
+ */
+function decimalValue(text: string): string {
+  const m = /^(-?)(\d+)(?:\.(\d+))?(?:[eE]([+-]?\d+))?$/.exec(text)!;
+  const fraction = m[3] ?? '';
+  const digits = (m[2]! + fraction).replace(/^0+/, '');
+  let end = digits.length;
+  while (end && digits[end - 1] === '0') end--;
+  if (!end) return '0';
+  const power = Number(m[4] ?? 0) - fraction.length + (digits.length - end);
+  return `${m[1]}${digits.slice(0, end)}e${power}`;
+}
+
+/**
+ * True when reading the number as a 64-bit float, as JavaScript does, and writing it back gives a
+ * different value: 9007199254740993, a 19-digit decimal, or 1e400 (infinity).
+ */
+function roundsAsDouble(text: string): boolean {
+  // Up to 15 significant digits always survive; only the exponent can then be out of range.
+  if (text.length <= 15 && !/[eE]/.test(text)) return false;
+  const value = Number(text);
+  return !Number.isFinite(value) || decimalValue(String(value)) !== decimalValue(text);
+}
+
+/**
+ * Reads a document that JSON.parse has already accepted, keeping what JSON.parse drops: each
+ * number's own text, the order of number-like keys, and which keys repeat. It relies on the text
+ * being valid, so it checks only the size limits. One pass with its own stack, so deep nesting
+ * can't overflow the call stack.
+ */
+function readDocument(text: string): JsonDocument {
+  const repeated: JsonDocument['repeated'] = [];
+  let inexact: JsonDocument['inexact'] = null;
+  const open: Array<{ container: JsonValue[] | Map<string, JsonValue>; key: string }> = [];
+  let root: JsonValue = null;
+  let nodes = 0;
+  let expectKey = false;
+  let i = 0;
+
+  const place = (value: JsonValue) => {
+    if (++nodes > MAX_NODES)
+      throw new DocumentLimit(
+        'NODE_LIMIT',
+        `The document exceeds ${MAX_NODES.toLocaleString('en-US')} values.`,
+      );
+    const parent = open.at(-1);
+    if (!parent) root = value;
+    else if (Array.isArray(parent.container)) parent.container.push(value);
+    else parent.container.set(parent.key, value);
+  };
+  const enter = (container: JsonValue[] | Map<string, JsonValue>) => {
+    place(container);
+    open.push({ container, key: '' });
+    if (open.length > MAX_DEPTH)
+      throw new DocumentLimit(
+        'NESTING_LIMIT',
+        `Container nesting exceeds ${MAX_DEPTH} levels.`,
+      );
+    expectKey = !Array.isArray(container);
+  };
+
+  while (i < text.length) {
+    const start = i;
+    const ch = text[i]!;
+    if (ch === '{' || ch === '[') {
+      enter(ch === '{' ? new Map() : []);
+      i++;
+    } else if (ch === '}' || ch === ']') {
+      open.pop();
+      expectKey = false;
+      i++;
+    } else if (ch === ',') {
+      expectKey = !Array.isArray(open.at(-1)!.container);
+      i++;
+    } else if (ch === '"') {
+      i++;
+      while (text[i] !== '"') i += text[i] === '\\' ? 2 : 1;
+      i++;
+      const value = JSON.parse(text.slice(start, i)) as string;
+      if (expectKey) {
+        const parent = open.at(-1)!;
+        if ((parent.container as Map<string, JsonValue>).has(value))
+          repeated.push({ key: value, offset: start });
+        parent.key = value;
+        expectKey = false;
+      } else place(value);
+    } else if (ch === '-' || (ch >= '0' && ch <= '9')) {
+      while (i < text.length && /[-+.0-9eE]/.test(text[i]!)) i++;
+      const number = text.slice(start, i);
+      if (!inexact && roundsAsDouble(number)) inexact = { text: number, offset: start };
+      place(new NumberText(number));
+    } else if (ch === 't') {
+      place(true);
+      i += 4;
+    } else if (ch === 'f') {
+      place(false);
+      i += 5;
+    } else if (ch === 'n') {
+      place(null);
+      i += 4;
+    } else i++; // Whitespace, or the colon after a key.
+  }
+  return { value: root, repeated, inexact };
+}
+
+const lineAt = (text: string, offset: number): number =>
+  text.slice(0, offset).split(/\r\n|\r|\n/).length;
+
+const shorten = (text: string, max = 60): string =>
+  text.length > max ? `${text.slice(0, max)}…` : text;
+
+/** How many repeated keys the warning names; it counts them all. */
+const NAMED_KEYS = 3;
+
+function repeatedKeysMessage(text: string, repeated: JsonDocument['repeated']): string {
+  const named = repeated
+    .slice(0, NAMED_KEYS)
+    .map(({ key, offset }) => `${shorten(JSON.stringify(key))} on line ${lineAt(text, offset)}`)
+    .join(', ');
+  const more = repeated.length > NAMED_KEYS ? ', …' : '';
+  const count = repeated.length.toLocaleString('en-US');
+  return `${repeated.length === 1 ? '1 key repeats an earlier key' : `${count} keys repeat an earlier key`} in the same object: ${named}${more}. Only the last value of a repeated key is kept, so the output has fewer values than your text.`;
+}
+
+function rootType(value: JsonValue): JsonOutput['rootType'] {
+  if (value === null) return 'null';
+  if (Array.isArray(value)) return 'array';
+  if (value instanceof Map) return 'object';
+  if (value instanceof NumberText) return 'number';
+  return typeof value as 'string' | 'boolean';
+}
+
 class OutputLimit extends Error {}
-/** Strict JSON.parse semantics, with bounded traversal and emission. No DOM, I/O, or mutation of input. */
+/**
+ * Validates with the browser's own strict JSON.parse, then formats from the text itself, so numbers
+ * are written exactly as they were read. No DOM, I/O, or mutation of input.
+ */
 export function formatJson(
   input: JsonInput,
   options: JsonOptions,
@@ -95,9 +256,8 @@ export function formatJson(
       'Choose pretty or compact, an indent of 2, 4 or tab, and a boolean sorting option.',
     );
   }
-  let value: JsonValue;
   try {
-    value = JSON.parse(text) as JsonValue;
+    JSON.parse(text);
   } catch (e) {
     return {
       ok: false,
@@ -110,14 +270,18 @@ export function formatJson(
     };
   }
 
+  let document: JsonDocument;
+  try {
+    document = readDocument(text);
+  } catch (e) {
+    if (e instanceof DocumentLimit) return error(e.code, e.message);
+    throw e;
+  }
+  const { value, repeated, inexact } = document;
+
   const output: JsonOutput = {
     formatted: '',
-    rootType:
-      value === null
-        ? 'null'
-        : Array.isArray(value)
-          ? 'array'
-          : (typeof value as JsonOutput['rootType']),
+    rootType: rootType(value),
     inputBytes,
     outputBytes: 0,
     keyCount: 0,
@@ -125,51 +289,6 @@ export function formatJson(
     arrayCount: 0,
     maxDepth: 0,
   };
-  const pending: Array<{ value: JsonValue; parentDepth: number }> = [
-    { value, parentDepth: 0 },
-  ];
-  let nodes = 0;
-  let unsafeInteger = false;
-  while (pending.length) {
-    const next = pending.pop()!;
-    if (++nodes > MAX_NODES)
-      return error(
-        'NODE_LIMIT',
-        `The parsed document exceeds ${MAX_NODES.toLocaleString('en-US')} values.`,
-      );
-    const current = next.value;
-    if (typeof current === 'number') {
-      if (!Number.isFinite(current))
-        return error(
-          'NUMBER_RANGE',
-          'A JSON number exceeds JavaScript’s finite numeric range. Quote it as text before formatting.',
-        );
-      if (Number.isInteger(current) && !Number.isSafeInteger(current))
-        unsafeInteger = true;
-    }
-    if (current === null || typeof current !== 'object') continue;
-    const depth = next.parentDepth + 1;
-    output.maxDepth = Math.max(output.maxDepth, depth);
-    if (depth > MAX_DEPTH)
-      return error(
-        'NESTING_LIMIT',
-        `Container nesting exceeds ${MAX_DEPTH} levels.`,
-      );
-    const children = Array.isArray(current) ? current : Object.values(current);
-    if (Array.isArray(current)) output.arrayCount++;
-    else {
-      output.objectCount++;
-      output.keyCount += children.length;
-    }
-    // Check before adding a wide container to the traversal stack.
-    if (nodes + pending.length + children.length > MAX_NODES)
-      return error(
-        'NODE_LIMIT',
-        `The parsed document exceeds ${MAX_NODES.toLocaleString('en-US')} values.`,
-      );
-    for (const child of children)
-      pending.push({ value: child, parentDepth: depth });
-  }
 
   const pretty = options.mode === 'pretty';
   const indent =
@@ -180,22 +299,32 @@ export function formatJson(
     if (output.outputBytes > MAX_OUTPUT_BYTES) throw new OutputLimit();
     chunks.push(s);
   };
-  // Depth has already been checked. Emit keys directly so lexical sorting also applies to numeric-looking keys.
+  // Depth has already been checked. Counts describe what is written, so a repeated key counts once.
   function emit(current: JsonValue, depth: number): void {
+    if (current instanceof NumberText) {
+      add(current.text);
+      return;
+    }
     if (current === null || typeof current !== 'object') {
       add(JSON.stringify(current));
       return;
     }
+    output.maxDepth = Math.max(output.maxDepth, depth + 1);
     const array = Array.isArray(current);
-    const keys = array ? [] : Object.keys(current);
+    const keys = array ? [] : [...current.keys()];
     if (options.sortKeys) keys.sort();
+    if (array) output.arrayCount++;
+    else {
+      output.objectCount++;
+      output.keyCount += keys.length;
+    }
     const length = array ? current.length : keys.length;
     add(array ? '[' : '{');
     for (let i = 0; i < length; i++) {
       if (i) add(',');
       if (pretty) add('\n' + indent.repeat(depth + 1));
       if (!array) add(JSON.stringify(keys[i]!) + (pretty ? ': ' : ':'));
-      emit(array ? current[i]! : current[keys[i]!]!, depth + 1);
+      emit(array ? current[i]! : current.get(keys[i]!)!, depth + 1);
     }
     if (pretty && length) add('\n' + indent.repeat(depth));
     add(array ? ']' : '}');
@@ -211,21 +340,25 @@ export function formatJson(
     throw e;
   }
   output.formatted = chunks.join('');
-  const diagnostics: Diagnostic[] = [
-    {
-      level: 'info',
-      code: 'JSON_PARSE_SEMANTICS',
-      message:
-        'JSON.parse semantics: duplicate keys keep the last value. Numbers use JavaScript precision; formatting normalizes numeric and string spellings. Counts describe the parsed value.',
-    },
-  ];
-  if (unsafeInteger)
+  const diagnostics: Diagnostic[] = [];
+  if (repeated.length)
     diagnostics.push({
       level: 'warning',
-      code: 'UNSAFE_INTEGER',
-      message:
-        'An integer is outside JavaScript’s safe integer range and may already be rounded. Quote exact identifiers or amounts as strings.',
+      code: 'DUPLICATE_KEY',
+      message: repeatedKeysMessage(text, repeated),
     });
+  if (inexact)
+    diagnostics.push({
+      level: 'warning',
+      code: 'INEXACT_NUMBER',
+      message: `Numbers are kept exactly as written here, but ${shorten(inexact.text, 40)} on line ${lineAt(text, inexact.offset)} doesn't fit a 64-bit float. JavaScript and other programs that read numbers that way will change it. Quote exact IDs and amounts as strings.`,
+    });
+  diagnostics.push({
+    level: 'info',
+    code: 'FORMATTING',
+    message:
+      'Numbers and key order are kept as written. String escapes are normalized. Counts describe the formatted document.',
+  });
   return { ok: true, output, diagnostics };
 }
 

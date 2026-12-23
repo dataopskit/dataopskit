@@ -13,9 +13,11 @@
 
 ## Strict JSON and gotchas
 
-This tool uses `JSON.parse`. JSON5, comments, single-quoted strings, trailing commas, `undefined`, `NaN`, and newline-delimited documents are refused. A scalar such as `null`, `true` or `42` is valid JSON too. See [RFC 8259](https://www.rfc-editor.org/rfc/rfc8259).
+Your browser's own `JSON.parse` decides whether the document is valid. JSON5, comments, single-quoted strings, trailing commas, `undefined`, `NaN`, and newline-delimited documents are refused. A scalar such as `null`, `true` or `42` is valid JSON too. See [RFC 8259](https://www.rfc-editor.org/rfc/rfc8259).
 
-Duplicate object keys keep the last value, so statistics count the **parsed** keys rather than the original tokens. Numbers use JavaScript's floating-point representation: large integers and decimal values can round, and formatting can normalize exponent notation, negative zero and string escapes. Quote exact identifiers or monetary values as strings. Numbers that parse as infinity are refused rather than emitted as null.
+Numbers are written exactly as they were read: `9007199254740993`, `1.10` and `1e400` keep every digit and their notation. A warning appears when a number doesn't fit a 64-bit float, because JavaScript and other programs that read numbers that way will change it. Quote exact identifiers or monetary values as strings before passing the document on.
+
+When a key is repeated in one object, only its last value is kept, as `JSON.parse` does. A warning names up to three repeated keys and their lines, and the statistics count each key once. Keys otherwise stay in the order you wrote them unless you sort them. String escapes are normalized, so `\u00e9` becomes `é`.
 
 Statistics use UTF-8 byte counts. The root container has depth 1; a scalar root has depth 0. Objects and arrays include the root. Error lines and columns are one-based and measured in UTF-16 code units; the offset is zero-based. Some browsers do not provide a parser location, so it is omitted there.
 
@@ -23,7 +25,7 @@ Statistics use UTF-8 byte counts. The root container has depth 1; a scalar root 
 
 Up to 4 MiB input, 8 MiB output, 128 container levels and 100,000 parsed values. The browser worker has a five-second deadline and a Cancel control. Output expansion can hit its limit even for small, deeply nested input; try compact mode. The pure logic enforces the byte, depth and value caps; the browser enforces the deadline outside the worker.
 
-There is no JSON Schema validation or lossless numeric editing. If you choose a paste suggestion that opens this tool, the browser stores the text in this tab until the tool reads it. The tool discards transfers older than 60 seconds. Share links exclude JSON by default; explicitly including it puts the text in the URL fragment, visible to anyone who has the link. Opening a link fills the form without running it. Large links are refused by the common 16 KiB state limit.
+There is no JSON Schema validation. If you choose a paste suggestion that opens this tool, the browser stores the text in this tab until the tool reads it. The tool discards transfers older than 60 seconds. Share links exclude JSON by default; explicitly including it puts the text in the URL fragment, visible to anyone who has the link. Opening a link fills the form without running it. Large links are refused by the common 16 KiB state limit.
 
 ## Secret warning
 
@@ -36,8 +38,11 @@ Matching part of a name is deliberate, so `access_token` and `clientSecret` are 
 
 ## FAQ
 
-**Why did a duplicate key or large number change?**
-Those are native `JSON.parse` semantics. Keep keys unique and quote exact numbers as strings before using this formatter.
+**Why does a number have a warning if it didn't change?**
+This tool keeps it, but the next program may not. JavaScript reads `9007199254740993` as `9007199254740992`, for example.
+
+**Why did a repeated key disappear?**
+Only the last value of a key repeated in one object is kept. The warning shows which key and line to check.
 
 **Does sorting also sort arrays?**
 No. Only object keys are sorted; array order is part of the data.
