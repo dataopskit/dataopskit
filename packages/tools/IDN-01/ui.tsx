@@ -6,7 +6,7 @@ import { layoutSegments } from '@dataopskit/charts/geometry';
 import { segmentLengths, tokenLifetime, type Lifetime, type SegmentLengths } from './logic.ts';
 import type { JwtOutput } from './logic.ts';
 import { idn01Tool } from './tool.ts';
-import { CodeBlock, FieldError, LiveStatus, StaleNotice } from '@dataopskit/ui';
+import { CodeBlock, FieldError, LiveStatus, ResultCue, StaleNotice, useResultCue } from '@dataopskit/ui';
 
 /** Where a numeric date claim can go (#128). Only the number is sent, never the token. */
 const EPOCH_CONVERTER = { id: 'ORC-04', slug: 'unix-epoch-converter' };
@@ -189,20 +189,20 @@ export function Idn01ToolUi({ initialToken, pasted = false }: { initialToken?: s
 
   function handleSubmit(e: FormEvent) {
     e.preventDefault();
-    void runDecode(token);
+    cue.arm(runDecode(token));
   }
 
   function handleKeyDown(e: KeyboardEvent<HTMLTextAreaElement>) {
     if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') {
       e.preventDefault();
-      void runDecode(token);
+      cue.arm(runDecode(token));
     }
   }
 
   function handleTrySample() {
     const sampleToken = idn01Tool.sample.input.token;
     setToken(sampleToken);
-    void runDecode(sampleToken);
+    cue.arm(runDecode(sampleToken));
   }
 
   function handleClear() {
@@ -238,6 +238,7 @@ export function Idn01ToolUi({ initialToken, pasted = false }: { initialToken?: s
   // can be copied or sent on until it matches the input again (#81).
   const stale = fieldErrors.length > 0 && !!result?.ok;
   const locked = live.pending || stale;
+  const cue = useResultCue({ ready: !!result?.ok && !locked });
 
   return (
     <div className="tool-workbench" data-tool-id="IDN-01">
@@ -283,6 +284,7 @@ export function Idn01ToolUi({ initialToken, pasted = false }: { initialToken?: s
             Clear
           </button>
         </div>
+        <ResultCue cue={cue} />
 
         <p className="field-hint">
           Link sharing with input is permanently disabled for this tool (<span className="mono">shareInput: &quot;never&quot;</span>).
@@ -291,6 +293,7 @@ export function Idn01ToolUi({ initialToken, pasted = false }: { initialToken?: s
       </form>
 
       <section
+        ref={cue.resultRef}
         className="tool-panel result-panel"
         aria-label="Decoded JWT result"
         data-live={live.pending ? 'updating' : stale ? 'stale' : undefined}

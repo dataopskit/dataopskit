@@ -1,4 +1,4 @@
-import { memo, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { memo, useCallback, useEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react';
 import * as Plot from '@observablehq/plot';
 import { executeTool, type ToolResult } from '@dataopskit/core';
 import { BarChart, formatNumber, useFrameWidth } from '@dataopskit/charts';
@@ -15,7 +15,7 @@ import {
 } from './logic.ts';
 import { snf01Tool } from './tool.ts';
 import query from './generator.sql?raw';
-import { CodeBlock } from '@dataopskit/ui';
+import { CodeBlock, ResultCue, useResultCue } from '@dataopskit/ui';
 
 // Memoized with the rows built once per report, so typing a price per credit doesn't re-render
 // the daily and hourly tables (#5).
@@ -270,7 +270,7 @@ function WarehouseCreditsChart({ data, idleCost }: { data: Report; idleCost: ((i
 const DAILY_HEADERS = ['Date', 'Idle credits', 'Coverage'];
 const HOURLY_HEADERS = ['UTC start', 'Warehouse ID', 'Compute', 'Query-attributed', 'Idle'];
 
-function Results({ data }: { data: Report }) {
+function Results({ data, resultRef }: { data: Report; resultRef: RefObject<HTMLElement | null> }) {
   const { total } = data;
   const [rateText, setRateText] = useState('');
   const rate = parseCreditRate(rateText);
@@ -301,7 +301,7 @@ function Results({ data }: { data: Report }) {
     [data, rate, idleCost],
   );
   return (
-    <section aria-label="Report" className="result-content">
+    <section ref={resultRef} aria-label="Report" className="result-content">
       <div className="kpi-grid">
         <div className="kpi-card kpi-card-primary">
           <h2 className="kpi-label">
@@ -364,6 +364,7 @@ export function Snf01ToolUi({ initialFile }: { initialFile?: File }) {
   const [copyStatus, setCopyStatus] = useState('');
   const version = useRef(0);
   const fileInput = useRef<HTMLInputElement>(null);
+  const cue = useResultCue({ ready: !!result?.ok, busy: reading });
 
   // Prevent a missed file drop outside the drop zone from replacing the tab.
   useEffect(() => {
@@ -480,7 +481,8 @@ export function Snf01ToolUi({ initialFile }: { initialFile?: File }) {
         onDrop={(e) => {
           e.preventDefault();
           setDragging(false);
-          void open(e.dataTransfer.files[0]);
+          const dropped = e.dataTransfer.files[0];
+          if (dropped) cue.arm(open(dropped));
         }}
       >
         <h2>Import metering history</h2>
@@ -495,19 +497,21 @@ export function Snf01ToolUi({ initialFile }: { initialFile?: File }) {
             onClick={() => {
               reset();
               setText(snf01Tool.sample.input);
-              void run(snf01Tool.sample.input, version.current);
+              cue.arm(run(snf01Tool.sample.input, version.current));
             }}
           >
             Try a sample
           </button>
         </div>
+        <ResultCue cue={cue} />
         <input
           ref={fileInput}
           type="file"
           accept=".csv,text/csv"
           hidden
           onChange={(e) => {
-            void open(e.target.files?.[0]);
+            const picked = e.target.files?.[0];
+            if (picked) cue.arm(open(picked));
             e.target.value = '';
           }}
         />
@@ -530,7 +534,7 @@ export function Snf01ToolUi({ initialFile }: { initialFile?: File }) {
             disabled={!text}
             onClick={() => {
               reset();
-              void run(text, version.current);
+              cue.arm(run(text, version.current));
             }}
           >
             Analyze CSV
@@ -560,7 +564,7 @@ export function Snf01ToolUi({ initialFile }: { initialFile?: File }) {
           ))}
         </div>
       )}
-      {result?.ok && <Results key={version.current} data={result.output} />}
+      {result?.ok && <Results key={version.current} data={result.output} resultRef={cue.resultRef} />}
     </div>
   );
 }

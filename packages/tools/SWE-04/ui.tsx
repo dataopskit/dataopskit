@@ -1,6 +1,6 @@
 import { useEffect, useId, useRef, useState, type FormEvent, type KeyboardEvent } from 'react';
 import { decodeToolHash, encodeToolHash, executeTool, watchSharedLinks, type ToolResult } from '@dataopskit/core';
-import { CodeBlock, FilePicker } from '@dataopskit/ui';
+import { CodeBlock, FilePicker, ResultCue, useResultCue } from '@dataopskit/ui';
 import {
   hashBytes,
   MAX_COUNT,
@@ -349,7 +349,7 @@ export function Swe04ToolUi({ initialPaste }: Swe04ToolUiProps) {
 
   function submit(e: FormEvent) {
     e.preventDefault();
-    void runNow();
+    if (!busy) cue.arm(runNow());
   }
 
   function trySample() {
@@ -363,7 +363,7 @@ export function Swe04ToolUi({ initialPaste }: Swe04ToolUiProps) {
       setExpected(s.input.expected);
     }
     if (options.mode === 'inspect') setIdText(s.input.id);
-    void runNow(s.options, { text: s.input.text, expected: s.input.expected, id: s.input.id }, 'text', null);
+    cue.arm(runNow(s.options, { text: s.input.text, expected: s.input.expected, id: s.input.id }, 'text', null));
   }
 
   function clear() {
@@ -391,12 +391,13 @@ export function Swe04ToolUi({ initialPaste }: Swe04ToolUiProps) {
   const ctrlEnter = (e: KeyboardEvent) => {
     if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
       e.preventDefault();
-      void runNow();
+      if (!busy) cue.arm(runNow());
     }
   };
 
   const out = result?.ok ? result.output : null;
   const mode = options.mode;
+  const cue = useResultCue({ ready: !!out, busy });
 
   return (
     <div className="tool-workbench swe04" data-tool-id="SWE-04">
@@ -568,7 +569,7 @@ export function Swe04ToolUi({ initialPaste }: Swe04ToolUiProps) {
         )}
 
         <div className="button-row">
-          <button type="submit" className="btn btn-primary" disabled={busy}>
+          <button type="submit" className="btn btn-primary" aria-disabled={busy || undefined}>
             {RUN_LABEL[mode]}
           </button>
           <button type="button" className="btn" onClick={trySample}>
@@ -578,6 +579,7 @@ export function Swe04ToolUi({ initialPaste }: Swe04ToolUiProps) {
             Clear
           </button>
         </div>
+        <ResultCue cue={cue} />
         <div className="share-box">
           <div className="share-row">
             <button className="btn btn-subtle" type="button" onClick={() => void share()}>
@@ -588,7 +590,7 @@ export function Swe04ToolUi({ initialPaste }: Swe04ToolUiProps) {
         </div>
       </form>
 
-      <section className="tool-panel result-panel" aria-label="Hash and ID result" aria-busy={busy}>
+      <section ref={cue.resultRef} className="tool-panel result-panel" aria-label="Hash and ID result" aria-busy={busy}>
         <h2 className="panel-title">Local result</h2>
         {!result && !busy && (
           <p className="muted-copy">

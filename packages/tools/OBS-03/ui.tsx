@@ -9,7 +9,7 @@ import {
 } from '@dataopskit/core';
 import { useLiveRun } from '@dataopskit/core/live';
 import { BarChart, formatNumber, LineChart, useFrameWidth } from '@dataopskit/charts';
-import { FieldError, LiveStatus, StaleNotice } from '@dataopskit/ui';
+import { FieldError, LiveStatus, ResultCue, StaleNotice, useResultCue } from '@dataopskit/ui';
 import { burnCurves, ninesComparison, type SloInput, type SloOptions, type SloOutput } from './logic.ts';
 
 /**
@@ -169,7 +169,7 @@ export function Obs03ToolUi() {
   }
   function run(e: FormEvent) {
     e.preventDefault();
-    void calculate();
+    cue.arm(calculate());
   }
   async function copy(text: string, note: string) {
     try {
@@ -197,6 +197,7 @@ export function Obs03ToolUi() {
   // copied until it matches the input again (#81).
   const stale = fieldErrors.length > 0 && !!out;
   const locked = live.pending || stale;
+  const cue = useResultCue({ ready: !!out && !locked });
   return (
     <div className="tool-workbench obs03-workbench" data-tool-id="OBS-03">
       <form className="tool-panel" onSubmit={run} noValidate>
@@ -233,7 +234,7 @@ export function Obs03ToolUi() {
               onClick={() => {
                 const next = { ...input, target: p };
                 setInput(next);
-                void calculate(next);
+                cue.arm(calculate(next));
               }}
             >
               {p}%
@@ -326,7 +327,7 @@ export function Obs03ToolUi() {
             onClick={() => {
               setInput(obs03Tool.sample.input);
               setOptions(obs03Tool.sample.options);
-              void calculate(obs03Tool.sample.input, obs03Tool.sample.options);
+              cue.arm(calculate(obs03Tool.sample.input, obs03Tool.sample.options));
             }}
           >
             Try a sample
@@ -352,6 +353,7 @@ export function Obs03ToolUi() {
             Clear
           </button>
         </div>
+        <ResultCue cue={cue} />
         <div className="share-box">
           <div className="share-row">
             <button
@@ -379,6 +381,7 @@ export function Obs03ToolUi() {
         </div>
       </form>
       <section
+        ref={cue.resultRef}
         className="tool-panel result-panel"
         aria-label="SLO budget result"
         data-live={live.pending ? 'updating' : stale ? 'stale' : undefined}

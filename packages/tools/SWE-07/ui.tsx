@@ -1,7 +1,7 @@
 import { useEffect, useId, useMemo, useRef, useState, type FormEvent } from 'react';
 import type { Diagnostic, ToolResult } from '@dataopskit/core';
 import { useLiveRun } from '@dataopskit/core/live';
-import { FilePicker, useFileDrop, type FileDropOptions, FieldError, LiveStatus, StaleNotice } from '@dataopskit/ui';
+import { FilePicker, useFileDrop, type FileDropOptions, FieldError, LiveStatus, ResultCue, StaleNotice, useResultCue } from '@dataopskit/ui';
 import {
   MAX_INPUT_BYTES,
   convertConfig,
@@ -143,7 +143,10 @@ export function Swe07ToolUi({ initialFile, initialPaste }: Swe07ToolUiProps) {
 
   function handleSubmit(event: FormEvent) {
     event.preventDefault();
-    if (!reading) runNow(text, options);
+    if (!reading) {
+      cue.arm();
+      runNow(text, options);
+    }
   }
 
   function handleTextChange(nextText: string) {
@@ -176,6 +179,7 @@ export function Swe07ToolUi({ initialFile, initialPaste }: Swe07ToolUiProps) {
   const pendingRun = live.pending;
   const stale = fieldErrors.length > 0 && !!result?.ok;
   const copyDisabled = reading || !result?.ok || pendingRun || stale;
+  const cue = useResultCue({ ready: !!result?.ok && !pendingRun && !stale, busy: reading });
 
   const picker: FileDropOptions = {
     onFiles: files => void open(files[0]!),
@@ -289,6 +293,7 @@ export function Swe07ToolUi({ initialFile, initialPaste }: Swe07ToolUiProps) {
               resetFile();
               setText(input.text);
               setOptions(sampleOpts);
+              cue.arm();
               runNow(input.text, sampleOpts);
             }}
           >
@@ -309,6 +314,7 @@ export function Swe07ToolUi({ initialFile, initialPaste }: Swe07ToolUiProps) {
             Clear
           </button>
         </div>
+        <ResultCue cue={cue} />
 
         <p className="field-hint">
           {small
@@ -318,6 +324,7 @@ export function Swe07ToolUi({ initialFile, initialPaste }: Swe07ToolUiProps) {
       </form>
 
       <section
+        ref={cue.resultRef}
         className="tool-panel result-panel"
         aria-label="Conversion result"
         data-live={pendingRun ? 'updating' : stale ? 'stale' : undefined}
