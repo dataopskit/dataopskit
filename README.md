@@ -14,6 +14,8 @@ Browser tools for data and platform engineers. Query local files, compare datase
 2. Review the query and click **Run**. Opening the link alone never runs the SQL.
 3. Choose **Chart** to plot the result or **Profile** to inspect the source columns.
 
+[![SQL Studio typing a query on a file, running it and charting the result, then Data Diff, Join Checker and a wall of all the tools](docs/images/demo.gif)](https://dataopskit.com/tools/sql-studio/#sample)
+
 With your own data, you can query up to four CSV, Parquet or JSON files together (256 MiB total), draft data quality checks or [check a join for duplicate keys](https://dataopskit.com/tools/join-checker/).
 
 ## Privacy and offline use
