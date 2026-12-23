@@ -206,12 +206,20 @@ describe('readable Delta actions (#219)', () => {
     expect(warning.message).not.toContain(name(1));
   });
 
-  it.each(['{bad', '{}', '{"unknown":{}}', '{"add":{}}'])('keeps a readable action beside %s but marks replay partial', (line) => {
+  it.each(['{bad', '{}', '{"add":{}}'])('keeps a readable action beside %s but marks replay partial', (line) => {
     const good = commit(0, add('a', 5));
     const r = run([{ ...good, text: good.text + line }]);
     expect(r.output.complete).toBe(false);
     expect(r.output.files.activeFiles).toBe(1);
     expect(codes(r)).toContain('INCOMPLETE_COMMITS');
+  });
+
+  it('keeps a readable commit complete when a future action is present', () => {
+    const r = run([commit(0, add('a', 5), { futureAction: { x: 1 } })]);
+    expect(r.output.complete).toBe(true);
+    expect(r.output.files.activeFiles).toBe(1);
+    expect(r.diagnostics).toContainEqual(expect.objectContaining({ code: 'UNKNOWN_ACTION', level: 'info' }));
+    expect(codes(r)).not.toContain('INCOMPLETE_COMMITS');
   });
 
   it('counts known actions even when they do not add or remove files', () => {

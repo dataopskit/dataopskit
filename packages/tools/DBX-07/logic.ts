@@ -113,7 +113,7 @@ export interface Dbx07Output {
   commitCount: number;
   /** Ranges of versions missing between the first and the last, such as "4" or "7–9". */
   missing: string[];
-  /** True when replay starts at version 0 with no gaps or skipped actions. */
+  /** True when replay starts at version 0 with no gaps, unreadable commits or malformed actions. */
   complete: boolean;
   table: TableInfo | null;
   commits: CommitRow[];
@@ -394,7 +394,8 @@ export function exploreDeltaLog(input: Dbx07Input, options: Dbx07Options): ToolR
     };
     // Metadata-only commits are valid too. Mark an action readable only after its validation succeeds.
     let hasAction = false;
-    const skippedBefore = malformed + unknownActions;
+    // Delta protocol evolution allows readers to ignore unrecognized actions.
+    const malformedBefore = malformed;
     let fileActions = 0;
     let dataChanges = 0;
     const lines = file.text.split('\n');
@@ -505,7 +506,7 @@ export function exploreDeltaLog(input: Dbx07Input, options: Dbx07Options): ToolR
         hasAction = true;
       }
     }
-    if (!hasAction || malformed + unknownActions > skippedBefore) incomplete.push(name);
+    if (!hasAction || malformed > malformedBefore) incomplete.push(name);
     if (!hasAction) continue;
     row.rearrangeOnly = fileActions > 0 && dataChanges === 0;
     if (!row.operation) row.operation = 'No commitInfo';
