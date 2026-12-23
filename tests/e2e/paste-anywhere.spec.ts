@@ -429,5 +429,16 @@ test('large spreadsheet TSV (> 16 KiB) opens in Paste to Table in place with exa
   expect(await pending(page)).toBeNull();
   await expect(page.getByLabel('Pasted table', { exact: true })).toHaveValue(smallTsv);
   await expect(page.getByRole('status').filter({ hasText: 'Pasted table loaded.' })).toBeVisible();
+
+  // Quick-Open also transfers a small TSV whose first cell has a quoted line break (fallback scanner path).
+  const multilineFirstCell = '"a\nb"\tc\n1\t2\n';
+  await page.goto('/about/', { waitUntil: 'networkidle' });
+  await page.locator('#quick-open-toggle').click();
+  expect(await paste(page, multilineFirstCell, '#quick-open-input')).toBe(true);
+  await page.getByRole('list', { name: 'Tools that can open this paste' }).getByRole('button', { name: 'Open in Paste to Table' }).click();
+  await page.waitForURL('**/tools/paste-to-table/');
+  expect(await pending(page)).toBeNull();
+  await expect(page.getByLabel('Pasted table', { exact: true })).toHaveValue(multilineFirstCell);
+  await expect(page.getByRole('status').filter({ hasText: 'Pasted table loaded.' })).toBeVisible();
   expect(await cspViolations(page)).toEqual([]);
 });

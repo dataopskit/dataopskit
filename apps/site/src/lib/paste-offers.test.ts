@@ -381,6 +381,26 @@ describe('exceedsToolLimit, tooLargeNote and Home JWT boundaries (#217, #226)', 
     expect(looksLikeLargeTsv('id\tnote\n' + 'prose without tabs '.repeat(20_000))).toBe(false);
     expect(looksLikeLargeTsv('id\tnote\n1\t2\t' + 'a'.repeat(267_000))).toBe(false);
 
+    // Small TSVs whose first cell contains a quoted line break reach withLargeTable and keep handoff input when encoded size fits.
+    for (const multilineSmall of ['"a\nb"\tc\n1\t2\n', '"a\nb"\tc\n1\t2', '"line1\nline2"\tcol\n1\t2']) {
+      const matched = withLargeTable(detectPaste(multilineSmall), multilineSmall, tableTool);
+      expect(matched).toMatchObject({
+        kind: 'match',
+        snippet: 'table',
+        candidates: [{ id: 'DAT-20', tooLarge: false, handoff: { input: { text: multilineSmall }, what: 'the pasted table' } }],
+      });
+    }
+    // Raw length < 16 KiB, but JSON escaping + handoff metadata pushes encoded record > 16 KiB -> tooLarge: true, no input.
+    const escapedOverHandoff = '"a\nb"\tc\n1\t' + '"'.repeat(8_200) + '\n';
+    expect(escapedOverHandoff.length).toBeLessThan(MAX_HANDOFF_BYTES);
+    const escapedMatch = withLargeTable(detectPaste(escapedOverHandoff), escapedOverHandoff, tableTool);
+    expect(escapedMatch).toMatchObject({
+      kind: 'match',
+      snippet: 'table',
+      candidates: [{ id: 'DAT-20', tooLarge: true, handoff: { what: 'the pasted table' } }],
+    });
+    if (escapedMatch.kind === 'match') expect(escapedMatch.candidates[0]!.handoff.input).toBeUndefined();
+
     // Over-limit and Quick-Open messaging.
     expect(tooLargeNote(tableTool, { overToolLimit: true })).toBe(
       ". Over this tool's 256.0 KiB limit: paste a smaller slice or split the table.",

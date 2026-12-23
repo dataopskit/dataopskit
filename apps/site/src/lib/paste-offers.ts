@@ -4,7 +4,7 @@
  * only decides which of its candidates can be opened here, and how. Built into each page as data,
  * so the paste scripts load no tool code.
  */
-import type { PasteCandidate, PasteDetection } from '@dataopskit/core/detect-text';
+import { PASTE_SOURCE, type PasteCandidate, type PasteDetection } from '@dataopskit/core/detect-text';
 import { MAX_HANDOFF_BYTES } from '@dataopskit/core/handoff';
 import type { ToolDef } from '@dataopskit/core';
 import { FLATTENER_ID, formatSize, looksNested } from './home-drop.ts';
@@ -273,9 +273,16 @@ export function looksLikeLargeTsv(pasted: string, maxScanChars = TSV_MAX_SCAN_CH
   return false;
 }
 
+/** True when the full JSON-encoded sessionStorage hand-off record fits within MAX_HANDOFF_BYTES. */
+function fitsHandoff(id: string, text: string, what: string): boolean {
+  if (text.length > MAX_HANDOFF_BYTES) return false;
+  const record = { v: 1, from: PASTE_SOURCE, to: id, at: Date.now(), input: { text }, what };
+  return new TextEncoder().encode(JSON.stringify(record)).byteLength <= MAX_HANDOFF_BYTES;
+}
+
 /**
- * Recognises tab-separated spreadsheet pastes above detectPaste's 16 KiB cap for Paste to Table
- * (DAT-20), on Home (opens in place up to 256 KiB) and in Quick-Open (explains where to open it).
+ * Recognises tab-separated spreadsheet pastes missed by detectPaste (above 16 KiB, or smaller TSVs
+ * whose first cell contains a quoted line break) for Paste to Table (DAT-20).
  */
 export function withLargeTable(d: PasteDetection, text: string, tool: PasteTool | undefined): PasteDetection {
   if (!tool) return d;
@@ -285,6 +292,8 @@ export function withLargeTable(d: PasteDetection, text: string, tool: PasteTool 
     (d.snippet === 'csv' || d.snippet === 'yaml' || d.snippet === 'id-list');
   if (d.kind !== 'unknown' && !fallbackMatch) return d;
   if (!looksLikeLargeTsv(text, tool.maxInputBytes)) return d;
+  const what = 'the pasted table';
+  const tooLarge = !fitsHandoff(tool.id, text, what);
   return {
     kind: 'match',
     snippet: 'table',
@@ -293,8 +302,8 @@ export function withLargeTable(d: PasteDetection, text: string, tool: PasteTool 
       id: tool.id,
       reason: 'Convert a TSV table',
       likely: true,
-      tooLarge: true,
-      handoff: { what: 'the pasted table' },
+      tooLarge,
+      handoff: tooLarge ? { what } : { input: { text }, what },
     }],
   };
 }
