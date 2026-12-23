@@ -182,6 +182,53 @@ describe('files that are not plain commits', () => {
   });
 });
 
+describe('readable Delta actions (#219)', () => {
+  it.each(['', '  \r\n', '{bad', '{}', '{"unknown":{}}', '{"add":{"path":"a"}}', '{"remove":null}'])(
+    'rejects a version with no readable actions (%j)',
+    (text) => {
+      const result = exploreDeltaLog({ files: [{ name: name(0), text }] }, OPTS);
+      expect(result.ok).toBe(false);
+      expect(result.diagnostics).toContainEqual(
+        expect.objectContaining({ level: 'error', code: 'NO_READABLE_ACTIONS', message: expect.stringContaining(name(0)) }),
+      );
+    },
+  );
+
+  it('names skipped versions and counts only commits that contributed actions', () => {
+    const r = run([commit(0), commit(1, info('WRITE'), add('a', 5)), commit(2, { futureAction: {} })]);
+    expect(r.output).toMatchObject({ complete: false, firstVersion: 1, lastVersion: 1, commitCount: 1 });
+    expect(r.output.commits.map((row) => row.version)).toEqual([1]);
+    expect(r.output.operations).toEqual([{ operation: 'WRITE', count: 1 }]);
+    expect(r.output.files.activeFiles).toBe(1);
+    const warning = r.diagnostics.find((d) => d.code === 'INCOMPLETE_COMMITS')!;
+    expect(warning.message).toContain(name(0));
+    expect(warning.message).toContain(name(2));
+    expect(warning.message).not.toContain(name(1));
+  });
+
+  it.each(['{bad', '{}', '{"add":{}}'])('keeps a readable action beside %s but marks replay partial', (line) => {
+    const good = commit(0, add('a', 5));
+    const r = run([{ ...good, text: good.text + line }]);
+    expect(r.output.complete).toBe(false);
+    expect(r.output.files.activeFiles).toBe(1);
+    expect(codes(r)).toContain('INCOMPLETE_COMMITS');
+  });
+
+  it('keeps a readable commit complete when a future action is present', () => {
+    const r = run([commit(0, add('a', 5), { futureAction: { x: 1 } })]);
+    expect(r.output.complete).toBe(true);
+    expect(r.output.files.activeFiles).toBe(1);
+    expect(r.diagnostics).toContainEqual(expect.objectContaining({ code: 'UNKNOWN_ACTION', level: 'info' }));
+    expect(codes(r)).not.toContain('INCOMPLETE_COMMITS');
+  });
+
+  it('counts known actions even when they do not add or remove files', () => {
+    const r = run([commit(0, { txn: { appId: 'job', version: 1 } }), commit(1, info('SET TBLPROPERTIES'))]);
+    expect(r.output.complete).toBe(true);
+    expect(r.output.commitCount).toBe(2);
+  });
+});
+
 describe('malformed lines', () => {
   it('skips bad lines, names where they are, and keeps the rest of the commit', () => {
     const good = commit(0, info('WRITE'), add('a', 5));

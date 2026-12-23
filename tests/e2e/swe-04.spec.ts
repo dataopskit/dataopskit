@@ -1,3 +1,4 @@
+import { pasteText } from './paste.ts';
 import { expect, test } from '@playwright/test';
 import { cspViolations, dropFile, expectCleanNetwork, watch } from './data-studio.ts';
 
@@ -241,4 +242,17 @@ test('SWE-04 share links carry settings only, and a link never runs', async ({ p
   await expect(page.getByRole('radio', { name: 'Inspect an ID' })).toBeChecked();
   await expect(page.getByLabel('UUID or ULID', { exact: true })).toHaveValue('');
   await expect(page.locator('[data-field="title"]')).toHaveCount(0);
+});
+
+test('SWE-04 tells a visitor with a pasted hash how to enable file drops', async ({ page }) => {
+  await page.goto('/', { waitUntil: 'networkidle' });
+  await pasteText(page, ABC_SHA256);
+  await page.getByRole('button', { name: 'Open in Hash & UUID Workbench' }).click();
+  const bench = page.locator('#home-workbench');
+  await expect(bench.getByLabel('Expected hash (optional)')).toHaveValue(ABC_SHA256);
+  await expect(bench.getByText(/select “A local file”/i)).toBeVisible();
+  await bench.getByRole('radio', { name: 'A local file' }).check();
+  await dropFile(page, '#home-workbench .file-picker', 'sample.txt', Buffer.from('abc'), 'text/plain');
+  await expect(bench).toContainText('sample.txt');
+  await expect(bench.getByLabel('Expected hash (optional)')).toHaveValue(ABC_SHA256);
 });

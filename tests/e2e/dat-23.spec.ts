@@ -69,3 +69,13 @@ test('DAT-23 walks a dropped local folder and keeps the root in paths', async ({
   await page.getByRole('button', { name: 'Check files' }).click();
   await expect(page.locator('.dat23-results')).toContainText('DAT-23/logic.ts');
 });
+
+test('DAT-23 uses singular counts for a single undated file and finding', async ({ page }) => {
+  await page.goto('/tools/file-manifest-checker/', { waitUntil: 'networkidle' });
+  await page.getByLabel('Listing or manifest CSV').fill('path,size\norders/dt=2026-01-01/part-1.parquet,250');
+  await page.getByLabel('Last partition').fill('2026-01-02');
+  await page.getByRole('button', { name: 'Check files' }).click();
+  const result = page.locator('.dat23-results');
+  await expect(result.getByRole('status')).toHaveText('1 of 2 partitions present · 1 file · 1 finding');
+  await expect(result).toContainText('Arrival checks skipped for 1 undated file.');
+});

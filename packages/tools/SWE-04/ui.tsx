@@ -241,7 +241,7 @@ export function Swe04ToolUi({ initialPaste }: Swe04ToolUiProps) {
     initialPaste?.id
       ? 'Loaded the pasted UUID. Select Inspect ID to run.'
       : initialPaste?.expected
-        ? 'Loaded the pasted hash as Expected hash. Enter text or drop a file to compare.'
+        ? 'Loaded the pasted hash as Expected hash. Enter text or select “A local file” to choose or drop a file.'
         : '',
   );
   // The polite status for a comparison re-read after an edit to Expected hash (#154).
