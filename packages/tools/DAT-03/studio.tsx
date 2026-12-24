@@ -70,6 +70,8 @@ export interface StudioPanelProps {
   retype?: (column: string, type: string) => void;
   /** A file is being read; the studio's status line says so. */
   reading?: boolean;
+  /** Where the studio is with its file (StudioPhase). Panels with no table show noFileText for it. */
+  phase?: StudioPhase;
   /**
    * Loads the CSV sample without running anything for this panel. Resolves true once the sample is the
    * active file; false if it failed or another file replaced it first (issue #40).
@@ -102,7 +104,33 @@ export interface StudioPanel {
   ownsSample?: boolean;
 }
 
-type Phase = 'empty' | 'starting' | 'reading' | 'ready' | 'failed';
+/**
+ * Where the studio is with its file. The status line above the tabs says it, as the one live region
+ * for it: "Reading orders.csv…", "Starting the local engine…" (with the download bar the first time),
+ * "orders.csv: 6 records, 4 columns.", "Could not open orders.csv. No file is active." or, when Close
+ * stops a read, "Stopped opening orders.csv. No file is active." A tab with no table shows noFileText for
+ * the phase, never a live region; its own work ("Profiling all 6 records…") follows once a file is open.
+ */
+export type StudioPhase = 'empty' | 'starting' | 'reading' | 'ready' | 'failed';
+
+/**
+ * What a tab with no file says. `purpose` finishes "try a sample to …", such as "see its schema".
+ * Only "empty" says "No file yet": while a file opens the tab says so instead.
+ */
+export function noFileText(phase: StudioPhase | undefined, purpose: string): string {
+  if (phase === 'reading' || phase === 'starting' || phase === 'ready') return 'Opening the file…';
+  if (phase === 'failed') return `No file is open. Choose another file or try a sample to ${purpose}.`;
+  return `No file yet. Drop a file, choose one or try a sample to ${purpose}.`;
+}
+
+/** A tab's line while no file is open: noFileText, not announced (the status line does that). */
+export function NoFile({ phase, purpose }: { phase: StudioPhase | undefined; purpose: string }) {
+  return (
+    <p className="muted-copy" data-field="studio-no-file">
+      {noFileText(phase, purpose)}
+    </p>
+  );
+}
 
 /** Makes the engine. `onProgress` reports the first start's download (#188); it is called during ready() only. */
 export type EngineFactory = (
@@ -217,6 +245,8 @@ export function DataStudio({
   const engineRef = useRef<Promise<QueryEngine & { ready(): Promise<void> }> | null>(null);
   const activeFile = useRef<{ engine: QueryEngine; table: ImportedTable; controller: AbortController } | null>(null);
   const pendingImport = useRef<AbortController | null>(null);
+  // The name of the file being opened, for the message when Close or a .sql file stops it.
+  const pendingName = useRef('');
   const selection = useRef(0);
   const relationQueue = useRef(Promise.resolve());
   // Data bytes panels hold beside "input" (budget.ts); 0 keeps Data Studio's per-file limits only.
@@ -231,7 +261,10 @@ export function DataStudio({
   const [table, setTable] = useState<ImportedTable | null>(null);
   const [samplePanel, setSamplePanel] = useState<string>();
   const [importId, setImportId] = useState(0);
-  const [phase, setPhase] = useState<Phase>('empty');
+  // A file handed over by the home page opens as the studio mounts: say so from the first paint.
+  const [phase, setPhase] = useState<StudioPhase>(() =>
+    initialFile && !panels.some((p) => p.claims?.(initialFile.name)) ? 'reading' : 'empty',
+  );
   const [status, setStatus] = useState('');
   const { percent: enginePercent, onProgress: onEngineProgress, clear: clearEngineProgress } = useEngineProgress(setStatus);
   const [diagnostics, setDiagnostics] = useState<DataDiagnostic[]>([]);
@@ -317,6 +350,7 @@ export function DataStudio({
       const controller = new AbortController();
       pendingImport.current = controller;
       const { name } = source;
+      pendingName.current = name;
       setDelimiter(nextDelimiter);
       setColumnTypes(types);
       setDiagnostics([]);
@@ -414,7 +448,7 @@ export function DataStudio({
         opened = true;
         setPhase('ready');
         setStatus(
-          `${name}: ${loaded.rowCount.toLocaleString('en-US')} ${loaded.rowCount === 1 ? 'record' : 'records'}, ${loaded.columns.length} ${
+          `${name}: ${loaded.rowCount.toLocaleString('en-US')} ${loaded.rowCount === 1 ? 'record' : 'records'}, ${loaded.columns.length.toLocaleString('en-US')} ${
             loaded.columns.length === 1 ? 'column' : 'columns'
           }.`,
         );
@@ -450,7 +484,7 @@ export function DataStudio({
         pendingImport.current.abort();
         pendingImport.current = null;
         setPhase('empty');
-        setStatus('');
+        setStatus(`Stopped opening ${pendingName.current}. No file is active.`);
       }
       if (file.size > MAX_CLAIMED_BYTES) {
         setDiagnostics([{ level: 'error', code: 'FILE_LIMIT', message: `${file.name} is larger than 1 MiB.` }]);
@@ -486,12 +520,14 @@ export function DataStudio({
   }, [initialFile, takeFile]);
 
   function closeFile() {
+    // Close while a file is still opening stops it; that file never became the active one.
+    const stopped = pendingImport.current ? pendingName.current : '';
     clearDataset(++selection.current);
     // Panels release what they opened beside the file (SQL-04's tables) when the session changes.
     reservedBytes.current = 0;
     setSession((n) => n + 1);
     setPhase('empty');
-    setStatus('File closed. Results cleared.');
+    setStatus(stopped ? `Stopped opening ${stopped}. No file is active.` : 'File closed. Results cleared.');
     setDiagnostics([]);
     setDelimiter('auto');
     setIncoming({});
@@ -662,6 +698,7 @@ export function DataStudio({
               incoming={incoming[panel.id] ?? null}
               retype={busy ? undefined : retype}
               reading={busy}
+              phase={phase}
               loadSample={loadSample}
               sampleClicks={panel.id === initialPanel ? sampleClicks : 0}
               startPanel={panel.id === initialPanel}

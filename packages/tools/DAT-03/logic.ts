@@ -55,8 +55,29 @@ export const CSV_BUFFER_BYTES = 32 * MiB;
 export const PARQUET_DATA_LIMIT = 448 * MiB;
 /** Text files a panel claims instead of importing (SQL-04's .sql) are small; larger ones are refused. */
 export const MAX_CLAIMED_BYTES = 1024 * 1024;
-/** The preview shows the first 100 records. */
+/** The preview shows the first 100 records, or fewer for a file with more than 100 columns (PREVIEW_CELLS). */
 export const PREVIEW_ROWS = 100;
+/**
+ * The most values the preview draws. Each value is two page elements: 100 records of a 600-column
+ * file made about 127,000, which stopped the page for about 0.4 s as they were drawn and made every
+ * theme change after that take 0.13 s. 10,000 keeps 100 records up to 100 columns, drawn in under
+ * 70 ms on the same machine. A wider file shows fewer records, always at least one.
+ */
+export const PREVIEW_CELLS = 10_000;
+
+/**
+ * How many of `rows` rows a table of `columns` columns can draw within `cells` values: all of them
+ * if they fit, otherwise as many whole rows as fit, and always at least one.
+ */
+export function rowsWithinCells(columns: number, rows: number, cells: number): number {
+  if (rows <= 0) return 0;
+  return Math.max(1, Math.min(rows, Math.floor(cells / Math.max(1, columns))));
+}
+
+/** How many records the preview of a file with `columns` columns shows: PREVIEW_ROWS up to 100 columns. */
+export function previewLimit(columns: number): number {
+  return rowsWithinCells(columns, PREVIEW_ROWS, PREVIEW_CELLS);
+}
 /** Every Data Studio tool queries the imported file as this relation: a view of ROWS_SQL. */
 export const INPUT_RELATION = 'input';
 export const INPUT_SQL = quoteIdent(INPUT_RELATION);
@@ -1036,8 +1057,16 @@ export function rowArrays(result: QueryResult): unknown[][] {
   return result.rows.map((row) => result.columns.map((c) => row[c.name] ?? null));
 }
 
-/** The first `limit` records of the table ("input" unless it was imported under another name), in file order. */
-export async function previewRows(engine: QueryEngine, table: ImportedTable, limit = PREVIEW_ROWS, signal?: AbortSignal): Promise<unknown[][]> {
+/**
+ * The first `limit` records of the table ("input" unless it was imported under another name), in file
+ * order: by default as many as the preview shows for its width (previewLimit).
+ */
+export async function previewRows(
+  engine: QueryEngine,
+  table: ImportedTable,
+  limit = previewLimit(table.columns.length),
+  signal?: AbortSignal,
+): Promise<unknown[][]> {
   await ensureInput(engine, table, signal);
   const ord = quoteIdent(table.ordinal);
   const result = await engine.query(`SELECT * EXCLUDE (${ord}) FROM ${rowsSql(table)} ORDER BY ${ord} LIMIT ${limit}`, { maxRows: limit, signal });
@@ -1052,9 +1081,9 @@ export interface ViewerOutput {
   sample: unknown[][];
 }
 
-/** The DAT-03 result: format details, schema, row count and the first 100 records. */
+/** The DAT-03 result: format details, schema, row count and the first records (previewLimit). */
 export async function viewTable(engine: QueryEngine, table: ImportedTable, signal?: AbortSignal): Promise<ViewerOutput> {
-  const sample = await previewRows(engine, table, PREVIEW_ROWS, signal);
+  const sample = await previewRows(engine, table, previewLimit(table.columns.length), signal);
   return {
     format: table.format,
     schema: table.columns.map((c) => [c.name, displayType(c.type)]),

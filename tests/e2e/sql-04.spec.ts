@@ -467,16 +467,20 @@ test.describe('SQL-04 empty state, #sample and SQL Crack (#25)', () => {
       await expect(page.getByRole('button', { name: 'Table', exact: true })).toHaveAttribute('aria-pressed', 'true');
       await expect(sqlEditor(page)).toBeFocused();
 
-      // A failing Run, started with the page scrolled away, brings its error into view.
+      // A failing Run, started with the page scrolled away, brings its error into view. With motion
+      // allowed the page scrolls up smoothly, which can take longer than 0.3 s: wait until it is there.
       await enterSql(page, 'SELECT no_such_column FROM "input"');
       await page.evaluate(() => window.scrollTo(0, 0));
+      await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(0);
       await expect(result).not.toBeInViewport();
       await page.keyboard.press('ControlOrMeta+Enter');
       await expect(result.getByRole('alert')).toBeInViewport();
       await expect(sqlEditor(page)).toBeFocused();
 
-      // Scrolling back up afterwards stays put: only a new result moves the page.
+      // Scrolling back up afterwards stays put: only a new result moves the page. Wait for the
+      // smooth scroll to arrive first, then check that nothing moves the page again.
       await page.evaluate(() => window.scrollTo(0, 0));
+      await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(0);
       await page.waitForTimeout(300);
       expect(await page.evaluate(() => window.scrollY)).toBe(0);
     });
@@ -501,7 +505,9 @@ test.describe('SQL-04 empty state, #sample and SQL Crack (#25)', () => {
         );
       await page.goto(PAGE, { waitUntil: 'commit' });
       await expect(page.locator('.sql04-foot')).toBeAttached();
-      await page.evaluate(() => document.fonts.ready.then(() => undefined));
+      // The self-hosted fonts, not document.fonts.ready: Firefox and WebKit hold that back until the
+      // page's scripts have loaded, and they are held here on purpose.
+      await page.evaluate(() => Promise.all([document.fonts.load('16px Inter'), document.fonts.load('16px "JetBrains Mono"')]).then(() => undefined));
       await expect(page.locator('.cm-editor')).toHaveCount(0);
       const before = await tops();
       release();

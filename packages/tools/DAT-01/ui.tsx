@@ -2,7 +2,7 @@
 import { displayType, type TypeNode } from '@dataopskit/tool-dat-03/types';
 import { engineDiagnostic } from '@dataopskit/tool-dat-03/logic';
 import { useEffect, useRef, useState } from 'react';
-import { DiagnosticList, DownloadBar, saveBytes, useOncePerImport, ValueText, type StudioPanel, type StudioPanelProps } from '@dataopskit/tool-dat-03/studio';
+import { DiagnosticList, DownloadBar, NoFile, saveBytes, useOncePerImport, ValueText, type StudioPanel, type StudioPanelProps } from '@dataopskit/tool-dat-03/studio';
 import { downloadName, PAGE_FORMATS, pageExport, type ValueTypes } from '@dataopskit/tool-dat-03/export';
 import {
   COLUMN_BATCH,
@@ -140,9 +140,7 @@ export function ProfilePanel(props: StudioPanelProps) {
     if (profile.value && hadFocus.current) region.current?.focus({ preventScroll: true });
     hadFocus.current = false;
   }, [profile.value]);
-  if (!table) {
-    return <p className="muted-copy">No file yet. Drop a file, choose one or try a sample to count missing, empty and distinct values in every column.</p>;
-  }
+  if (!table) return <NoFile phase={props.phase} purpose="count missing, empty and distinct values in every column" />;
   if (!profile.value || cancelled) {
     const stopped = cancelled || profile.error !== null;
     const total = table.columns.length;

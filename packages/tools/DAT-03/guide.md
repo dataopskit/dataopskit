@@ -4,7 +4,7 @@
 2. The first time, wait while the page downloads its local query engine (about 6 MB, with a progress bar) and starts it. DuckDB runs in your browser and is locked down before it reads anything: it can't reach the network or load other extensions.
 3. Read the **File** card: for CSV the delimiter, quote and byte order mark; for JSON the shape; for Parquet the row groups, compression per group, the writer and the file's key/value metadata.
 4. Check the **Schema** and the **First records**. For a CSV file, each column's type is a list: if a guess is wrong, pick another type (or `VARCHAR`) and the file is read again with it. Then open **Profile**, **DDL** or **SQL** on the same file without dropping it again: they all use the type you chose.
-5. To save the file in another format, click **CSV**, **JSON**, **NDJSON** or **Parquet** above the records. The download holds every record, not only the 100 shown. **Copy as Markdown** copies the first 20 rows as a table for a ticket or a pull request. To choose the CSV delimiter, leave out the header or change the Parquet compression, use the **Convert** tab, which is also the [CSV, JSON and Parquet Converter](/tools/csv-json-parquet-converter/).
+5. To save the file in another format, click **CSV**, **JSON**, **NDJSON** or **Parquet** above the records. The download holds every record, not only the ones shown. **Copy as Markdown** copies up to 20 of the records shown, as a table for a ticket or a pull request. To choose the CSV delimiter, leave out the header or change the Parquet compression, use the **Convert** tab, which is also the [CSV, JSON and Parquet Converter](/tools/csv-json-parquet-converter/).
 
 ## Examples
 
@@ -27,6 +27,7 @@
 ## Gotchas
 
 - **NULL is not the text "NULL".** An unquoted empty CSV field is SQL NULL, shown as a boxed *NULL*. A quoted empty field `""` is empty text, shown as a boxed *empty*. The words `NULL` and `NA` stay text.
+- **A wide file shows fewer records.** The preview draws at most 10,000 values, so a file with more than 100 columns shows fewer than 100 records and says so: 16 records for 600 columns, 10 for 1,000. Drawing 100 records of 600 columns stopped the page as they appeared and slowed every theme change after. The other tabs and the downloads still use every record.
 - **Every record must be as wide as the header.** A short or long record stops the import with `RAGGED_ROW` and the record number, rather than guessing.
 - **The first row is always read as the header.** If the file has none, its first record becomes the column names and is missing from the records. A `DATA_IN_HEADER` warning says so when the first row looks like data, such as `1,Ana,10.5`. Names such as `2024` and `2025` don't trigger it. The fix is to add a row of column names to the file.
 - **Pipes are not a delimiter here.** A file with the header `id|name` opens as one column, with a `PIPE_SEPARATED` warning. The [CSV File Load Doctor](/tools/csv-file-load-doctor/) reads pipes and can save the file with commas.

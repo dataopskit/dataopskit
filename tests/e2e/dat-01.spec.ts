@@ -93,7 +93,7 @@ test.describe('DAT-01 column profiler', () => {
     await expect(progress).toHaveCount(0);
     // Nothing half done is shown, now or once the last query has finished.
     await expect(again).toBeFocused();
-    await expect(page.locator('.studio-status')).toContainText('wide.csv: 3 records, 1500 columns');
+    await expect(page.locator('.studio-status')).toContainText('wide.csv: 3 records, 1,500 columns');
     await expect(profile).toHaveCount(0);
 
     // The same button starts it again, from the start, without choosing the file again.
