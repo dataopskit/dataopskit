@@ -85,6 +85,7 @@ export function Dat22ToolUi({ createEngine = defaultEngine, initialFile }: { cre
   const engineRef = useRef<Promise<Engine> | null>(null);
   const queue = useRef(Promise.resolve());
   const tableRef = useRef<ImportedTable | null>(null);
+  const reportRef = useRef<DuplicateReport | null>(null);
   const loadSeq = useRef(0);
   const loadAbort = useRef<AbortController | null>(null);
   const runSeq = useRef(0);
@@ -92,6 +93,7 @@ export function Dat22ToolUi({ createEngine = defaultEngine, initialFile }: { cre
   const exportSeq = useRef(0);
   const exportAbort = useRef<AbortController | null>(null);
   const runBtnRef = useRef<HTMLButtonElement | null>(null);
+  const exportBtnRef = useRef<HTMLButtonElement | null>(null);
 
   const [fileName, setFileName] = useState('');
   const [fileBytes, setFileBytes] = useState(0);
@@ -120,6 +122,11 @@ export function Dat22ToolUi({ createEngine = defaultEngine, initialFile }: { cre
   const setLoadedTable = useCallback((next: ImportedTable | null) => {
     tableRef.current = next;
     setTable(next);
+  }, []);
+
+  const setCurrentReport = useCallback((next: DuplicateReport | null) => {
+    reportRef.current = next;
+    setReport(next);
   }, []);
 
   const adoptEngine = useEngineOwner(() => {
@@ -179,10 +186,10 @@ export function Dat22ToolUi({ createEngine = defaultEngine, initialFile }: { cre
     runAbort.current = null;
     runSeq.current += 1;
     setRunning(false);
-    setReport(null);
+    setCurrentReport(null);
     setAnalysisDiagnostics([]);
     setStatus('');
-  }, [stopExport]);
+  }, [setCurrentReport, stopExport]);
 
   const cancelRun = useCallback(() => {
     runAbort.current?.abort();
@@ -194,7 +201,7 @@ export function Dat22ToolUi({ createEngine = defaultEngine, initialFile }: { cre
       code: 'CANCELLED',
       message: 'Duplicate check cancelled. Your file and settings are still loaded.',
     };
-    setAnalysisDiagnostics((prev) => [...prev.filter((d) => d.code !== 'CANCELLED'), note]);
+    setAnalysisDiagnostics([...(reportRef.current?.diagnostics ?? []), note]);
     setStatus(note.message);
     runBtnRef.current?.focus();
   }, []);
@@ -206,8 +213,9 @@ export function Dat22ToolUi({ createEngine = defaultEngine, initialFile }: { cre
       code: 'CANCELLED',
       message: 'Download cancelled. Your file and settings are still loaded.',
     };
-    setAnalysisDiagnostics((prev) => [...prev.filter((d) => d.code !== 'CANCELLED'), note]);
+    setAnalysisDiagnostics([...(reportRef.current?.diagnostics ?? []), note]);
     setStatus(note.message);
+    exportBtnRef.current?.focus();
   }, [stopExport]);
 
   const runAnalysis = useCallback(
@@ -218,7 +226,7 @@ export function Dat22ToolUi({ createEngine = defaultEngine, initialFile }: { cre
       const controller = new AbortController();
       runAbort.current = controller;
       setRunning(true);
-      setAnalysisDiagnostics([]);
+      setAnalysisDiagnostics([...(reportRef.current?.diagnostics ?? [])]);
       setStatus('Checking for duplicates…');
       try {
         const outcome = await serial(async () => {
@@ -243,12 +251,12 @@ export function Dat22ToolUi({ createEngine = defaultEngine, initialFile }: { cre
         });
         if (id !== runSeq.current || !outcome) return;
         if (!outcome.ok) {
-          setReport(null);
+          setCurrentReport(null);
           setAnalysisDiagnostics(outcome.diagnostics);
           setStatus('');
           return;
         }
-        setReport(outcome.report);
+        setCurrentReport(outcome.report);
         setAnalysisDiagnostics(outcome.report.diagnostics);
         setStatus(
           outcome.report.duplicateGroups === 0
@@ -257,7 +265,7 @@ export function Dat22ToolUi({ createEngine = defaultEngine, initialFile }: { cre
         );
       } catch (e) {
         if (id !== runSeq.current) return;
-        setReport(null);
+        setCurrentReport(null);
         setAnalysisDiagnostics([duplicateEngineDiagnostic(e, 'Checking for duplicates')]);
         setStatus('');
       } finally {
@@ -265,7 +273,7 @@ export function Dat22ToolUi({ createEngine = defaultEngine, initialFile }: { cre
         if (id === runSeq.current) setRunning(false);
       }
     },
-    [serial, startEngine, stopExport],
+    [serial, setCurrentReport, startEngine, stopExport],
   );
 
   const openFile = useCallback(
@@ -376,15 +384,16 @@ export function Dat22ToolUi({ createEngine = defaultEngine, initialFile }: { cre
   }, [openFile]);
 
   const handleDownload = useCallback(
-    async (kind: 'repeated' | 'deduplicated', fmt: ExportFormat) => {
+    async (kind: 'repeated' | 'deduplicated', fmt: ExportFormat, trigger?: HTMLButtonElement | null) => {
       if (!report || exporting || busy) return;
       if (kind === 'deduplicated' && report.dedupBlockedReason) return;
+      exportBtnRef.current = trigger ?? null;
       const id = ++exportSeq.current;
       exportAbort.current?.abort();
       const controller = new AbortController();
       exportAbort.current = controller;
       setExportingKind(kind);
-      setAnalysisDiagnostics((prev) => prev.filter((d) => d.code !== 'CANCELLED'));
+      setAnalysisDiagnostics([...report.diagnostics]);
       setStatus(`Building ${kind} ${FORMAT_LABELS[fmt]}…`);
       try {
         const outcome = await serial(async () => {
@@ -409,7 +418,7 @@ export function Dat22ToolUi({ createEngine = defaultEngine, initialFile }: { cre
         });
         if (id !== exportSeq.current || !outcome) return;
         if (!outcome.ok) {
-          setAnalysisDiagnostics((prev) => [...prev.filter((d) => d.code !== 'CANCELLED'), ...outcome.diagnostics]);
+          setAnalysisDiagnostics([...report.diagnostics, ...outcome.diagnostics]);
           setStatus('Download failed.');
           return;
         }
@@ -423,7 +432,7 @@ export function Dat22ToolUi({ createEngine = defaultEngine, initialFile }: { cre
         setStatus(`Downloaded ${kind} ${FORMAT_LABELS[fmt]}.`);
       } catch (e) {
         if (id !== exportSeq.current) return;
-        setAnalysisDiagnostics((prev) => [...prev.filter((d) => d.code !== 'CANCELLED'), exportDiagnostic(e)]);
+        setAnalysisDiagnostics([...report.diagnostics, exportDiagnostic(e)]);
         setStatus('Download failed.');
       } finally {
         if (exportAbort.current === controller) exportAbort.current = null;
@@ -716,7 +725,7 @@ export function Dat22ToolUi({ createEngine = defaultEngine, initialFile }: { cre
                           className="btn btn-subtle"
                           disabled={Boolean(report.dedupBlockedReason)}
                           aria-disabled={exporting || busy || undefined}
-                          onClick={() => void handleDownload('deduplicated', fmt)}
+                          onClick={(e) => void handleDownload('deduplicated', fmt, e.currentTarget)}
                         >
                           Download deduplicated {FORMAT_LABELS[fmt]}
                         </button>
@@ -741,7 +750,7 @@ export function Dat22ToolUi({ createEngine = defaultEngine, initialFile }: { cre
                           type="button"
                           className="btn btn-subtle"
                           aria-disabled={exporting || busy || undefined}
-                          onClick={() => void handleDownload('repeated', fmt)}
+                          onClick={(e) => void handleDownload('repeated', fmt, e.currentTarget)}
                         >
                           Download repeated {FORMAT_LABELS[fmt]}
                         </button>

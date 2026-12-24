@@ -103,35 +103,45 @@ test('DAT-22 cancels a real run and a download, then succeeds without choosing t
     buffer: csv,
   });
 
-  // 1. Cancel the initial auto-run via the Cancel button; keep file & options and say it was cancelled.
+  // Wait for the initial import & run to finish, then cancel a deliberate Whole-row run so Cancel is always caught.
+  await expect(page.locator('[data-field="totalRows"]')).toHaveText('350,000', { timeout: 45_000 });
+
+  // 1. Cancel a real run via the Cancel button; keep file & options and say it was cancelled.
+  await page.getByLabel('Check uniqueness on', { exact: true }).selectOption('whole-row');
+  const findBtn = page.getByRole('button', { name: 'Find duplicates', exact: true });
   const cancelBtn = page.getByRole('button', { name: 'Cancel', exact: true });
-  await expect(cancelBtn).toBeVisible({ timeout: 30_000 });
+  await findBtn.click();
+  await expect(cancelBtn).toBeVisible({ timeout: 15_000 });
   await cancelBtn.click();
 
   await expect(page.locator('.result-panel')).toContainText(/cancelled/i, { timeout: 15_000 });
   await expect(page.locator('.dat22-file-meta')).toContainText('350,000 rows');
-  await expect(page.getByLabel('Check uniqueness on', { exact: true })).toHaveValue('columns');
+  await expect(page.getByLabel('Check uniqueness on', { exact: true })).toHaveValue('whole-row');
+  await expect(findBtn).toBeFocused();
 
   // Re-run without choosing the file again: must succeed cleanly (no Catalog Error / INVALID_FORMAT).
-  await page.getByRole('button', { name: 'Find duplicates', exact: true }).click();
+  await page.getByLabel('Check uniqueness on', { exact: true }).selectOption('columns');
+  await findBtn.click();
   await expect(page.locator('[data-field="totalRows"]')).toHaveText('350,000', { timeout: 45_000 });
   await expect(page.locator('[data-field="duplicateGroups"]')).toHaveText('1');
   await expect(page.locator('.result-panel')).not.toContainText('INVALID_FORMAT');
 
   // 2. Change an option while a check runs (triggers mid-run cancel & engine restart), then re-run.
-  await page.getByRole('button', { name: 'Find duplicates', exact: true }).click();
+  await findBtn.click();
   await expect(cancelBtn).toBeVisible({ timeout: 15_000 });
   await page.getByLabel('Row to keep when deduplicating', { exact: true }).selectOption('max');
   await page.getByLabel('Order column', { exact: false }).selectOption('updated_at');
-  await page.getByRole('button', { name: 'Find duplicates', exact: true }).click();
+  await findBtn.click();
   await expect(page.locator('[data-field="totalRows"]')).toHaveText('350,000', { timeout: 45_000 });
   await expect(page.locator('[data-field="duplicateGroups"]')).toHaveText('1');
 
   // 3. Cancel an in-progress download, then download again without re-choosing the file or re-running.
-  await page.getByRole('button', { name: 'Download deduplicated CSV', exact: true }).click();
+  const dedupBtn = page.getByRole('button', { name: 'Download deduplicated CSV', exact: true });
+  await dedupBtn.click();
   await expect(cancelBtn).toBeVisible({ timeout: 15_000 });
   await cancelBtn.click();
   await expect(page.locator('.result-panel')).toContainText(/cancelled/i, { timeout: 15_000 });
+  await expect(dedupBtn).toBeFocused();
   await expect(page.locator('.dat22-file-meta')).toContainText('350,000 rows');
 
   const dedup = await downloadFrom(page, 'deduplicated CSV');
@@ -183,4 +193,52 @@ test('DAT-22 preserves columns named __proto__, constructor and toString in the 
     'proto-dup,ctor-dup,val-a,10',
     'proto-dup,ctor-dup,val-b,25',
   ]);
+});
+
+test('DAT-22 keeps tie count and report warnings when a rerun is cancelled, and download still works', async ({ page }) => {
+  test.setTimeout(120_000);
+  await page.goto(PAGE, { waitUntil: 'networkidle' });
+
+  const extra = 200_000;
+  const lines = new Array<string>(extra + 3);
+  lines[0] = 'id,version,amount';
+  lines[1] = '1,old,10';
+  lines[2] = '1,new,10';
+  for (let i = 2; i <= extra + 1; i += 1) {
+    lines[i + 1] = `${i},v1,${i}`;
+  }
+
+  await page.locator('input[type="file"]').setInputFiles({
+    name: 'tied-200k.csv',
+    mimeType: 'text/csv',
+    buffer: Buffer.from(lines.join('\n') + '\n'),
+  });
+
+  await expect(page.locator('[data-field="totalRows"]')).toHaveText('200,002', { timeout: 45_000 });
+  await page.getByLabel('Row to keep when deduplicating', { exact: true }).selectOption('max');
+  await page.getByLabel('Order column', { exact: false }).selectOption('amount');
+
+  const findBtn = page.getByRole('button', { name: 'Find duplicates', exact: true });
+  await findBtn.click();
+  const tieWarning = '1 duplicate group ties on "amount" for largest value.';
+  await expect(page.locator('.result-panel')).toContainText('KEEP_RULE_TIES', { timeout: 45_000 });
+  await expect(page.locator('.result-panel')).toContainText(tieWarning);
+  await expect(page.locator('.result-panel')).toContainText('CONFLICTING_DUPLICATES');
+
+  // Rerun with unchanged settings and cancel mid-run: retained warnings and tie count must stay visible.
+  await findBtn.click();
+  const cancelBtn = page.getByRole('button', { name: 'Cancel', exact: true });
+  await expect(cancelBtn).toBeVisible({ timeout: 15_000 });
+  await cancelBtn.click();
+
+  await expect(page.locator('.result-panel .diagnostic', { hasText: 'CANCELLED' })).toHaveCount(1);
+  await expect(page.locator('.result-panel')).toContainText('KEEP_RULE_TIES');
+  await expect(page.locator('.result-panel')).toContainText(tieWarning);
+  await expect(page.locator('.result-panel')).toContainText('CONFLICTING_DUPLICATES');
+  await expect(findBtn).toBeFocused();
+
+  // Download deduplicated CSV still works without re-running or re-choosing the file, keeping first row on tie.
+  const dedup = await downloadFrom(page, 'deduplicated CSV');
+  expect(dedup.text).toContain('1,old,10');
+  expect(dedup.text).not.toContain('1,new,10');
 });
