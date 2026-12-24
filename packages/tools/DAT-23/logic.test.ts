@@ -19,6 +19,26 @@ it('checks hourly plain paths and offsets', () => {
   ).toEqual(['Missing partition', 'Small file']);
 });
 it('reads quoted names', () => expect(parse('path,size\n"a,b",1', 'Z')[0]?.path).toBe('a,b'));
+it('refuses a misplaced quote instead of reading another path', () => {
+  for (const path of ['a/part-a"b".parquet', 'a/part-ab.parquet"', '"a/part-a"b.parquet', '"a/part-ab.parquet" ', ' "a/part-ab.parquet"'])
+    expect(() => parse('path,size\n' + path + ',512\na/part-ab.parquet,512', 'Z'), path).toThrow('Line 2 has a misplaced quote.');
+  expect(() => parse('path,size\n\na,1\n"b,2', 'Z')).toThrow('Line 4 has a quote that is never closed.');
+  expect(() => parse('path,size\na,1\na,b,2', 'Z')).toThrow('Line 3 has 3 columns, but the header has 2.');
+});
+it('reads doubled quotes as part of the path', () => {
+  const data = 'path,size\n"orders/dt=2026-01-01/part-a""b"".parquet",512\norders/dt=2026-01-01/part-ab.parquet,512';
+  expect(parse(data, 'Z').map((f) => f.path)).toEqual([
+    'orders/dt=2026-01-01/part-a"b".parquet',
+    'orders/dt=2026-01-01/part-ab.parquet',
+  ]);
+  expect(check(data, defaults).findings.map((f) => f.issue)).not.toContain('Duplicate path');
+  expect(parse('"path","size","modified"\n"a","1",""', 'Z')).toEqual([{ path: 'a', size: 1 }]);
+});
+it('reads quotes in a cloud listing as part of the name', () => {
+  expect(
+    parse('gs://bucket/a"b"/:\n  5 2026-01-01T00:00:00Z gs://bucket/a"b"/c"d".csv', 'Z').map((f) => f.path),
+  ).toEqual(['a"b"/c"d".csv']);
+});
 it('flags repeated and late paths', () => {
   const data = sample + '\n2026-01-06 10:00:00 123 orders/dt=2026-01-01/part-a.parquet';
   expect(check(data, defaults).findings.map((f) => f.issue)).toEqual(

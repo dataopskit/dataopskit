@@ -11,9 +11,9 @@ import workerUrl from './worker.ts?worker&url';
 import { startExploreJob, type ExploreJob } from './worker-protocol.ts';
 
 const PAGE = 50;
-const count = (n: number) => n.toLocaleString('en-US');
+const count = (n: number | bigint) => n.toLocaleString('en-US');
 const percent = (share: number) => `${Math.round(share * 100)}%`;
-const plural = (n: number, one: string, many = `${one}s`) => `${count(n)} ${n === 1 ? one : many}`;
+const plural = (n: number | bigint, one: string, many = `${one}s`) => `${count(n)} ${Number(n) === 1 ? one : many}`;
 /** "2026-11-02 08:37:00 UTC" from an ISO time. */
 const utc = (iso: string | null) => (iso ? `${iso.slice(0, 10)} ${iso.slice(11, 19)} UTC` : 'Unknown');
 
