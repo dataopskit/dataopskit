@@ -3,12 +3,13 @@ import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { isSampleHash, type Diagnostic, type ToolResult } from '@dataopskit/core';
 import { trustedWorker } from '@dataopskit/core/trusted-types';
 import {
-  artifactKindOf,
+  artifactNameOf,
   DEFAULT_LINEAGE_DEPTH,
   dictionaryCsv,
   dictionaryMarkdown,
   dictionaryRows,
   formatSeconds,
+  isArtifactKind,
   lineageSuggestions,
   lineageView,
   MAX_LINEAGE_DEPTH,
@@ -16,6 +17,7 @@ import {
   MAX_RUN_RESULTS_BYTES,
   MAX_SUGGESTIONS,
   percent,
+  routeArtifacts,
   type ArtifactKind,
   type Coverage,
   type GraphNode,
@@ -23,6 +25,7 @@ import {
   type LineageEntry,
   type LineageTree,
   type Orc11Output,
+  type PickedFile,
   type RunEntry,
   type RunSummary,
 } from './logic.ts';
@@ -39,6 +42,10 @@ import { startAnalyzeJob, type AnalyzeJob, type AnalyzeRequest } from './worker-
 const MIB = 1024 * 1024;
 const LIMIT: Record<ArtifactKind, number> = { manifest: MAX_MANIFEST_BYTES, 'run-results': MAX_RUN_RESULTS_BYTES };
 const FILE_LABEL: Record<ArtifactKind, string> = { manifest: 'manifest.json', 'run-results': 'run_results.json' };
+
+/** Files checked in one go: more than dbt writes to target/. */
+const MAX_CHOSEN = 20;
+const HEAD_BYTES = 16_384;
 
 type Files = Record<ArtifactKind, Loaded | null>;
 
@@ -574,6 +581,33 @@ function Lineage({
   );
 }
 
+/**
+ * Finds out what a chosen file holds, from its first bytes when dbt wrote it. The text isn't kept,
+ * so a folder's worth of files is never in memory at once. `input` is the slot for a file chosen on
+ * its own that names no artifact.
+ */
+async function inspectFile(file: File, name: string, input: ArtifactKind | null): Promise<PickedFile> {
+  const unusable = (code: string, message: string): PickedFile => ({ name, artifact: null, empty: false, problem: { level: 'error', code, message } });
+  const most = Math.max(LIMIT.manifest, LIMIT['run-results']);
+  if (file.size > most) return unusable('FILE_TOO_LARGE', `${name} is ${size(file.size)}; this tool reads up to ${size(most)}.`);
+  let artifact: string | null;
+  let empty = false;
+  try {
+    const head = await file.slice(0, HEAD_BYTES).text();
+    artifact = artifactNameOf(head);
+    if (!artifact) {
+      const text = file.size > HEAD_BYTES ? await file.text() : head;
+      artifact = artifactNameOf(text);
+      empty = !text.trim();
+    }
+  } catch {
+    return unusable('FILE_ERROR', `${name} could not be read.`);
+  }
+  const kind = isArtifactKind(artifact) ? artifact : input;
+  if (kind && file.size > LIMIT[kind]) return unusable('FILE_TOO_LARGE', `${name} is ${size(file.size)}; ${FILE_LABEL[kind]} is read up to ${size(LIMIT[kind])}.`);
+  return { name, artifact, empty };
+}
+
 /** What the page last finished analyzing: Cancel goes back to it, so files and result always match. */
 interface Committed {
   files: Files;
@@ -697,73 +731,58 @@ export function Orc11ToolUi({ initialFile }: { initialFile?: File }) {
     if (!list.length) return;
     // Built on the files shown, which include any still being parsed: that parse stops and this one covers both.
     const next: Files = { ...files };
-    const errors: Diagnostic[] = [];
-    let added = 0;
     stop();
     const token = version.current;
     setBusy(true);
     setStatus('Reading…');
-    const [first, second] = list;
-    // A manifest and run results have separate budgets. Above the comparison
-    // limit, only a file small enough for run results needs a metadata probe.
-    if (first && second && first.size + second.size > MAX_COMPARE_BYTES) {
-      const smaller = first.size <= second.size ? first : second;
-      let mixed = false;
-      if (smaller.size <= MAX_RUN_RESULTS_BYTES) {
-        try {
-          mixed = artifactKindOf(await smaller.slice(0, 16384).text()) === 'run-results';
-        } catch {
-          // Without a readable header we cannot safely allow the larger budget.
-        }
-        if (token !== version.current) return;
-      }
-      if (!mixed) {
-        restore();
-        setBusy(false);
-        setStatus('');
-        setReadErrors([{ level: 'error', code: 'COMBINED_TOO_LARGE', message: 'Two manifests can total up to 64 MiB. For a manifest and run results, try choosing each separately.' }]);
-        return;
-      }
-    }
-    let baseline: Loaded | null = null;
-    for (const file of list.slice(0, 2)) {
-      const limit = Math.max(LIMIT.manifest, LIMIT['run-results']);
-      if (file.size > limit) {
-        errors.push({ level: 'error', code: 'FILE_TOO_LARGE', message: `${file.name} is ${size(file.size)}; this tool reads up to ${size(limit)}.` });
-        continue;
-      }
-      let text: string;
-      try {
-        text = await file.text();
-      } catch {
-        errors.push({ level: 'error', code: 'FILE_ERROR', message: `${file.name} could not be read.` });
-        continue;
-      }
+    // Every file is checked before any gets a slot, so none can push out another unnoticed.
+    const chosen = list.slice(0, MAX_CHOSEN);
+    const picked: PickedFile[] = [];
+    for (const file of chosen) {
+      // dbt always uses the same names, so two files can share one. Then the size tells them apart.
+      const name = chosen.some((other) => other !== file && other.name === file.name) ? `${file.name} (${size(file.size)})` : file.name;
+      picked.push(await inspectFile(file, name, list.length === 1 ? (slot ?? 'manifest') : null));
       if (token !== version.current) return;
-      // Route by content when it says which artifact it is; otherwise trust the input it came from.
-      const detected = artifactKindOf(text);
-      const kind = detected ?? slot ?? 'manifest';
-      if (file.size > LIMIT[kind]) {
-        errors.push({ level: 'error', code: 'FILE_TOO_LARGE', message: `${file.name} is ${size(file.size)}; ${FILE_LABEL[kind]} is read up to ${size(LIMIT[kind])}.` });
-        continue;
+    }
+    const { slots, compare, left: errors } = routeArtifacts(picked, slot ?? null);
+    if (list.length > MAX_CHOSEN) errors.push({ level: 'warning', code: 'TOO_MANY_FILES', message: `Only the first ${MAX_CHOSEN} files were checked.` });
+
+    const read = async (i: number): Promise<Loaded | null> => {
+      try {
+        return { name: chosen[i]!.name, size: chosen[i]!.size, text: await chosen[i]!.text() };
+      } catch {
+        errors.push({ level: 'error', code: 'FILE_ERROR', message: `${picked[i]!.name} could not be read.` });
+        return null;
       }
-      next[kind] = { name: file.name, size: file.size, text };
-      if (detected === 'manifest' && list.length === 2) {
-        if (baseline) {
+    };
+    let added = false;
+    if (compare) {
+      const total = chosen[0]!.size + chosen[1]!.size;
+      if (total > MAX_COMPARE_BYTES) {
+        errors.push({ level: 'error', code: 'COMBINED_TOO_LARGE', message: `The two manifests are ${size(total)} together. A comparison reads up to ${size(MAX_COMPARE_BYTES)}.` });
+      } else {
+        const baseline = await read(0);
+        const current = await read(1);
+        if (token !== version.current) return;
+        if (baseline && current) {
           restore();
           setBusy(false);
           setStatus('');
-          setPair({ baseline, current: next[kind] });
+          setPair({ baseline, current });
           setCompareOpened(true);
           setMode('compare');
           return;
         }
-        baseline = next[kind];
       }
-      added += 1;
     }
-    if (token !== version.current) return;
-    if (list.length > 2) errors.push({ level: 'warning', code: 'TOO_MANY_FILES', message: 'Only the first two files were read: a manifest.json and a run_results.json.' });
+    for (const kind of ['manifest', 'run-results'] as const) {
+      const i = slots[kind];
+      const file = i === undefined ? null : await read(i);
+      if (token !== version.current) return;
+      if (!file) continue;
+      next[kind] = file;
+      added = true;
+    }
     setReadErrors(errors);
     // Nothing new to read and nothing was in flight: the analysis shown still stands.
     if (!added) setRequested(false);

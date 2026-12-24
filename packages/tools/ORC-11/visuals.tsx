@@ -1,7 +1,7 @@
 /** ORC-11 visuals (#141): the lineage graph, the slowest-resources chart and the coverage strips. */
 import { useId, useMemo, useState } from 'react';
 import { BarChart, DagGraph, ProportionStrip, svgFileName, useFrameWidth, type BarDatum, type DagNode } from '@dataopskit/charts';
-import { criticalSet, formatSeconds, lineageGraph, MAX_GRAPH_NODES, statusTone, typeBadge, type GraphNode, type LineageDirection, type RunEntry, type RunSummary } from './logic.ts';
+import { criticalSet, formatSeconds, lineageGraph, MAX_GRAPH_NODES, resultOf, statusTone, typeBadge, type GraphNode, type LineageDirection, type RunEntry, type RunSummary } from './logic.ts';
 
 const n = (v: number) => v.toLocaleString('en-US');
 
@@ -31,7 +31,7 @@ export function LineageGraphView({
   const critical = showCritical && crit.ids.size > 0;
   const dagNodes: DagNode[] = g.nodes.map(({ id }) => {
     const node = byId.get(id)!;
-    const result = run?.results[id];
+    const result = resultOf(run, id);
     return {
       id,
       label: node.name,
@@ -43,7 +43,7 @@ export function LineageGraphView({
   const edges = g.edges.map((e) => ({ ...e, highlight: critical && crit.edges.has(`${e.from}>${e.to}`) }));
   const readout = (id: string) => {
     const node = byId.get(id)!;
-    const result = run?.results[id];
+    const result = resultOf(run, id);
     const parts = [id === focusId ? `${node.name} (focus)` : node.name, node.type];
     if (result) parts.push(result.status, formatSeconds(result.seconds));
     else if (run) parts.push('no result in this run');

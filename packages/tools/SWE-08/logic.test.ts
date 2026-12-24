@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { readPages } from './json.ts';
-import { formatPath, inspect, MAX_BYTES, nextLink, pageRange, parsePath, type Inspection, type InspectOptions } from './logic.ts';
+import { formatPath, inspect, LIVE_BYTES, liveSized, MAX_BYTES, nextLink, pageRange, parsePath, type Inspection, type InspectOptions } from './logic.ts';
 import { AUTO, GRAPHQL_SAMPLE, swe08Tool } from './tool.ts';
 
 const fixture = (name: string) => readFileSync(new URL(`./fixtures/${name}`, import.meta.url), 'utf8');
@@ -309,6 +309,24 @@ describe('pages that do not fit', () => {
   it('handles records that are not objects', () => {
     expect(run(pages({ ids: [1, 2, 2] }, { ids: [3] }), { recordsPath: 'ids' })).toMatchObject({ records: 4, key: '', duplicateCount: 1, changeCount: 0, ndjson: '1\n2\n2\n3' });
   });
+});
+
+it('runs as you type up to 64 KiB of UTF-8, not 64 Ki characters', () => {
+  expect(LIVE_BYTES).toBe(65_536);
+  for (const [char, bytes] of [['x', 1], ['é', 2], ['日', 3], ['😀', 4]] as const) {
+    const fits = char.repeat(LIVE_BYTES / bytes);
+    expect(liveSized(fits), char).toBe(new TextEncoder().encode(fits).byteLength <= LIVE_BYTES);
+    expect(liveSized(`${fits}${char}`), char).toBe(false);
+  }
+  expect(liveSized('日'.repeat(21_845) + 'x')).toBe(true);
+  expect(liveSized('日'.repeat(21_845) + 'xx')).toBe(false);
+  // 40,008 characters, 80,008 bytes.
+  expect(liveSized(JSON.stringify({ n: 'é'.repeat(40_000) }))).toBe(false);
+});
+
+it('reads an empty list named after an object member', () => {
+  const out = run(pages({ data: { constructor: [], pageInfo: { hasNextPage: false } } }));
+  expect(out.recordsPathChoices.map((choice) => choice.path)).toEqual(['data.constructor', '$']);
 });
 
 it('writes page ranges', () => {
