@@ -356,9 +356,13 @@
   right: 8px;
   z-index: 1;
 }
+/* The plain box shown until the editor loads. The same height as the editor when that opens (8rem
+   and two borders, SQL-04 editor.ts), so nothing below moves when one replaces the other. */
 .sql-editor {
+  display: block;
   width: 100%;
-  min-height: 8rem;
+  height: calc(8rem + 2px);
+  min-height: calc(8rem + 2px);
   padding-right: 52px;
   font-size: 13px;
   line-height: 1.5;
@@ -369,19 +373,10 @@
   align-items: center;
   margin: 10px 0 4px;
 }
-/* SQL-04 empty state (#25): the next step when no file is open. */
-.sql04-empty {
-  margin: 8px 0 12px;
-  padding: 12px 14px;
-  border: 1px solid var(--line);
-  border-radius: var(--radius);
-  background: var(--surface);
-}
-.sql04-empty-title {
-  margin: 0;
-}
-.sql04-empty .button-row {
-  margin: 10px 0 0;
+/* A result is brought into view with the end of its query above it: the header's own scroll padding,
+   then EDITOR_END_PX (SQL-04 logic.ts). */
+.sql04-run-row {
+  scroll-margin-top: 112px;
 }
 .sql04-crack {
   margin-top: 4px;
@@ -586,23 +581,53 @@
   margin: 0;
 }
 
-/* SQL-04 editor depth (issue #8): the editor beside History and the column list. Stacked on narrow
-   screens; side by side once there is room for both. */
+/* SQL-04 workspace (issue #8): the query, its result straight under it, and the tables, history and
+   columns. On a wide screen those stand at the side, beside both: the second row takes up the side's
+   extra height, so a tall side never pushes the result away from the query. On a narrow screen they
+   fold away behind a button between the query and the result. */
 .sql04-workspace {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 12px;
 }
-@media (min-width: 900px) {
-  .sql04-workspace-split {
-    grid-template-columns: minmax(0, 1fr) minmax(12rem, 16rem);
-    align-items: start;
-  }
+.sql04-main,
+.sql04-result {
+  min-width: 0;
 }
 .sql04-side {
+  min-width: 0;
+}
+.sql04-side-body {
   display: flex;
   flex-direction: column;
   gap: 12px;
   min-width: 0;
+}
+@media (max-width: 899.98px) {
+  .sql04-side[data-open] .sql04-side-body {
+    margin-top: 10px;
+  }
+  .sql04-side:not([data-open]) .sql04-side-body {
+    display: none;
+  }
+}
+@media (min-width: 900px) {
+  .sql04-workspace-split {
+    grid-template-columns: minmax(0, 1fr) minmax(12rem, 16rem);
+    grid-template-rows: auto 1fr;
+    align-items: start;
+  }
+  .sql04-workspace-split .sql04-side {
+    grid-area: 1 / 2 / span 2;
+  }
+  .sql04-side-toggle {
+    display: none;
+  }
+}
+.sql04-foot {
+  margin-top: 16px;
+  padding-top: 4px;
+  border-top: 1px solid var(--line);
 }
 .sql04-history {
   display: flex;
@@ -669,9 +694,6 @@
   text-align: right;
   color: var(--muted);
   font-size: 11px;
-}
-.sql04-main {
-  min-width: 0;
 }
 /* SQL-04 extra tables (issue #8): "input" and up to three more files, for JOIN and UNION. */
 .sql04-columns ul {

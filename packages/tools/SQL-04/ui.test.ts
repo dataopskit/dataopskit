@@ -8,7 +8,7 @@ import { DataStudio, type StudioPanelProps } from '@dataopskit/tool-dat-03/studi
 import { SAMPLE_FILES } from '@dataopskit/tool-dat-03';
 import { OWNER } from '../../../apps/site/src/lib/owner.ts';
 import { STUDIO_PANELS } from '../../../apps/site/src/lib/data-studio.ts';
-import { HEADER_INSET_PX, mayTakeFocus, outOfView, scrollBehavior } from './logic.ts';
+import { EDITOR_END_PX, HEADER_INSET_PX, mayTakeFocus, outOfView, queryFits, RESULT_ROOM_PX, scrollBehavior } from './logic.ts';
 import { sql04Tool } from './tool.ts';
 import { SQL_CRACK_URL, SqlPanel } from './ui.tsx';
 
@@ -18,7 +18,6 @@ const props = (over: Partial<StudioPanelProps> = {}): StudioPanelProps => ({
   importId: 0,
   active: true,
   incoming: null,
-  openFile: () => undefined,
   loadSample: () => Promise.resolve(true),
   startPanel: true,
   ...over,
@@ -34,27 +33,24 @@ function buttonTag(html: string, label: string): string {
 }
 
 describe('SQL-04 empty state (#25)', () => {
-  it('offers Open a file and Load sample data when no file is open', () => {
+  it('says what to do when no file is open, and leaves the buttons to the file bar', () => {
     const html = render();
     expect(html).toContain('data-field="sql-empty-state"');
     expect(html).toContain('No file is open yet.');
-    expect(buttonTag(html, 'Open a file')).not.toContain('disabled');
-    expect(buttonTag(html, 'Load sample data')).not.toContain('disabled');
+    expect(html).not.toContain('>Open a file<');
+    expect(html).not.toContain('>Load sample data<');
     // Run waits for a file.
     expect(buttonTag(html, 'Run')).toContain('disabled');
   });
 
   it('steps aside while a file is being read: the status line reports the read', () => {
-    const html = render({ openFile: undefined, loadSample: undefined });
-    expect(html).not.toContain('sql-empty-state');
-    expect(html).not.toContain('>Open a file<');
+    expect(render({ reading: true })).not.toContain('sql-empty-state');
   });
 
   it('hides the empty state once a file is open', () => {
     const table = { columns: [], rowCount: 3, file: { name: 'orders.csv', size: 120 } } as unknown as ImportedTable;
     const html = render({ table });
     expect(html).not.toContain('sql-empty-state');
-    expect(html).not.toContain('>Load sample data<');
     expect(html).toContain('One read-only query per Run');
   });
 });
@@ -67,8 +63,15 @@ describe('SQL Studio has one sample action (#34)', () => {
 
   it('offers Load sample data, which runs nothing, and leaves out the drop bar\'s Try a sample, which runs SQL', () => {
     const html = page(sql04Tool.id);
-    // Try a Parquet sample opens a different file and runs nothing either.
-    expect(sampleButtons(html)).toEqual(['Try a Parquet sample', 'Load sample data']);
+    expect(sampleButtons(html)).toEqual(['Load sample data']);
+    expect(buttonTag(html, 'Load sample data')).not.toContain('disabled');
+  });
+
+  it('asks for a file in one place, on every page that has the SQL tab', () => {
+    for (const id of [sql04Tool.id, 'DAT-03']) {
+      const buttons = [...page(id).matchAll(/<button[^>]*>([^<]*\bfile\b[^<]*)<\/button>/gi)].map((m) => m[1]);
+      expect(buttons, id).toEqual(['Choose a file']);
+    }
   });
 
   it('keeps Try a sample on the other Data Studio pages', () => {
@@ -127,9 +130,19 @@ describe('SQL-04 brings the editor and results into view (#85)', () => {
     expect(outOfView(-300, 100, 812)).toBe(true);
   });
 
+  it('keeps a whole query above its result only when a good part of the result still shows', () => {
+    expect(queryFits(200, HEADER_INSET_PX + 200 + RESULT_ROOM_PX)).toBe(true);
+    expect(queryFits(201, HEADER_INSET_PX + 200 + RESULT_ROOM_PX)).toBe(false);
+  });
+
   it("clears the header as far as the page's own scroll padding does", () => {
     const css = readFileSync(new URL('../../../apps/site/src/styles/global.css', import.meta.url), 'utf8');
     expect(css).toContain(`scroll-padding-top: ${HEADER_INSET_PX}px;`);
+  });
+
+  it('leaves the end of the query above a result it scrolls to', () => {
+    const css = readFileSync(new URL('../../../apps/site/src/styles/data-studio.css', import.meta.url), 'utf8');
+    expect(css).toMatch(new RegExp(`\\.sql04-run-row \\{\\s*scroll-margin-top: ${EDITOR_END_PX}px;`));
   });
 
   it('scrolls at once when reduced motion is preferred, smoothly otherwise', () => {

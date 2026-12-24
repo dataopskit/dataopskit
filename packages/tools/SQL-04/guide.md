@@ -1,6 +1,6 @@
 ## How to use
 
-1. Drop a Parquet, CSV or JSON file anywhere on this page, or click **Open a file** (or **Choose a file**). With no file open, **Load sample data** opens the example orders CSV and fills its query without running it. Once a file has loaded, the cursor is in the editor.
+1. Drop a Parquet, CSV or JSON file anywhere on this page, or click **Choose a file**. **Load sample data** opens the example orders CSV and fills its query without running it. Once a file has loaded, the cursor is in the editor.
 2. Your file becomes the table `"input"`. Write one query in the editor, for example `SELECT region, count(*) FROM "input" GROUP BY region`. Press Ctrl + Space to see keyword and column suggestions.
 3. Press **Run**, or Ctrl/⌘ + Enter. **Cancel** stops a long query; every Run stops after 30 seconds.
 4. To save the result, click **CSV**, **JSON**, **NDJSON** or **Parquet** above it. The file holds the full result, not only the 1,000 rows shown, up to 1,000,000 rows. **Copy as Markdown** copies the result as a table for a ticket or a pull request. With more than 20 rows, the button reads **Copy first 20 rows as Markdown**.

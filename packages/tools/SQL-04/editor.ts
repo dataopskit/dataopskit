@@ -109,6 +109,7 @@ const theme = EditorView.theme({
   // Cmd/Ctrl + A then selects the query, not the page. The right padding keeps text clear of Copy.
   '.cm-content': { caretColor: 'var(--ink)', padding: '8px 52px 8px 8px', minHeight: '8rem' },
   '.cm-tooltip': { color: 'var(--ink)', backgroundColor: 'var(--surface)', borderColor: 'var(--line)' },
+  '.cm-tooltip.cm-tooltip-autocomplete > ul': { fontFamily: 'var(--font-mono)' },
   '.cm-tooltip-autocomplete > ul > li[aria-selected]': { color: 'var(--info-ink)', backgroundColor: 'var(--info-bg)' },
   '.cm-matchingBracket': { backgroundColor: 'var(--info-bg)', outline: '1px solid var(--focus)' },
   ...Object.fromEntries(Object.entries(highlights).map(([name, color]) => [`::highlight(${name})`, { color }])),

@@ -379,6 +379,18 @@ export function outOfView(top: number, bottom: number, viewHeight: number, inset
 /** How much of a result's start must show to count as in view: its first lines, not a sliver. */
 export const RESULT_START_PX = 160;
 
+/** How much of a result shows below a query that is kept whole on screen; see `queryFits`. */
+export const RESULT_ROOM_PX = 320;
+
+/** Whether a whole query, `height` pixels from its top to its result, leaves room for that result. */
+export function queryFits(height: number, viewHeight: number, inset = HEADER_INSET_PX): boolean {
+  return inset + height + RESULT_ROOM_PX <= viewHeight;
+}
+
+/** How much of the query's end stays on screen above Run when a result is brought into view. Keep in
+ * step with .sql04-run-row's scroll-margin-top. */
+export const EDITOR_END_PX = 112;
+
 /**
  * How to scroll (issue #85): at once when the user prefers reduced motion, smoothly otherwise. The
  * same choice as global.css makes for the page's own scrolling.
