@@ -532,7 +532,13 @@ test('SQL editor loads on demand and completes DuckDB keywords and local schema 
   await editor.press('Control+Space');
   await page.getByRole('option', { name: 'QUALIFY', exact: true }).click();
   await expect(editor).toHaveText('QUALIFY');
-  await expect.poll(() => page.evaluate(() => CSS.highlights.get('dok-sql-keyword')?.size ?? 0)).toBeGreaterThan(0);
+  await enterSql(page, 'SELECT qty FROM input ORD');
+  await editor.press('Control+Space');
+  await page.getByRole('option', { name: 'ORDER', exact: true }).click();
+  await expect(editor).toHaveText('SELECT qty FROM input ORDER');
+  await enterSql(page, 'SELECT i.qty FROM input i LEFT JOIN input j USING (qty) ORDER BY 1');
+  await expect.poll(() => page.evaluate(() => [...(CSS.highlights.get('dok-sql-keyword') ?? [])].map(String)))
+    .toEqual(['SELECT', 'FROM', 'LEFT', 'JOIN', 'USING', 'ORDER', 'BY']);
 
   await enterSql(page, 'SELECT (qty)');
   await editor.press('End');
