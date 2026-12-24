@@ -51,6 +51,9 @@ const OFFLINE_HINT_KEY = 'dataopskit:offline-release';
 // No answer from the worker for this long means it is stuck. Each progress message restarts it, so
 // a slow connection caching the large engine file does not time out.
 const SW_SILENCE_TIMEOUT_MS = 30_000;
+// Once a worker is superseded by a newer one, wait only briefly for a final reply before following
+// the update to the new worker.
+const SW_HANDOVER_GRACE_MS = 3_000;
 const ACTIVATE_TIMEOUT_MS = 30_000;
 
 const BADGE_TEXT: Record<OfflineState, string> = {
@@ -144,6 +147,7 @@ export async function removeOfflineCopy(): Promise<void> {
 }
 
 class WorkerTimeout extends Error {}
+class WorkerHandover extends Error {}
 
 /** Posts one request to the worker and resolves with its final answer. Progress messages on the same
  * channel go to onProgress and restart the silence timer. */
@@ -152,26 +156,52 @@ function sendSwMessage<T>(
   message: Record<string, unknown>,
   onProgress?: (progress: CacheProgress) => void,
 ): Promise<T> {
+  if (worker.state === 'redundant') {
+    return Promise.reject(new WorkerHandover('A newer service worker took over.'));
+  }
   return new Promise<T>((resolve, reject) => {
     const channel = new MessageChannel();
     let timer = 0;
-    const arm = () => {
+    let settled = false;
+    let superseded = false;
+
+    const cleanup = () => {
+      window.clearTimeout(timer);
+      channel.port1.close();
+      worker.removeEventListener('statechange', onStateChange);
+    };
+    const arm = (ms = superseded ? SW_HANDOVER_GRACE_MS : SW_SILENCE_TIMEOUT_MS) => {
       window.clearTimeout(timer);
       timer = window.setTimeout(() => {
-        channel.port1.close();
-        reject(new WorkerTimeout('Service worker timed out.'));
-      }, SW_SILENCE_TIMEOUT_MS);
+        if (settled) return;
+        settled = true;
+        cleanup();
+        reject(
+          superseded
+            ? new WorkerHandover('A newer service worker took over while saving.')
+            : new WorkerTimeout('Service worker timed out.'),
+        );
+      }, ms);
     };
+    const onStateChange = () => {
+      if (worker.state === 'redundant' && !superseded) {
+        superseded = true;
+        arm(SW_HANDOVER_GRACE_MS);
+      }
+    };
+
     channel.port1.onmessage = (event) => {
+      if (settled) return;
       if (isProgressMessage(event.data)) {
         arm();
         onProgress?.(event.data);
         return;
       }
-      window.clearTimeout(timer);
-      channel.port1.close();
+      settled = true;
+      cleanup();
       resolve(event.data as T);
     };
+    worker.addEventListener('statechange', onStateChange);
     arm();
     worker.postMessage(message, [channel.port2]);
   });
@@ -193,7 +223,7 @@ async function fetchLiveManifest(): Promise<ManifestSummary | null> {
 // after "Clear preferences and offline copy" unregisters everything, the page is still controlled by the old worker,
 // and Firefox and WebKit resolve `ready` to that old, unregistered registration, whose worker never
 // answers. sw.js calls skipWaiting(), so a new worker goes installing -> activated on its own.
-function waitForActivatedWorker(reg: ServiceWorkerRegistration): Promise<ServiceWorker> {
+function waitForActivatedWorker(reg: ServiceWorkerRegistration, preferLatest = false): Promise<ServiceWorker> {
   return new Promise<ServiceWorker>((resolve, reject) => {
     let tracked: ServiceWorker | null = null;
     let settled = false;
@@ -214,13 +244,18 @@ function waitForActivatedWorker(reg: ServiceWorkerRegistration): Promise<Service
     }
 
     function check() {
-      if (reg.active?.state === 'activated') {
+      const incoming = preferLatest ? (reg.installing ?? reg.waiting) : null;
+      if (!incoming && reg.active?.state === 'activated') {
         finish(reg.active);
         return;
       }
-      // The newest worker of this registration; follow it until it activates.
-      const next = reg.installing ?? reg.waiting ?? reg.active;
+      // Follow the newest worker of this registration until it activates.
+      const next = incoming ?? reg.installing ?? reg.waiting ?? reg.active;
       if (!next || next.state === 'redundant') {
+        if (reg.active?.state === 'activated') {
+          finish(reg.active);
+          return;
+        }
         finish(new Error('Offline service worker failed to install.'));
         return;
       }
@@ -238,7 +273,14 @@ function waitForActivatedWorker(reg: ServiceWorkerRegistration): Promise<Service
 
 async function getActiveServiceWorker(): Promise<ServiceWorker> {
   const reg = await registerTrustedServiceWorker('/sw.js', { scope: '/' });
-  return waitForActivatedWorker(reg);
+  return waitForActivatedWorker(reg, true);
+}
+
+async function currentActiveWorker(fallback: ServiceWorker): Promise<ServiceWorker> {
+  const reg = await navigator.serviceWorker.getRegistration('/');
+  if (reg?.active?.state === 'activated' && !reg.installing && !reg.waiting) return reg.active;
+  if (reg) return waitForActivatedWorker(reg, true);
+  return fallback;
 }
 
 /**
@@ -442,35 +484,66 @@ export function initOfflineControl(): void {
       if (stale()) return;
       if (shortfall) throw new Error(shortfall);
 
-      registering = getActiveServiceWorker().finally(() => { registering = null; });
-      worker = await registering;
-      if (stale()) return;
-      const res = await sendSwMessage<{ ok: boolean; error?: string; code?: string }>(
-        worker,
-        { type: 'CACHE_ALL', id, progress: true },
-        (p) => {
-          if (stale()) return;
-          progress = p;
-          render();
-        },
-      );
-      if (stale()) return;
-      if (res.code === 'CACHE_CANCELLED') {
-        await syncStatus();
+      for (let attempt = 0; attempt < 2; attempt += 1) {
+        registering = getActiveServiceWorker().finally(() => { registering = null; });
+        worker = await registering;
+        if (stale()) return;
+        let res: { ok: boolean; error?: string; code?: string };
+        try {
+          res = await sendSwMessage<{ ok: boolean; error?: string; code?: string }>(
+            worker,
+            { type: 'CACHE_ALL', id: attempt === 0 ? id : crypto.randomUUID(), progress: true },
+            (p) => {
+              if (stale()) return;
+              progress = p;
+              render();
+            },
+          );
+        } catch (err) {
+          if (!(err instanceof WorkerHandover)) throw err;
+          res = { ok: false, code: 'WORKER_SUPERSEDED', error: err.message };
+        }
+        if (stale()) return;
+        if (res.code === 'CACHE_CANCELLED') {
+          await syncStatus();
+          return;
+        }
+        if (res.code === 'WORKER_SUPERSEDED') {
+          if (attempt === 0) {
+            // A newer worker took over mid-save. Check whether the update already published;
+            // otherwise retry once on the new active worker.
+            const nextWorker = await currentActiveWorker(worker);
+            if (stale()) return;
+            const status = await sendSwMessage<OfflineStatus>(nextWorker, { type: 'CHECK_STATUS' }).catch(() => null);
+            if (stale()) return;
+            if (status?.ok && status.ready && status.release && (!live || status.release.version === live.version)) {
+              live = null;
+              if (showVerified(status)) return;
+            }
+            progress = null;
+            render();
+            continue;
+          }
+          throw new Error('A newer site version took over while saving the offline copy. Try again.');
+        }
+        if (!res.ok) throw new Error(res.error ?? 'Failed to cache offline assets.');
+
+        const verifier = await currentActiveWorker(worker);
+        if (stale()) return;
+        const status = await sendSwMessage<OfflineStatus>(verifier, { type: 'CHECK_STATUS' });
+        if (stale()) return;
+        if (status.ready) live = null;
+        if (!showVerified(status)) throw new Error('Offline verification failed: active release is incomplete.');
         return;
       }
-      if (!res.ok) throw new Error(res.error ?? 'Failed to cache offline assets.');
-
-      const status = await sendSwMessage<OfflineStatus>(worker, { type: 'CHECK_STATUS' });
-      if (stale()) return;
-      if (status.ready) live = null;
-      if (!showVerified(status)) throw new Error('Offline verification failed: active release is incomplete.');
     } catch (err) {
       if (stale()) return;
       if (worker && err instanceof WorkerTimeout) {
         // Wait for the worker to stop writing. A release already published before cancellation
         // remains valid, including when only the final reply was lost.
-        const status = await sendSwMessage<OfflineStatus>(worker, { type: 'CANCEL_CACHE', id }).catch(() => null);
+        const status =
+          (await sendSwMessage<OfflineStatus>(worker, { type: 'CANCEL_CACHE', id }).catch(() => null)) ??
+          (await sendSwMessage<OfflineStatus>(await currentActiveWorker(worker), { type: 'CHECK_STATUS' }).catch(() => null));
         if (stale() || (status && showVerified(status))) return;
       }
       errorText = err instanceof Error ? err.message : 'Offline setup failed.';
