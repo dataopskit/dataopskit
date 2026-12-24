@@ -7,9 +7,13 @@
  * deviation is computed from exact sums of squares. Only the final statistic is rounded: six
  * fractional digits, half to even, trailing zeros removed. Nothing exact passes through a
  * JavaScript number.
+ *
+ * Every query reads ROWS_SQL, the table behind the view "input". They hold the same records, but
+ * DuckDB expands all of a view's columns for each query, so a file with thousands of columns took
+ * minutes through the view and takes seconds from the table.
  */
 import type { QueryEngine } from '@dataopskit/core';
-import { ensureInput, INPUT_SQL, ROWS_SQL, type DataDiagnostic, type ImportedTable } from '@dataopskit/tool-dat-03/logic';
+import { ensureInput, ROWS_SQL, type DataDiagnostic, type ImportedTable } from '@dataopskit/tool-dat-03/logic';
 import { decimalParams, list, quoteIdent, scalar, struct, type TypeNode } from '@dataopskit/tool-dat-03/types';
 import { csvText, markdownTable, type ValueTypes } from '@dataopskit/tool-dat-03/export';
 
@@ -17,6 +21,11 @@ import { csvText, markdownTable, type ValueTypes } from '@dataopskit/tool-dat-03
 export const EXACT_ROW_LIMIT = 100_000;
 const DIGITS = 6;
 const QUERY_TIMEOUT_MS = 120_000;
+/**
+ * The most columns one query covers. DuckDB sets aside 2 MiB for each exact distinct count, however
+ * few rows there are, so a single query over about 450 columns alone fills the engine's 1 GB.
+ */
+export const COLUMN_BATCH = 32;
 
 export type TopValue = [value: unknown, count: number];
 
@@ -168,7 +177,7 @@ async function numericStats(
   let median: string | null = null;
   if (withMedian) {
     const middle = await engine.query(
-      `SELECT ${col} AS v FROM ${INPUT_SQL} WHERE ${col} IS NOT NULL ORDER BY ${col} LIMIT ${count % 2 === 1 ? 1 : 2} OFFSET ${Math.floor((count - 1) / 2)}`,
+      `SELECT ${col} AS v FROM ${ROWS_SQL} WHERE ${col} IS NOT NULL ORDER BY ${col} LIMIT ${count % 2 === 1 ? 1 : 2} OFFSET ${Math.floor((count - 1) / 2)}`,
       { maxRows: 2, timeoutMs: QUERY_TIMEOUT_MS, signal },
     );
     const values = middle.rows.map((r) => r.v);
@@ -183,7 +192,7 @@ async function numericStats(
   }
 
   if (kind === 'float') {
-    const r = await engine.query(`SELECT avg(${col}) AS a, stddev_samp(${col}) AS sd FROM ${INPUT_SQL}`, {
+    const r = await engine.query(`SELECT avg(${col}) AS a, stddev_samp(${col}) AS sd FROM ${ROWS_SQL}`, {
       maxRows: 1,
       timeoutMs: QUERY_TIMEOUT_MS,
       signal,
@@ -209,11 +218,11 @@ async function numericStats(
   const u = scale > 0 ? `(${col} * ${10n ** BigInt(scale)})::HUGEINT` : `${col}::HUGEINT`;
   const unit = 10n ** BigInt(scale);
   const one = (sql: string) => engine.query(sql, { maxRows: 1, timeoutMs: QUERY_TIMEOUT_MS, signal }).then((r) => r.rows[0] ?? {});
-  const doubles = () => one(`SELECT avg(${col}::DOUBLE) AS a, stddev_samp(${col}::DOUBLE) AS sd FROM ${INPUT_SQL}`);
+  const doubles = () => one(`SELECT avg(${col}::DOUBLE) AS a, stddev_samp(${col}::DOUBLE) AS sd FROM ${ROWS_SQL}`);
 
   let s: bigint;
   try {
-    s = toBig((await one(`SELECT sum(${u}) AS s FROM ${INPUT_SQL}`)).s);
+    s = toBig((await one(`SELECT sum(${u}) AS s FROM ${ROWS_SQL}`)).s);
   } catch (error) {
     rethrowInterrupt(error);
     // The sum overflows even HUGEINT: fall back to DuckDB's DOUBLE aggregates, and say so.
@@ -227,7 +236,7 @@ async function numericStats(
   // n·Σu² − (Σu)² = n·Σd² − (Σd)² for d = u − m, so the sample variance is still exact.
   const m = s / n;
   try {
-    const q = toBig((await one(`SELECT sum((${u} - ${m}::HUGEINT) * (${u} - ${m}::HUGEINT)) AS q FROM ${INPUT_SQL}`)).q);
+    const q = toBig((await one(`SELECT sum((${u} - ${m}::HUGEINT) * (${u} - ${m}::HUGEINT)) AS q FROM ${ROWS_SQL}`)).q);
     const r = s - n * m;
     return { mean, median, stddev: formatSqrtRational(n * q - r * r, n * (n - 1n) * unit * unit), exact: true };
   } catch (error) {
@@ -246,7 +255,7 @@ async function finiteFloatStats(engine: QueryEngine, col: string, withMedian: bo
   const one = (sql: string) => engine.query(sql, { maxRows: 1, timeoutMs: QUERY_TIMEOUT_MS, signal }).then((r) => r.rows[0] ?? {});
   const finite = `isfinite(${col})`;
   const head = await one(
-    `SELECT count(*) FILTER (WHERE ${finite}) AS n, count(*) FILTER (WHERE ${col} IS NOT NULL AND NOT ${finite}) AS nf, max(abs(${col})) FILTER (WHERE ${finite}) AS m FROM ${INPUT_SQL}`,
+    `SELECT count(*) FILTER (WHERE ${finite}) AS n, count(*) FILTER (WHERE ${col} IS NOT NULL AND NOT ${finite}) AS nf, max(abs(${col})) FILTER (WHERE ${finite}) AS m FROM ${ROWS_SQL}`,
   );
   const count = toNum(head.n ?? 0);
   const nonFinite = toNum(head.nf ?? 0);
@@ -256,7 +265,7 @@ async function finiteFloatStats(engine: QueryEngine, col: string, withMedian: bo
   let median: string | null = null;
   if (withMedian) {
     const middle = await engine.query(
-      `SELECT ${col} AS v FROM ${INPUT_SQL} WHERE ${finite} ORDER BY ${col} LIMIT ${count % 2 === 1 ? 1 : 2} OFFSET ${Math.floor((count - 1) / 2)}`,
+      `SELECT ${col} AS v FROM ${ROWS_SQL} WHERE ${finite} ORDER BY ${col} LIMIT ${count % 2 === 1 ? 1 : 2} OFFSET ${Math.floor((count - 1) / 2)}`,
       { maxRows: 2, timeoutMs: QUERY_TIMEOUT_MS, signal },
     );
     const nums = middle.rows.map((r) => toNum(r.v));
@@ -265,7 +274,7 @@ async function finiteFloatStats(engine: QueryEngine, col: string, withMedian: bo
   }
   const s = String(scale);
   const row = await one(
-    `SELECT avg(${col} / ${s}::DOUBLE) FILTER (WHERE ${finite}) AS a, stddev_samp(${col} / ${s}::DOUBLE) FILTER (WHERE ${finite}) AS sd FROM ${INPUT_SQL}`,
+    `SELECT avg(${col} / ${s}::DOUBLE) FILTER (WHERE ${finite}) AS a, stddev_samp(${col} / ${s}::DOUBLE) FILTER (WHERE ${finite}) AS sd FROM ${ROWS_SQL}`,
   );
   return {
     mean: row.a == null ? null : formatDouble(toNum(row.a) * scale),
@@ -281,71 +290,103 @@ function rethrowInterrupt(error: unknown): void {
   if (code === 'CANCELLED' || code === 'TIMEOUT' || code === 'ENGINE_CLOSED' || code === 'ENGINE_FAILED') throw error;
 }
 
-/** Profiles every row of "input". */
+export interface BetweenQueries {
+  /**
+   * Stops before the next query. Unlike `signal`, it never interrupts a running one, which would
+   * restart the engine and cost every panel its tables.
+   */
+  stop?: AbortSignal;
+  /** Called after each column. */
+  onProgress?: (done: number, total: number) => void;
+}
+
+/** Throws CANCELLED once the work was stopped or its file was replaced, so a wide file's remaining queries never run for nobody. */
+function checkStopped(table: ImportedTable, stop?: AbortSignal): void {
+  if (stop?.aborted || table.sessionSignal?.aborted) throw Object.assign(new Error('Cancelled.'), { code: 'CANCELLED' });
+}
+
+/** The first ten names, then how many more, so a warning about a wide file stays readable. */
+function nameList(names: readonly string[], most = 10): string {
+  return names.length <= most + 1 ? names.join(', ') : `${names.slice(0, most).join(', ')} and ${(names.length - most).toLocaleString('en-US')} more columns`;
+}
+
+function batches<T>(items: readonly T[]): T[][] {
+  return Array.from({ length: Math.ceil(items.length / COLUMN_BATCH) }, (_, b) => items.slice(b * COLUMN_BATCH, (b + 1) * COLUMN_BATCH));
+}
+
+/**
+ * Profiles every row of "input", COLUMN_BATCH columns at a time. It returns every column or
+ * throws: a stopped or failed profile never passes for a finished one.
+ */
 export async function profileTable(
   engine: QueryEngine,
   table: ImportedTable,
   signal?: AbortSignal,
+  { stop, onProgress }: BetweenQueries = {},
 ): Promise<{ output: ProfileOutput; diagnostics: DataDiagnostic[] }> {
+  checkStopped(table, stop);
   await ensureInput(engine, table, signal);
   const rows = table.rowCount;
   const approximate = rows > EXACT_ROW_LIMIT;
-  const kinds = table.columns.map((c) => columnKind(c.type));
   const ord = quoteIdent(table.ordinal);
 
-  const select: string[] = ['count(*) AS r'];
-  table.columns.forEach((c, i) => {
-    const col = quoteIdent(c.name);
-    const kind = kinds[i]!;
-    select.push(`count(${col}) AS n${i}`);
-    if (kind === 'text') select.push(`count(*) FILTER (WHERE ${col} = '') AS e${i}`);
-    if (!approximate) select.push(`count(DISTINCT ${col}) AS d${i}`);
-    else if (kind !== 'nested') select.push(`approx_count_distinct(${col}) AS d${i}`);
-    if (kind === 'integer' || kind === 'decimal' || kind === 'float' || kind === 'temporal' || kind === 'text') {
-      select.push(`min(${col}) AS lo${i}`, `max(${col}) AS hi${i}`);
-    }
-  });
-  const base = await engine.query(`SELECT ${select.join(', ')} FROM ${INPUT_SQL}`, {
-    maxRows: 1,
-    timeoutMs: QUERY_TIMEOUT_MS,
-    signal,
-  });
-  const agg = base.rows[0] ?? {};
+  /** The counts, min and max of one batch, in one query. */
+  const aggregates = async (batch: readonly { col: string; kind: ColumnKind }[]) => {
+    const select = batch.flatMap(({ col, kind }, i) => {
+      const parts = [`count(${col}) AS n${i}`];
+      if (kind === 'text') parts.push(`count(*) FILTER (WHERE ${col} = '') AS e${i}`);
+      if (!approximate) parts.push(`count(DISTINCT ${col}) AS d${i}`);
+      else if (kind !== 'nested') parts.push(`approx_count_distinct(${col}) AS d${i}`);
+      if (kind === 'integer' || kind === 'decimal' || kind === 'float' || kind === 'temporal' || kind === 'text') {
+        parts.push(`min(${col}) AS lo${i}`, `max(${col}) AS hi${i}`);
+      }
+      return parts;
+    });
+    const r = await engine.query(`SELECT ${select.join(', ')} FROM ${ROWS_SQL}`, { maxRows: 1, timeoutMs: QUERY_TIMEOUT_MS, signal });
+    return r.rows[0] ?? {};
+  };
 
   const columns: Record<string, ColumnProfile> = {};
   const inexact: string[] = [];
   const nonFinite: string[] = [];
-  for (const [i, c] of table.columns.entries()) {
-    const col = quoteIdent(c.name);
-    const kind = kinds[i]!;
-    const present = toNum(agg[`n${i}`] ?? 0);
-    let top: TopValue[] | null = null;
-    if (!approximate) {
-      const t = await engine.query(
-        // Ties go to the value seen first in the file: the source ordinal, never rowid (a column may be named rowid).
-        `SELECT ${col} AS v, count(*) AS n, min(${ord}) AS f FROM ${ROWS_SQL} WHERE ${col} IS NOT NULL GROUP BY ${col} ORDER BY n DESC, f LIMIT 3`,
-        { maxRows: 3, timeoutMs: QUERY_TIMEOUT_MS, signal },
-      );
-      top = t.rows.map((r) => [r.v ?? null, toNum(r.n)]);
+  let done = 0;
+  for (const batch of batches(table.columns.map((c) => ({ ...c, col: quoteIdent(c.name), kind: columnKind(c.type) })))) {
+    checkStopped(table, stop);
+    const agg = await aggregates(batch);
+    for (const [i, c] of batch.entries()) {
+      checkStopped(table, stop);
+      const { col, kind } = c;
+      const present = toNum(agg[`n${i}`] ?? 0);
+      let top: TopValue[] | null = null;
+      if (!approximate) {
+        const t = await engine.query(
+          // Ties go to the value seen first in the file: the source ordinal, never rowid (a column may be named rowid).
+          `SELECT ${col} AS v, count(*) AS n, min(${ord}) AS f FROM ${ROWS_SQL} WHERE ${col} IS NOT NULL GROUP BY ${col} ORDER BY n DESC, f LIMIT 3`,
+          { maxRows: 3, timeoutMs: QUERY_TIMEOUT_MS, signal },
+        );
+        top = t.rows.map((r) => [r.v ?? null, toNum(r.n)]);
+      }
+      const numeric = kind === 'integer' || kind === 'decimal' || kind === 'float';
+      const stats = numeric
+        ? await numericStats(engine, col, kind, c.type, present, !approximate, signal)
+        : { mean: null, median: null, stddev: null, exact: true };
+      if (!stats.exact) inexact.push(c.name);
+      if (stats.nonFinite) nonFinite.push(`"${c.name}" (${stats.nonFinite.toLocaleString('en-US')})`);
+      const distinct = agg[`d${i}`];
+      put(columns, c.name, {
+        missing: rows - present,
+        empty: kind === 'text' ? toNum(agg[`e${i}`] ?? 0) : 0,
+        distinct: distinct === undefined || distinct === null ? null : toNum(distinct),
+        top,
+        min: valueText(agg[`lo${i}`]),
+        max: valueText(agg[`hi${i}`]),
+        mean: stats.mean,
+        median: stats.median,
+        stddev: stats.stddev,
+      });
+      done += 1;
+      onProgress?.(done, table.columns.length);
     }
-    const numeric = kind === 'integer' || kind === 'decimal' || kind === 'float';
-    const stats = numeric
-      ? await numericStats(engine, col, kind, c.type, present, !approximate, signal)
-      : { mean: null, median: null, stddev: null, exact: true };
-    if (!stats.exact) inexact.push(c.name);
-    if (stats.nonFinite) nonFinite.push(`"${c.name}" (${stats.nonFinite.toLocaleString('en-US')})`);
-    const distinct = agg[`d${i}`];
-    put(columns, c.name, {
-      missing: rows - present,
-      empty: kind === 'text' ? toNum(agg[`e${i}`] ?? 0) : 0,
-      distinct: distinct === undefined || distinct === null ? null : toNum(distinct),
-      top,
-      min: valueText(agg[`lo${i}`]),
-      max: valueText(agg[`hi${i}`]),
-      mean: stats.mean,
-      median: stats.median,
-      stddev: stats.stddev,
-    });
   }
 
   const diagnostics: DataDiagnostic[] = [...table.diagnostics];
@@ -360,14 +401,14 @@ export async function profileTable(
     diagnostics.push({
       level: 'warning',
       code: 'INEXACT_STATISTIC',
-      message: `The exact sums of ${inexact.map((n) => `"${n}"`).join(', ')} are too large, so some of their statistics come from floating point.`,
+      message: `The exact sums of ${nameList(inexact.map((n) => `"${n}"`))} are too large, so some of their statistics come from floating point.`,
     });
   }
   if (nonFinite.length > 0) {
     diagnostics.push({
       level: 'warning',
       code: 'NON_FINITE_VALUES',
-      message: `NaN or Infinity values in ${nonFinite.join(', ')} are left out of the mean, median and standard deviation. Min, max and the counts include them.`,
+      message: `NaN or Infinity values in ${nameList(nonFinite)} are left out of the mean, median and standard deviation. Min, max and the counts include them.`,
     });
   }
   const output: ProfileOutput = { rows, columns };
@@ -491,7 +532,7 @@ const dbl = (n: number) => `'${String(n)}'::DOUBLE`;
 /** The SQL for one column's bins: one row per non-empty bin, b from 0 to plan.bins − 1. */
 export function binSql(index: number, expr: string, plan: BinPlan): string {
   const b = `greatest(0, least(${plan.bins - 1}, floor((${expr} / 2 - ${dbl(plan.halfLo)}) / ${dbl(plan.step)})))::INTEGER`;
-  return `SELECT ${index} AS c, ${b} AS b, count(*) AS n FROM ${INPUT_SQL} WHERE isfinite(${expr}) GROUP BY ALL`;
+  return `SELECT ${index} AS c, ${b} AS b, count(*) AS n FROM ${ROWS_SQL} WHERE isfinite(${expr}) GROUP BY ALL`;
 }
 
 /**
@@ -499,17 +540,36 @@ export function binSql(index: number, expr: string, plan: BinPlan): string {
  * their finite values: NULL, NaN and ±Infinity are left out. Keyed by column name; a column with
  * no finite value, or of another type, has none.
  */
-export async function columnHistograms(engine: QueryEngine, table: ImportedTable, signal?: AbortSignal): Promise<Record<string, ColumnHistogram>> {
+export async function columnHistograms(
+  engine: QueryEngine,
+  table: ImportedTable,
+  signal?: AbortSignal,
+  { stop }: Pick<BetweenQueries, 'stop'> = {},
+): Promise<Record<string, ColumnHistogram>> {
+  checkStopped(table, stop);
   await ensureInput(engine, table, signal);
   const targets = table.columns.slice(0, MAX_SHAPE_COLUMNS).flatMap((c, i) => {
     const v = histogramValue(c.type, quoteIdent(c.name));
     return v ? [{ name: c.name, i, ...v }] : [];
   });
   const out: Record<string, ColumnHistogram> = {};
-  if (!targets.length) return out;
+  for (const batch of batches(targets)) {
+    checkStopped(table, stop);
+    await batchHistograms(engine, batch, out, signal);
+  }
+  return out;
+}
+
+/** Adds one batch's histograms to `out`: a query for the ranges, then one for the bins. */
+async function batchHistograms(
+  engine: QueryEngine,
+  targets: readonly { name: string; i: number; expr: string; unit: HistogramUnit; integer: boolean }[],
+  out: Record<string, ColumnHistogram>,
+  signal?: AbortSignal,
+): Promise<void> {
   const options = { maxRows: 1, timeoutMs: QUERY_TIMEOUT_MS, signal };
   const ranges = await engine.query(
-    `SELECT ${targets.map((t) => `count(*) FILTER (WHERE isfinite(${t.expr})) AS n${t.i}, min(${t.expr}) FILTER (WHERE isfinite(${t.expr})) AS lo${t.i}, max(${t.expr}) FILTER (WHERE isfinite(${t.expr})) AS hi${t.i}`).join(', ')} FROM ${INPUT_SQL}`,
+    `SELECT ${targets.map((t) => `count(*) FILTER (WHERE isfinite(${t.expr})) AS n${t.i}, min(${t.expr}) FILTER (WHERE isfinite(${t.expr})) AS lo${t.i}, max(${t.expr}) FILTER (WHERE isfinite(${t.expr})) AS hi${t.i}`).join(', ')} FROM ${ROWS_SQL}`,
     options,
   );
   const r = ranges.rows[0] ?? {};
@@ -528,7 +588,7 @@ export async function columnHistograms(engine: QueryEngine, table: ImportedTable
     plans.set(t.i, { name: t.name, unit: t.unit, plan, values });
     parts.push(`(${binSql(t.i, t.expr, plan)})`);
   }
-  if (!parts.length) return out;
+  if (!parts.length) return;
   const counted = await engine.query(parts.join(' UNION ALL '), { ...options, maxRows: plans.size * HISTOGRAM_BINS });
   const counts = new Map<number, number[]>();
   for (const row of counted.rows) {
@@ -543,7 +603,6 @@ export async function columnHistograms(engine: QueryEngine, table: ImportedTable
     const list = counts.get(c) ?? new Array<number>(p.plan.bins).fill(0);
     put<ColumnHistogram>(out, p.name, { kind: 'bins', unit: p.unit, values: p.values, bins: list.map((count, k) => ({ ...binEdges(p.plan, k), count })) });
   }
-  return out;
 }
 
 /** A bin edge or a constant value as text: numbers to 4 significant digits, dates as ISO days, timestamps to the minute (UTC). */

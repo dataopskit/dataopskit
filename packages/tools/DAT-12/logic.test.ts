@@ -121,6 +121,17 @@ describe('DAT-12 inference edge cases', () => {
     expect(skipped).toEqual([{ column: 'blank', message: 'Every record is NULL, so no rule is suggested.' }]);
   });
 
+  it('collects facts for every column of a file with 600 columns', async () => {
+    const row = (r: number) => Array.from({ length: 600 }, (_, c) => (c % 2 ? c + r : r % 2 ? 'open' : 'closed')).join(',');
+    const bytes = enc.encode(`${Array.from({ length: 600 }, (_, c) => `c${c}`).join(',')}\n${[0, 1, 2, 3].map(row).join('\n')}\n`);
+    const imported = await importFile(engine, { name: 'wide.csv', bytes });
+    if (!imported.ok) throw new Error('import failed');
+    const { facts } = await collectRuleFacts(engine, imported.table);
+    expect(facts.columns).toHaveLength(600);
+    expect(facts.columns[598]).toMatchObject({ name: 'c598', kind: 'text', values: ['closed', 'open'] });
+    expect(facts.columns[599]).toMatchObject({ name: 'c599', kind: 'integer', values: null, profile: { distinct: 4, min: '599', max: '602' } });
+  }, 60_000);
+
   it('needs two records for unique, and repetition for accepted values', async () => {
     const one = await factsOf('one.csv', enc.encode('code\nA\n'));
     expect(summary(inferRules(one, { maxAcceptedValues: 10 }).rules)).toEqual(['not_null:code']);

@@ -243,6 +243,24 @@
 }
 
 /* DAT-01 Profile */
+.studio-profile-wait {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+}
+.studio-profile-wait > p {
+  margin: 0;
+}
+.studio-profile-wait > p:empty {
+  display: none;
+}
+/* A progress bar is 10em wide unless told otherwise, which cuts the count off on a phone. */
+.studio-profile-wait .engine-download-bar {
+  min-width: 0;
+}
+.studio-profile-wait .engine-download-percent {
+  white-space: nowrap;
+}
 .studio-profile-table th[scope='row'] {
   text-align: start;
   font-weight: 600;
