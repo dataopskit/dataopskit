@@ -31,9 +31,9 @@ test('DAT-20 sample, private input, invalid edits and network @smoke', async ({
   expect(network.consoleErrors).toEqual([]);
 });
 
-import { pasteText } from './paste.ts';
+import { gotoHome, pasteText } from './paste.ts';
 test('DAT-20 receives TSV from Home and hands SQL Studio a query without running it', async ({ page }) => {
-  await page.goto('/', { waitUntil: 'networkidle' });
+  await gotoHome(page);
   const raw = 'id\tname\n007\tPRIVATE_TEST';
   await pasteText(page, raw);
   await page.getByRole('button', { name: 'Open in Paste to Table' }).click();

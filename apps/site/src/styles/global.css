@@ -250,7 +250,8 @@ input[type='file'] {
   max-width: 100%;
 }
 
-button:disabled {
+button:disabled,
+button[aria-disabled='true'] {
   cursor: not-allowed;
   opacity: 0.55;
 }
@@ -1636,6 +1637,43 @@ main {
 /* Beside the heading, with the header's buttons still at the far end. */
 .result-header .live-status {
   margin-inline-end: auto;
+}
+
+/* "Result ready" when a result is off screen (#220, packages/ui result-cue.tsx). Fixed to the
+   screen, because loading a file can push the button that was used out of view. */
+.result-cue {
+  position: fixed;
+  z-index: 15;
+  inset-inline: 12px;
+  bottom: calc(12px + env(safe-area-inset-bottom, 0px));
+  width: fit-content;
+  margin-inline: auto;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 6px 6px 6px 18px;
+  border: 1px solid var(--field-border);
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--ink);
+  font-size: 14px;
+  font-weight: 600;
+  box-shadow: 0 6px 24px rgba(0, 0, 0, 0.22);
+}
+
+.result-cue .btn {
+  min-height: 44px;
+}
+
+/* A focused field scrolls clear of the cue, as it does of the header. */
+html:has(.result-cue) {
+  scroll-padding-bottom: 84px;
+}
+
+@media print {
+  .result-cue {
+    display: none;
+  }
 }
 
 .result-panel[data-live='updating'],

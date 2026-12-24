@@ -104,12 +104,49 @@ action to run. Examples include SQL Studio (SQL-04), Join checker (DAT-18) and H
 - Run in the tool's worker where it has one, and ignore a reply to an older run. Turn live runs off
   (`enabled: false`) for input too large to run on every pause (DAT-02 above 64 KiB).
 
+### Results off the screen
+
+On a phone, most results start below the button that made them, so a run can look as if nothing
+happened (#220). `ResultCue` from `@dataopskit/ui` then shows "Result ready" with a **View result**
+button at the bottom of the screen. It stays away when the start of the result is already in view.
+
+```tsx
+// A live tool passes the run's promise (NET-02).
+const cue = useResultCue({ ready: !!output && !locked });
+cue.arm(classify(address));
+
+// A tool with its own busy flag passes that instead (DAT-22).
+const cue = useResultCue({ ready: !!report, busy });
+cue.arm();
+setBusy(true);
+
+<div className="button-row">…</div>
+<ResultCue cue={cue} />
+<section ref={cue.resultRef} className="tool-panel result-panel" …>
+```
+
+- Call `cue.arm()` only for a run someone asked for: the main button, Try a sample or a chosen file.
+  Not for live runs, or for a sample shown as the page opens.
+- Each `cue.arm()` is good for one run. A run that fails, is cleared or is replaced by an edit shows
+  no cue, and leaves none for the next live result.
+- Without a promise, set `busy` in the same event as `cue.arm()`. Otherwise the run counts as over
+  before it has started.
+- Don't use `disabled` on the button that was just pressed while its run is busy: that drops keyboard
+  focus to the top of the page. Use `aria-disabled={busy || undefined}` and return early in its
+  handler (DAT-22).
+- A tool that scrolls to its result itself doesn't need the cue (DAT-18, SQL-04).
+- `tests/e2e/result-cue.spec.ts` finds and checks every tool that uses the cue. It needs no entry.
+
 ### Share link
 
 Below the actions, a `.share-box`: **Copy share link** (`btn btn-subtle`) and, for
 `shareInput: "opt-in"` tools, an **Include input in link** checkbox (off by default). A
 `.field-hint` under it says what the link will contain. Tools with `shareInput: "never"` show no
 checkbox, and their links never carry input (`url-state.ts` enforces this).
+
+In a tool that also opens on the home page, build the link from the tool's slug
+(`/tools/<slug>/`), not from `location.pathname`, which is `/` there. `tests/source-rules.test.ts`
+checks this.
 
 ## 4. The result panel
 
@@ -192,6 +229,8 @@ Accessibility (WCAG 2.1 AA):
 - [ ] Every input has a visible label. Errors use `role="alert"`, and status messages use `role="status"`.
   The exception is live-run errors under a field (`FieldError`), which are polite (see Live results).
 - [ ] Everything works at 320 px wide without the page scrolling sideways, in light and dark.
+- [ ] On a small screen, a run whose result is off the screen says so (`ResultCue`), and keyboard focus
+  stays on the button.
   Include a long name with no spaces, such as a 70-letter file name: text that repeats a file or
   column name needs `overflow-wrap: anywhere` (#148).
 - [ ] Focus stays visible in forced-colors mode (Windows High Contrast drops `box-shadow`): use an

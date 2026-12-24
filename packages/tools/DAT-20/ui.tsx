@@ -7,7 +7,7 @@ import {
   sessionStore,
   takeHandoff,
 } from '@dataopskit/core';
-import { CodeBlock } from '@dataopskit/ui';
+import { CodeBlock, ResultCue, useResultCue } from '@dataopskit/ui';
 import { SQL_LIST_DIALECTS, SQL_LIST_DIALECT_LABELS, SQL_VALUE_TYPES } from '@dataopskit/sql-list';
 import { dat20Tool } from './tool.ts';
 import { run, formats, type Options } from './logic.ts';
@@ -38,6 +38,7 @@ export function Dat20ToolUi() {
   const [status, say] = useState('');
   const [columns, setColumns] = useState<string[]>([]);
   const out = result?.ok ? result.output : null;
+  const cue = useResultCue({ ready: !!out });
   const list = options.format === 'in' || options.format === 'values';
   async function share() {
     const visible = { text: input.text, table: options.format === 'insert' ? input.table : '' };
@@ -147,6 +148,7 @@ export function Dat20ToolUi() {
         className="tool-panel"
         onSubmit={(e) => {
           e.preventDefault();
+          cue.arm();
           convert();
         }}
       >
@@ -268,6 +270,7 @@ export function Dat20ToolUi() {
               setInclude(false);
               setInput(sample.input);
               setOptions(sample.options);
+              cue.arm();
               convert(sample.input, sample.options);
             }}
           >
@@ -284,6 +287,7 @@ export function Dat20ToolUi() {
             Clear
           </button>
         </div>
+        <ResultCue cue={cue} />
         <div className="share-box">
           <button type="button" className="btn btn-subtle" onClick={share}>
             Copy share link
@@ -306,7 +310,7 @@ export function Dat20ToolUi() {
           </p>
         </div>
       </form>
-      <section className="tool-panel result-panel" aria-label="Converted table">
+      <section ref={cue.resultRef} className="tool-panel result-panel" aria-label="Converted table">
         <h2 className="panel-title">Local result</h2>
         {!result && <p className="muted-copy">Choose an output format and select Convert table.</p>}
         {result && !result.ok && (

@@ -7,7 +7,7 @@ import { expect, test, type Page } from '@playwright/test';
 import { sample as meteringSample } from '../../packages/tools/SNF-01/sample.ts';
 import { MAX_BYTES as FLATTEN_MAX_BYTES } from '../../packages/tools/DAT-05/logic.ts';
 import { chooseSizedFile, cspViolations, dropFile, expectCleanNetwork, fixture, watch } from './data-studio.ts';
-import { pasteText } from './paste.ts';
+import { gotoHome, pasteText } from './paste.ts';
 
 const b64url = (s: string) => Buffer.from(s).toString('base64url');
 const JWT = `${b64url('{"alg":"HS256","typ":"JWT"}')}.${b64url('{"sub":"PRIVATE_JWT_SUBJECT","iat":1700000000}')}.c2lnbmF0dXJl`;
@@ -54,7 +54,7 @@ test.describe('Home drop zone (issue #62)', () => {
     baseURL,
   }) => {
     const w = await watch(page, context);
-    await page.goto('/', { waitUntil: 'networkidle' });
+    await gotoHome(page);
     // No tool code and no engine load with the home page.
     expect(w.requests.some((r) => /\/_astro\/home-(drop-zone|open-)/.test(r.url) || r.url.includes('/duckdb/'))).toBe(false);
     w.inputStarted();
@@ -150,7 +150,7 @@ test.describe('Home drop zone (issue #62)', () => {
 
   test('keyboard: the choose button opens the picker, results are announced, offers are reachable by Tab', async ({ page, context, request, baseURL, browserName }) => {
     const w = await watch(page, context);
-    await page.goto('/', { waitUntil: 'networkidle' });
+    await gotoHome(page);
     w.inputStarted();
 
     const choose = page.getByRole('button', { name: 'Open a file' });
@@ -189,7 +189,7 @@ test.describe('Home drop zone (issue #62)', () => {
     baseURL,
   }) => {
     const w = await watch(page, context);
-    await page.goto('/', { waitUntil: 'networkidle' });
+    await gotoHome(page);
     w.inputStarted();
     // "José" in Windows-1252: é is the single byte 0xE9, which is not UTF-8.
     const text = 'id;name\r\n1;PRIVATE_HOME_VALUE\r\n2;José\r\n';
@@ -231,7 +231,7 @@ test.describe('Home drop zone (issue #62)', () => {
   }) => {
     const markers = ['PRIVATE_HOME_FILE', 'PRIVATE_HOME_VALUE', 'PRIVATE_PASTE_VALUE'];
     const w = await watch(page, context);
-    await page.goto('/', { waitUntil: 'networkidle' });
+    await gotoHome(page);
     w.inputStarted();
     const root = page.locator('#home-tool-root');
     const editor = root.getByLabel('JSON or NDJSON', { exact: true });
@@ -314,10 +314,45 @@ test.describe('Home drop zone (issue #62)', () => {
     await expectCleanNetwork(request, baseURL, w, markers);
   });
 
+  test('a share link copied from a tool opened on the home page opens that tool, with its settings', async ({ page, context, browserName }) => {
+    test.skip(browserName !== 'chromium', 'Reading the clipboard requires Chromium-only Playwright permissions.');
+    await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+    const root = page.locator('#home-tool-root');
+    const openLink = async () => {
+      const link = await page.evaluate(() => navigator.clipboard.readText());
+      const opened = await context.newPage();
+      await opened.goto(link, { waitUntil: 'networkidle' });
+      return { link, opened };
+    };
+
+    await gotoHome(page);
+    await pasteText(page, '{"id":1,"meta":{"note":"PRIVATE_PASTE_VALUE"}}\n{"id":2,"meta":{"note":"second"}}');
+    await page.getByRole('button', { name: 'Open in JSON Flattener' }).click();
+    await root.getByLabel('Path separator', { exact: true }).selectOption('/');
+    await root.getByRole('button', { name: 'Copy share link', exact: true }).click();
+    await expect(root.getByText('Settings link copied.', { exact: true })).toBeVisible();
+    const flattener = await openLink();
+    expect(new URL(flattener.link).pathname).toBe('/tools/json-flattener/');
+    await expect(flattener.opened.getByLabel('Path separator', { exact: true })).toHaveValue('/');
+    await expect(flattener.opened.getByLabel('JSON or NDJSON', { exact: true })).toHaveValue('');
+
+    await gotoHome(page);
+    await pasteText(page, '017f22e2-79b0-7cc3-98c4-dc0c0c07398f');
+    await page.getByRole('button', { name: 'Open in Hash & UUID Workbench' }).click();
+    await root.getByRole('radio', { name: 'Generate IDs' }).check();
+    await root.getByLabel('How many', { exact: true }).fill('12');
+    await root.getByRole('button', { name: 'Copy share link', exact: true }).click();
+    await expect(root.getByText('Link copied with the settings only', { exact: false })).toBeVisible();
+    const hash = await openLink();
+    expect(new URL(hash.link).pathname).toBe('/tools/hash-uuid-workbench/');
+    await expect(hash.opened.getByRole('radio', { name: 'Generate IDs' })).toBeChecked();
+    await expect(hash.opened.getByLabel('How many', { exact: true })).toHaveValue('12');
+  });
+
   // #148: the Flattener's status line repeats the file name, which must wrap at 320 px, in both themes.
   test('a 70-letter file name opened in JSON Flattener keeps the page 320 px wide (#153, #148)', async ({ page }) => {
     await page.setViewportSize({ width: 320, height: 800 });
-    await page.goto('/', { waitUntil: 'networkidle' });
+    await gotoHome(page);
     const long = `${'a'.repeat(70)}.json`;
     await dropFile(page, 'main', long, Buffer.from('[{"id":1,"meta":{"tag":"a"}}]'), 'application/json');
     await offers(page).getByRole('button', { name: 'Open in JSON Flattener' }).click();
@@ -332,7 +367,7 @@ test.describe('Home drop zone (issue #62)', () => {
   });
 
   test('an oversized file is named with the limit and opens nothing', async ({ page }) => {
-    await page.goto('/', { waitUntil: 'networkidle' });
+    await gotoHome(page);
     // 300 MiB of CSV, past Data Studio's 256 MiB CSV limit (issue #57); detection reads only the first 64 KiB.
     await chooseSizedFile(page, '#home-drop-input', 'big.csv', 300 * 1024 * 1024, { head: 'a,b\n1,2\n' });
     await expect(status(page)).toHaveText('big.csv (CSV, 300.0 MiB) is too large for the tools that read it.');
@@ -344,7 +379,7 @@ test.describe('Home drop zone (issue #62)', () => {
   // fails to load (here, the engine can't download) is never announced as opened.
   test('a file the tool fails to load is not announced as opened (#42)', async ({ page }) => {
     await page.route('**/duckdb/**', (route) => route.fulfill({ status: 404, body: '' }));
-    await page.goto('/', { waitUntil: 'networkidle' });
+    await gotoHome(page);
     await dropFile(page, 'main', 'PRIVATE_HOME_FILE.csv', Buffer.from(CSV), 'text/csv');
     await offers(page).getByRole('button', { name: 'Open in Parquet, CSV and JSON Viewer' }).click();
     await expect(page.locator('#home-tool-root .studio-status')).toContainText('Could not open PRIVATE_HOME_FILE.csv');
@@ -380,7 +415,7 @@ test.describe('Home drop zone (issue #62)', () => {
 
     test('Close while mounting leaves nothing mounted and no engine running', async ({ page, browserName }) => {
       test.skip(browserName === 'webkit', 'WebKit renders nothing while the held stylesheet is pending, so Close cannot be clicked.');
-      await page.goto('/', { waitUntil: 'networkidle' });
+      await gotoHome(page);
       const styles = await holdStudioStyles(page);
       await dropFile(page, 'main', 'PRIVATE_HOME_FILE.csv', Buffer.from(CSV), 'text/csv');
       await offers(page).getByRole('button', { name: 'Open in Parquet, CSV and JSON Viewer' }).click();
@@ -402,7 +437,7 @@ test.describe('Home drop zone (issue #62)', () => {
     test('a second open while the first is mounting wins, and Close then stops its engine', async ({ page }) => {
       const w: string[] = [];
       page.on('console', (msg) => msg.type() === 'error' && w.push(msg.text()));
-      await page.goto('/', { waitUntil: 'networkidle' });
+      await gotoHome(page);
       const styles = await holdStudioStyles(page);
       await dropFile(page, 'main', 'PRIVATE_HOME_FILE.csv', Buffer.from(CSV), 'text/csv');
       await offers(page).getByRole('button', { name: 'Open in Parquet, CSV and JSON Viewer' }).click();
@@ -433,7 +468,7 @@ test.describe('Home drop zone (issue #62)', () => {
     baseURL,
   }) => {
     const w = await watch(page, context);
-    await page.goto('/', { waitUntil: 'networkidle' });
+    await gotoHome(page);
     w.inputStarted();
 
     // Pasted TOML opens YAML, JSON & TOML Converter in place, never through sessionStorage.
@@ -484,7 +519,7 @@ test.describe('Home drop zone (issue #62)', () => {
   test('dropping two files on Home says only one was used, and points to Data Diff and Join Checker for two data files (#217)', async ({
     page,
   }) => {
-    await page.goto('/', { waitUntil: 'networkidle' });
+    await gotoHome(page);
     const dropMultiple = (files: Array<{ name: string; content: string; type: string }>) =>
       page.evaluate((items) => {
         const dt = new DataTransfer();

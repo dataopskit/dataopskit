@@ -22,6 +22,9 @@ export default defineConfig({
   testDir: './tests/e2e',
   timeout: 45_000,
   fullyParallel: false,
+  // Locally, cap workers at 4 so a full run on a multi-core machine doesn't starve Wrangler and
+  // headless Chrome; keep CI's default unchanged and allow CLI --workers=N to override.
+  ...(process.env.CI ? {} : { workers: 4 }),
   retries: process.env.CI ? 1 : 0,
   reporter: [['list']],
   use: {

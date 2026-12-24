@@ -1,7 +1,7 @@
 import { useEffect, useId, useMemo, useRef, useState, type FormEvent } from 'react';
 import type { Diagnostic, ToolResult } from '@dataopskit/core';
 import { useLiveRun } from '@dataopskit/core/live';
-import { FilePicker, useFileDrop, type FileDropOptions, FieldError, LiveStatus, StaleNotice } from '@dataopskit/ui';
+import { FilePicker, useFileDrop, type FileDropOptions, FieldError, LiveStatus, ResultCue, StaleNotice, useResultCue } from '@dataopskit/ui';
 import {
   MAX_INPUT_BYTES,
   convertConfig,
@@ -66,18 +66,24 @@ export function Swe07ToolUi({ initialFile, initialPaste }: Swe07ToolUiProps) {
   const [message, setMessage] = useState('');
 
   const revision = useRef(0);
+  const optionsRef = useRef(options);
+  optionsRef.current = options;
   const [file, setFile] = useState<File>();
   const [fileError, setFileError] = useState('');
   const [reading, setReading] = useState(false);
+  // Failed reads and rejections can leave a previous result on screen; only announce a requested run.
+  const [requested, setRequested] = useState(false);
 
   function resetFile(error = '') {
     revision.current++;
     setReading(false);
+    setRequested(false);
     setFileError(error);
     if (!error) setFile(undefined);
   }
 
-  async function open(next: File) {
+  async function open(next: File, announce = true) {
+    setRequested(false);
     if (next.size > MAX_INPUT_BYTES) return resetFile('Use a file of 1 MiB or less.');
     const token = ++revision.current;
     setFileError('');
@@ -89,7 +95,13 @@ export function Swe07ToolUi({ initialFile, initialPaste }: Swe07ToolUiProps) {
       const value = new TextDecoder('utf-8', { fatal: true }).decode(bytes);
       setReading(false);
       setFile(next);
-      handleTextChange(value);
+      if (liveSized(value)) {
+        setText(value);
+        if (announce) requestResult();
+        runNow(value, optionsRef.current);
+      } else {
+        handleTextChange(value);
+      }
     } catch {
       if (token === revision.current) resetFile('Could not read the file as UTF-8.');
     }
@@ -121,7 +133,7 @@ export function Swe07ToolUi({ initialFile, initialPaste }: Swe07ToolUiProps) {
   // Run the sample automatically on initial load without triggering a follow-up live run.
   useEffect(() => {
     if (initialFile) {
-      void open(initialFile);
+      void open(initialFile, false);
       return;
     }
     if (initialPaste) {
@@ -141,12 +153,21 @@ export function Swe07ToolUi({ initialFile, initialPaste }: Swe07ToolUiProps) {
     setResult(convertConfig({ text: nextText }, nextOptions));
   }
 
+  function requestResult() {
+    setRequested(true);
+    cue.arm();
+  }
+
   function handleSubmit(event: FormEvent) {
     event.preventDefault();
-    if (!reading) runNow(text, options);
+    if (!reading) {
+      requestResult();
+      runNow(text, options);
+    }
   }
 
   function handleTextChange(nextText: string) {
+    setRequested(false);
     setText(nextText);
     setMessage('');
     if (!liveSized(nextText)) {
@@ -156,6 +177,7 @@ export function Swe07ToolUi({ initialFile, initialPaste }: Swe07ToolUiProps) {
   }
 
   function handleOptionsChange(nextOptions: ConverterOptions) {
+    setRequested(false);
     setOptions(nextOptions);
     setMessage('');
     if (!liveSized(text)) {
@@ -176,6 +198,7 @@ export function Swe07ToolUi({ initialFile, initialPaste }: Swe07ToolUiProps) {
   const pendingRun = live.pending;
   const stale = fieldErrors.length > 0 && !!result?.ok;
   const copyDisabled = reading || !result?.ok || pendingRun || stale;
+  const cue = useResultCue({ ready: requested && !!result?.ok && !pendingRun && !stale, busy: reading });
 
   const picker: FileDropOptions = {
     onFiles: files => void open(files[0]!),
@@ -289,6 +312,7 @@ export function Swe07ToolUi({ initialFile, initialPaste }: Swe07ToolUiProps) {
               resetFile();
               setText(input.text);
               setOptions(sampleOpts);
+              requestResult();
               runNow(input.text, sampleOpts);
             }}
           >
@@ -309,6 +333,7 @@ export function Swe07ToolUi({ initialFile, initialPaste }: Swe07ToolUiProps) {
             Clear
           </button>
         </div>
+        <ResultCue cue={cue} />
 
         <p className="field-hint">
           {small
@@ -318,6 +343,7 @@ export function Swe07ToolUi({ initialFile, initialPaste }: Swe07ToolUiProps) {
       </form>
 
       <section
+        ref={cue.resultRef}
         className="tool-panel result-panel"
         aria-label="Conversion result"
         data-live={pendingRun ? 'updating' : stale ? 'stale' : undefined}

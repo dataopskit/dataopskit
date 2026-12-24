@@ -3,7 +3,7 @@ import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import { MAX_HANDOFF_BYTES, sendHandoff, sessionStore, type Diagnostic, type ToolResult } from '@dataopskit/core';
 import { useLiveRun } from '@dataopskit/core/live';
 import { trustedWorker } from '@dataopskit/core/trusted-types';
-import { CodeBlock, copyText, COPY_MESSAGES, FieldError, LiveStatus, StaleNotice } from '@dataopskit/ui';
+import { CodeBlock, copyText, COPY_MESSAGES, FieldError, LiveStatus, ResultCue, StaleNotice, useResultCue } from '@dataopskit/ui';
 import { liveSized, MAX_BYTES, pageRange, TIMEOUT_MS, tooLarge, type Inspection, type InspectOptions, type NextPage, type PageReport, type Paging } from './logic.ts';
 import { AUTO, GRAPHQL_SAMPLE, swe08Tool } from './tool.ts';
 // Vite builds the worker and gives its hashed /_astro/ URL; new Worker goes through the Trusted
@@ -92,6 +92,9 @@ export function Swe08ToolUi() {
   const [fieldErrors, setFieldErrors] = useState<Diagnostic[]>([]);
   const [busy, setBusy] = useState(false);
   const [updating, setUpdating] = useState(false);
+  const [readingFile, setReadingFile] = useState(false);
+  // Dismiss any earlier cue while replacement files are read or cancelled; only announce a current result.
+  const [requested, setRequested] = useState(false);
   const [message, setMessage] = useState('');
   const picker: FileDropOptions = {
     mode: 'multiple',
@@ -126,6 +129,8 @@ export function Swe08ToolUi() {
   /** Drops the run in flight. Its worker may still be busy with it, so it goes too. */
   function stop() {
     latest.current = { id: latest.current.id + 1, live: false };
+    setRequested(false);
+    setReadingFile(false);
     if (busy || updating) {
       worker.current?.terminate();
       worker.current = null;
@@ -170,6 +175,7 @@ export function Swe08ToolUi() {
   function run(nextText: string, next: InspectOptions, isLive = false) {
     if (!isLive) live.handled(values(nextText, next));
     setMessage('');
+    setReadingFile(false);
     if (tooLarge(nextText)) return fail('INPUT_LIMIT', 'The responses are larger than 8 MiB together. Use fewer pages.');
     latest.current = { id: latest.current.id + 1, live: isLive };
     if (isLive) setUpdating(true);
@@ -216,6 +222,7 @@ export function Swe08ToolUi() {
     live.handled(values(text, options));
     const read = latest.current.id;
     if (files.reduce((sum, file) => sum + file.size, 0) > MAX_BYTES) return fail('INPUT_LIMIT', 'The files are larger than 8 MiB together. Use fewer pages.');
+    setReadingFile(true);
     let name = '';
     try {
       const parts: string[] = [];
@@ -223,7 +230,11 @@ export function Swe08ToolUi() {
         name = file.name;
         parts.push(`--- ${file.name.replace(/\s+/g, ' ')}\n${new TextDecoder('utf-8', { fatal: true }).decode(await file.arrayBuffer()).trimEnd()}`);
       }
-      if (read === latest.current.id) replace(parts.join('\n'), files);
+      if (read === latest.current.id) {
+        setReadingFile(false);
+        requestResult();
+        replace(parts.join('\n'), files);
+      }
     } catch {
       if (read === latest.current.id) fail('FILE_UNREADABLE', `${name} could not be read as UTF-8 text.`);
     }
@@ -243,6 +254,7 @@ export function Swe08ToolUi() {
 
   /** Corrects the records path or key. The text was read already, so this runs at any size. */
   function choose(change: Partial<InspectOptions>) {
+    setRequested(false);
     const next = { ...options, ...change };
     setOptions(next);
     live.handled(values(text, next));
@@ -269,6 +281,12 @@ export function Swe08ToolUi() {
   const stale = fieldErrors.length > 0 && !!result?.ok;
   const locked = pendingRun || stale;
   const out = result?.ok ? result.output : null;
+  const cue = useResultCue({ ready: requested && !!out && !locked, busy: busy || readingFile });
+
+  function requestResult() {
+    setRequested(true);
+    cue.arm();
+  }
 
   return (
     <div className="tool-workbench swe08" data-tool-id="SWE-08">
@@ -276,7 +294,10 @@ export function Swe08ToolUi() {
         className={`tool-panel swe08-drop${dragging ? ' swe08-drop-active' : ''}`}
         onSubmit={(event: FormEvent) => {
           event.preventDefault();
-          if (!busy) run(text, options);
+          if (!busy) {
+            requestResult();
+            run(text, options);
+          }
         }}
         {...dropProps}
       >
@@ -314,9 +335,9 @@ export function Swe08ToolUi() {
           selection={selection}
         />
         <div className="button-row">
-          <button type="submit" className="btn btn-primary" disabled={busy}>Inspect responses</button>
-          <button type="button" className="btn" onClick={() => replace(swe08Tool.sample.input.text)}>Try a sample</button>
-          <button type="button" className="btn" onClick={() => replace(GRAPHQL_SAMPLE)}>Try a GraphQL sample</button>
+          <button type="submit" className="btn btn-primary" aria-disabled={busy || undefined}>Inspect responses</button>
+          <button type="button" className="btn" onClick={() => { requestResult(); replace(swe08Tool.sample.input.text); }}>Try a sample</button>
+          <button type="button" className="btn" onClick={() => { requestResult(); replace(GRAPHQL_SAMPLE); }}>Try a GraphQL sample</button>
           <button
             type="button"
             className="btn"
@@ -348,12 +369,14 @@ export function Swe08ToolUi() {
             </button>
           )}
         </div>
+        <ResultCue cue={cue} />
         <p className="field-hint">
           {liveSized(text) ? 'It runs as you type. Inspect responses runs at once.' : 'Over 64 KiB, it runs only when you select Inspect responses.'}
         </p>
       </form>
 
       <section
+        ref={cue.resultRef}
         className="tool-panel result-panel"
         aria-label="API response report"
         aria-busy={busy}

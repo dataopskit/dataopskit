@@ -1,4 +1,4 @@
-import { pasteText } from './paste.ts';
+import { gotoHome, pasteText } from './paste.ts';
 import { expect, test } from '@playwright/test';
 import { cspViolations, dropFile, expectCleanNetwork, watch } from './data-studio.ts';
 
@@ -245,7 +245,7 @@ test('SWE-04 share links carry settings only, and a link never runs', async ({ p
 });
 
 test('SWE-04 tells a visitor with a pasted hash how to enable file drops', async ({ page }) => {
-  await page.goto('/', { waitUntil: 'networkidle' });
+  await gotoHome(page);
   await pasteText(page, ABC_SHA256);
   await page.getByRole('button', { name: 'Open in Hash & UUID Workbench' }).click();
   const bench = page.locator('#home-workbench');
@@ -255,4 +255,20 @@ test('SWE-04 tells a visitor with a pasted hash how to enable file drops', async
   await dropFile(page, '#home-workbench .file-picker', 'sample.txt', Buffer.from('abc'), 'text/plain');
   await expect(bench).toContainText('sample.txt');
   await expect(bench.getByLabel('Expected hash (optional)')).toHaveValue(ABC_SHA256);
+});
+
+test('SWE-04 dismisses Result ready when Expected hash is edited (#220)', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 640 });
+  await page.goto(PATH, { waitUntil: 'networkidle' });
+  const sample = page.getByRole('button', { name: 'Try a sample', exact: true });
+  await sample.evaluate((el) => el.scrollIntoView({ block: 'center', behavior: 'instant' }));
+  await sample.click();
+  const cue = page.locator('[data-field="result-cue"]');
+  await expect(cue).toBeVisible();
+
+  const expected = page.getByLabel('Expected hash (optional)');
+  await expected.evaluate((el) => el.scrollIntoView({ block: 'center', behavior: 'instant' }));
+  await expected.fill('ff');
+  await expect(cue).toHaveCount(0);
+  await expect(page.locator('[data-field="sha256-hex"]')).toBeVisible();
 });
