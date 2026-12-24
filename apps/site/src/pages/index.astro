@@ -43,6 +43,8 @@ const catalog = [
 ];
 
 const total = LIVE_TOOLS.length;
+// The heading's rolling words, each read after "data" (scripts/home-title.ts).
+const rollingRoles = ['analysts', 'engineers', 'platform engineers'];
 const newlyAdded = newToolIds(releaseNotes, new Date());
 
 // The drop zone's detection rules (issue #62), built into the page so the home script loads no tool code.
@@ -84,7 +86,20 @@ const studioPath = `${toolPath('SQL-04')}#sample`;
   <section class="home-hero" id="home-drop" aria-labelledby="home-title" data-catalog={JSON.stringify(dropTools)} data-doctor={JSON.stringify(doctor)} data-flattener={JSON.stringify(flattener)} data-paste={JSON.stringify(pasteTools)}>
     <div class="home-hero-grid" id="home-drop-zone">
       <div class="home-hero-copy">
-        <h1 id="home-title">Browser tools for data analysts and engineers</h1>
+        {/* The heading's text is the whole sentence, for screen readers, search engines and anyone with
+             animations off. Otherwise home.css shows one role at a time and scripts/home-title.ts rolls them. */}
+        <div class="home-title">
+          <h1 id="home-title">Browser tools for <span class="home-title-line">data <span class="home-title-roles">analysts, data engineers and platform engineers</span><span class="home-roll" aria-hidden="true"><span class="home-roll-track" id="home-roll-track" data-roles={[...rollingRoles, rollingRoles[0]].join('\n')}></span></span></span></h1>
+          <button type="button" class="home-roll-stop" id="home-roll-stop" aria-pressed="false" hidden>
+            <span class="visually-hidden">Stop the moving heading</span>
+            <svg class="home-roll-stop-pause" width="10" height="10" viewBox="0 0 10 10" fill="currentColor" aria-hidden="true" focusable="false">
+              <path d="M1.5 1h2.5v8H1.5zM6 1h2.5v8H6z"></path>
+            </svg>
+            <svg class="home-roll-stop-play" width="10" height="10" viewBox="0 0 10 10" fill="currentColor" aria-hidden="true" focusable="false">
+              <path d="M2.5 1l6 4-6 4z"></path>
+            </svg>
+          </button>
+        </div>
         <p class="hero-lead">
           Query files, debug schedules and inspect infrastructure data. Everything runs in your browser.
         </p>

@@ -50,6 +50,99 @@
   letter-spacing: -0.03em;
 }
 
+/* The rolling heading: "data ___" with one role at a time (scripts/home-title.ts). Print, reduced
+   motion, no JavaScript and browsers without the scripting query get the whole sentence instead. */
+.home-roll,
+.home-roll-stop {
+  display: none;
+}
+
+@media screen and (prefers-reduced-motion: no-preference) and (scripting: enabled) {
+  .home-title {
+    position: relative;
+    width: fit-content;
+  }
+
+  .home-hero h1 {
+    margin-bottom: 7px;
+    max-width: none;
+  }
+
+  /* The role shares a baseline with "data" in every browser. The gap is the word space. */
+  .home-title-line {
+    display: flex;
+    align-items: baseline;
+    column-gap: 0.21em;
+    white-space: nowrap;
+  }
+
+  /* Still in the heading for screen readers, as .visually-hidden does. */
+  .home-title-roles {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+
+  /* One line high, and as wide as the longest role, so nothing beside or below it moves. It clips
+     with clip-path because overflow would change its baseline. */
+  .home-roll {
+    position: relative;
+    display: block;
+    padding-bottom: 2px;
+    clip-path: inset(0);
+    color: var(--accent);
+  }
+
+  /* The blank's line, above the roles: in high contrast the next one's backing would cover it. */
+  .home-roll::after {
+    content: '';
+    position: absolute;
+    right: 0;
+    bottom: 0;
+    left: 0;
+    border-bottom: 2px solid var(--accent-border);
+  }
+
+  .home-roll-track {
+    display: block;
+    height: 1.24em;
+    line-height: 1.24;
+    white-space: pre;
+  }
+
+  .home-roll-track::before {
+    content: attr(data-roles);
+  }
+
+  .home-roll-stop:not([hidden]) {
+    position: absolute;
+    bottom: 5px;
+    left: calc(100% + 10px);
+    display: grid;
+    place-items: center;
+    width: 24px;
+    height: 24px;
+    padding: 0;
+    border: 1px solid var(--line);
+    border-radius: 50%;
+    background: transparent;
+    color: var(--muted);
+    cursor: pointer;
+  }
+
+  .home-roll-stop:hover {
+    border-color: var(--accent);
+    color: var(--accent);
+  }
+
+  .home-roll-stop[aria-pressed='false'] .home-roll-stop-play,
+  .home-roll-stop[aria-pressed='true'] .home-roll-stop-pause {
+    display: none;
+  }
+}
+
 .home-hero .hero-lead {
   font-size: 16px;
   line-height: 1.5;
@@ -725,6 +818,17 @@
 
   .home-search .tool-search-input {
     padding-inline: 8px;
+  }
+}
+
+/* Room for the longest role and its stop button. */
+@media (max-width: 360px) {
+  .home-hero h1 {
+    font-size: 23px;
+  }
+
+  .home-roll-stop:not([hidden]) {
+    left: calc(100% + 8px);
   }
 }
 
