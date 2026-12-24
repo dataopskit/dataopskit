@@ -6,7 +6,7 @@
  */
 
 /** How long each role stays, and how long the roll to the next one takes. */
-const HOLD_MS = 2000;
+const HOLD_MS = 1600;
 const ROLL_MS = 350;
 const STEP_MS = HOLD_MS + ROLL_MS;
 

@@ -40,7 +40,7 @@ const rolesInView = (page: Page, time?: number) =>
   }, time);
 
 test.describe('Rolling heading', () => {
-  test('shows one role at a time for 2 seconds each, while its text stays the whole sentence', { tag: '@smoke' }, async ({ page }) => {
+  test('shows one role at a time for 1.6 seconds each, while its text stays the whole sentence', { tag: '@smoke' }, async ({ page }) => {
     await page.goto('/', { waitUntil: 'networkidle' });
     await expect(page.getByRole('heading', { level: 1, name: SENTENCE, exact: true })).toHaveText(SENTENCE);
 
@@ -50,13 +50,13 @@ test.describe('Rolling heading', () => {
 
     const cycle: [number, string[]][] = [
       [0, ['analysts']],
-      [1990, ['analysts']],
-      [2175, ['analysts', 'engineers']],
-      [2350, ['engineers']],
-      [4340, ['engineers']],
-      [4700, ['platform engineers']],
-      [6690, ['platform engineers']],
-      [7050, ['analysts']],
+      [1590, ['analysts']],
+      [1775, ['analysts', 'engineers']],
+      [1950, ['engineers']],
+      [3540, ['engineers']],
+      [3900, ['platform engineers']],
+      [5490, ['platform engineers']],
+      [5850, ['analysts']],
     ];
     for (const [time, roles] of cycle) expect(await rolesInView(page, time), `${time} ms`).toEqual(roles);
     expect(await cspViolations(page)).toEqual([]);
@@ -65,7 +65,7 @@ test.describe('Rolling heading', () => {
   test('the button stops it on a whole word and starts it again, and "/" still opens the search', async ({ page }) => {
     await page.goto('/', { waitUntil: 'networkidle' });
     await stopRolling(page).focus();
-    await rolesInView(page, 2100);
+    await rolesInView(page, 1700);
     await page.keyboard.press('Space');
     await expect(stopRolling(page)).toHaveAttribute('aria-pressed', 'true');
     const stopped = await rolesInView(page);
