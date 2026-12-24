@@ -4,6 +4,7 @@ import { NodeDuckDBEngine } from '@dataopskit/engines/node';
 import {
   analyzeDuplicates,
   DEFAULT_OPTIONS,
+  duplicateEngineDiagnostic,
   exportDuplicateResult,
   importSource,
   prepareFile,
@@ -325,5 +326,131 @@ describe('DAT-22 Duplicate Finder (DuckDB)', () => {
     const report = await runOn('dups.json', new TextEncoder().encode(json), { keys: ['id'] });
     expect(report.groups[0]?.rows.map((r) => r.rowNumber)).toEqual([1, 2]);
     await releaseTable(engine, report.table);
+  });
+
+  it('rebuilds the input table for analysis and downloads after an engine restart drops relations', async () => {
+    const csv = 'id,status,amount\n1,open,10\n1,paid,20\n2,paid,30\n';
+    const input = { name: 'retry.csv', bytes: new TextEncoder().encode(csv) };
+    const prep = await prepareFile(input);
+    expect(prep.ok).toBe(true);
+    if (!prep.ok) return;
+    const imp = await importSource(engine, input, prep.prepared);
+    expect(imp.ok).toBe(true);
+    if (!imp.ok) return;
+
+    const opts: DuplicateOptions = { ...DEFAULT_OPTIONS, keys: ['id'], keepRule: 'max', orderColumn: 'amount' };
+
+    // Simulate a worker restart after cancel: :memory: relations are gone, registered file stays.
+    await engine.query('DROP VIEW IF EXISTS "dup_source"');
+    await engine.query('DROP TABLE IF EXISTS "__dok_rows_dup_source"');
+
+    const rerun = await analyzeDuplicates(engine, imp.table, opts);
+    expect(rerun.ok).toBe(true);
+    if (!rerun.ok) return;
+    expect(rerun.report).toMatchObject({ totalRows: 3, duplicateGroups: 1, extraRows: 1, keptRows: 2 });
+
+    // Simulate another restart right before downloading without re-running analysis.
+    await engine.query('DROP VIEW IF EXISTS "dup_source"');
+    await engine.query('DROP TABLE IF EXISTS "__dok_rows_dup_source"');
+
+    const dedup = await exportDuplicateResult(engine, rerun.report, 'deduplicated', 'csv');
+    expect(dedup.ok).toBe(true);
+    if (dedup.ok) {
+      expect(new TextDecoder().decode(dedup.file.bytes).trim().split(/\r?\n/)).toEqual([
+        'id,status,amount',
+        '1,paid,20',
+        '2,paid,30',
+      ]);
+    }
+
+    await engine.query('DROP VIEW IF EXISTS "dup_source"');
+    await engine.query('DROP TABLE IF EXISTS "__dok_rows_dup_source"');
+
+    const repeated = await exportDuplicateResult(engine, rerun.report, 'repeated', 'csv');
+    expect(repeated.ok).toBe(true);
+    if (repeated.ok) {
+      expect(new TextDecoder().decode(repeated.file.bytes).trim().split(/\r?\n/)).toEqual([
+        'id,status,amount',
+        '1,open,10',
+        '1,paid,20',
+      ]);
+    }
+
+    await releaseTable(engine, imp.table);
+  });
+
+  it('preserves columns named __proto__, constructor and toString in group keys, rows and downloads', async () => {
+    const csv = [
+      '__proto__,constructor,toString,amount',
+      'proto-dup,ctor-dup,val-a,10',
+      'proto-dup,ctor-dup,val-b,25',
+      'proto-uniq,ctor-uniq,val-c,5',
+    ].join('\n');
+    const report = await runOn('proto-cols.csv', new TextEncoder().encode(csv), {
+      keys: ['__proto__', 'constructor'],
+      keepRule: 'max',
+      orderColumn: 'amount',
+    });
+
+    expect(report).toMatchObject({ totalRows: 3, duplicateGroups: 1, duplicateRows: 2, keptRows: 2 });
+    const grp = report.groups[0]!;
+    expect(Object.hasOwn(grp.keyValues, '__proto__')).toBe(true);
+    expect(Object.hasOwn(grp.keyValues, 'constructor')).toBe(true);
+    expect(grp.keyValues['__proto__']).toBe('proto-dup');
+    expect(grp.keyValues['constructor']).toBe('ctor-dup');
+    expect(grp.differingColumns).toEqual(['toString', 'amount']);
+
+    expect(grp.rows).toHaveLength(2);
+    for (const [idx, expectedToString] of ['val-a', 'val-b'].entries()) {
+      const row = grp.rows[idx]!;
+      expect(Object.hasOwn(row.values, '__proto__')).toBe(true);
+      expect(Object.hasOwn(row.values, 'constructor')).toBe(true);
+      expect(Object.hasOwn(row.values, 'toString')).toBe(true);
+      expect(row.values['__proto__']).toBe('proto-dup');
+      expect(row.values['constructor']).toBe('ctor-dup');
+      expect(row.values['toString']).toBe(expectedToString);
+    }
+
+    const dedup = await exportDuplicateResult(engine, report, 'deduplicated', 'csv');
+    expect(dedup.ok).toBe(true);
+    if (dedup.ok) {
+      expect(new TextDecoder().decode(dedup.file.bytes).trim().split(/\r?\n/)).toEqual([
+        '__proto__,constructor,toString,amount',
+        'proto-dup,ctor-dup,val-b,25',
+        'proto-uniq,ctor-uniq,val-c,5',
+      ]);
+    }
+
+    await releaseTable(engine, report.table);
+  });
+
+  it('names engine query failures as ENGINE_ERROR rather than INVALID_FORMAT', () => {
+    expect(
+      duplicateEngineDiagnostic(
+        Object.assign(new Error('Catalog Error: Table does not exist'), { code: 'QUERY_FAILED' }),
+        'Checking for duplicates',
+      ),
+    ).toMatchObject({ level: 'error', code: 'ENGINE_ERROR' });
+
+    expect(
+      duplicateEngineDiagnostic(
+        Object.assign(new Error('Worker crashed'), { code: 'ENGINE_FAILED' }),
+        'Checking for duplicates',
+      ),
+    ).toMatchObject({ level: 'error', code: 'ENGINE_ERROR' });
+
+    expect(
+      duplicateEngineDiagnostic(
+        Object.assign(new Error('Query stopped'), { code: 'TIMEOUT' }),
+        'Checking for duplicates',
+      ),
+    ).toMatchObject({ level: 'error', code: 'TIME_LIMIT' });
+
+    expect(
+      duplicateEngineDiagnostic(
+        Object.assign(new Error('Aborted'), { name: 'AbortError' }),
+        'Checking for duplicates',
+      ),
+    ).toMatchObject({ level: 'error', code: 'CANCELLED' });
   });
 });

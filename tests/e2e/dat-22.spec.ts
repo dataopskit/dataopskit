@@ -80,3 +80,165 @@ test('DAT-22 keeps 320 px layout without horizontal overflow in light and dark t
     expect(overflow, `${theme} theme overflow`).toBe(0);
   }
 });
+
+function buildLargeCsv(rows: number): Buffer {
+  const lines = new Array<string>(rows + 1);
+  lines[0] = 'id,code,region,status,amount,updated_at';
+  lines[1] = 'dup-1,C1,west,pending,10,2026-01-01';
+  lines[2] = 'dup-1,C1,west,paid,10,2026-01-05';
+  for (let i = 3; i <= rows; i += 1) {
+    lines[i] = `id-${i},C${i % 50},east,paid,${i},2026-01-02`;
+  }
+  return Buffer.from(lines.join('\n') + '\n');
+}
+
+test('DAT-22 cancels a real run and a download, then succeeds without choosing the file again', async ({ page }) => {
+  test.setTimeout(120_000);
+  await page.goto(PAGE, { waitUntil: 'networkidle' });
+
+  const csv = buildLargeCsv(350_000);
+  await page.locator('input[type="file"]').setInputFiles({
+    name: 'large-350k.csv',
+    mimeType: 'text/csv',
+    buffer: csv,
+  });
+
+  // Wait for the initial import & run to finish, then cancel a deliberate Whole-row run so Cancel is always caught.
+  await expect(page.locator('[data-field="totalRows"]')).toHaveText('350,000', { timeout: 45_000 });
+
+  // 1. Cancel a real run via the Cancel button; keep file & options and say it was cancelled.
+  await page.getByLabel('Check uniqueness on', { exact: true }).selectOption('whole-row');
+  const findBtn = page.getByRole('button', { name: 'Find duplicates', exact: true });
+  const cancelBtn = page.getByRole('button', { name: 'Cancel', exact: true });
+  await findBtn.click();
+  await expect(cancelBtn).toBeVisible({ timeout: 15_000 });
+  await cancelBtn.click();
+
+  await expect(page.locator('.result-panel')).toContainText(/cancelled/i, { timeout: 15_000 });
+  await expect(page.locator('.dat22-file-meta')).toContainText('350,000 rows');
+  await expect(page.getByLabel('Check uniqueness on', { exact: true })).toHaveValue('whole-row');
+  await expect(findBtn).toBeFocused();
+
+  // Re-run without choosing the file again: must succeed cleanly (no Catalog Error / INVALID_FORMAT).
+  await page.getByLabel('Check uniqueness on', { exact: true }).selectOption('columns');
+  await findBtn.click();
+  await expect(page.locator('[data-field="totalRows"]')).toHaveText('350,000', { timeout: 45_000 });
+  await expect(page.locator('[data-field="duplicateGroups"]')).toHaveText('1');
+  await expect(page.locator('.result-panel')).not.toContainText('INVALID_FORMAT');
+
+  // 2. Change an option while a check runs (triggers mid-run cancel & engine restart), then re-run.
+  await findBtn.click();
+  await expect(cancelBtn).toBeVisible({ timeout: 15_000 });
+  await page.getByLabel('Row to keep when deduplicating', { exact: true }).selectOption('max');
+  await page.getByLabel('Order column', { exact: false }).selectOption('updated_at');
+  await findBtn.click();
+  await expect(page.locator('[data-field="totalRows"]')).toHaveText('350,000', { timeout: 45_000 });
+  await expect(page.locator('[data-field="duplicateGroups"]')).toHaveText('1');
+
+  // 3. Cancel an in-progress download, then download again without re-choosing the file or re-running.
+  const dedupBtn = page.getByRole('button', { name: 'Download deduplicated CSV', exact: true });
+  await dedupBtn.click();
+  await expect(cancelBtn).toBeVisible({ timeout: 15_000 });
+  await cancelBtn.click();
+  await expect(page.locator('.result-panel')).toContainText(/cancelled/i, { timeout: 15_000 });
+  await expect(dedupBtn).toBeFocused();
+  await expect(page.locator('.dat22-file-meta')).toContainText('350,000 rows');
+
+  const dedup = await downloadFrom(page, 'deduplicated CSV');
+  expect(dedup.text).toContain('dup-1,C1,west,paid,10,2026-01-05');
+  expect(dedup.text).not.toContain('dup-1,C1,west,pending,10,2026-01-01');
+  expect(dedup.text).toContain('id-350000,C0,east,paid,350000,2026-01-02');
+});
+
+test('DAT-22 preserves columns named __proto__, constructor and toString in the page and downloads', async ({ page }) => {
+  await page.goto(PAGE, { waitUntil: 'networkidle' });
+
+  const csv = [
+    '__proto__,constructor,toString,amount',
+    'proto-dup,ctor-dup,val-a,10',
+    'proto-dup,ctor-dup,val-b,25',
+    'proto-uniq,ctor-uniq,val-c,5',
+  ].join('\n');
+
+  await page.locator('input[type="file"]').setInputFiles({
+    name: 'proto-cols.csv',
+    mimeType: 'text/csv',
+    buffer: Buffer.from(csv),
+  });
+
+  await expect(page.locator('[data-field="totalRows"]')).toHaveText('3', { timeout: 30_000 });
+  await page.locator('.dat22-key-chip', { hasText: 'constructor' }).locator('input[type="checkbox"]').check();
+  await page.getByLabel('Row to keep when deduplicating', { exact: true }).selectOption('max');
+  await page.getByLabel('Order column', { exact: false }).selectOption('amount');
+  await page.getByRole('button', { name: 'Find duplicates', exact: true }).click();
+
+  await expect(page.locator('[data-field="duplicateGroups"]')).toHaveText('1', { timeout: 15_000 });
+  await expect(page.locator('.dat22-group-key')).toContainText('__proto__=proto-dup, constructor=ctor-dup');
+  const groupTable = page.locator('.dat22-group-card table');
+  await expect(groupTable).toContainText('proto-dup');
+  await expect(groupTable).toContainText('ctor-dup');
+  await expect(groupTable).toContainText('val-a');
+  await expect(groupTable).toContainText('val-b');
+
+  const dedup = await downloadFrom(page, 'deduplicated CSV');
+  expect(dedup.text.trim().split(/\r?\n/)).toEqual([
+    '__proto__,constructor,toString,amount',
+    'proto-dup,ctor-dup,val-b,25',
+    'proto-uniq,ctor-uniq,val-c,5',
+  ]);
+
+  const repeated = await downloadFrom(page, 'repeated CSV');
+  expect(repeated.text.trim().split(/\r?\n/)).toEqual([
+    '__proto__,constructor,toString,amount',
+    'proto-dup,ctor-dup,val-a,10',
+    'proto-dup,ctor-dup,val-b,25',
+  ]);
+});
+
+test('DAT-22 keeps tie count and report warnings when a rerun is cancelled, and download still works', async ({ page }) => {
+  test.setTimeout(120_000);
+  await page.goto(PAGE, { waitUntil: 'networkidle' });
+
+  const extra = 200_000;
+  const lines = new Array<string>(extra + 3);
+  lines[0] = 'id,version,amount';
+  lines[1] = '1,old,10';
+  lines[2] = '1,new,10';
+  for (let i = 2; i <= extra + 1; i += 1) {
+    lines[i + 1] = `${i},v1,${i}`;
+  }
+
+  await page.locator('input[type="file"]').setInputFiles({
+    name: 'tied-200k.csv',
+    mimeType: 'text/csv',
+    buffer: Buffer.from(lines.join('\n') + '\n'),
+  });
+
+  await expect(page.locator('[data-field="totalRows"]')).toHaveText('200,002', { timeout: 45_000 });
+  await page.getByLabel('Row to keep when deduplicating', { exact: true }).selectOption('max');
+  await page.getByLabel('Order column', { exact: false }).selectOption('amount');
+
+  const findBtn = page.getByRole('button', { name: 'Find duplicates', exact: true });
+  await findBtn.click();
+  const tieWarning = '1 duplicate group ties on "amount" for largest value.';
+  await expect(page.locator('.result-panel')).toContainText('KEEP_RULE_TIES', { timeout: 45_000 });
+  await expect(page.locator('.result-panel')).toContainText(tieWarning);
+  await expect(page.locator('.result-panel')).toContainText('CONFLICTING_DUPLICATES');
+
+  // Rerun with unchanged settings and cancel mid-run: retained warnings and tie count must stay visible.
+  await findBtn.click();
+  const cancelBtn = page.getByRole('button', { name: 'Cancel', exact: true });
+  await expect(cancelBtn).toBeVisible({ timeout: 15_000 });
+  await cancelBtn.click();
+
+  await expect(page.locator('.result-panel .diagnostic', { hasText: 'CANCELLED' })).toHaveCount(1);
+  await expect(page.locator('.result-panel')).toContainText('KEEP_RULE_TIES');
+  await expect(page.locator('.result-panel')).toContainText(tieWarning);
+  await expect(page.locator('.result-panel')).toContainText('CONFLICTING_DUPLICATES');
+  await expect(findBtn).toBeFocused();
+
+  // Download deduplicated CSV still works without re-running or re-choosing the file, keeping first row on tie.
+  const dedup = await downloadFrom(page, 'deduplicated CSV');
+  expect(dedup.text).toContain('1,old,10');
+  expect(dedup.text).not.toContain('1,new,10');
+});
