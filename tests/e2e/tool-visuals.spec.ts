@@ -170,8 +170,9 @@ test('#163 SNF-01 charts fill their frames, and value ticks never overlap at 320
     await page.goto('/tools/snowflake-warehouse-idle-credits/', { waitUntil: 'networkidle' });
     await trySample(page);
     await expect(field(page, 'warehouseCredits').getByRole('img')).toBeVisible();
-    expect(await fits('.snf-chart-frame'), `trend at ${width}px`).toBe(true);
-    expect(await fits('[data-field="warehouseCredits"] figure'), `warehouse chart at ${width}px`).toBe(true);
+    // A chart first draws at a set width, then follows its frame, so wait for both before measuring ticks.
+    await expect.poll(() => fits('.snf-chart-frame'), `trend at ${width}px`).toBe(true);
+    await expect.poll(() => fits('[data-field="warehouseCredits"] figure'), `warehouse chart at ${width}px`).toBe(true);
     const boxes = await field(page, 'warehouseCredits').locator('.dok-viz-tick').evaluateAll((ts) =>
       ts.map((t) => t.getBoundingClientRect()).map((r) => [r.left, r.right] as const),
     );
