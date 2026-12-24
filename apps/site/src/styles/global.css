@@ -2655,6 +2655,11 @@ html:has(.result-cue) {
   font-weight: 650;
 }
 
+/* What "Clear preferences and offline copy" did, on its own line under the footer's text. */
+#clear-local-status {
+  display: block;
+}
+
 .about-notices {
   margin-bottom: 0;
 }

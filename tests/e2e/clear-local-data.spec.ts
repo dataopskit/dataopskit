@@ -57,7 +57,14 @@ test('says so when the browser blocks storage, and the page still works', async 
   await expect(status(page)).toHaveText(
     `Could not clear your preferences or a value waiting to open in another tool. Everything else was cleared. ${NEXT}`,
   );
-  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  // On its own line under the footer's text, at any width.
+  for (const width of [320, 1366]) {
+    await page.setViewportSize({ width, height: 800 });
+    const byline = (await page.locator('.footer-byline').boundingBox())!;
+    const message = (await status(page).boundingBox())!;
+    expect(message.y, `${width}px`).toBeGreaterThanOrEqual(byline.y + byline.height - 2);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `${width}px`).toBe(true);
+  }
   expect(errors).toEqual([]);
 });
 
