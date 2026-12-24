@@ -13,10 +13,11 @@ const files = ['packages', 'apps/site', 'tests']
   .filter((path) => SOURCE.test(path) && !SKIP.test(path) && path !== SELF)
   .sort();
 
-/** The tool screens that also open on the home page, from what its home-open-*.ts scripts import. */
+/** Home imports some tools directly and gets the shared studio panels from data-studio.ts. */
 const opensOnHome = new Set(
   files
     .filter((path) => /^apps\/site\/src\/scripts\/home-open-[a-z]+\.ts$/.test(path))
+    .concat('apps/site/src/lib/data-studio.ts')
     .flatMap((path) => [...readFileSync(new URL(path, root), 'utf8').matchAll(/@dataopskit\/tool-([a-z]+-\d+)\/ui'/g)])
     .map((match) => `packages/tools/${match[1]!.toUpperCase()}/ui.tsx`),
 );
@@ -130,7 +131,7 @@ describe('source rules', () => {
     expect(files).toContain('apps/site/src/layouts/ToolLayout.astro');
     expect(files).toContain('apps/site/public/sw.js');
     expect(files.some((path) => path.includes('node_modules'))).toBe(false);
-    expect([...opensOnHome]).toEqual(expect.arrayContaining(['packages/tools/DAT-05/ui.tsx', 'packages/tools/SWE-04/ui.tsx']));
+    expect([...opensOnHome]).toEqual(expect.arrayContaining(['packages/tools/DAT-05/ui.tsx', 'packages/tools/SWE-04/ui.tsx', 'packages/tools/SQL-04/ui.tsx']));
     expect([...opensOnHome].filter((path) => !files.includes(path))).toEqual([]);
   });
 
