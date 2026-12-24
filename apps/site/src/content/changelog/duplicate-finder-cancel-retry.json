@@ -1,0 +1,9 @@
+{
+  "id": "duplicate-finder-cancel-retry",
+  "published": "2026-12-24T09:10:00Z",
+  "title": "Duplicate Finder recovers after a cancel and adds a Cancel button",
+  "detail": "Cancelling a duplicate check or download, or changing an option while a check runs, now keeps your file and settings loaded so you can run or download again without re-uploading. Engine failures are reported as engine errors instead of file-format errors, replaced files release their previous engine tables, and columns named __proto__, constructor or toString display and download intact.",
+  "tools": [
+    "DAT-22"
+  ]
+}
