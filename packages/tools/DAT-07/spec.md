@@ -69,7 +69,7 @@ DuckDB treats NaN as equal to NaN.
 
 ### Tolerance
 
-Tolerances apply to columns that are numeric on both sides, and only when both values are present. Two values match when they're equal, or within **either** tolerance:
+Tolerances apply to columns that are numeric on both sides, and only when both values are present and finite. Two values match when they're equal, or within **either** tolerance:
 
 - **Absolute** `|l − r| ≤ a`. Entered as decimal text, never parsed as a JS number: at most 20 digits before the point and 18 after. For integer and DECIMAL columns it is exact DECIMAL arithmetic (`TRY(abs(CAST(l AS DECIMAL(38, s)) − CAST(r AS DECIMAL(38, s)))) ≤ a`). A difference too large for DECIMAL(38, s) counts as outside. For FLOAT and DOUBLE it is computed in DOUBLE.
 - **Relative** `|l − r| ≤ r × max(|l|, |r|)`, computed in DOUBLE, so about 15 significant digits.

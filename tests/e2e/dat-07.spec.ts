@@ -14,6 +14,22 @@ async function choose(page: Page, side: 'left' | 'right', name: string, buffer: 
 }
 
 test.describe('DAT-07 data diff', () => {
+  test('a failed load releases the combined size budget for the other side', async ({ page }) => {
+    await page.goto(PAGE, { waitUntil: 'networkidle' });
+    // Fail the size check without allocating a 257 MiB buffer.
+    await page.locator('[data-side-input="left"]').evaluate((input: HTMLInputElement) => {
+      const file = new File([], 'oversized.parquet');
+      Object.defineProperty(file, 'size', { value: 257 * 1024 * 1024 });
+      const transfer = new DataTransfer();
+      transfer.items.add(file);
+      input.files = transfer.files;
+      input.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+    await expect(page.getByText('oversized.parquet was not opened.')).toBeVisible();
+    await choose(page, 'right', 'good.csv', Buffer.from('id,v\n1,2\n'));
+    await expect(page.locator('.diff-side-file').filter({ hasText: 'good.csv' })).toContainText('1 record');
+  });
+
   test('measure overflow still allows a row comparison', async ({ page }) => {
     await page.goto(PAGE, { waitUntil: 'networkidle' });
     const rows = [1, 2, 3].map((id) => id + ',' + '9'.repeat(36) + '.99\n');
