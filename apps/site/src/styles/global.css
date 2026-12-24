@@ -1492,6 +1492,18 @@ main {
   color: var(--muted);
 }
 
+/* The solid covers travel with the table. At either end they hide that edge's
+   fixed shadow. When the table fits, both shadows stay hidden. */
+.table-scroll-edges[role='region'] {
+  --edge: color-mix(in srgb, var(--ink) 24%, transparent);
+  background:
+    linear-gradient(to right, var(--surface) 50%, transparent) left / 32px 100% no-repeat local,
+    linear-gradient(to left, var(--surface) 50%, transparent) right / 32px 100% no-repeat local,
+    linear-gradient(to right, var(--edge), transparent) left / 16px 100% no-repeat scroll,
+    linear-gradient(to left, var(--edge), transparent) right / 16px 100% no-repeat scroll,
+    var(--surface);
+}
+
 .code-block {
   margin: 8px 0 0;
   background: var(--code-bg);

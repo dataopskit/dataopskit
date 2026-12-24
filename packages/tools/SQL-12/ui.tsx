@@ -443,7 +443,7 @@ export function Sql12ToolUi() {
             </ul>
             <h3 className="kpi-label">Token by token</h3>
             <div
-              className="sql12-table-wrap"
+              className="sql12-table-wrap table-scroll-edges"
               role="region"
               aria-label="Token breakdown table"
               tabIndex={0}

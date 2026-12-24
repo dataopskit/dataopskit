@@ -1,0 +1,7 @@
+{
+  "id": "calendar-table-scrolling",
+  "published": "2026-12-24T18:00:00Z",
+  "title": "Calendar dates and column names stay on one line",
+  "detail": "The fiscal year summary and calendar preview scroll sideways instead of splitting words and dates. Shaded edges show where more columns are available in the calendar, Date Format String Translator and CIDR Overlap and Subnet Planner.",
+  "tools": ["SQL-24", "SQL-12", "NET-03"]
+}
