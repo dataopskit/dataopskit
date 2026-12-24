@@ -16,7 +16,7 @@ export function initHomeTitle() {
   if (!track || !(stop instanceof HTMLButtonElement)) return;
 
   // The first role is repeated at the end, so the last roll lands on it and the loop has no jump.
-  const roles = (track.dataset.roles ?? '').split('\n').length - 1;
+  const roles = track.children.length - 1;
   if (roles < 2) return;
 
   const duration = roles * STEP_MS;

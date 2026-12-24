@@ -89,7 +89,7 @@ const studioPath = `${toolPath('SQL-04')}#sample`;
         {/* The heading's text is the whole sentence, for screen readers, search engines and anyone with
              animations off. Otherwise home.css shows one role at a time and scripts/home-title.ts rolls them. */}
         <div class="home-title">
-          <h1 id="home-title">Browser tools for <span class="home-title-line">data <span class="home-title-roles">analysts, data engineers and platform engineers</span><span class="home-roll" aria-hidden="true"><span class="home-roll-track" id="home-roll-track" data-roles={[...rollingRoles, rollingRoles[0]].join('\n')}></span></span></span></h1>
+          <h1 id="home-title">Browser tools for <span class="home-title-line">data <span class="home-title-roles">analysts, data engineers and platform engineers</span><span class="home-roll" aria-hidden="true"><span class="home-roll-track" id="home-roll-track">{[...rollingRoles, rollingRoles[0]].map((role) => <span class="home-roll-role" data-role={role}></span>)}</span></span></span></h1>
           <button type="button" class="home-roll-stop" id="home-roll-stop" aria-pressed="false" hidden>
             <span class="visually-hidden">Stop the moving heading</span>
             <svg class="home-roll-stop-pause" width="10" height="10" viewBox="0 0 10 10" fill="currentColor" aria-hidden="true" focusable="false">
@@ -101,7 +101,7 @@ const studioPath = `${toolPath('SQL-04')}#sample`;
           </button>
         </div>
         <p class="hero-lead">
-          Query files, debug schedules and inspect infrastructure data. Everything runs in your browser.
+          {total} free tools to query files, debug schedules and inspect infrastructure data. Nothing you enter leaves your browser.
         </p>
 
         <div class="home-actions">

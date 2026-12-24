@@ -29,14 +29,13 @@ const rolesInView = (page: Page, time?: number) =>
   page.locator('#home-roll-track').evaluate((track, time) => {
     if (time !== undefined) track.getAnimations()[0]!.currentTime = time;
     const blank = track.parentElement!.getBoundingClientRect();
-    const lines = track.dataset.roles!.split('\n');
-    // The track is one line high; the other roles sit below it, out of view.
-    const { top: first, height } = track.getBoundingClientRect();
-    // More than 3 px of a line in the blank counts, so its 2 px underline and rounding do not.
-    return lines.filter((_, i) => {
-      const top = first + i * height;
-      return Math.min(top + height, blank.bottom) - Math.max(top, blank.top) > 3;
-    });
+    // More than 3 px in view counts, so rounding doesn't.
+    return [...track.querySelectorAll<HTMLElement>('.home-roll-role')]
+      .filter((role) => {
+        const { top, bottom } = role.getBoundingClientRect();
+        return Math.min(bottom, blank.bottom) - Math.max(top, blank.top) > 3;
+      })
+      .map((role) => role.dataset.role);
   }, time);
 
 test.describe('Rolling heading', () => {
@@ -58,7 +57,15 @@ test.describe('Rolling heading', () => {
       [5490, ['platform engineers']],
       [5850, ['analysts']],
     ];
-    for (const [time, roles] of cycle) expect(await rolesInView(page, time), `${time} ms`).toEqual(roles);
+    const button = await stopRolling(page).boundingBox();
+    for (const [time, roles] of cycle) {
+      expect(await rolesInView(page, time), `${time} ms`).toEqual(roles);
+      expect(await stopRolling(page).boundingBox(), `${time} ms: the button stays put`).toEqual(button);
+    }
+    // Each role's line is as long as the role.
+    const widths = await page.locator('.home-roll-role').evaluateAll((roles) => roles.map((r) => Math.round(r.getBoundingClientRect().width)));
+    expect(widths[0]).toBeLessThan(widths[1]!);
+    expect(widths[1]).toBeLessThan(widths[2]!);
     expect(await cspViolations(page)).toEqual([]);
   });
 

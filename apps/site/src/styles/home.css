@@ -86,34 +86,31 @@
   }
 
   /* One line high, and as wide as the longest role, so nothing beside or below it moves. It clips
-     with clip-path because overflow would change its baseline. */
+     with clip-path because overflow would change its baseline, and 1 px short at the top so rounding
+     never shows the last role's line there. */
   .home-roll {
-    position: relative;
     display: block;
-    padding-bottom: 2px;
-    clip-path: inset(0);
+    clip-path: inset(1px 0 0);
     color: var(--accent);
   }
 
-  /* The blank's line, above the roles: in high contrast the next one's backing would cover it. */
-  .home-roll::after {
-    content: '';
-    position: absolute;
-    right: 0;
-    bottom: 0;
-    left: 0;
-    border-bottom: 2px solid var(--accent-border);
-  }
-
-  .home-roll-track {
+  .home-roll-track,
+  .home-roll-role {
     display: block;
-    height: 1.24em;
-    line-height: 1.24;
-    white-space: pre;
+    box-sizing: border-box;
+    height: calc(1.24em + 2px);
   }
 
-  .home-roll-track::before {
-    content: attr(data-roles);
+  /* Each role's line is as long as the role and rolls with it. The words are generated content, so
+     the heading's text has the sentence once. */
+  .home-roll-role {
+    width: max-content;
+    border-bottom: 2px solid var(--accent-border);
+    line-height: 1.24;
+  }
+
+  .home-roll-role::before {
+    content: attr(data-role);
   }
 
   .home-roll-stop:not([hidden]) {
