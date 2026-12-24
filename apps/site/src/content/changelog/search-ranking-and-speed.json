@@ -1,0 +1,11 @@
+{
+  "id": "search-ranking-and-speed",
+  "published": "2026-12-24T12:00:00Z",
+  "title": "Faster search on long text, better typo ranking and keyboard paste navigation",
+  "detail": "Search now finds \"base 64\", \"excel to sql\" and \"compare csv\", ranks \"jsno\" with JSON Formatter first in both Home and Quick-Open, and explains how to copy Excel cells into Paste to Table or export CSV when searching for .xlsx files without claiming workbooks open directly. Long pasted text no longer slows down search, while full paste detection and large spreadsheet pastes stay intact. In Quick-Open, Arrow keys move focus across visible paste offers without touching the hidden tool list, and Backspace dismisses offers.",
+  "tools": [
+    "SWE-01",
+    "DAT-20",
+    "DAT-07"
+  ]
+}

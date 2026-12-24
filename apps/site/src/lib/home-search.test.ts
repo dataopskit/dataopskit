@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { HOME_TASKS, homeResultLabel, SQL_CRACK_URL, wantsSqlVisualization } from './home-search.ts';
+import { HOME_TASKS, homeResultLabel, SQL_CRACK_URL, wantsSpreadsheetWorkbook, wantsSqlVisualization } from './home-search.ts';
 import { CATEGORY_LABELS, LIVE_TOOLS } from './registry.ts';
 import { searchItem, searchTools } from './tool-filter.ts';
 import { ownerLinks } from './owner.ts';
@@ -52,6 +52,23 @@ describe('SQL Crack boundary (#24)', () => {
   it('links to the same fixed URL as the About page', () => {
     expect(SQL_CRACK_URL).toBe('https://sqlcrack.com/');
     expect(ownerLinks().some((l) => l.url === SQL_CRACK_URL)).toBe(true);
+  });
+
+  it('ignores oversized queries in SQL Crack and spreadsheet workbook hints', () => {
+    const hugeSql = `visualize sql ${'x'.repeat(500)}`;
+    const hugeXlsx = `open xlsx ${'x'.repeat(500)}`;
+    expect(wantsSqlVisualization(hugeSql)).toBe(false);
+    expect(wantsSpreadsheetWorkbook(hugeXlsx)).toBe(false);
+  });
+});
+
+describe('spreadsheet workbook guidance (.xlsx / Excel)', () => {
+  it.each(['xlsx', 'XLSX', 'open xlsx', 'excel', 'excel to sql', 'xls'])('offers Paste to Table / CSV note for %j', (q) => {
+    expect(wantsSpreadsheetWorkbook(q)).toBe(true);
+  });
+
+  it.each(['', 'xl', 'csv', 'parquet', 'spreadsheet', 'sql'])('does not show the workbook note for %j', (q) => {
+    expect(wantsSpreadsheetWorkbook(q)).toBe(false);
   });
 });
 

@@ -12,7 +12,7 @@
  */
 import { initHomePreferences, initToolStars, onPreferencesChanged } from './tool-preferences.ts';
 import { orderedToolIds, readToolPreferences } from '../lib/tool-preferences.ts';
-import { homeResultLabel, wantsSqlVisualization } from '../lib/home-search.ts';
+import { homeResultLabel, wantsSpreadsheetWorkbook, wantsSqlVisualization } from '../lib/home-search.ts';
 import { homeSearchResults, type FilterState } from '../lib/tool-filter.ts';
 import { copyText, COPY_MESSAGES } from '@dataopskit/ui/copy';
 import { keepSelectAllInside } from '@dataopskit/ui/select-all';
@@ -60,6 +60,7 @@ function init() {
   const results = document.getElementById('home-results');
   const matchList = document.getElementById('home-matches');
   const sqlCrack = document.getElementById('home-sql-crack');
+  const excelHint = document.getElementById('home-excel-hint');
   const resultsNone = document.getElementById('home-results-none');
   const hero = document.getElementById('home-drop');
   const emptyNone = document.getElementById('tool-filter-none');
@@ -99,17 +100,20 @@ function init() {
   }
 
   /**
-   * The hero's list under the search field: the first matches, then SQL Crack when it fits, with
-   * "No matching DataOpsKit tools" under it when it is the only result. Returns whether SQL Crack shows.
+   * The hero's list under the search field: the first matches, then SQL Crack / Excel guidance
+   * when they fit, with "No matching DataOpsKit tools" when only hints show. Returns how many
+   * suggestion boxes are visible under the search.
    */
-  function showTopMatches(suggestions: readonly number[]): boolean {
+  function showTopMatches(suggestions: readonly number[]): number {
     const query = state.query.trim();
     hero?.classList.toggle('home-hero-searching', query !== '');
-    if (!results || !matchList) return false;
+    if (!results || !matchList) return 0;
     matchList.replaceChildren();
     if (!query) {
+      if (sqlCrack) sqlCrack.hidden = true;
+      if (excelHint) excelHint.hidden = true;
       results.hidden = true;
-      return false;
+      return 0;
     }
     const shown = visibleCards();
     const top = shown.length ? shown.slice(0, TOP_MATCHES) : suggestions.map((i) => cards[i]!);
@@ -137,10 +141,13 @@ function init() {
     }
     matchList.hidden = matchList.childElementCount === 0;
     const crack = Boolean(sqlCrack) && wantsSqlVisualization(query);
+    const excel = Boolean(excelHint) && wantsSpreadsheetWorkbook(query);
+    const extraSuggestions = (crack ? 1 : 0) + (excel ? 1 : 0);
     if (sqlCrack) sqlCrack.hidden = !crack;
-    if (resultsNone) resultsNone.hidden = !(crack && matchList.hidden);
-    results.hidden = matchList.hidden && !crack;
-    return crack;
+    if (excelHint) excelHint.hidden = !excel;
+    if (resultsNone) resultsNone.hidden = !(extraSuggestions > 0 && matchList.hidden);
+    results.hidden = matchList.hidden && extraSuggestions === 0;
+    return extraSuggestions;
   }
 
   function apply() {
@@ -164,7 +171,7 @@ function init() {
     });
     const shown = matches.size;
     showSuggestions(result.suggestions);
-    const crack = showTopMatches(result.suggestions);
+    const extraSuggestions = showTopMatches(result.suggestions);
     for (const chip of chips) {
       const kind = chip.dataset.chip as 'category' | 'role';
       chip.setAttribute('aria-pressed', String(state[kind] === (chip.dataset.value ?? '')));
@@ -172,10 +179,10 @@ function init() {
     if (filterCount) filterCount.textContent = state.role ? ' · 1' : '';
     empty.hidden = shown > 0;
     if (emptyNone && emptySuggested) {
-      emptyNone.hidden = crack;
-      emptySuggested.hidden = !crack;
+      emptyNone.hidden = extraSuggestions > 0;
+      emptySuggested.hidden = extraSuggestions === 0;
     }
-    status.textContent = homeResultLabel(shown, cards.length, crack ? 1 : 0);
+    status.textContent = homeResultLabel(shown, cards.length, extraSuggestions);
   }
 
   function reset() {
@@ -207,7 +214,11 @@ function init() {
         window.location.assign(first.href);
       }
     } else if (e.key === 'ArrowDown') {
-      const first = (results && !results.hidden && results.querySelector<HTMLAnchorElement>('a')) || firstVisible();
+      const firstResultLink =
+        results && !results.hidden
+          ? [...results.querySelectorAll<HTMLAnchorElement>('a')].find((link) => !link.closest('[hidden]'))
+          : null;
+      const first = firstResultLink || firstVisible();
       if (first) {
         e.preventDefault();
         first.focus();

@@ -29,6 +29,36 @@ export function searchText(tool: FilterableTool): string {
     .toLowerCase();
 }
 
+/** Longest query searched against the catalog; longer text is pasted content, not a tool name. */
+export const MAX_SEARCH_QUERY_CHARS = 120;
+/** Most query terms checked in an exact search. */
+export const MAX_SEARCH_TERMS = 12;
+/** Most query terms allowed before skipping fuzzy edit-distance passes. */
+export const MAX_FUZZY_TERMS = 6;
+
+export interface SearchWork {
+  editDistanceCalls: number;
+  termChecks: number;
+}
+
+let activeWork: SearchWork | null = null;
+
+/** Runs `fn` while counting edit-distance and term checks, so long-query tests measure work directly. */
+export function measureSearchWork<T>(fn: () => T): { value: T; work: SearchWork } {
+  const work: SearchWork = { editDistanceCalls: 0, termChecks: 0 };
+  const prev = activeWork;
+  activeWork = work;
+  try {
+    return { value: fn(), work };
+  } finally {
+    activeWork = prev;
+  }
+}
+
+function isQueryTooLong(query: string): boolean {
+  return query.trim().length > MAX_SEARCH_QUERY_CHARS;
+}
+
 function normalize(s: string): string {
   return s.trim().toLowerCase().replace(/\s+/g, ' ');
 }
@@ -54,7 +84,9 @@ const TASK_WORDS: ReadonlySet<string> = new Set(['find', 'open', 'read', 'show',
  * without its task words. Before #137 these matched only by chance, as a typo of some other word.
  */
 function withoutTaskWords(texts: readonly string[], query: string): string {
+  if (isQueryTooLong(query)) return query;
   const terms = queryTerms(query);
+  if (terms.length > MAX_SEARCH_TERMS) return query;
   const rest = terms.filter((term) => !TASK_WORDS.has(term));
   if (!rest.length || rest.length === terms.length) return query;
   const typed: FilterState = { query, category: '', role: '' };
@@ -71,6 +103,7 @@ const WORD_START_MAX = 3;
  * begun, so it matches anywhere.
  */
 function hasTerm(text: string, term: string): boolean {
+  if (activeWork) activeWork.termChecks += 1;
   if (term.length < WORD_START_MIN || term.length > WORD_START_MAX) return text.includes(term);
   for (let at = text.indexOf(term); at >= 0; at = text.indexOf(term, at + 1)) {
     if (at === 0 || !/[a-z0-9]/.test(text[at - 1]!)) return true;
@@ -92,8 +125,11 @@ export function matchesTool(
 ): boolean {
   if (state.category && category !== state.category) return false;
   if (state.role && !roles.includes(state.role)) return false;
+  if (isQueryTooLong(state.query)) return false;
   const terms = queryTerms(state.query);
   if (!terms.length) return true;
+  if (terms.length > MAX_SEARCH_TERMS) return false;
+  if (typos && terms.length > MAX_FUZZY_TERMS) return false;
   const compact = text.replace(/-/g, '');
   const list = typos ? words(text) : [];
   return terms.every(
@@ -140,6 +176,7 @@ export interface SearchResult {
  * tools: the chips' matches dropped, then up to two edits per word (see suggestTools()).
  */
 export function searchTools(items: readonly SearchItem[], typed: FilterState): SearchResult {
+  if (isQueryTooLong(typed.query)) return { matches: [], typo: false, suggestions: [] };
   const state = { ...typed, query: withoutTaskWords(items.map((item) => item.search), typed.query) };
   const pick = (typos: boolean, s: FilterState = state) =>
     items.flatMap((item, i) => (matchesTool(item.search, item.category, item.roles, s, typos) ? [i] : []));
@@ -161,12 +198,14 @@ export function searchTools(items: readonly SearchItem[], typed: FilterState): S
  * to registry order.
  */
 export function suggestTools(items: readonly SearchItem[], query: string, limit = 3): number[] {
+  if (isQueryTooLong(query)) return [];
+  const terms = queryTerms(query);
+  if (!terms.length || terms.length > MAX_FUZZY_TERMS) return [];
   const all: FilterState = { query, category: '', role: '' };
   for (const typos of [false, true]) {
     const found = items.flatMap((item, i) => (matchesTool(item.search, '', [], all, typos) ? [i] : []));
     if (found.length) return found.slice(0, limit);
   }
-  const terms = queryTerms(query);
   return items
     .flatMap((item, i) => {
       const list = words(item.search);
@@ -238,6 +277,7 @@ function termDistance(term: string, list: readonly string[], max: number): numbe
  * the distance must exceed `max`.
  */
 export function editDistance(a: string, b: string, max = Infinity): number {
+  if (activeWork) activeWork.editDistanceCalls += 1;
   if (Math.abs(a.length - b.length) > max) return max + 1;
   let prev2: number[] = [];
   let prev = Array.from({ length: b.length + 1 }, (_, j) => j);
@@ -317,6 +357,7 @@ export function quickOpenScore(tool: RankableTool, query: string): number {
  * UTC converter has only "convert timestamp". Other ties keep registry order.
  */
 export function rankTools(tools: readonly RankableTool[], query: string): number[] {
+  if (isQueryTooLong(query)) return [];
   const q = normalize(query);
   return tools
     .map((tool, i) => {
@@ -330,10 +371,40 @@ export function rankTools(tools: readonly RankableTool[], query: string): number
 }
 
 /**
- * Quick-open's list: rankTools() matches, best first. With none, the one-typo matches, then the
- * "Did you mean" suggestions (`suggested: true`), both in registry order.
+ * Ranks one-typo matches so a tool whose name starts with the intended word ("jsno" → JSON
+ * Formatter) comes ahead of a tool that only mentions it in keywords or its summary (JWT Inspector).
+ */
+function rankTypoMatches(tools: readonly RankableTool[], indexes: readonly number[], query: string): number[] {
+  const terms = queryTerms(query);
+  if (!terms.length) return [...indexes];
+  const near = (term: string, list: readonly string[]) =>
+    list.some((w) => hasTerm(w, term)) || (term.length >= TYPO_MIN_LENGTH && termDistance(term, list, 1) <= 1);
+  return indexes
+    .map((i) => {
+      const tool = tools[i]!;
+      const nameWords = words(tool.name.toLowerCase());
+      const firstWord = nameWords.length ? [nameWords[0]!] : [];
+      const keywordWords = words(tool.keywords ?? '');
+      const tier = Math.max(
+        ...terms.map((term) => {
+          if (firstWord.length && near(term, firstWord)) return 0;
+          if (near(term, nameWords)) return 1;
+          if (near(term, keywordWords)) return 2;
+          return 3;
+        }),
+      );
+      return { i, tier };
+    })
+    .sort((a, b) => a.tier - b.tier || a.i - b.i)
+    .map((r) => r.i);
+}
+
+/**
+ * Quick-open's list: rankTools() matches, best first. With none, the one-typo matches ranked by
+ * name/keyword closeness, then the "Did you mean" suggestions (`suggested: true`).
  */
 export function quickOpenResults(tools: readonly RankableTool[], typed: string): { shown: number[]; suggested: boolean } {
+  if (isQueryTooLong(typed)) return { shown: [], suggested: false };
   const query = withoutTaskWords(tools.map((tool) => tool.search), typed);
   const ranked = rankTools(tools, query);
   if (ranked.length || !normalize(query)) return { shown: ranked, suggested: false };
@@ -342,15 +413,17 @@ export function quickOpenResults(tools: readonly RankableTool[], typed: string):
     { query, category: '', role: '' },
   );
   return result.matches.length
-    ? { shown: result.matches, suggested: false }
+    ? { shown: rankTypoMatches(tools, result.matches, query), suggested: false }
     : { shown: result.suggestions, suggested: result.suggestions.length > 0 };
 }
 
-/** Home uses registry order for ties and typo matches, even when the catalog starts with favorites. */
+/** Home ranks exact matches, typo matches and suggestions the same way as Quick-Open. */
 export function homeSearchResults(items: readonly (RankableTool & SearchItem)[], typed: FilterState): SearchResult {
+  if (isQueryTooLong(typed.query)) return { matches: [], typo: false, suggestions: [] };
   const state = { ...typed, query: withoutTaskWords(items.map((item) => item.search), typed.query) };
   const result = searchTools(items, state);
-  if (!state.query.trim() || result.typo || !result.matches.length) return result;
+  if (!state.query.trim() || !result.matches.length) return result;
+  if (result.typo) return { ...result, matches: rankTypoMatches(items, result.matches, state.query) };
   const matches = result.matches;
   const order = rankTools(matches.map((i) => items[i]!), state.query);
   return { ...result, matches: order.map((i) => matches[i]!) };

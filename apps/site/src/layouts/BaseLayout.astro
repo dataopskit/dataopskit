@@ -268,6 +268,10 @@ const quickOpenTools = LIVE_TOOLS.map((tool) => {
           <a id="quick-open-sql-crack-link" href={SQL_CRACK_URL} target="_blank" rel="noreferrer">Visualize query flow in SQL Crack<span class="nav-external" aria-hidden="true">↗</span></a>
           <span class="quick-open-sql-crack-note">External site. Draws SQL as a diagram; your search is not sent.</span>
         </p>
+        <p id="quick-open-excel-hint" class="quick-open-sql-crack" hidden>
+          <a id="quick-open-excel-paste-link" href="/tools/paste-to-table/">Paste copied cells into Paste to Table</a>
+          <span class="quick-open-sql-crack-note">DataOpsKit does not open .xlsx files directly. Copy cells from Excel, or export as CSV to open in the File Viewer.</span>
+        </p>
         <p id="quick-open-empty" class="quick-open-empty" hidden>
           <span id="quick-open-empty-text">No tools match.</span>
           <a id="quick-open-suggest-tool" href={suggestToolUrl} target="_blank" rel="noreferrer">Suggest a tool<span class="nav-external" aria-hidden="true">↗</span></a>
