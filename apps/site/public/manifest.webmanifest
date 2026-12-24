@@ -1,7 +1,7 @@
 {
   "name": "DataOpsKit",
   "short_name": "DataOpsKit",
-  "description": "Local-first tools for data and platform engineers. Your input never leaves your machine.",
+  "description": "Local-first tools for data analysts, data engineers and platform engineers. Your input never leaves your machine.",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",

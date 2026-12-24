@@ -6,7 +6,7 @@ export interface PreviewImage {
 
 const defaultImage: PreviewImage = {
   file: 'default.png',
-  alt: 'DataOpsKit: local-first tools for data and platform engineers. Your input never leaves your machine.',
+  alt: 'DataOpsKit: local-first tools for data analysts and engineers. Your input never leaves your machine.',
 };
 
 /** Resolve at build time. Only a local filename can override the default. */

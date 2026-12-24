@@ -1,6 +1,6 @@
 # Contributing to DataOpsKit
 
-Thanks for your interest. DataOpsKit is a local-first workbench for data and platform engineers. Every tool runs on the user's machine, with no login and no upload.
+Thanks for your interest. DataOpsKit is a local-first workbench for data analysts, data engineers and platform engineers. Every tool runs on the user's machine, with no login and no upload.
 
 ## Start here
 

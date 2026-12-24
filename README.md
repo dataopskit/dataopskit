@@ -1,6 +1,6 @@
 # DataOpsKit
 
-Browser tools for data and platform engineers. Query local files, compare datasets and debug schedules without uploading your data.
+Browser tools for data analysts, data engineers and platform engineers. Query local files, compare datasets and debug schedules without uploading your data.
 
 **[Open DataOpsKit](https://dataopskit.com/)** · [Try SQL Studio with sample data](https://dataopskit.com/tools/sql-studio/#sample) · [Contributing](CONTRIBUTING.md)
 
