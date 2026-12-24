@@ -1,10 +1,11 @@
 /** DAT-01 · the Profile panel of Data Studio: one row of statistics per column, over every record. */
 import { displayType, type TypeNode } from '@dataopskit/tool-dat-03/types';
 import { engineDiagnostic } from '@dataopskit/tool-dat-03/logic';
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { DiagnosticList, DownloadBar, saveBytes, useOncePerImport, ValueText, type StudioPanel, type StudioPanelProps } from '@dataopskit/tool-dat-03/studio';
 import { downloadName, PAGE_FORMATS, pageExport, type ValueTypes } from '@dataopskit/tool-dat-03/export';
 import {
+  COLUMN_BATCH,
   columnHistograms,
   dictionaryCsv,
   dictionaryMarkdown,
@@ -79,16 +80,98 @@ function DictionaryBar({ fileName, rows, types }: { fileName: string; rows: read
   );
 }
 
+/** How often the progress bar moves, at most. */
+const PROGRESS_MS = 100;
+
+/**
+ * The profile and its histograms (#142), once per file and again on request. Cancel takes effect
+ * at once here; the running query finishes behind it, so the engine keeps the file for other panels.
+ */
+function useProfile(props: StudioPanelProps, beforeReady: () => void) {
+  const [attempt, setAttempt] = useState(0);
+  const [cancelled, setCancelled] = useState(-1);
+  const [done, setDone] = useState(0);
+  const stop = useRef<AbortController | null>(null);
+  // One number per run: another file, or "Profile again" on the same one.
+  const run = props.importId * 1000 + attempt;
+  const runProps = { ...props, importId: run };
+  const profile = useOncePerImport(runProps, (engine, t) => {
+    const controller = new AbortController();
+    stop.current = controller;
+    setDone(0);
+    let shown = 0;
+    return profileTable(engine, t, undefined, {
+      stop: controller.signal,
+      onProgress: (n) => {
+        const now = performance.now();
+        if (now - shown < PROGRESS_MS || stop.current !== controller) return;
+        shown = now;
+        setDone(n);
+      },
+    }).then((value) => {
+      if (stop.current === controller) beforeReady();
+      return value;
+    });
+  });
+  const histograms = useOncePerImport(runProps, (engine, t) => columnHistograms(engine, t, undefined, { stop: stop.current?.signal }));
+  return {
+    profile,
+    histograms,
+    done,
+    cancelled: cancelled === run,
+    cancel: () => {
+      stop.current?.abort();
+      setCancelled(run);
+    },
+    again: () => setAttempt((n) => n + 1),
+  };
+}
+
 export function ProfilePanel(props: StudioPanelProps) {
   const { table } = props;
-  const profile = useOncePerImport(props, (engine, t) => profileTable(engine, t));
-  // Histograms (#142) come after the profile's own queries and never hold up its table.
-  const histograms = useOncePerImport(props, (engine, t) => columnHistograms(engine, t));
+  const button = useRef<HTMLButtonElement>(null);
+  const region = useRef<HTMLDivElement>(null);
+  const hadFocus = useRef(false);
+  const { profile, histograms, done, cancelled, cancel, again } = useProfile(props, () => {
+    hadFocus.current = button.current !== null && document.activeElement === button.current;
+  });
+  // Cancel goes when the profile is ready. If it had focus, the profile takes it.
+  useEffect(() => {
+    if (profile.value && hadFocus.current) region.current?.focus({ preventScroll: true });
+    hadFocus.current = false;
+  }, [profile.value]);
   if (!table) {
     return <p className="muted-copy">No file yet. Drop a file, choose one or try a sample to count missing, empty and distinct values in every column.</p>;
   }
-  if (profile.error) return <DiagnosticList diagnostics={[engineDiagnostic(profile.error, 'Profiling the file')]} />;
-  if (!profile.value) return <p className="muted-copy">Profiling all {table.rowCount.toLocaleString('en-US')} records…</p>;
+  if (!profile.value || cancelled) {
+    const stopped = cancelled || profile.error !== null;
+    const total = table.columns.length;
+    const wide = total > COLUMN_BATCH;
+    return (
+      <div className="studio-profile-wait">
+        {profile.error && !cancelled ? <DiagnosticList diagnostics={[engineDiagnostic(profile.error, 'Profiling the file')]} /> : null}
+        <p className="muted-copy" role="status">
+          {cancelled ? 'Profile cancelled. Your file is still open.' : stopped ? '' : `Profiling all ${table.rowCount.toLocaleString('en-US')} ${table.rowCount === 1 ? 'record' : 'records'}…`}
+        </p>
+        {wide && !stopped ? (
+          <div className="engine-download">
+            <progress className="engine-download-bar" max={total} value={done} aria-label="Columns profiled" />
+            <span className="engine-download-percent mono" aria-hidden="true">
+              {done.toLocaleString('en-US')} of {total.toLocaleString('en-US')} columns
+            </span>
+          </div>
+        ) : null}
+        {wide || stopped ? (
+          // One button for both, so focus stays on it.
+          <div className="button-row">
+            <button ref={button} type="button" className="btn btn-subtle" onClick={stopped ? again : cancel}>
+              {stopped ? 'Profile again' : 'Cancel'}
+            </button>
+          </div>
+        ) : null}
+      </div>
+    );
+  }
   const { output, diagnostics } = profile.value;
   // Import diagnostics are already shown by the studio; show only the profile's own.
   const own = diagnostics.filter((d) => !table.diagnostics.includes(d));
@@ -116,7 +199,7 @@ export function ProfilePanel(props: StudioPanelProps) {
       />
       <ColumnShapes table={table} output={output} histograms={histograms.value} />
       {histograms.error ? <p className="muted-copy">The histograms could not be drawn: {engineDiagnostic(histograms.error, 'Binning the values').message}</p> : null}
-      <div className="studio-table-wrap" tabIndex={0} role="region" aria-label="Column profile">
+      <div ref={region} className="studio-table-wrap" tabIndex={0} role="region" aria-label="Column profile">
         <table className="studio-table studio-profile-table">
           <caption>
             {output.approximate
