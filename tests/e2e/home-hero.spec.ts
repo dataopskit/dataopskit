@@ -107,6 +107,35 @@ test.describe('Rolling heading', () => {
     }
   });
 
+  test('with wider text spacing the role takes its own line, and the button still fits (WCAG 1.4.12)', async ({ page }) => {
+    await page.goto('/', { waitUntil: 'networkidle' });
+    await page.evaluate(() => {
+      const sheet = new CSSStyleSheet();
+      sheet.replaceSync('* { line-height: 1.5 !important; letter-spacing: 0.12em !important; word-spacing: 0.16em !important; }');
+      document.adoptedStyleSheets = [...document.adoptedStyleSheets, sheet];
+    });
+    for (const width of [320, 390, 768, 1024, 1240, 1600]) {
+      await page.setViewportSize({ width, height: 800 });
+      const m = await page.evaluate(() => {
+        const box = (selector: string) => document.querySelector(selector)!.getBoundingClientRect();
+        const role = document.querySelector('.home-roll-role')!;
+        const copy = box('.home-hero-copy').right;
+        return {
+          button: copy - box('#home-roll-stop').right,
+          role: box('#home-roll-stop').left - box('.home-roll').right,
+          clipped: role.scrollHeight - role.clientHeight,
+          sideways: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+        };
+      });
+      // Half a pixel is rounding.
+      expect(m.button, `${width} px: the button fits`).toBeGreaterThan(-0.5);
+      expect(m.role, `${width} px: the button is clear of the longest role`).toBeGreaterThan(-0.5);
+      expect(m.clipped, `${width} px: a role is as tall as its text`).toBeLessThanOrEqual(1);
+      expect(m.sideways, `${width} px: no sideways scroll`).toBeLessThanOrEqual(0);
+    }
+    expect(await rolesInView(page, 4200)).toEqual(['platform engineers']);
+  });
+
   test('with reduced motion or no JavaScript it is the whole sentence, still, with no button', async ({ browser, baseURL }) => {
     for (const options of [{ reducedMotion: 'reduce' }, { javaScriptEnabled: false }] as const) {
       const context = await browser.newContext({ baseURL, viewport: { width: 390, height: 844 }, ...options });

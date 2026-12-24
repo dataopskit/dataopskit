@@ -58,9 +58,13 @@
 }
 
 @media screen and (prefers-reduced-motion: no-preference) and (scripting: enabled) {
+  /* The space on the right is the stop button's. */
   .home-title {
     position: relative;
+    box-sizing: border-box;
     width: fit-content;
+    max-width: 100%;
+    padding-right: 34px;
   }
 
   .home-hero h1 {
@@ -68,9 +72,11 @@
     max-width: none;
   }
 
-  /* The role shares a baseline with "data" in every browser. The gap is the word space. */
+  /* The role shares a baseline with "data" in every browser. The gap is the word space. With wider
+     text spacing the longest role doesn't fit beside "data", so the roles get a line of their own. */
   .home-title-line {
     display: flex;
+    flex-wrap: wrap;
     align-items: baseline;
     column-gap: 0.21em;
     white-space: nowrap;
@@ -99,6 +105,8 @@
     display: block;
     box-sizing: border-box;
     height: calc(1.24em + 2px);
+    height: calc(1lh + 2px);
+    line-height: 1.24;
   }
 
   /* Each role's line is as long as the role and rolls with it. The words are generated content, so
@@ -106,7 +114,6 @@
   .home-roll-role {
     width: max-content;
     border-bottom: 2px solid var(--accent-border);
-    line-height: 1.24;
   }
 
   .home-roll-role::before {
@@ -115,8 +122,8 @@
 
   .home-roll-stop:not([hidden]) {
     position: absolute;
+    right: 0;
     bottom: 5px;
-    left: calc(100% + 10px);
     display: grid;
     place-items: center;
     width: 24px;
@@ -822,10 +829,6 @@
 @media (max-width: 360px) {
   .home-hero h1 {
     font-size: 23px;
-  }
-
-  .home-roll-stop:not([hidden]) {
-    left: calc(100% + 8px);
   }
 }
 
