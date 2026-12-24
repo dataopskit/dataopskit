@@ -50,7 +50,7 @@ export const dat07Tool: ToolDef<DiffInput, DiffOptions, DiffResult> = {
   slug: 'data-diff',
   name: 'Data Diff and Reconciliation',
   summary: 'Compare two local Parquet, CSV or JSON files by key: schema changes, added, removed and changed rows, with NULL rules and numeric tolerance.',
-  keywords: ['diff', 'reconcile', 'reconciliation', 'compare files', 'row diff', 'data comparison', 'before and after'],
+  keywords: ['diff', 'reconcile', 'reconciliation', 'compare files', 'compare csv', 'row diff', 'data comparison', 'before and after'],
   category: 'data',
   roles: ['D', 'A'],
   inputs: ['File', 'File'],

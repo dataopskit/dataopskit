@@ -4,6 +4,8 @@ import {
   filterTools,
   homeSearchResults,
   keywordText,
+  MAX_SEARCH_QUERY_CHARS,
+  measureSearchWork,
   quickOpenResults,
   quickOpenScore,
   rankTools,
@@ -241,7 +243,13 @@ describe('search over the live registry (#187)', () => {
     ['null count', 'DAT-01'],
     ['bearer token', 'IDN-01'],
     ['base64', 'SWE-01'],
+    ['base 64', 'SWE-01'],
     ['url encode', 'SWE-01'],
+    ['json format', 'DAT-02'],
+    ['excel to sql', 'DAT-20'],
+    ['spreadsheet paste', 'DAT-20'],
+    ['compare csv', 'DAT-07'],
+    ['cron expression', 'ORC-01'],
     ['sha256', 'SWE-04'],
     ['uuid', 'SWE-04'],
     ['ulid', 'SWE-04'],
@@ -349,15 +357,20 @@ describe('search over the live registry (#187)', () => {
   });
 
   it('finds nothing for tasks no tool does yet, so the page offers "Suggest a tool" (#103)', () => {
-    for (const query of ['excel', 'xlsx', 'sql formatter']) {
+    for (const query of ['xlsx', 'sql formatter', 'regex', 'xml']) {
       expect(home(query).matches, query).toEqual([]);
+      expect(quick(query).ids, query).toEqual([]);
     }
   });
 
-  it('suggests nothing for Excel, however it is typed: no tool opens a workbook (#137)', () => {
-    for (const query of ['excel', 'Excel', 'exel', 'excell', 'xlsx', 'excel to csv', 'csv to excel', 'open excel']) {
+  it('never suggests that .xlsx workbooks open directly, while Excel paste queries find Paste to Table', () => {
+    for (const query of ['xlsx', 'open xlsx', 'read xlsx', 'xlsx to csv', 'csv to xlsx']) {
       expect(home(query), query).toEqual({ matches: [], typo: false, suggestions: [] });
       expect(quick(query), query).toEqual({ ids: [], suggested: false });
+    }
+    for (const query of ['excel', 'excel to sql', 'excel paste', 'spreadsheet paste']) {
+      expect(quick(query).ids[0], query).toBe('DAT-20');
+      expect(homeIds(query), query).toEqual(quick(query).ids);
     }
   });
 
@@ -425,7 +438,7 @@ describe('search over the live registry (#187)', () => {
     // A chip that hides the match still leaves it as a suggestion.
     expect(home('read jwt', { category: 'networking' }).suggestions.map((i) => live[i]!.id)).toEqual(['IDN-01']);
     // The verb never brings a tool for something no tool does.
-    for (const query of ['find md5', 'read excel', 'make jwt']) expect(quick(query).ids, query).toEqual([]);
+    for (const query of ['find md5', 'read xlsx', 'make jwt']) expect(quick(query).ids, query).toEqual([]);
   });
 
   it('finds every catalog word through any single typo (#137)', () => {
@@ -535,6 +548,42 @@ describe('search over the live registry (#187)', () => {
     const r = home('crontab', { category: 'networking' });
     expect(r.matches).toEqual([]);
     expect(r.suggestions.map((i) => live[i]!.id)).toEqual(['ORC-01']);
+  });
+
+  it('ranks typo matches by name closeness so "jsno" puts JSON Formatter ahead of JWT Inspector in both searches', () => {
+    expect(quick('jsno').ids[0]).toBe('DAT-02');
+    expect(quick('jsno').suggested).toBe(false);
+    expect(home('jsno').typo).toBe(true);
+    expect(homeIds('jsno')).toEqual(quick('jsno').ids);
+    expect(homeIds('jsno')[0]).toBe('DAT-02');
+  });
+
+  it('bounds search work on long text and many-term queries without running edit distance', () => {
+    const baseWord = 'unrecognizedword ';
+    for (const chars of [320, 3_200, 8_000, 20_000]) {
+      const longQuery = baseWord.repeat(Math.ceil(chars / baseWord.length)).slice(0, chars);
+      expect(longQuery.length).toBeGreaterThan(MAX_SEARCH_QUERY_CHARS);
+
+      const q = measureSearchWork(() => quickOpenResults(rankable, longQuery));
+      expect(q.value, `${chars} chars quick-open`).toEqual({ shown: [], suggested: false });
+      expect(q.work.editDistanceCalls, `${chars} chars quick-open edits`).toBe(0);
+      expect(q.work.termChecks, `${chars} chars quick-open termChecks`).toBe(0);
+
+      const h = measureSearchWork(() => homeSearchResults(liveItems, { ...all, query: longQuery }));
+      expect(h.value, `${chars} chars home`).toEqual({ matches: [], typo: false, suggestions: [] });
+      expect(h.work.editDistanceCalls, `${chars} chars home edits`).toBe(0);
+      expect(h.work.termChecks, `${chars} chars home termChecks`).toBe(0);
+    }
+
+    // Even under the character cap, queries with more than MAX_FUZZY_TERMS words skip fuzzy edit distance.
+    const manyTerms = 'alpha beta gamma delta epsilon zeta eta theta';
+    expect(manyTerms.length).toBeLessThanOrEqual(MAX_SEARCH_QUERY_CHARS);
+    const qMany = measureSearchWork(() => quickOpenResults(rankable, manyTerms));
+    expect(qMany.value).toEqual({ shown: [], suggested: false });
+    expect(qMany.work.editDistanceCalls).toBe(0);
+    const hMany = measureSearchWork(() => homeSearchResults(liveItems, { ...all, query: manyTerms }));
+    expect(hMany.value).toEqual({ matches: [], typo: false, suggestions: [] });
+    expect(hMany.work.editDistanceCalls).toBe(0);
   });
 
   it('labels suggestions for screen readers', () => {

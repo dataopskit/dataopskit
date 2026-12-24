@@ -20,6 +20,8 @@ export const dat20Tool: ToolDef<Input, Options, Output> = {
     'snowsql',
     'terminal table',
     'spreadsheet paste',
+    'excel paste',
+    'excel to sql',
     'html table',
     'markdown to csv',
     'tsv',

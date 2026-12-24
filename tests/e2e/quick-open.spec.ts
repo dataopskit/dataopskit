@@ -316,4 +316,99 @@ test.describe('Quick-open offers SQL Crack, as the home page does (#58)', () => 
       await expect(dialog(page).getByText('No tools match.')).toBeHidden();
     }
   });
+
+  test('keyboard navigation (arrows, Enter, Escape, Tab, Backspace) with and without paste offers', async ({ page }) => {
+    await page.goto('/tools/jwt-inspector/', { waitUntil: 'networkidle' });
+    await searchButton(page).click();
+    await expect(search(page)).toBeFocused();
+
+    // Without paste offers: Backspace narrows/widens the list as usual.
+    await page.keyboard.type('sql04');
+    await expect(options(page)).toHaveCount(1);
+    await expect(selected(page)).toContainText('SQL Studio');
+    await page.keyboard.press('Backspace');
+    await page.keyboard.press('Backspace');
+    await expect(search(page)).toHaveValue('sql');
+    expect(await options(page).count()).toBeGreaterThan(1);
+    await page.keyboard.press('ArrowDown');
+    await expect(search(page)).toHaveAttribute('aria-activedescendant', /quick-open-/);
+
+    // Paste a cron expression that produces multiple paste offers; list hides and aria-activedescendant clears.
+    const pasteOffers = dialog(page).locator('#quick-open-paste-offers');
+    const offerControls = pasteOffers.locator('button, a');
+    const pasteCron = () =>
+      search(page).evaluate((el) => {
+        const dt = new DataTransfer();
+        dt.setData('text/plain', '0 9 * * MON-FRI');
+        el.dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true }));
+      });
+    await pasteCron();
+    await expect(pasteOffers).toBeVisible();
+    expect(await offerControls.count()).toBeGreaterThan(1);
+    await expect(search(page)).toHaveAttribute('aria-expanded', 'false');
+    await expect(search(page)).not.toHaveAttribute('aria-activedescendant', /./);
+
+    // ArrowDown / ArrowUp move focus across visible paste offers without mutating the hidden tool listbox.
+    await page.keyboard.press('ArrowDown');
+    await expect(offerControls.nth(0)).toBeFocused();
+    await expect(search(page)).not.toHaveAttribute('aria-activedescendant', /./);
+    await page.keyboard.press('ArrowDown');
+    await expect(offerControls.nth(1)).toBeFocused();
+    await page.keyboard.press('ArrowUp');
+    await expect(offerControls.nth(0)).toBeFocused();
+
+    // Tab cycles through paste offers → Close → search field without leaving the dialog.
+    const closeButton = dialog(page).getByRole('button', { name: 'Close' });
+    const offerCount = await offerControls.count();
+    for (let i = 1; i < offerCount; i += 1) {
+      await page.keyboard.press('Tab');
+      await expect(offerControls.nth(i)).toBeFocused();
+    }
+    await page.keyboard.press('Tab');
+    await expect(closeButton).toBeFocused();
+    await page.keyboard.press('Tab');
+    await expect(search(page)).toBeFocused();
+
+    // Backspace from the empty search field dismisses paste offers and restores the full tool list.
+    await page.keyboard.press('Backspace');
+    await expect(pasteOffers).toBeHidden();
+    await expect(search(page)).toBeFocused();
+    await expect(search(page)).toHaveAttribute('aria-expanded', 'true');
+    expect(await options(page).count()).toBeGreaterThanOrEqual(16);
+
+    // Paste again, move to an offer, press Backspace from the offer to dismiss and return focus to search.
+    await pasteCron();
+    await expect(pasteOffers).toBeVisible();
+    await page.keyboard.press('ArrowDown');
+    await expect(offerControls.nth(0)).toBeFocused();
+    await page.keyboard.press('Backspace');
+    await expect(pasteOffers).toBeHidden();
+    await expect(search(page)).toBeFocused();
+
+    // Paste again: Escape closes the dialog and returns focus to the header Search button.
+    await pasteCron();
+    await expect(pasteOffers).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(dialog(page)).toBeHidden();
+
+    // Paste again: Enter from the search field opens the first offer's tool page.
+    await searchButton(page).click();
+    await pasteCron();
+    await expect(pasteOffers).toBeVisible();
+    await page.keyboard.press('Enter');
+    await expect(page).toHaveURL(/\/tools\/scheduler-cron-lab\/$/);
+  });
+
+  test('searching xlsx explains how to copy cells into Paste to Table without claiming .xlsx files open', async ({ page }) => {
+    await page.goto('/tools/jwt-inspector/', { waitUntil: 'networkidle' });
+    await searchButton(page).click();
+    await search(page).fill('xlsx');
+    await expect(options(page)).toHaveCount(0);
+    await expect(dialog(page).getByText(/does not open \.xlsx files directly/i)).toBeVisible();
+    await expect(dialog(page).getByRole('link', { name: 'Paste copied cells into Paste to Table' })).toBeVisible();
+
+    await search(page).fill('excel to sql');
+    await expect(options(page).first()).toContainText('Paste to Table');
+    await expect(dialog(page).getByText(/does not open \.xlsx files directly/i)).toBeVisible();
+  });
 });
