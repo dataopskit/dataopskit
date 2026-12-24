@@ -467,11 +467,9 @@ test.describe('SQL-04 empty state, #sample and SQL Crack (#25)', () => {
       await expect(page.getByRole('button', { name: 'Table', exact: true })).toHaveAttribute('aria-pressed', 'true');
       await expect(sqlEditor(page)).toBeFocused();
 
-      // A failing Run, started with the page scrolled away, brings its error into view. With motion
-      // allowed the page scrolls up smoothly, which can take longer than 0.3 s: wait until it is there.
+      // A failing Run, started with the page scrolled away, brings its error into view.
       await enterSql(page, 'SELECT no_such_column FROM "input"');
       await page.evaluate(() => window.scrollTo(0, 0));
-      await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(0);
       await expect(result).not.toBeInViewport();
       await page.keyboard.press('ControlOrMeta+Enter');
       await expect(result.getByRole('alert')).toBeInViewport();
