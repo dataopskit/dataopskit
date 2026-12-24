@@ -1,6 +1,8 @@
 import type { ToolDef } from './types.ts';
 
 const MAX_HASH_BYTES = 16 * 1024;
+/** The most characters that many bytes take in a link: four for every three bytes, without padding. */
+const MAX_ENCODED_CHARS = Math.ceil((MAX_HASH_BYTES * 4) / 3);
 const HASH_PREFIX = '#state=';
 
 /** Opening fragment for a bundled sample. Carries no input and is ignored by shared links. */
@@ -123,11 +125,14 @@ export function decodeToolHash<In, Opt, Out>(
     return { ok: true };
   }
 
+  // Checked before anything is decoded, so a huge link costs nothing. The decoded size is checked
+  // too: it is the limit the link's writer has to keep.
+  const tooLarge = { ok: false, code: 'INVALID_HASH', message: 'Shared link payload is too large.' } as const;
+  if (hash.length - HASH_PREFIX.length > MAX_ENCODED_CHARS) return tooLarge;
+
   try {
     const raw = fromBase64Url(hash.slice(HASH_PREFIX.length));
-    if (raw.byteLength > MAX_HASH_BYTES) {
-      return { ok: false, code: 'INVALID_HASH', message: 'Shared link payload is too large.' };
-    }
+    if (raw.byteLength > MAX_HASH_BYTES) return tooLarge;
     const parsed: unknown = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(raw));
     if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
       return { ok: false, code: 'INVALID_HASH', message: 'Shared link payload must be a JSON object.' };

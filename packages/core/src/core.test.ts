@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { z } from 'zod';
 import {
   classifyRequests,
@@ -134,6 +134,28 @@ describe('URL hash state codec (D-012)', () => {
       .replace(/=+$/g, '');
     const decoded = decodeToolHash(secretTool, `#state=${raw}`);
     expect(decoded).toEqual({ ok: true, options: { showRaw: true }, input: undefined });
+  });
+
+  it('restores a link of exactly the largest size, and refuses one byte more', () => {
+    /** A link whose JSON is `size` bytes. */
+    const linkOf = (size: number) => {
+      const json = (text: string) => JSON.stringify({ v: 1, tool: 'TST-01', options: { upper: false }, input: { text } });
+      return `#state=${btoa(json('a'.repeat(size - json('').length))).replace(/=+$/g, '')}`;
+    };
+    expect(decodeToolHash(echoTool, linkOf(16 * 1024))).toMatchObject({ ok: true, options: { upper: false } });
+    expect(decodeToolHash(echoTool, linkOf(16 * 1024 + 1))).toEqual({ ok: false, code: 'INVALID_HASH', message: 'Shared link payload is too large.' });
+  });
+
+  it('refuses a huge link before decoding any of it', () => {
+    const atob = vi.spyOn(globalThis, 'atob');
+    try {
+      for (const huge of ['A'.repeat(20 * 1024 * 1024), '%'.repeat(1024 * 1024)]) {
+        expect(decodeToolHash(echoTool, `#state=${huge}`)).toEqual({ ok: false, code: 'INVALID_HASH', message: 'Shared link payload is too large.' });
+      }
+      expect(atob).not.toHaveBeenCalled();
+    } finally {
+      atob.mockRestore();
+    }
   });
 });
 

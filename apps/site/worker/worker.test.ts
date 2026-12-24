@@ -195,7 +195,7 @@ describe('site Worker: cache rules apply to successful responses only', () => {
 describe('Permissions-Policy and Trusted Types', () => {
   it('denies features the site never uses, with an empty allowlist each', () => {
     const policy = SECURITY_HEADERS['Permissions-Policy'] ?? '';
-    for (const feature of ['camera', 'microphone', 'geolocation', 'usb', 'serial', 'hid', 'bluetooth', 'payment', 'midi', 'display-capture', 'browsing-topics']) {
+    for (const feature of ['camera', 'microphone', 'geolocation', 'usb', 'serial', 'hid', 'bluetooth', 'payment', 'midi', 'display-capture']) {
       expect(policy.split(', ')).toContain(`${feature}=()`);
     }
     expect(policy.split(', ')).toHaveLength(DENIED_FEATURES.length);
@@ -206,7 +206,9 @@ describe('Permissions-Policy and Trusted Types', () => {
     const policy = SECURITY_HEADERS['Permissions-Policy'] ?? '';
     for (const kept of ['clipboard-write', 'clipboard-read', 'fullscreen', 'web-share']) expect(policy).not.toContain(kept);
     // An unknown feature name logs a console error on every page in Chrome.
-    expect(policy).not.toContain('interest-cohort');
+    for (const retired of ['interest-cohort', 'browsing-topics']) expect(policy).not.toContain(retired);
+    // The static files' headers say the same as the Worker's.
+    expect(headersFileText()).toContain(`  Permissions-Policy: ${policy}\n`);
   });
 
   it('enforces Trusted Types with the one script-URL policy, and reports nothing off the page', () => {
