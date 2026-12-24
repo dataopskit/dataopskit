@@ -162,16 +162,20 @@ test.describe('DAT-07 data diff', () => {
     await choose(page, 'right', 'after.csv', Buffer.from('id,amount\n1,10\n2,25\n'));
     // Reading the files isn't a result.
     const compare = page.getByRole('button', { name: 'Compare', exact: true });
-    await expect(compare).toBeEnabled();
+    // The first file starts the engine, which can take longer than the usual 5 s.
+    await expect(compare).toBeEnabled({ timeout: 30_000 });
     await expect(cue).toHaveCount(0);
     await page.getByLabel('Numeric measure', { exact: true }).selectOption('amount');
+    // Compare sits at the bottom of the screen, so the result always starts below it. Without this,
+    // focusing Compare scrolls the page smoothly and can stop with the result just in view: no cue.
+    await compare.evaluate((el) => el.scrollIntoView({ block: 'end', behavior: 'instant' }));
     await compare.press('Enter');
     await expect(kpi(page, 'changed')).toHaveText('1');
     await expect(compare).toBeFocused();
     // The totals come first, so that is where the cue leads.
     const totals = page.getByRole('region', { name: 'Measure results' });
-    if (await cue.count()) await cue.getByRole('button', { name: 'View result', exact: true }).press('Enter');
-    else expect(await totals.evaluate((el) => el.getBoundingClientRect().top)).toBeLessThanOrEqual(480);
+    await expect(cue).toBeVisible();
+    await cue.getByRole('button', { name: 'View result', exact: true }).press('Enter');
     await expect(cue).toHaveCount(0);
     await expect(totals).toBeInViewport();
     // A changed option clears the result, so nothing is left to view.
