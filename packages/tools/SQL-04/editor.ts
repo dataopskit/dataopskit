@@ -86,11 +86,18 @@ const theme = EditorView.theme({
     color: 'var(--ink)',
     border: '1px solid var(--field-border)', // 3:1 or more in both themes (#5)
     borderRadius: 'var(--radius)',
+    fontFamily: 'var(--font-mono)',
     // 16px on phones and touch screens (global.css), so iOS Safari does not zoom on focus (#180).
     fontSize: 'var(--editor-font-size, 13px)',
   },
   '&.cm-focused': { outline: '2px solid var(--focus)', outlineOffset: '2px' },
-  '.cm-scroller': { overflow: 'auto', minHeight: '8rem', maxHeight: '28rem', lineHeight: '1.5' },
+  '.cm-scroller': {
+    overflow: 'auto',
+    minHeight: '8rem',
+    maxHeight: '28rem',
+    fontFamily: 'var(--font-mono)',
+    lineHeight: '1.5',
+  },
   // The editable area fills the box (#53): a click anywhere in it puts the cursor in the query, so
   // Cmd/Ctrl + A then selects the query, not the page. The right padding keeps text clear of Copy.
   '.cm-content': { caretColor: 'var(--ink)', padding: '8px 52px 8px 8px', minHeight: '8rem' },

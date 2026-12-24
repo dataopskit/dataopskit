@@ -48,6 +48,70 @@ function countLabel(kind: 'faq' | 'gotchas', body: HastNode[]): string {
   return n > 0 ? `${n} gotcha${n === 1 ? '' : 's'}` : 'gotchas';
 }
 
+function isRightAligned(node: HastNode): boolean {
+  const props = node.properties;
+  if (!props) return false;
+  if (typeof props.align === 'string' && props.align.toLowerCase() === 'right') return true;
+  if (typeof props.style === 'string' && /text-align\s*:\s*right/i.test(props.style)) return true;
+  return false;
+}
+
+/**
+ * Strips inline style/align attributes that Markdown table alignment emits (which style-src 'self'
+ * would block) and replaces right alignment with the CSS class `.guide-table-num`.
+ */
+function normalizeTableCells(node: HastNode): void {
+  if (isElement(node, 'th', 'td') && node.properties) {
+    const right = isRightAligned(node);
+    delete node.properties.style;
+    delete node.properties.align;
+    if (right) {
+      const existing = Array.isArray(node.properties.className) ? (node.properties.className as string[]) : [];
+      if (!existing.includes('guide-table-num')) {
+        node.properties.className = [...existing, 'guide-table-num'];
+      }
+    }
+  }
+  for (const child of node.children ?? []) normalizeTableCells(child);
+}
+
+/**
+ * Wraps each Markdown table in a focusable scroll region with scroll-edge shading and normalizes
+ * cell alignment into CSP-safe CSS classes (no inline style attributes).
+ */
+export function enhanceGuideTables(tree: HastNode): void {
+  let heading = 'Reference table';
+  const walk = (parent: HastNode) => {
+    if (!parent.children) return;
+    const next: HastNode[] = [];
+    for (const child of parent.children) {
+      if (isElement(child, 'h2', 'h3')) {
+        const label = textOf(child).trim();
+        if (label) heading = label;
+        next.push(child);
+      } else if (isElement(child, 'table')) {
+        normalizeTableCells(child);
+        next.push({
+          type: 'element',
+          tagName: 'div',
+          properties: {
+            className: ['guide-table-wrap', 'table-scroll-edges'],
+            tabIndex: 0,
+            role: 'region',
+            ariaLabel: heading,
+          },
+          children: [child],
+        });
+      } else {
+        walk(child);
+        next.push(child);
+      }
+    }
+    parent.children = next;
+  };
+  walk(tree);
+}
+
 /**
  * Wraps the body of each top-level "FAQ" or "…gotchas" h2 section (up to the next h1 or h2) in
  * <details class="guide-fold">, closed by default. Other sections are left as they are.
@@ -100,6 +164,7 @@ export const guideFoldsPlugin = {
     if (!isGuideFile(ctx.fileURL)) return;
     // A plain copy: the visitor's tree is read-only, and the new children are set in one step.
     const tree = JSON.parse(JSON.stringify(root)) as HastNode;
+    enhanceGuideTables(tree);
     foldGuideSections(tree);
     ctx.setField(root, 'children', tree.children ?? []);
   },

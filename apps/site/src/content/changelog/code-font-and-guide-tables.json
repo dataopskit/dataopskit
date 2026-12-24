@@ -1,0 +1,7 @@
+{
+  "id": "code-font-and-guide-tables",
+  "published": "2026-12-24T12:30:00Z",
+  "title": "JetBrains Mono in code blocks and the SQL editor, and styled guide tables",
+  "detail": "Code blocks, inline code and the SQL Studio editor now use JetBrains Mono instead of the browser's fallback monospace font. Markdown tables in tool guides now have borders, cell padding, horizontal scroll regions on narrow screens and right-aligned numeric counts while keeping non-amount codes left-aligned.",
+  "tools": []
+}
