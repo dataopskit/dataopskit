@@ -23,6 +23,44 @@ export function sortReleaseNotes(notes: readonly ReleaseNote[]): ReleaseNote[] {
   );
 }
 
+/** How many of the newest entries What's new shows before its first fold. */
+export const RECENT_SHOWN = 10;
+
+/** One month of What's new: the entries that show, then the ones folded behind a native <details>. */
+export interface ReleaseMonth {
+  /** The UTC month, as "2026-12". */
+  id: string;
+  /** "December 2026". */
+  label: string;
+  shown: ReleaseNote[];
+  folded: ReleaseNote[];
+}
+
+const monthLabel = new Intl.DateTimeFormat('en-US', { month: 'long', year: 'numeric', timeZone: 'UTC' });
+
+/** The element ID of a month's heading. release-notes.test.ts checks no entry ID takes one. */
+export function monthAnchor(id: string): string {
+  return `month-${id}`;
+}
+
+/**
+ * Groups entries (newest first) by UTC month. The newest month shows its first `shown` entries and
+ * folds the rest; every older month folds whole. The feed never uses this, so it stays one list.
+ */
+export function groupReleaseNotes(notes: readonly ReleaseNote[], shown: number = RECENT_SHOWN): ReleaseMonth[] {
+  const months: ReleaseMonth[] = [];
+  for (const note of notes) {
+    const id = new Date(note.published).toISOString().slice(0, 7);
+    let month = months.at(-1);
+    if (month?.id !== id) {
+      month = { id, label: monthLabel.format(new Date(note.published)), shown: [], folded: [] };
+      months.push(month);
+    }
+    (months.length === 1 && month.shown.length < shown ? month.shown : month.folded).push(note);
+  }
+  return months;
+}
+
 export const CHANGELOG_PATH = '/changelog/';
 export const RSS_PATH = '/rss.xml';
 const DAY_MS = 86_400_000;

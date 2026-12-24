@@ -1,0 +1,80 @@
+---
+// One list of What's new entries (pages/changelog.astro), used for a month's open part and its fold.
+// Each entry keeps its id, the anchor the feed links to.
+import { REPO_URL } from '../lib/owner.ts';
+import { LIVE_TOOLS } from '../lib/registry.ts';
+import type { ReleaseNote } from '../lib/release-notes.ts';
+
+interface Props {
+  notes: readonly ReleaseNote[];
+}
+
+const { notes } = Astro.props;
+const tools = new Map<string, (typeof LIVE_TOOLS)[number]>(LIVE_TOOLS.map((tool) => [tool.id, tool]));
+const formatDate = new Intl.DateTimeFormat('en-US', { dateStyle: 'long', timeZone: 'UTC' });
+---
+<ol class="release-notes">
+  {notes.map((entry) => (
+    <li>
+      <article id={entry.id}>
+        <p class="release-meta">
+          <time class="field-hint" datetime={entry.published}>{formatDate.format(new Date(entry.published))}</time>
+          {entry.launch && <span class="badge" data-launch-entry>Before launch</span>}
+        </p>
+        <h3>{entry.title}</h3>
+        <p>{entry.detail}</p>
+        {entry.tools && (
+          <ul class="release-links" aria-label="Tools">
+            {entry.tools.flatMap((id) => {
+              const tool = tools.get(id);
+              return tool ? [<li><a href={`/tools/${tool.slug}/`}>{tool.name}</a></li>] : [];
+            })}
+          </ul>
+        )}
+        {entry.pullRequests && (
+          <ul class="release-links" aria-label="Pull requests">
+            {entry.pullRequests.map((number) => (
+              <li><a href={`${REPO_URL}/pull/${number}`}>PR #{number}</a></li>
+            ))}
+          </ul>
+        )}
+      </article>
+    </li>
+  ))}
+</ol>
+<style>
+  .release-notes,
+  .release-links {
+    list-style: none;
+    padding: 0;
+    margin: 0;
+  }
+  .release-notes {
+    display: grid;
+    gap: 16px;
+  }
+  article {
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    background: var(--surface);
+    padding: 18px;
+  }
+  h3 {
+    margin: 4px 0 8px;
+    font-size: 19px;
+    line-height: 1.3;
+    letter-spacing: -0.015em;
+  }
+  .release-meta {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    margin: 0;
+  }
+  .release-links {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px 16px;
+  }
+</style>

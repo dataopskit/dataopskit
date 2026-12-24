@@ -1987,19 +1987,48 @@ html:has(.result-cue) {
   color: var(--muted);
 }
 
+/* The site line and byline across the top; the links, then "Clear preferences and offline copy" at
+   the end of the row. Below 640px everything stacks and the links wrap. */
 .footer-inner {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: space-between;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
   align-items: center;
-  gap: 16px;
+  gap: 14px 24px;
+}
+
+.footer-about {
+  grid-column: 1 / -1;
 }
 
 .footer-links {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 14px;
+  gap: 4px 18px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.footer-links a[aria-current='page'] {
+  color: var(--ink);
+  font-weight: 650;
+}
+
+.footer-clear {
+  justify-self: end;
+  max-width: 100%;
+  white-space: normal;
+}
+
+@media (max-width: 640px) {
+  .footer-inner {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .footer-clear {
+    justify-self: start;
+  }
 }
 
 @media (max-width: 820px) {
@@ -2743,6 +2772,7 @@ html:has(.result-cue) {
     padding-block: 6px;
   }
   .footer-links a,
+  .footer-byline,
   .breadcrumb a,
   .release-links a,
   .guide-article li > a:only-child {
