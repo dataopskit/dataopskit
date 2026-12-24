@@ -31,6 +31,6 @@ Strings are YAML plain scalars only when no YAML version reads them as anything 
 
 Sources are in [guide.md](guide.md#sources).
 
-**Limits.** "Rules are drafts inferred from this file only. A rule that holds here can fail on new data; review each one before you commit it." "Suggests not_null, unique, accepted values for text, and optional numeric ranges. Date ranges, relationships and freshness are outside this release." "Data Studio opens Parquet files up to 512 MiB holding up to 448 MiB of data uncompressed, CSV files up to 256 MiB, and JSON or NDJSON files up to 256 MiB. A larger file is refused before it is read, rather than risk running the tab out of memory."
+**Limits.** "Rules are drafts inferred from this file only. A rule that holds here can fail on new data; review each one before you commit it." "Suggests not_null, unique, accepted values for text, and optional numeric ranges. Date ranges, relationships and freshness are outside this release." "The file tools open Parquet files up to 512 MiB holding up to 448 MiB of data uncompressed, CSV files up to 256 MiB, and JSON or NDJSON files up to 256 MiB. A larger file is refused before it is read, rather than risk running the tab out of memory."
 
 **Privacy.** `shareInput: 'never'`. Column names, values and rules are never written to the URL or to storage.

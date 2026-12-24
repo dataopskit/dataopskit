@@ -287,7 +287,7 @@ export function Idn01ToolUi({ initialToken, pasted = false }: { initialToken?: s
         <ResultCue cue={cue} />
 
         <p className="field-hint">
-          Link sharing with input is permanently disabled for this tool (<span className="mono">shareInput: &quot;never&quot;</span>).
+          Share links cannot include your token.
           Tokens are never written to the URL hash or browser storage.
         </p>
       </form>

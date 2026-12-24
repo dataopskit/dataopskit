@@ -1379,6 +1379,8 @@ main {
 }
 
 .diagnostic-list {
+  list-style: none;
+  padding-inline-start: 0;
   display: flex;
   flex-direction: column;
   gap: 8px;
@@ -1940,6 +1942,10 @@ html:has(.result-cue) {
   text-align: right;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
+}
+
+.tool-feedback {
+  margin-top: 16px;
 }
 
 .related-box {

@@ -266,7 +266,7 @@ export function describeLimits(): string {
  * The size limits as every Data Studio tool's Limits box states them (each spec.md quotes it verbatim;
  * limits.test.ts checks them).
  */
-export const STUDIO_SIZE_LIMITS = `Data Studio opens Parquet files up to ${formatLimit(FILE_LIMITS.Parquet)} holding up to ${formatLimit(PARQUET_DATA_LIMIT)} of data uncompressed, CSV files up to ${formatLimit(FILE_LIMITS.CSV)}, and JSON or NDJSON files up to ${formatLimit(FILE_LIMITS.JSON)}. A larger file is refused before it is read, rather than risk running the tab out of memory.`;
+export const STUDIO_SIZE_LIMITS = `The file tools open Parquet files up to ${formatLimit(FILE_LIMITS.Parquet)} holding up to ${formatLimit(PARQUET_DATA_LIMIT)} of data uncompressed, CSV files up to ${formatLimit(FILE_LIMITS.CSV)}, and JSON or NDJSON files up to ${formatLimit(FILE_LIMITS.JSON)}. A larger file is refused before it is read, rather than risk running the tab out of memory.`;
 
 /** The FILE_LIMIT diagnostic for a file of `size` bytes, by format when it is known. */
 export function fileLimitDiagnostic(size: number, kind?: FileKind): DataDiagnostic {
@@ -274,7 +274,7 @@ export function fileLimitDiagnostic(size: number, kind?: FileKind): DataDiagnost
   const limit = formatLimit(kind ? FILE_LIMITS[kind] : MAX_FILE_BYTES);
   return error(
     'FILE_LIMIT',
-    `The file is ${formatSize(size)}. ${what} over ${limit} are not read, rather than risk running this tab out of memory. Data Studio reads ${describeLimits()}.`,
+    `The file is ${formatSize(size)}. ${what} over ${limit} are not read, rather than risk running this tab out of memory. The file tools read ${describeLimits()}.`,
   );
 }
 
@@ -826,7 +826,7 @@ export async function prepareImport(input: InputFile, options: ImportOptions = {
       notes.push({
         level: 'warning',
         code: 'PIPE_SEPARATED',
-        message: `The file opened as one column, and its header holds pipes: ${quoteCell(found.columns[0]!)}. Data Studio splits a CSV file on commas, semicolons or tabs, not on pipes.`,
+        message: `The file opened as one column, and its header holds pipes: ${quoteCell(found.columns[0]!)}. The viewer splits a CSV file on commas, semicolons or tabs, not on pipes.`,
         doctor: true,
       });
     }
@@ -979,7 +979,7 @@ export async function importFile(
           diagnostics: [
             error(
               'FILE_LIMIT',
-              `The file holds ${formatSize(uncompressed)} of data once uncompressed. Data Studio reads Parquet files holding up to ${formatLimit(dataLimit)}, rather than risk running this tab out of memory. No records were read.`,
+              `The file holds ${formatSize(uncompressed)} of data once uncompressed. The file tools read Parquet files holding up to ${formatLimit(dataLimit)}, rather than risk running this tab out of memory. No records were read.`,
             ),
           ],
         };

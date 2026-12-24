@@ -2,7 +2,7 @@
   "id": "file-converter",
   "published": "2026-12-12T11:00:00Z",
   "title": "Convert files between CSV, JSON, NDJSON and Parquet",
-  "detail": "The new CSV, JSON and Parquet Converter saves a local file in another format without uploading it. Check the column types first, so identifiers such as ZIP codes stay text, then choose the CSV delimiter and header or the Parquet compression. The page lists what will change for your file, such as nested values becoming text in CSV. It is also a new Convert tab in Data Studio.",
+  "detail": "The new CSV, JSON and Parquet Converter saves a local file in another format without uploading it. Check the column types first, so identifiers such as ZIP codes stay text, then choose the CSV delimiter and header or the Parquet compression. The page lists what will change for your file, such as nested values becoming text in CSV. It is also a new Convert tab in the file viewer.",
   "tools": ["DAT-04"],
   "pullRequests": [115, 117]
 }

@@ -350,7 +350,7 @@ export function Dat07ToolUi({ createEngine = defaultEngine }: { createEngine?: E
         {/* While busy, aria-disabled rather than disabled, which would drop focus from the button just used (#220). */}
         <div className="button-row">
           {/* The sample is two files and then a comparison, so the cue waits for the whole promise. */}
-          <button type="button" className="btn btn-primary" onClick={() => !anyBusy && cue.arm(trySample())} aria-disabled={anyBusy || undefined}>
+          <button type="button" className="btn" onClick={() => !anyBusy && cue.arm(trySample())} aria-disabled={anyBusy || undefined}>
             Try a sample
           </button>
           {sides.left.name || sides.right.name ? (
@@ -369,7 +369,7 @@ export function Dat07ToolUi({ createEngine = defaultEngine }: { createEngine?: E
                   {SIDE_LABELS[side].title}
                 </h2>
                 <p className="field-hint">{SIDE_LABELS[side].hint}</p>
-                <button type="button" className="btn" onClick={() => fileInputs.current[side]?.click()}>
+                <button type="button" className="btn btn-primary" onClick={() => fileInputs.current[side]?.click()}>
                   {state.name ? `Choose another ${side} file` : `Choose the ${side} file`}
                 </button>
                 <input

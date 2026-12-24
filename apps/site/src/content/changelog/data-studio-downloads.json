@@ -2,6 +2,6 @@
   "id": "data-studio-downloads",
   "launch": true,
   "published": "2026-12-05T19:32:29Z",
-  "title": "Save local Data Studio results",
+  "title": "Save results from the file tools",
   "detail": "Download file previews and SQL results as CSV, JSON, NDJSON, or Parquet. Export column profiles and copy result rows as Markdown."
 }

@@ -611,7 +611,7 @@ export function DataStudio({
       {phase === 'starting' ? <EngineDownload percent={enginePercent} /> : null}
       <DiagnosticList diagnostics={diagnostics} />
 
-      <div className="studio-tabs" role="tablist" aria-label="Data Studio tools">
+      <div className="studio-tabs" role="tablist" aria-label="File tools">
         {panels.map((panel, index) => (
           <button
             key={panel.id}

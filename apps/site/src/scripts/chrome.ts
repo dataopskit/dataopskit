@@ -13,7 +13,6 @@ const THEME_KEY = 'dataopskit:theme';
 // the button keeps its accessible name and its size with no text swap here.
 function applyTheme(theme: 'light' | 'dark') {
   document.documentElement.dataset.theme = theme;
-  document.getElementById('theme-toggle')?.setAttribute('aria-pressed', String(theme === 'dark'));
 }
 
 function initTheme() {

@@ -113,7 +113,7 @@ describe('DAT-03 CSV edge cases', () => {
       {
         level: 'warning',
         code: 'PIPE_SEPARATED',
-        message: 'The file opened as one column, and its header holds pipes: "id|name". Data Studio splits a CSV file on commas, semicolons or tabs, not on pipes.',
+        message: 'The file opened as one column, and its header holds pipes: "id|name". The viewer splits a CSV file on commas, semicolons or tabs, not on pipes.',
         doctor: true,
       },
     ]);

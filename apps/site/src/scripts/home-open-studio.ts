@@ -15,7 +15,7 @@ import chartsCss from '../styles/charts.css?url';
 import studioCss from '../styles/data-studio.css?url';
 
 // Its own styles, and the chart styles (SQL-04 Chart view, DAT-01 column shapes).
-const loadStyles = stylesheetLoader([chartsCss, studioCss], 'Data Studio');
+const loadStyles = stylesheetLoader([chartsCss, studioCss], 'File tools');
 
 export async function mount(rootEl: HTMLElement, file: File, toolId: string): Promise<() => Promise<void>> {
   await loadStyles();
@@ -26,7 +26,7 @@ export async function mount(rootEl: HTMLElement, file: File, toolId: string): Pr
   // be awaiting this import when it is unmounted.
   const createEngine = async (onProgress?: (progress: EngineProgress) => void) => {
     const { DuckDBEngine } = await import('@dataopskit/engines');
-    if (closed) throw new Error('Data Studio was closed.');
+    if (closed) throw new Error('The file viewer was closed.');
     const engine = new DuckDBEngine(onProgress ? { onProgress } : {});
     engines.push(engine);
     return engine;

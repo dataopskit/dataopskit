@@ -27,7 +27,7 @@ test.describe('a long file name at 320 px (#148)', () => {
     await page.goto('/tools/data-quality-rule-generator/', { waitUntil: 'networkidle' });
     await chooseFile(page, LONG, CSV, 'text/csv');
     await expect(page.locator('.studio-status')).toContainText(`${LONG}: 2 records, 2 columns.`);
-    const tabs = page.getByRole('tablist', { name: 'Data Studio tools' }).getByRole('tab');
+    const tabs = page.getByRole('tablist', { name: 'File tools' }).getByRole('tab');
     const names = await tabs.allTextContents();
     expect(names).toEqual(['Preview', 'Profile', 'DDL', 'SQL', 'Rules', 'Convert']);
     for (const theme of ['light', 'dark'] as const) {

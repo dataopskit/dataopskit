@@ -88,7 +88,7 @@ export const MAX_KEYS = 8;
 const DIFF_TIMEOUT_MS = 5 * 60_000;
 
 /** The Limits box line for the combined limit (spec.md quotes it verbatim). */
-export const DIFF_SIZE_LIMITS = `Each file follows Data Studio's limits (Parquet up to ${formatLimit(FILE_LIMITS.Parquet)}, CSV and JSON up to ${formatLimit(FILE_LIMITS.CSV)}), and the two together may hold up to ${formatLimit(DIFF_COMBINED_LIMIT)} of data: CSV and JSON by file size, Parquet by its data uncompressed. Both files and the comparison share the engine's 1 GB of memory, so a larger pair is refused before it is compared.`;
+export const DIFF_SIZE_LIMITS = `Each file has a size limit (Parquet up to ${formatLimit(FILE_LIMITS.Parquet)}, CSV and JSON up to ${formatLimit(FILE_LIMITS.CSV)}), and the two together may hold up to ${formatLimit(DIFF_COMBINED_LIMIT)} of data: CSV and JSON by file size, Parquet by its data uncompressed. Both files and the comparison share the engine's 1 GB of memory, so a larger pair is refused before it is compared.`;
 
 export interface DiffOptions {
   /** Key columns, present on both sides. */

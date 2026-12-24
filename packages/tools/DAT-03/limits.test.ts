@@ -252,7 +252,7 @@ describe('importing large files in the engine (issue #57)', () => {
     const before = engine.listFiles().length;
     const outcome = await importFile(engine, { name: 'orders.parquet', bytes: fixtureBytes('orders-zstd.parquet') }, { parquetDataLimit: 64 });
     expect(outcome).toMatchObject({ ok: false, diagnostics: [{ code: 'FILE_LIMIT' }] });
-    if (!outcome.ok) expect(outcome.diagnostics[0]!.message).toMatch(/^The file holds .* of data once uncompressed\. Data Studio reads Parquet files holding up to 64 bytes/);
+    if (!outcome.ok) expect(outcome.diagnostics[0]!.message).toMatch(/^The file holds .* of data once uncompressed\. The file tools read Parquet files holding up to 64 bytes/);
     expect(engine.listFiles().length).toBe(before);
   });
 

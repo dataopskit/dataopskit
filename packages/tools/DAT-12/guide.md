@@ -1,6 +1,6 @@
 ## How to use
 
-1. Drop a Parquet, CSV or JSON file anywhere on this page, or click **Choose a file**. To see how it works first, click **Try a sample**. A file you already opened on another Data Studio tab is used as is.
+1. Drop a Parquet, CSV or JSON file anywhere on this page, or click **Choose a file**. To see how it works first, click **Try a sample**. If you opened a file in another file tool, the Rules tab uses that file.
 2. Read the **Suggested rules**. Each one says what in the file suggested it. Untick any rule you don't want; numeric ranges start unticked.
 3. Pick a **Format**: dbt, SodaCL or Great Expectations. The model, dataset or suite name starts from the file name; change it if your table is called something else. For dbt, pick the version you run.
 4. Click **Copy rules** and paste the text into your project. Review it there like any other change.
