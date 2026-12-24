@@ -5,6 +5,7 @@ import { detectFile, executeTool, SNIFF_BYTES } from '@dataopskit/core';
 import {
   analyzeArtifacts,
   artifactKindOf,
+  artifactNameOf,
   formatSeconds,
   identifyArtifact,
   lineageSuggestions,
@@ -21,11 +22,14 @@ import {
   type LineageTree,
   type Orc11Options,
   type Orc11Output,
+  type PickedFile,
   typeBadge,
   DICTIONARY_COLUMNS,
   dictionaryCsv,
   dictionaryMarkdown,
   dictionaryRows,
+  resultOf,
+  routeArtifacts,
 } from './logic.ts';
 import { ORC11_DETECTS, ORC11_SAMPLE_INPUT, orc11Tool } from './tool.ts';
 
@@ -80,6 +84,16 @@ describe('artifact checks', () => {
     expect(artifactKindOf(MANIFEST)).toBe('manifest');
     expect(artifactKindOf(RUN)).toBe('run-results');
     expect(artifactKindOf(fixture('edge/catalog.json'))).toBeNull();
+  });
+
+  it('finds the schema anywhere in a reformatted artifact, but not in a page or text that quotes one', () => {
+    const sorted = JSON.stringify({ child_map: { x: 'y'.repeat(20_000) }, metadata: JSON.parse(RUN).metadata, results: [] });
+    expect(artifactNameOf(sorted)).toBe('run-results');
+    expect(artifactKindOf(sorted)).toBe('run-results');
+    expect(artifactNameOf(fixture('edge/catalog.json'))).toBe('catalog');
+    expect(artifactNameOf(`<html>${' '.repeat(5_000)}<script>const m = ${MANIFEST}</script>`)).toBeNull();
+    expect(artifactNameOf(JSON.stringify({ note: `${' '.repeat(5_000)}${MANIFEST}` }))).toBeNull();
+    expect(artifactNameOf('')).toBeNull();
   });
 
   it('reads the current versions without a diagnostic', () => {
@@ -182,6 +196,65 @@ describe('keys from the file never reach Object.prototype (#179)', () => {
   });
 });
 
+describe('routing files chosen together', () => {
+  const file = (name: string, artifact: string | null = null, extra: Partial<PickedFile> = {}): PickedFile => ({ name, artifact, empty: false, ...extra });
+  const manifest = file('manifest.json', 'manifest');
+  const results = file('run_results.json', 'run-results');
+  const empty = file('empty.json', null, { empty: true });
+  const route = (files: PickedFile[], slot: 'manifest' | 'run-results' | null = null) => {
+    const r = routeArtifacts(files, slot);
+    return { ...r, left: r.left.map((d) => `${d.level} ${d.code}: ${d.message}`) };
+  };
+
+  it('fills each slot by content, in either order', () => {
+    expect(route([manifest, results])).toEqual({ slots: { manifest: 0, 'run-results': 1 }, compare: false, left: [] });
+    expect(route([results, manifest], 'manifest')).toEqual({ slots: { manifest: 1, 'run-results': 0 }, compare: false, left: [] });
+    expect(route([results], 'manifest')).toEqual({ slots: { 'run-results': 0 }, compare: false, left: [] });
+  });
+
+  it('compares two manifests chosen on their own', () => {
+    expect(route([manifest, file('b.json', 'manifest')])).toEqual({ slots: {}, compare: true, left: [] });
+  });
+
+  it('uses the first of two run results and names both', () => {
+    expect(route([file('mon.json', 'run-results'), file('tue.json', 'run-results')])).toEqual({
+      slots: { 'run-results': 0 },
+      compare: false,
+      left: ['warning SECOND_FILE: tue.json was not used: only one run_results.json is read at a time, and mon.json came first.'],
+    });
+  });
+
+  it('never gives an empty file a slot, in either order or alone', () => {
+    const left = (level: string) => [`${level} EMPTY_FILE: empty.json was not used: it is empty. Run dbt again, then choose the new file.`];
+    expect(route([manifest, empty])).toEqual({ slots: { manifest: 0 }, compare: false, left: left('warning') });
+    expect(route([empty, manifest])).toEqual({ slots: { manifest: 1 }, compare: false, left: left('warning') });
+    expect(route([empty], 'run-results')).toEqual({ slots: {}, compare: false, left: left('error') });
+  });
+
+  it('picks the two it reads out of a whole target folder, and says why the rest were left', () => {
+    const r = route([file('catalog.json', 'catalog'), file('graph_summary.json'), manifest, file('old.json', 'manifest'), results, file('constructor.json', 'constructor')]);
+    expect(r.slots).toEqual({ manifest: 2, 'run-results': 4 });
+    expect(r.left).toEqual([
+      'warning NOT_USED: catalog.json was not used: it is a dbt catalog.json, which this tool does not read.',
+      'warning NOT_USED: graph_summary.json was not used: it is not a dbt manifest.json or run_results.json.',
+      'warning SECOND_FILE: old.json was not used: only one manifest.json is read at a time, and manifest.json came first. To compare two manifests, choose only those two.',
+      'warning NOT_USED: constructor.json was not used: it is a dbt constructor artifact, which this tool does not read.',
+    ]);
+  });
+
+  it('sends one unknown file to the slot it was chosen for, where the analysis says what is wrong', () => {
+    expect(route([file('notes.json')])).toEqual({ slots: { manifest: 0 }, compare: false, left: [] });
+    expect(route([file('notes.json')], 'run-results')).toEqual({ slots: { 'run-results': 0 }, compare: false, left: [] });
+  });
+
+  it('keeps a file that could not be read out of the slots, with its own message', () => {
+    const problem = { level: 'error', code: 'FILE_TOO_LARGE', message: 'big.json is too large.' } as const;
+    const big = file('big.json', 'manifest', { problem });
+    expect(route([big, manifest])).toEqual({ slots: { manifest: 1 }, compare: false, left: ['error FILE_TOO_LARGE: big.json is too large.'] });
+    expect(route([big, file('notes.json')])).toMatchObject({ slots: {}, compare: false });
+  });
+});
+
 describe('failures and warnings', () => {
   const run = sample.output.run!;
 
@@ -224,6 +297,23 @@ describe('failures and warnings', () => {
     const { output, codes } = analyze(MANIFEST, JSON.stringify(run));
     expect(codes).toEqual(['DIFFERENT_INVOCATIONS', 'SKIPPED_RESULTS', 'RESULTS_NOT_IN_MANIFEST', 'UNKNOWN_STATUS']);
     expect(output.run!.problems.find((p) => p.id === 'model.other.ghost')).toMatchObject({ category: 'other', name: 'ghost', inManifest: false });
+  });
+
+  it('counts statuses named after object members as they are, in the page and after the worker sends them', () => {
+    const run = JSON.parse(RUN);
+    const odd = ['toString', '__proto__', '__proto__', 'constructor'];
+    run.results = odd.map((status, i) => ({ unique_id: `model.p.m${i}`, status, execution_time: 1 }));
+    const { statusCounts } = analyze('', JSON.stringify(run)).output.run!;
+    for (const counts of [statusCounts, structuredClone(statusCounts)]) {
+      expect(Object.entries(counts)).toEqual([['toString', 1], ['__proto__', 2], ['constructor', 1]]);
+    }
+  });
+
+  it('finds no result for a resource named after an object member', () => {
+    const run = structuredClone(analyze('', RUN).output.run!);
+    for (const id of ['constructor', 'toString', '__proto__']) expect(resultOf(run, id), id).toBeUndefined();
+    expect(resultOf(run, `model.${P}.int_customer_lifetime`)).toMatchObject({ status: 'error' });
+    expect(resultOf(null, 'constructor')).toBeUndefined();
   });
 
   it('caps long messages and treats bad numbers as missing', () => {
