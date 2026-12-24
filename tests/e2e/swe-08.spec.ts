@@ -126,6 +126,13 @@ test('SWE-08 reads dropped curl output and waits for Inspect above 64 KiB', asyn
   await expect(field(page, 'summary')).toHaveCount(0);
   await button(page, 'Inspect responses').click();
   await expect(field(page, 'records')).toHaveText('2,000');
+  // 64 KiB is measured in bytes: 40,000 characters that take two bytes each are over it.
+  await box(page).fill(JSON.stringify({ items: [{ id: 1, name: 'é'.repeat(40_000) }] }));
+  await expect(page.getByText('Over 64 KiB, it runs only when you select Inspect responses.')).toBeVisible();
+  await expect(field(page, 'summary')).toHaveCount(0);
+  await box(page).fill(JSON.stringify({ items }));
+  await button(page, 'Inspect responses').click();
+  await expect(field(page, 'records')).toHaveText('2,000');
   // Too large for the 16 KiB hand-off: it says what to do, and stays on the page.
   await button(page, 'Send to JSON Flattener').click();
   await expect(page.locator('.swe08 .toast-status')).toContainText('over 16 KiB');

@@ -182,7 +182,7 @@ const plain = (name: string) => name.toLowerCase().replace(/[^a-z0-9]/g, '');
 const LIST_NAMES = new Set(['data', 'items', 'item', 'results', 'result', 'records', 'value', 'values', 'entries', 'entry', 'rows', 'hits', 'nodes', 'objects', 'resources', 'list', 'content', 'elements', 'documents', 'docs', 'collection', 'member', 'members']);
 const SIDE_LISTS = new Set(['errors', 'warnings', 'messages', 'links', 'link', 'included', 'facets', 'aggregations', 'tags', 'labels', 'fields', 'columns', 'headers', 'sort', 'scopes', 'permissions']);
 /** Lists whose entries wrap the record: GraphQL connections and FHIR bundles. */
-const WRAPPERS: Readonly<Record<string, string>> = { edges: 'node', entry: 'resource' };
+const WRAPPERS: ReadonlyMap<string, string> = new Map([['edges', 'node'], ['entry', 'resource']]);
 
 interface Found {
   steps: Step[];
@@ -206,7 +206,7 @@ function findLists(body: Json): Found[] {
       if (!some.length) score += 6;
       else score += objects ? 20 : some.some((item) => Array.isArray(item)) ? 0 : -20;
       if (name === 'nodes' && i > 0 && pageInfoBeside(body, steps)) score += 40;
-      const inner = WRAPPERS[name];
+      const inner = WRAPPERS.get(name);
       if (inner && (objects || !some.length) && some.every((item) => item === null || (isObject(item) && item.has(inner)))) {
         if (some.length || pageInfoBeside(body, steps)) found.push({ steps: [...steps, 'each', { key: inner }], score: score + 60 });
       }
@@ -639,8 +639,8 @@ export function tooLarge(text: string): boolean {
   return text.length > MAX_BYTES || (text.length * 3 > MAX_BYTES && new TextEncoder().encode(text).byteLength > MAX_BYTES);
 }
 
-/** Small enough to run as you type. A UTF-16 unit is at most 3 bytes of UTF-8, so this is cheap. */
-export const liveSized = (text: string) => text.length <= LIVE_BYTES;
+/** Small enough to run as you type, in UTF-8 bytes. Text has at least as many bytes as UTF-16 units, so long text is never encoded. */
+export const liveSized = (text: string) => text.length <= LIVE_BYTES && new TextEncoder().encode(text).byteLength <= LIVE_BYTES;
 
 export function inspect({ text }: InspectInput, options: InspectOptions): ToolResult<Inspection> {
   if (tooLarge(text)) return error('INPUT_LIMIT', 'The responses are larger than 8 MiB together. Use fewer pages: a few are enough to see how an endpoint behaves.');
