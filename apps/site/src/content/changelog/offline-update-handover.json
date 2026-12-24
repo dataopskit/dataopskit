@@ -2,6 +2,6 @@
   "id": "offline-update-handover",
   "published": "2026-12-24T21:30:00Z",
   "title": "Reliable offline updates across site releases",
-  "detail": "Updating your offline copy during a new release now hands off cleanly to the new service worker instead of stalling or serving from a deleted cache. If an update is interrupted or fails, the Offline panel keeps Remove offline copy available and confirms that your earlier offline copy still works.",
+  "detail": "Updating your offline copy just after a new release now finishes properly. Before, in Safari, saved pages could stop opening. If an update is interrupted or fails, the Offline panel keeps Remove offline copy available and confirms when your earlier offline copy still works.",
   "tools": []
 }

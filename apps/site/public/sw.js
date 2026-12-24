@@ -367,7 +367,16 @@ async function clearAllCaches(unregister) {
   activeReleaseMemo = null;
   const names = await caches.keys();
   await Promise.all(names.filter((name) => name.startsWith('dataopskit-')).map((name) => caches.delete(name)));
-  if (unregister) await self.registration.unregister();
+  if (unregister) {
+    // A hung browser /sw.js update check can queue unregister() behind it; start unregister() now
+    // and bound the wait so Remove never hangs after all caches are already deleted.
+    /** @type {ReturnType<typeof setTimeout> | undefined} */
+    let timer;
+    await Promise.race([
+      self.registration.unregister().catch(() => false),
+      new Promise((resolve) => { timer = setTimeout(resolve, 2000); }),
+    ]).finally(() => clearTimeout(timer));
+  }
   return { ok: true, unregistered: unregister };
 }
 
@@ -439,6 +448,7 @@ self.addEventListener('fetch', (event) => {
 
   const url = new URL(req.url);
   if (url.origin !== self.location.origin) return;
+  if (url.pathname === '/sw.js') return;
 
   event.respondWith(
     (async () => {

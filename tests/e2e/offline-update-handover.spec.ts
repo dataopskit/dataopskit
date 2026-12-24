@@ -24,6 +24,7 @@ interface ReleaseServer {
   setRelease(n: number): void;
   setDelay(ms: number): void;
   failPath(pathname: string | null): void;
+  hangPath(pathname: string | null): void;
   close(): Promise<void>;
 }
 
@@ -40,9 +41,11 @@ async function startTwoReleaseServer(options: { changeSw?: boolean } = {}): Prom
   let release = 1;
   let delayMs = 0;
   let failOn: string | null = null;
+  let hangOn: string | null = null;
 
   const server = http.createServer(async (req, res) => {
     const pathname = decodeURIComponent(new URL(req.url ?? '/', 'http://127.0.0.1').pathname);
+    if (hangOn && pathname === hangOn) return;
     if (failOn && pathname === failOn) {
       res.writeHead(500, { 'content-type': 'text/plain' });
       res.end('simulated update failure');
@@ -93,6 +96,7 @@ async function startTwoReleaseServer(options: { changeSw?: boolean } = {}): Prom
     setRelease(n: number) { release = n; },
     setDelay(ms: number) { delayMs = ms; },
     failPath(p: string | null) { failOn = p; },
+    hangPath(p: string | null) { hangOn = p; },
     async close() {
       server.closeAllConnections();
       await new Promise<void>((resolve) => server.close(() => resolve()));
@@ -200,4 +204,138 @@ test.describe('Offline update handover and recovery', () => {
       }
     },
   );
+
+  test('a failed update does not claim the earlier copy still works when another tab removed it', async ({ browser }) => {
+    test.setTimeout(60_000);
+    const server = await startTwoReleaseServer({ changeSw: false });
+    const context = await browser.newContext();
+    const page = await context.newPage();
+
+    try {
+      await page.goto(`${server.origin}/`, { waitUntil: 'networkidle' });
+      await page.locator('#offline-toggle').click();
+      await page.locator('[data-offline-action="make"]').click();
+      await expect(page.locator('#offline-control')).toHaveAttribute('data-offline-state', 'ready', { timeout: 30_000 });
+
+      server.setRelease(2);
+      await page.reload({ waitUntil: 'networkidle' });
+      await expect(page.locator('#offline-control')).toHaveAttribute('data-offline-state', 'update', { timeout: 30_000 });
+
+      // Remove the offline copy from a second tab while the first still remembers release 1.
+      const other = await context.newPage();
+      await other.goto(`${server.origin}/about/`, { waitUntil: 'networkidle' });
+      await other.locator('#offline-toggle').click();
+      await other.locator('[data-offline-action="remove"]').click();
+      await expect(other.locator('#offline-control')).toHaveAttribute('data-offline-state', 'idle', { timeout: 15_000 });
+      await other.close();
+
+      // Now let the first tab's update fail.
+      server.failPath('/THIRD-PARTY-NOTICES.txt');
+      await page.locator('#offline-toggle').click();
+      await page.locator('[data-offline-action="update"]').click();
+      await expect(page.locator('#offline-control')).toHaveAttribute('data-offline-state', 'error', { timeout: 30_000 });
+
+      await expect(page.locator('[data-offline-badge]')).toHaveText('Not available offline');
+      await expect(page.locator('[data-offline-error]')).not.toContainText('earlier offline copy');
+      await expect(page.locator('[data-offline-action="make"]')).toBeVisible();
+      await expect(page.locator('[data-offline-action="update"]')).toBeHidden();
+      await expect(page.locator('[data-offline-action="remove"]')).toBeHidden();
+      expect(await page.evaluate(() => localStorage.getItem('dataopskit:offline-release'))).toBeNull();
+    } finally {
+      await context.close();
+      await server.close();
+    }
+  });
+
+  test('a retried save that stalls is cancelled with the retry ID so the next attempt succeeds', async ({ browser }) => {
+    test.setTimeout(60_000);
+    const server = await startTwoReleaseServer({ changeSw: false });
+    const context = await browser.newContext();
+    const page = await context.newPage();
+
+    try {
+      await page.goto(`${server.origin}/`, { waitUntil: 'networkidle' });
+      await page.locator('#offline-toggle').click();
+      await page.locator('[data-offline-action="make"]').click();
+      await expect(page.locator('#offline-control')).toHaveAttribute('data-offline-state', 'ready', { timeout: 30_000 });
+
+      server.setRelease(2);
+      await page.reload({ waitUntil: 'networkidle' });
+      await expect(page.locator('#offline-control')).toHaveAttribute('data-offline-state', 'update', { timeout: 30_000 });
+
+      // Shorten the 30 s silence timeout and simulate WORKER_SUPERSEDED on the first attempt.
+      await page.evaluate(() => {
+        const realTimeout = window.setTimeout;
+        window.setTimeout = ((fn: TimerHandler, ms?: number, ...args: unknown[]) =>
+          realTimeout(fn, ms === 30_000 ? 1_500 : ms, ...args)) as typeof window.setTimeout;
+        const post = ServiceWorker.prototype.postMessage;
+        const sent: Array<{ type: string; id?: string }> = [];
+        (window as unknown as { __sent: typeof sent }).__sent = sent;
+        let first = true;
+        ServiceWorker.prototype.postMessage = function (message: unknown, options?: Transferable[] | StructuredSerializeOptions) {
+          const msg = message as { type?: string; id?: string };
+          if (msg?.type) sent.push({ type: msg.type, id: msg.id });
+          const transfer = Array.isArray(options) ? options : options?.transfer;
+          if (msg?.type === 'CACHE_ALL' && first && transfer?.[0] instanceof MessagePort) {
+            first = false;
+            transfer[0].postMessage({ ok: false, code: 'WORKER_SUPERSEDED', error: 'simulated handover' });
+            return;
+          }
+          post.call(this, message, options as StructuredSerializeOptions);
+        };
+      });
+
+      server.hangPath('/THIRD-PARTY-NOTICES.txt');
+      await page.locator('#offline-toggle').click();
+      await page.locator('[data-offline-action="update"]').click();
+      await expect(page.locator('#offline-control')).toHaveAttribute('data-offline-state', 'update', { timeout: 20_000 });
+
+      const sent = await page.evaluate(() => (window as unknown as { __sent: Array<{ type: string; id?: string }> }).__sent);
+      const cacheAlls = sent.filter((m) => m.type === 'CACHE_ALL');
+      const cancels = sent.filter((m) => m.type === 'CANCEL_CACHE');
+      expect(cacheAlls.length).toBe(2);
+      expect(cancels.length).toBe(1);
+      expect(cancels[0]!.id).toBe(cacheAlls[1]!.id);
+      expect(cancels[0]!.id).not.toBe(cacheAlls[0]!.id);
+
+      // The next attempt must succeed instead of failing with "already in progress".
+      server.hangPath(null);
+      await page.locator('[data-offline-action="update"]').click();
+      await expect(page.locator('#offline-control')).toHaveAttribute('data-offline-state', 'ready', { timeout: 30_000 });
+    } finally {
+      await context.close();
+      await server.close();
+    }
+  });
+
+  test('a stalled /sw.js update check times out so Remove does not hang', async ({ browser }) => {
+    test.setTimeout(60_000);
+    const server = await startTwoReleaseServer({ changeSw: false });
+    const context = await browser.newContext();
+    const page = await context.newPage();
+
+    try {
+      await page.goto(`${server.origin}/`, { waitUntil: 'networkidle' });
+      await page.locator('#offline-toggle').click();
+      await page.locator('[data-offline-action="make"]').click();
+      await expect(page.locator('#offline-control')).toHaveAttribute('data-offline-state', 'ready', { timeout: 30_000 });
+
+      server.setRelease(2);
+      await page.reload({ waitUntil: 'networkidle' });
+      await expect(page.locator('#offline-control')).toHaveAttribute('data-offline-state', 'update', { timeout: 30_000 });
+
+      // Hang /sw.js, start Update, then click Remove: Remove must complete once the update check times out.
+      server.hangPath('/sw.js');
+      await page.locator('#offline-toggle').click();
+      await page.locator('[data-offline-action="update"]').click();
+      await page.waitForTimeout(500);
+      await page.locator('[data-offline-action="remove"]').click();
+      await expect(page.locator('#offline-control')).toHaveAttribute('data-offline-state', 'idle', { timeout: 15_000 });
+      const remaining = await page.evaluate(async () => (await caches.keys()).filter((n) => n.startsWith('dataopskit-')));
+      expect(remaining).toEqual([]);
+    } finally {
+      await context.close();
+      await server.close();
+    }
+  });
 });

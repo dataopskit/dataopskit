@@ -54,6 +54,8 @@ const SW_SILENCE_TIMEOUT_MS = 30_000;
 // Once a worker is superseded by a newer one, wait only briefly for a final reply before following
 // the update to the new worker.
 const SW_HANDOVER_GRACE_MS = 3_000;
+// Bound the pre-save /sw.js update check so a stalled network never blocks Update or Remove.
+const SW_UPDATE_TIMEOUT_MS = 5_000;
 const ACTIVATE_TIMEOUT_MS = 30_000;
 
 const BADGE_TEXT: Record<OfflineState, string> = {
@@ -117,9 +119,12 @@ function readReleaseHint(): ReleaseHint | null {
 }
 
 let registering: Promise<ServiceWorker> | null = null;
+let pendingUpdateAbort: AbortController | null = null;
 
 export async function removeOfflineCopy(): Promise<void> {
   if ('serviceWorker' in navigator) {
+    // Cancel any in-flight /sw.js update probe so Remove does not wait on a stalled network.
+    pendingUpdateAbort?.abort();
     // A click during activation must wait for registration, or that worker could outlive Clear.
     await registering?.catch(() => {});
     const reg = await navigator.serviceWorker.getRegistration('/');
@@ -271,11 +276,59 @@ function waitForActivatedWorker(reg: ServiceWorkerRegistration, preferLatest = f
   });
 }
 
+async function checkForWorkerUpdate(reg: ServiceWorkerRegistration): Promise<void> {
+  // Probe /sw.js with an abortable fetch first: calling reg.update() directly when /sw.js hangs
+  // queues an uncancellable browser Update job that also blocks reg.unregister() on Remove.
+  const abort = new AbortController();
+  pendingUpdateAbort = abort;
+  let timer = window.setTimeout(() => abort.abort(), SW_UPDATE_TIMEOUT_MS);
+  try {
+    const res = await fetch('/sw.js', { cache: 'no-cache', credentials: 'same-origin', signal: abort.signal });
+    if (!res.ok) return;
+    await res.body?.cancel().catch(() => {});
+  } catch {
+    return;
+  } finally {
+    window.clearTimeout(timer);
+    if (pendingUpdateAbort === abort) pendingUpdateAbort = null;
+  }
+  if (abort.signal.aborted) return;
+  try {
+    await Promise.race([
+      reg.update().catch(() => {}),
+      new Promise<void>((resolve) => {
+        timer = window.setTimeout(resolve, SW_UPDATE_TIMEOUT_MS);
+      }),
+    ]);
+  } finally {
+    window.clearTimeout(timer);
+  }
+}
+
+async function registerBounded(): Promise<ServiceWorkerRegistration> {
+  let timer = 0;
+  try {
+    return await Promise.race([
+      registerTrustedServiceWorker('/sw.js', { scope: '/' }),
+      new Promise<never>((_, reject) => {
+        timer = window.setTimeout(() => reject(new Error('Offline service worker did not register in time.')), ACTIVATE_TIMEOUT_MS);
+      }),
+    ]);
+  } finally {
+    window.clearTimeout(timer);
+  }
+}
+
 async function getActiveServiceWorker(): Promise<ServiceWorker> {
-  const reg = await registerTrustedServiceWorker('/sw.js', { scope: '/' });
-  // Check for a newer sw.js before starting a save so an existing worker from an older release
-  // hands over first instead of caching during a mid-update worker swap.
-  await reg.update().catch(() => {});
+  const existing = await navigator.serviceWorker.getRegistration('/');
+  if (existing?.scope === new URL('/', window.location.origin).href) {
+    // Check for a newer sw.js before starting a save so an existing worker from an older release
+    // hands over first instead of caching during a mid-update worker swap. Bounded so a stalled
+    // /sw.js fetch cannot hang Update or Remove.
+    await checkForWorkerUpdate(existing);
+    return waitForActivatedWorker(existing, true);
+  }
+  const reg = await registerBounded();
   return waitForActivatedWorker(reg, true);
 }
 
@@ -465,13 +518,25 @@ export function initOfflineControl(): void {
     if (isOpen() && event.target instanceof Node && !root.contains(event.target)) closePanel(false);
   });
 
+  async function verifyExistingCopy(fallbackWorker?: ServiceWorker): Promise<ReleaseHint | null> {
+    try {
+      const reg = await navigator.serviceWorker.getRegistration('/');
+      const target = reg?.active?.state === 'activated' ? reg.active : fallbackWorker;
+      if (!target || target.state === 'redundant') return null;
+      const status = await sendSwMessage<OfflineStatus>(target, { type: 'CHECK_STATUS' });
+      return status.ok && status.ready && status.release ? status.release : null;
+    } catch {
+      return null;
+    }
+  }
+
   // ---- Actions ----
   async function handleMake() {
     // Before any await: the request has to happen during the click (see requestPersistentStorage).
     void requestPersistentStorage();
     const startedAt = ++generation;
     const stale = () => generation !== startedAt;
-    const id = crypto.randomUUID();
+    let activeId = crypto.randomUUID();
     let worker: ServiceWorker | undefined;
     errorText = '';
     failedAction = null;
@@ -497,6 +562,7 @@ export function initOfflineControl(): void {
       if (shortfall) throw new Error(shortfall);
 
       for (let attempt = 0; attempt < 2; attempt += 1) {
+        if (attempt > 0) activeId = crypto.randomUUID();
         registering = getActiveServiceWorker().finally(() => { registering = null; });
         worker = await registering;
         if (stale()) return;
@@ -504,7 +570,7 @@ export function initOfflineControl(): void {
         try {
           res = await sendSwMessage<{ ok: boolean; error?: string; code?: string }>(
             worker,
-            { type: 'CACHE_ALL', id: attempt === 0 ? id : crypto.randomUUID(), progress: true },
+            { type: 'CACHE_ALL', id: activeId, progress: true },
             (p) => {
               if (stale()) return;
               progress = p;
@@ -559,17 +625,28 @@ export function initOfflineControl(): void {
         // Wait for the worker to stop writing. A release already published before cancellation
         // remains valid, including when only the final reply was lost.
         const status =
-          (await sendSwMessage<OfflineStatus>(worker, { type: 'CANCEL_CACHE', id }).catch(() => null)) ??
+          (await sendSwMessage<OfflineStatus>(worker, { type: 'CANCEL_CACHE', id: activeId }).catch(() => null)) ??
           (await sendSwMessage<OfflineStatus>(await currentActiveWorker(worker), { type: 'CHECK_STATUS' }).catch(() => null));
         if (stale() || (status && showVerified(status))) return;
       }
       const baseError = err instanceof Error ? err.message : 'Offline setup failed.';
-      failedAction = release ? 'update' : null;
-      const punctuated = /[.!?]$/.test(baseError) ? baseError : `${baseError}.`;
-      errorText =
-        release && !/earlier offline copy|previous offline version preserved/i.test(baseError)
-          ? `${punctuated} Your earlier offline copy still works.`
-          : baseError;
+      // Verify whether an earlier offline copy is actually intact before claiming it still works.
+      const verified = release ? await verifyExistingCopy(worker) : null;
+      if (stale()) return;
+      if (verified) {
+        release = verified;
+        saveReleaseHint(verified);
+        failedAction = 'update';
+        const punctuated = /[.!?]$/.test(baseError) ? baseError : `${baseError}.`;
+        errorText = /earlier offline copy|previous offline version preserved/i.test(baseError)
+          ? baseError
+          : `${punctuated} Your earlier offline copy still works.`;
+      } else {
+        release = null;
+        saveReleaseHint(null);
+        failedAction = null;
+        errorText = baseError;
+      }
       setState('error');
       announce(errorText);
     }
@@ -589,7 +666,17 @@ export function initOfflineControl(): void {
       if (isOpen() && !live) void loadLiveManifest();
     } catch (err) {
       if (generation !== startedAt) return;
-      failedAction = 'remove';
+      const verified = await verifyExistingCopy();
+      if (generation !== startedAt) return;
+      if (verified) {
+        release = verified;
+        saveReleaseHint(verified);
+        failedAction = 'remove';
+      } else {
+        release = null;
+        saveReleaseHint(null);
+        failedAction = null;
+      }
       errorText = err instanceof Error ? err.message : 'Could not remove the offline copy.';
       setState('error');
       announce(errorText);
