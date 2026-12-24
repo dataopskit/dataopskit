@@ -1,6 +1,6 @@
 {
   "id": "home-share-links",
-  "published": "2026-12-23T22:30:00Z",
+  "published": "2026-12-24T00:10:00Z",
   "title": "Share links work from the home page",
   "detail": "When JSON Flattener or Hash & UUID Workbench was opened by dropping or pasting on the home page, its share link led back to the home page. It now opens the tool with your settings.",
   "tools": ["DAT-05", "SWE-04"]
