@@ -72,14 +72,14 @@ test.describe('Code font and guide tables', () => {
 
     // ORC-01: "Sunday" holds weekday codes (0 or 7, 1, 0), NOT amounts — must stay left-aligned.
     await page.goto('/tools/scheduler-cron-lab/', { waitUntil: 'networkidle' });
-    const orc01Wrap = page.locator('.guide-article .guide-table-wrap').first();
+    const orc01Wrap = page.getByRole('region', { name: 'How schedulers differ' });
     await expect(orc01Wrap).toBeVisible();
     const sundayHeader = orc01Wrap.locator('thead th').nth(2);
     const sundayCell = orc01Wrap.locator('tbody tr').first().locator('td').nth(2);
     expect(['left', 'start']).toContain(await sundayHeader.evaluate((el) => getComputedStyle(el).textAlign));
     expect(['left', 'start']).toContain(await sundayCell.evaluate((el) => getComputedStyle(el).textAlign));
 
-    // At 320 px, headers stay readable on one line (scrollable inside .guide-table-wrap) with zero page overflow.
+    // At 320 px, the labelled wrapper owns horizontal scrolling (one focus + ArrowRight) with zero page overflow.
     for (const theme of ['light', 'dark'] as const) {
       if ((await page.locator('html').getAttribute('data-theme')) !== theme) {
         await page.getByRole('button', { name: theme === 'dark' ? 'Dark theme' : 'Light theme', exact: true }).click();
@@ -88,6 +88,13 @@ test.describe('Code font and guide tables', () => {
       expect(overflow, `ORC-01 ${theme} overflow`).toBe(0);
       const headerHeight = await sundayHeader.evaluate((el) => el.getBoundingClientRect().height);
       expect(headerHeight, `ORC-01 ${theme} header single line`).toBeLessThan(48);
+
+      await orc01Wrap.evaluate((el) => { el.scrollLeft = 0; });
+      const dims = await orc01Wrap.evaluate((el) => ({ scroll: el.scrollWidth, client: el.clientWidth }));
+      expect(dims.scroll, `ORC-01 ${theme} wrapper overflows horizontally`).toBeGreaterThan(dims.client);
+      await orc01Wrap.focus();
+      await page.keyboard.press('ArrowRight');
+      await expect.poll(() => orc01Wrap.evaluate((el) => el.scrollLeft), { message: `ORC-01 ${theme} ArrowRight scroll` }).toBeGreaterThan(0);
     }
     expect(await cspViolations(page)).toEqual([]);
   });
