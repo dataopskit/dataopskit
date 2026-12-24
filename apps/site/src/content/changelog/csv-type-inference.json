@@ -3,5 +3,5 @@
   "launch": true,
   "published": "2026-12-05T13:38:49Z",
   "title": "Inspect and override CSV column types",
-  "detail": "Data Studio infers decimal, date, timestamp, and Boolean columns from the whole CSV. Choose a different supported type from the preview."
+  "detail": "The file viewer infers decimal, date, timestamp, and Boolean columns from the whole CSV. Choose a different supported type from the preview."
 }

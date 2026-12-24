@@ -12,6 +12,7 @@ import { isSampleHash, type QueryEngine } from '@dataopskit/core';
 import { ResultCue, useResultCue } from '@dataopskit/ui';
 import {
   engineDiagnostic,
+  readingDiagnostic,
   ensureInput,
   formatSize,
   inputSize,
@@ -225,7 +226,7 @@ export function Dat07ToolUi({ createEngine = defaultEngine }: { createEngine?: E
         patchSide(side, { busy: false, table, bytes: table.dataBytes ?? size, diagnostics: tag(table.diagnostics, side) });
         setStatus(`${input.name}: ${plural(table.rowCount, 'record')}, ${plural(table.columns.length, 'column')}.`);
         return table;
-      }).catch((failure: unknown) => fail([engineDiagnostic(failure, 'Reading the file')]));
+      }).catch((failure: unknown) => fail([readingDiagnostic(failure)]));
     },
     [clearResult, serial, startEngine],
   );
@@ -350,7 +351,7 @@ export function Dat07ToolUi({ createEngine = defaultEngine }: { createEngine?: E
         {/* While busy, aria-disabled rather than disabled, which would drop focus from the button just used (#220). */}
         <div className="button-row">
           {/* The sample is two files and then a comparison, so the cue waits for the whole promise. */}
-          <button type="button" className="btn btn-primary" onClick={() => !anyBusy && cue.arm(trySample())} aria-disabled={anyBusy || undefined}>
+          <button type="button" className="btn" onClick={() => !anyBusy && cue.arm(trySample())} aria-disabled={anyBusy || undefined}>
             Try a sample
           </button>
           {sides.left.name || sides.right.name ? (
@@ -369,7 +370,7 @@ export function Dat07ToolUi({ createEngine = defaultEngine }: { createEngine?: E
                   {SIDE_LABELS[side].title}
                 </h2>
                 <p className="field-hint">{SIDE_LABELS[side].hint}</p>
-                <button type="button" className="btn" onClick={() => fileInputs.current[side]?.click()}>
+                <button type="button" className="btn btn-primary" onClick={() => fileInputs.current[side]?.click()}>
                   {state.name ? `Choose another ${side} file` : `Choose the ${side} file`}
                 </button>
                 <input

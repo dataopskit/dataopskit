@@ -31,7 +31,7 @@
 ## FAQ
 
 **Does the JWT Inspector ever upload my JWT or put it in a shared link?**
-No. It runs entirely in your browser with `shareInput: "never"`. Tokens are never sent over the network, never placed in the URL `#hash`, and never written to browser storage.
+No. It runs entirely in your browser. Tokens are never sent over the network, never placed in the URL `#hash`, and never written to browser storage.
 
 **Why does the JWT Inspector refuse to verify signatures?**
 Safe signature verification requires trusted JWKS/key handling, algorithm allowlists, and a dedicated security review. The inspector stays strictly decode-only so it never gives false confidence.

@@ -81,7 +81,7 @@ test('DAT-05 keeps one Flatten button in place, sizes the result and stops large
   await editor.fill(`{"a":${items},"b":${items}}`);
   await expect(page.locator('.studio-table')).toHaveCount(0);
   await flatten.click();
-  await expect(page.getByRole('alert')).toHaveText('FLATTEN — 62,500 rows × 2 columns exceeds 50,000 rows or 500,000 cells. Keep arrays as JSON, index them into columns or lower the maximum depth.');
+  await expect(page.getByRole('alert')).toHaveText('62,500 rows × 2 columns exceeds 50,000 rows or 500,000 cells. Keep arrays as JSON, index them into columns or lower the maximum depth.');
   await expect(page.locator('.studio-table')).toHaveCount(0);
   expect(await place()).toEqual(before);
   await editor.fill('{\n  "a": 1,\n  "b": 2\n  "c": 3\n}');

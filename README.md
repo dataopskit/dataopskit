@@ -90,7 +90,7 @@ Then open http://127.0.0.1:8787. For hot reload and the test commands, see [CONT
 
 ## Browser support
 
-Current Chrome, Edge and Firefox, and Safari 16.4 or later. Data Studio and offline mode also need WebAssembly and service workers, which all of these have.
+Current Chrome, Edge and Firefox, and Safari 16.4 or later. The file tools and offline mode also need WebAssembly and service workers, which all of these have.
 
 ## Contributing
 

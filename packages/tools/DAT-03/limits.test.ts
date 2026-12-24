@@ -10,6 +10,7 @@ import { checkDecoded } from './csv.ts';
 import {
   CSV_BUFFER_BYTES,
   engineDiagnostic,
+  readingDiagnostic,
   FILE_LIMITS,
   fileLimitDiagnostic,
   formatLimit,
@@ -215,6 +216,12 @@ describe('running out of memory is reported, not mistaken for a bad file (issue 
     expect(crashed.code).toBe('MEMORY_LIMIT');
     expect(crashed.message).toContain('this browser ran out of memory');
     expect(engineDiagnostic(engineFailed('DuckDB worker stopped: worker error'), 'Reading the file')).toMatchObject({ code: 'ENGINE_ERROR' });
+    // Once the file is open, a query that fails is not the file's fault.
+    const query = queryFailed('Binder Error: No function matches');
+    expect(engineDiagnostic(query, 'The comparison')).toEqual({ level: 'error', code: 'ENGINE_ERROR', message: 'The comparison failed: Binder Error: No function matches' });
+    expect(readingDiagnostic(query)).toEqual({ level: 'error', code: 'INVALID_FORMAT', message: 'Reading the file failed: Binder Error: No function matches' });
+    expect(readingDiagnostic(engineFailed('DuckDB worker stopped: worker error'))).toMatchObject({ code: 'ENGINE_ERROR' });
+    expect(readingDiagnostic(queryFailed('Out of Memory Error: x'))).toMatchObject({ code: 'MEMORY_LIMIT' });
     // DuckDB names the record on its first line and the limit later; the record's text is never shown.
     const longLine = engineDiagnostic(queryFailed('Invalid Input Error: CSV Error on Line: 2\nOriginal Line: 1,"xxxx"\nMaximum line size of 26214401 bytes exceeded.'), 'Reading the file');
     expect(longLine).toEqual({
@@ -252,7 +259,7 @@ describe('importing large files in the engine (issue #57)', () => {
     const before = engine.listFiles().length;
     const outcome = await importFile(engine, { name: 'orders.parquet', bytes: fixtureBytes('orders-zstd.parquet') }, { parquetDataLimit: 64 });
     expect(outcome).toMatchObject({ ok: false, diagnostics: [{ code: 'FILE_LIMIT' }] });
-    if (!outcome.ok) expect(outcome.diagnostics[0]!.message).toMatch(/^The file holds .* of data once uncompressed\. Data Studio reads Parquet files holding up to 64 bytes/);
+    if (!outcome.ok) expect(outcome.diagnostics[0]!.message).toMatch(/^The file holds .* of data once uncompressed\. The file tools read Parquet files holding up to 64 bytes/);
     expect(engine.listFiles().length).toBe(before);
   });
 

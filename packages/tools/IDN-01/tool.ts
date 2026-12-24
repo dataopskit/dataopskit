@@ -64,7 +64,7 @@ export const idn01Tool: ToolDef<JwtInput, JwtOptions, JwtOutput> = {
     notes: [
       'Decoded only: cryptographic signature, issuer (iss), audience (aud), nonce, and authorization are NOT verified. Never treat decoded claims as trusted.',
       '3-part JWS/JWT tokens only, up to 128 KiB. Encrypted 5-part JWE tokens are rejected.',
-      'Privacy: shareInput is locked to "never" — tokens are never written to the URL hash, browser storage, or logs.',
+      'Privacy: share links never include a token, and tokens are never written to browser storage or logs.',
       'Use synthetic or redacted tokens whenever possible; browser-local processing does not override employer data policy.',
     ],
   },

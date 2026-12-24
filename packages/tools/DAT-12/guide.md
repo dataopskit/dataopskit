@@ -1,6 +1,6 @@
 ## How to use
 
-1. Drop a Parquet, CSV or JSON file anywhere on this page, or click **Choose a file**. To see how it works first, click **Try a sample**. A file you already opened on another Data Studio tab is used as is.
+1. Drop a Parquet, CSV or JSON file anywhere on this page, or click **Choose a file**. To see how it works first, click **Try a sample**. If you opened a file in another file tool, the Rules tab uses that file.
 2. Read the **Suggested rules**. Each one says what in the file suggested it. Untick any rule you don't want; numeric ranges start unticked.
 3. Pick a **Format**: dbt, SodaCL or Great Expectations. The model, dataset or suite name starts from the file name; change it if your table is called something else. For dbt, pick the version you run.
 4. Click **Copy rules** and paste the text into your project. Review it there like any other change.
@@ -16,7 +16,7 @@ The list under **Not suggested** says why a column got fewer rules: every value 
 
 ## Examples
 
-**The sample orders.** `order_id` has six different values in six records, so it gets `not_null` and a `unique` candidate. `region` holds `AMER`, `APAC` and `EMEA`, so it gets accepted values. `amount` is `DECIMAL(6,2)`, so its range 15.00 to 2450.00 is offered but unticked. `ordered_at` is a timestamp: the note says date and time ranges are outside this release. `quantity` has a missing value, so it gets no `not_null`; its range 1 to 12 is offered but unticked.
+**The sample orders.** `order_id` has six different values in six records, so it gets `not_null` and a `unique` candidate. `region` holds `AMER`, `APAC` and `EMEA`, so it gets accepted values. `amount` is `DECIMAL(6,2)`, so its range 15.00 to 2450.00 is offered but unticked. `ordered_at` is a timestamp: the note says date and time ranges are not suggested. `quantity` has a missing value, so it gets no `not_null`; its range 1 to 12 is offered but unticked.
 
 **Odd names stay intact.** A column named `select`, `Order ID` or `yes` is quoted wherever the format needs it. In dbt YAML, `yes` becomes `"yes"` so YAML 1.1 parsers don't read it as `true`, and a name that isn't lowercase `snake_case` gets `quote: true`. In SodaCL the column is written as a double-quoted SQL identifier, `"Order ID"`. A dataset name such as `analytics.orders` is written as `checks for orders:`, with a comment to set `schema: analytics` on the Soda data source, because SodaCL takes the table name only.
 

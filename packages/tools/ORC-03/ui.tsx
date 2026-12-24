@@ -12,7 +12,7 @@ import {
 import { useLiveRun } from '@dataopskit/core/live';
 import { conversionKey, conversionOptions, type Occurrence, type TimezoneOutput } from './logic.ts';
 import { orc03Tool } from './tool.ts';
-import { CodeBlock, FieldError, LiveStatus, ResultCue, StaleNotice, useResultCue } from '@dataopskit/ui';
+import { CodeBlock, DiagnosticText, FieldError, LiveStatus, ResultCue, StaleNotice, useResultCue } from '@dataopskit/ui';
 
 const COMMON_ZONES = [
   'UTC',
@@ -135,7 +135,7 @@ export function Orc03ToolUi() {
     if (restoreLink(window.location.hash)) {
       // The link's state is in the form.
     } else if (!handoff.ok) {
-      setLinkNotice({ kind: 'info', text: `${handoff.code}: ${handoff.message} Nothing was run. Enter an instant or click Try a sample.` });
+      setLinkNotice({ kind: 'info', text: `${handoff.message} Nothing was run. Enter an instant or click Try a sample. (${handoff.code})` });
     } else if (handoff.handoff) {
       // Fill the form without a live run: a hand-off waits for one explicit run, as a link does (#6).
       live.pause();
@@ -392,7 +392,7 @@ export function Orc03ToolUi() {
         {!result && linkNotice?.kind === 'error' && (
           <div className="diagnostic-list" role="alert">
             <div className="diagnostic diagnostic-error">
-              <strong className="mono">INVALID_HASH</strong>: {linkNotice.text}
+              <DiagnosticText code="INVALID_HASH" message={linkNotice.text} />
             </div>
           </div>
         )}
@@ -410,7 +410,7 @@ export function Orc03ToolUi() {
           <div className="diagnostic-list" role="alert">
             {result.diagnostics.map((d, idx) => (
               <div key={`${d.code}-${idx}`} className="diagnostic diagnostic-error">
-                <strong className="mono">{d.code}</strong>: {d.message}
+                <DiagnosticText code={d.code} message={d.message} />
               </div>
             ))}
           </div>
@@ -423,7 +423,7 @@ export function Orc03ToolUi() {
               <div className="diagnostic-list">
                 {result.diagnostics.map((d, idx) => (
                   <div key={`${d.code}-${idx}`} className={`diagnostic diagnostic-${d.level}`}>
-                    <strong className="mono">{d.code}</strong>: {d.message}
+                    <DiagnosticText code={d.code} message={d.message} />
                   </div>
                 ))}
               </div>

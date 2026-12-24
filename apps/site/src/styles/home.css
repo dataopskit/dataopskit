@@ -35,7 +35,7 @@
   padding: 4px 12px;
   border-radius: 999px;
   background: var(--focus);
-  color: #fff;
+  color: var(--surface);
   font-size: 13px;
   font-weight: 650;
   white-space: nowrap;

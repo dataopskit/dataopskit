@@ -10,7 +10,7 @@ import {
   type ToolResult,
 } from '@dataopskit/core';
 import { useLiveRun } from '@dataopskit/core/live';
-import { FieldError, LiveStatus, StaleNotice } from '@dataopskit/ui';
+import { DiagnosticText, FieldError, LiveStatus, StaleNotice } from '@dataopskit/ui';
 import { type EpochOptions, type EpochOutput } from './logic.ts';
 import { orc04Tool } from './tool.ts';
 export function Orc04ToolUi() {
@@ -70,7 +70,7 @@ export function Orc04ToolUi() {
     // A value sent from another tool (#128) is read once and deleted; a #state= link wins over it.
     const handoff = takeHandoff(sessionStore(), orc04Tool);
     if (restoreLink(location.hash)) return unwatch;
-    if (!handoff.ok) setMessage(`${handoff.code}: ${handoff.message}`);
+    if (!handoff.ok) setMessage(`${handoff.message} (${handoff.code})`);
     else if (handoff.handoff) {
       holdForExplicitRun();
       setValue(handoff.handoff.input.value);
@@ -294,7 +294,7 @@ export function Orc04ToolUi() {
           <div role="alert" className="diagnostic-list">
             {result.diagnostics.map((d) => (
               <p key={d.code} className="diagnostic diagnostic-error">
-                <strong>{d.code}</strong>: {d.message}
+                <DiagnosticText code={d.code} message={d.message} />
               </p>
             ))}
           </div>
@@ -355,7 +355,7 @@ export function Orc04ToolUi() {
             </p>
             {result?.diagnostics.map((d) => (
               <p className="result-note" key={d.code}>
-                <strong>{d.code}</strong>: {d.message}
+                <DiagnosticText code={d.code} message={d.message} />
               </p>
             ))}
           </>
@@ -363,7 +363,7 @@ export function Orc04ToolUi() {
         {linkError && (
           <div className="diagnostic-list" role="alert">
             <p className="diagnostic diagnostic-error">
-              <strong>INVALID_HASH</strong>: {linkError}
+              <DiagnosticText code="INVALID_HASH" message={linkError} />
             </p>
           </div>
         )}

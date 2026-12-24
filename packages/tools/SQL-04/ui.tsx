@@ -27,7 +27,7 @@ import { columnInsertText, historyLabel, MAX_HISTORY, pushHistory, runScope, typ
 import { ChartView } from './chart-view.tsx';
 import { TablesBox, useExtraTables } from './tables-panel.tsx';
 import type { SchemaTable } from './editor.ts';
-import { CopyButton } from '@dataopskit/ui';
+import { CopyButton, DiagnosticText } from '@dataopskit/ui';
 
 /**
  * SQL Crack visualizes a query's structure; this page runs it on a local file (issue #25). The same
@@ -162,7 +162,7 @@ export function SqlPanel({ engine, table, importId, active, incoming, runSample,
     const link = decodeToolHash(sql04Tool, location.hash);
     restoreLink(location.hash);
     if (handoff && link.ok && !link.input && !link.options && !isSampleHash(location.hash)) {
-      if (!handoff.ok) sayNote(`${handoff.code}: ${handoff.message} Nothing was loaded from it, and nothing ran.`);
+      if (!handoff.ok) sayNote(`${handoff.message} Nothing was loaded from it, and nothing ran. (${handoff.code})`);
       else if (handoff.handoff) {
         setSql(handoff.handoff.input.sql);
         sayNote(`Filled in with ${handoff.handoff.what ?? 'a query from another tool'}. Open a file or the sample, review the query, then press Run.`);
@@ -469,7 +469,7 @@ export function SqlPanel({ engine, table, importId, active, incoming, runSample,
       {linkError && (
         <div className="diagnostic-list" role="alert">
           <p className="diagnostic diagnostic-error">
-            <strong>INVALID_HASH</strong>: {linkError}
+            <DiagnosticText code="INVALID_HASH" message={linkError} />
           </p>
         </div>
       )}

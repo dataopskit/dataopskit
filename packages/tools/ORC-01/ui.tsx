@@ -10,7 +10,7 @@ import {
   type ToolResult,
 } from '@dataopskit/core';
 import { useLiveRun } from '@dataopskit/core/live';
-import { FieldError, LiveStatus, ResultCue, StaleNotice, useResultCue } from '@dataopskit/ui';
+import { DiagnosticText, FieldError, LiveStatus, ResultCue, StaleNotice, useResultCue } from '@dataopskit/ui';
 import { ChartFrame } from '@dataopskit/charts';
 import {
   heatLevel,
@@ -204,7 +204,7 @@ export function Orc01ToolUi() {
     const link = decodeToolHash(orc01Tool, location.hash);
     restoreLink(location.hash, undefined, true);
     if (link.ok && !link.input && !link.options) {
-      if (!handoff.ok) setMessage(`${handoff.code}: ${handoff.message} Nothing ran.`);
+      if (!handoff.ok) setMessage(`${handoff.message} Nothing ran. (${handoff.code})`);
       else if (handoff.handoff) {
         // Fill the form without a live run: a hand-off waits for one explicit run, as a link does (#6).
         live.pause();
@@ -212,6 +212,11 @@ export function Orc01ToolUi() {
         // The sent profile, from now in this browser's timezone, as the form starts without a link.
         setOptions(liveOptions(handoff.handoff.options.profile));
         setMessage(`Filled in with ${handoff.handoff.what ?? 'a value from another tool'}. Select Explain and preview to run it.`);
+      } else {
+        // The page's own example, not something sent here, so it's explained at once.
+        const start = liveOptions(orc01Tool.sample.options.profile);
+        settle(expression, start);
+        run(expression, start, 'live');
       }
     }
     // Another link pasted into this tab changes only the fragment, so the page doesn't reload (#172).
@@ -476,7 +481,7 @@ export function Orc01ToolUi() {
         {linkError && (
           <div className="diagnostic-list" role="alert">
             <p className="diagnostic diagnostic-error">
-              <strong>INVALID_HASH</strong>: {linkError}
+              <DiagnosticText code="INVALID_HASH" message={linkError} />
             </p>
           </div>
         )}
@@ -490,7 +495,7 @@ export function Orc01ToolUi() {
           <div role="alert" className="diagnostic-list">
             {result.diagnostics.map((d) => (
               <p key={d.code} className="diagnostic diagnostic-error">
-                <strong>{d.code}</strong>: {d.message}
+                <DiagnosticText code={d.code} message={d.message} />
               </p>
             ))}
           </div>
@@ -500,7 +505,7 @@ export function Orc01ToolUi() {
           <>
             {result.diagnostics.map((d) => (
               <p key={d.code} className="result-note">
-                <strong>{d.code}</strong>: {d.message}
+                <DiagnosticText code={d.code} message={d.message} />
               </p>
             ))}
             <div className="orc01-section">

@@ -121,7 +121,7 @@ test.describe('SQL-04 several files (#8)', () => {
     // An extra table that would take the open files past 256 MiB is refused up front.
     await chooseSizedFile(page, TABLE_INPUT, 'huge.csv', 256 * MiB, { head: 'a,b\n', tail: '\n1,2\n' });
     await expect(tablesBox(page).getByRole('alert')).toContainText('FILE_LIMIT');
-    await expect(tablesBox(page).getByRole('alert')).toContainText('Data Studio holds up to 256 MiB across all open files');
+    await expect(tablesBox(page).getByRole('alert')).toContainText('The file tools hold up to 256 MiB across all open files');
     await expect(tablesBox(page).getByRole('status')).toHaveText('huge.csv was not opened.');
     await expect(tableRows(page)).toHaveCount(1);
 

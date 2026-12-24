@@ -234,7 +234,7 @@ export function inferRules(facts: RuleFacts, options: InferOptions): { rules: Ru
         skipped.push({ column: c.name, message: 'The minimum or maximum is not a finite number, so no range is suggested.' });
       }
     } else if (c.kind === 'temporal' && p.min !== null) {
-      skipped.push({ column: c.name, message: 'Date and time ranges are outside this release: literal syntax differs by warehouse.' });
+      skipped.push({ column: c.name, message: 'Date and time ranges are not suggested: literal syntax differs by warehouse.' });
     }
   });
   return { rules, skipped };

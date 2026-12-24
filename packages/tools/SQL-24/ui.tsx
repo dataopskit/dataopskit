@@ -1,7 +1,7 @@
 import { useEffect, useId, useMemo, useRef, useState, type FormEvent } from 'react';
 import { decodeToolHash, encodeToolHash, executeTool, watchSharedLinks, type Diagnostic, type ToolResult } from '@dataopskit/core';
 import { useLiveRun } from '@dataopskit/core/live';
-import { CodeBlock, copyText, COPY_MESSAGES, FieldError, LiveStatus, ResultCue, StaleNotice, useResultCue } from '@dataopskit/ui';
+import { CodeBlock, COPY_MESSAGES, copyText, DiagnosticText, FieldError, LiveStatus, ResultCue, StaleNotice, useResultCue } from '@dataopskit/ui';
 import {
   buildCsv,
   DIALECT_LABELS,
@@ -528,7 +528,7 @@ export function Sql24ToolUi() {
         {linkError && (
           <div className="diagnostic-list" role="alert">
             <p className="diagnostic diagnostic-error">
-              <strong>INVALID_HASH</strong>: {linkError}
+              <DiagnosticText code="INVALID_HASH" message={linkError} />
             </p>
           </div>
         )}
@@ -537,7 +537,7 @@ export function Sql24ToolUi() {
           <div className="diagnostic-list" role="alert">
             {manualErrors.map((d) => (
               <p key={`${d.code}-${d.path ?? ''}`} className="diagnostic diagnostic-error">
-                <strong>{d.code}</strong>: {d.message}
+                <DiagnosticText code={d.code} message={d.message} />
               </p>
             ))}
           </div>
@@ -593,7 +593,7 @@ export function Sql24ToolUi() {
 
             {warningNotes.map((w) => (
               <p key={w.code} className="diagnostic diagnostic-warning">
-                <strong>{w.code}</strong>: {w.message}
+                <DiagnosticText code={w.code} message={w.message} />
               </p>
             ))}
 

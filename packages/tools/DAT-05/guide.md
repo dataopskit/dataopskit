@@ -25,4 +25,4 @@ For `{"a.b":1,"a":{"b":2}}`, a dot gives both values the same name. Suffix makes
 Yes. Open a JSONL or NDJSON file or paste the lines. Different records can contribute different columns.
 
 **Which JSON tool should I use?**
-Use [JSON Formatter](/tools/json-formatter/) to check syntax or indent one document, [Data Studio](/tools/parquet-csv-json-viewer/) to inspect rows and types with DuckDB, or the [file converter](/tools/csv-json-parquet-converter/) to change formats without choosing how to flatten keys.
+Use [JSON Formatter](/tools/json-formatter/) to check syntax or indent one document, [Parquet, CSV and JSON Viewer](/tools/parquet-csv-json-viewer/) to inspect rows and types with DuckDB, or the [file converter](/tools/csv-json-parquet-converter/) to change formats without choosing how to flatten keys.

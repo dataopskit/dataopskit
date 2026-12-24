@@ -1,4 +1,4 @@
-import { FilePicker, useFileDrop, type FileDropOptions } from '@dataopskit/ui';
+import { DiagnosticText, type FileDropOptions, FilePicker, useFileDrop } from '@dataopskit/ui';
 import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import { MAX_HANDOFF_BYTES, sendHandoff, sessionStore, type Diagnostic, type ToolResult } from '@dataopskit/core';
 import { useLiveRun } from '@dataopskit/core/live';
@@ -391,7 +391,7 @@ export function Swe08ToolUi() {
           <div role="alert" className="diagnostic-list">
             {result.diagnostics.map((d) => (
               <p className="diagnostic diagnostic-error" key={d.code}>
-                <strong>{d.code}</strong>: {d.message}
+                <DiagnosticText code={d.code} message={d.message} />
               </p>
             ))}
           </div>
@@ -455,7 +455,7 @@ function Report({ out, notes, id, stale, locked, typedPath, onTypePath, onChoose
       </dl>
       {notes.map((d) => (
         <p className="result-note" key={d.code} data-code={d.code}>
-          <strong>{d.code}</strong>: {d.message}
+          <DiagnosticText code={d.code} message={d.message} />
         </p>
       ))}
 

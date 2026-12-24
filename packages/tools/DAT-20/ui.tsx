@@ -7,7 +7,7 @@ import {
   sessionStore,
   takeHandoff,
 } from '@dataopskit/core';
-import { CodeBlock, ResultCue, useResultCue } from '@dataopskit/ui';
+import { CodeBlock, DiagnosticText, ResultCue, useResultCue } from '@dataopskit/ui';
 import { SQL_LIST_DIALECTS, SQL_LIST_DIALECT_LABELS, SQL_VALUE_TYPES } from '@dataopskit/sql-list';
 import { dat20Tool } from './tool.ts';
 import { run, formats, type Options } from './logic.ts';
@@ -327,7 +327,7 @@ export function Dat20ToolUi({ initialPaste }: Dat20ToolUiProps) {
           <div role="alert" className="diagnostic-list">
             {result.diagnostics.map((d) => (
               <p key={d.code} className="diagnostic diagnostic-error">
-                <strong>{d.code}</strong> {d.message}
+                <DiagnosticText code={d.code} message={d.message} />
               </p>
             ))}
           </div>

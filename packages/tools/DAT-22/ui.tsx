@@ -6,7 +6,7 @@ import { FilePicker, ResultCue, useFileDrop, useResultCue, type FileDropOptions 
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { isSampleHash, type QueryEngine } from '@dataopskit/core';
 import {
-  engineDiagnostic,
+  readingDiagnostic,
   formatSize,
   inputSize,
   LARGE_FILE_BYTES,
@@ -348,7 +348,7 @@ export function Dat22ToolUi({ createEngine = defaultEngine, initialFile }: { cre
             return outcome;
           });
         } catch (e) {
-          failLoad([engineDiagnostic(e, 'Reading the file')]);
+          failLoad([readingDiagnostic(e)]);
           return;
         }
 

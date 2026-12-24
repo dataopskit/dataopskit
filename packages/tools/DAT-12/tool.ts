@@ -39,7 +39,7 @@ export interface RuleOutput {
 /** Spec "Limits" text (packages/tools/DAT-12/spec.md), verbatim. */
 export const DAT12_LIMITS = [
   'Rules are drafts inferred from this file only. A rule that holds here can fail on new data; review each one before you commit it.',
-  'Suggests not_null, unique, accepted values for text, and optional numeric ranges. Date ranges, relationships and freshness are outside this release.',
+  'Suggests not_null, unique, accepted values for text, and optional numeric ranges. It does not suggest date ranges, relationships or freshness checks.',
   STUDIO_SIZE_LIMITS,
 ] as const;
 

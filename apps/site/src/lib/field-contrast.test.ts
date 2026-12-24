@@ -54,3 +54,34 @@ describe('form field border contrast (WCAG 1.4.11, #5)', () => {
     }
   });
 });
+
+describe('drop zone contrast', () => {
+  const styles = (name: string) => readFileSync(new URL(`../styles/${name}.css`, import.meta.url), 'utf8');
+  const rule = (sheet: string, selector: string) => {
+    const from = sheet.indexOf(`${selector} {`);
+    expect(from, selector).toBeGreaterThanOrEqual(0);
+    return sheet.slice(from, sheet.indexOf('}', from));
+  };
+
+  it('an idle drop zone draws its outline with --field-border', () => {
+    const zones = [
+      ['data-studio', '.studio-dropzone'], ['dat-19', '.dat19-drop'], ['dbx-07', '.dbx07-drop'],
+      ['orc-11', '.orc11-drop'], ['orc-11', '.orc11-slot'], ['snf-01', '.snf01 .snf-dropzone'],
+    ] as const;
+    for (const [sheet, selector] of zones) {
+      expect(rule(styles(sheet), selector), selector).toContain('border: 1px dashed var(--field-border);');
+    }
+  });
+
+  it.each(['light', 'dark (system)', 'dark (chosen)'].map((name, i) => [name, i] as const))(
+    'the outline and the home label are readable while a file is over the page in the %s theme',
+    (_name, index) => {
+      const vars = themeBlocks()[index]!;
+      expect(contrast(vars['--focus']!, vars['--info-bg']!)).toBeGreaterThanOrEqual(3);
+      const label = rule(styles('home'), '.home-hero-grid.home-drop-zone-active::after');
+      const ink = label.match(/\n\s*color: var\((--[\w-]+)\);/)?.[1];
+      expect(label).toContain('background: var(--focus);');
+      expect(contrast(vars[ink!]!, vars['--focus']!)).toBeGreaterThanOrEqual(4.5);
+    },
+  );
+});

@@ -159,8 +159,9 @@ checks this.
 
 - **Before a run:** one `.muted-copy` line saying what to do.
 - **Errors:** `<div role="alert" className="diagnostic-list">`. Each is
-  `<p className="diagnostic diagnostic-error"><strong>{code}</strong>: {message}</p>`. The code is
-  the one from `logic.ts`, so users can search for it.
+  `<p className="diagnostic diagnostic-error"><DiagnosticText code={code} message={message} /></p>`,
+  from `@dataopskit/ui`: the plain sentence first, then the code from `logic.ts`, so users can
+  search for it.
 - **Warnings and notes on a good result:** `.result-note`, without an alert role.
 - **Headline numbers:** `<dl className="kpi-grid">` of `<div className="kpi-card">`, each holding
   only `<dt className="kpi-label">` and `<dd className="kpi-value">`. A second line goes in a
@@ -228,6 +229,9 @@ Accessibility (WCAG 2.1 AA):
   `role="group"`, `role="region"`), never on a bare `<div>`, `<span>` or `<g>`.
 - [ ] Every input has a visible label. Errors use `role="alert"`, and status messages use `role="status"`.
   The exception is live-run errors under a field (`FieldError`), which are polite (see Live results).
+- [ ] On a touch screen, a control that stands on its own is at least 32 px tall. `global.css` sets
+  this for shared controls under `(pointer: coarse)`; a control with its own style needs its own rule.
+- [ ] A drop zone's idle outline uses `--field-border`, not `--line`.
 - [ ] Everything works at 320 px wide without the page scrolling sideways, in light and dark.
 - [ ] On a small screen, a run whose result is off the screen says so (`ResultCue`), and keyboard focus
   stays on the button.

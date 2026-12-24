@@ -1,6 +1,6 @@
 import { useEffect, useId, useRef, useState, type FormEvent, type KeyboardEvent } from 'react';
 import { decodeToolHash, encodeToolHash, executeTool, watchSharedLinks, type ToolResult } from '@dataopskit/core';
-import { CodeBlock, FilePicker, ResultCue, useResultCue } from '@dataopskit/ui';
+import { CodeBlock, DiagnosticText, FilePicker, ResultCue, useResultCue } from '@dataopskit/ui';
 import {
   hashBytes,
   MAX_COUNT,
@@ -616,7 +616,7 @@ export function Swe04ToolUi({ initialPaste }: Swe04ToolUiProps) {
           <div className="diagnostic-list" role="alert">
             {result.diagnostics.map((d) => (
               <p className="diagnostic diagnostic-error" key={d.code}>
-                <strong>{d.code}</strong>: {d.message}
+                <DiagnosticText code={d.code} message={d.message} />
               </p>
             ))}
           </div>

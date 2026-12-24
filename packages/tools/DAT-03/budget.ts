@@ -45,7 +45,7 @@ export function combinedLimitDiagnostic(total: number | null): DataDiagnostic {
   return {
     level: 'error',
     code: 'FILE_LIMIT',
-    message: `With this file, the open files would hold ${size} of data. Data Studio holds up to ${formatLimit(STUDIO_COMBINED_LIMIT)} across all open files when more than one is open (CSV and JSON by file size, Parquet by its data uncompressed), because they share the engine's memory. Nothing was read. Remove a table, or use a sample or a partition of the file.`,
+    message: `With this file, the open files would hold ${size} of data. The file tools hold up to ${formatLimit(STUDIO_COMBINED_LIMIT)} across all open files when more than one is open (CSV and JSON by file size, Parquet by its data uncompressed), because they share the engine's memory. Nothing was read. Remove a table, or use a sample or a partition of the file.`,
   };
 }
 
