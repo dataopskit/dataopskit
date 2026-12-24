@@ -30,7 +30,7 @@ test.describe('Homepage hero (#24)', () => {
     await page.goto('/', { waitUntil: 'networkidle' });
 
     // Search and Open a file side by side in the first screen.
-    await expect(page.getByRole('heading', { level: 1 })).toHaveText('Browser tools for data and platform engineers');
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText('Browser tools for data analysts and engineers');
     const field = await search(page).boundingBox();
     const open = await page.getByRole('button', { name: 'Open a file' }).boundingBox();
     expect(Math.abs(field!.y + field!.height / 2 - (open!.y + open!.height / 2))).toBeLessThan(4);

@@ -185,7 +185,7 @@ test.describe('Security headers and static assets', () => {
 
   test('homepage shows only working tools and zero planned cards (D-006)', async ({ page }) => {
     await page.goto('/');
-    await expect(page.getByRole('heading', { level: 1 })).toContainText('data and platform engineers');
+    await expect(page.getByRole('heading', { level: 1 })).toContainText('data analysts and engineers');
     // The tool grid (the featured cards above it link to some of the same tools).
     const grid = page.locator('#tool-grid');
     await expect(grid.getByRole('link', { name: /Open IPv4 CIDR Calculator/i })).toBeVisible();
