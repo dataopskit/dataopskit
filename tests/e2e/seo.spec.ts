@@ -130,8 +130,8 @@ test.describe('Search titles, descriptions and structured data (#54)', () => {
   test('the home page says what the site is and leads with the flagship tools', async ({ page }) => {
     await trackCsp(page);
     await page.goto('/');
-    await expect(page).toHaveTitle('DataOpsKit: local-first tools for data and platform engineers');
-    await expect(page.getByRole('heading', { level: 1 })).toContainText('data and platform engineers');
+    await expect(page).toHaveTitle('DataOpsKit: local-first tools for data analysts and engineers');
+    await expect(page.getByRole('heading', { level: 1 })).toContainText('data analysts, data engineers and platform engineers');
     await expect(page.locator('main')).not.toContainText('placeholder');
 
     // The flagship tools lead the tool grid (#125); the hero preview shows the product (#24), so

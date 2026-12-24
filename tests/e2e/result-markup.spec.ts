@@ -41,7 +41,7 @@ async function markupProblems(page: Page): Promise<string[]> {
 
 test('the home page passes the checks, with its search results and preview showing', async ({ page }) => {
   await page.goto('/');
-  await expect(page.locator('#home-title')).toHaveText('Browser tools for data and platform engineers');
+  await expect(page.locator('#home-title')).toHaveText('Browser tools for data analysts, data engineers and platform engineers');
   // The hero's search lists, including the SQL Crack link (#24), are in the checked markup too.
   await page.getByLabel('Find a tool').fill('visualize sql');
   await expect(page.getByRole('link', { name: /Visualize query flow in SQL Crack/ })).toBeVisible();

@@ -8,9 +8,9 @@ export const SITE_NAME = 'DataOpsKit';
 export const SITE_URL = 'https://dataopskit.com';
 export const TITLE_SEPARATOR = ' · ';
 
-export const HOME_TITLE = 'DataOpsKit: local-first tools for data and platform engineers';
+export const HOME_TITLE = 'DataOpsKit: local-first tools for data analysts and engineers';
 export const HOME_DESCRIPTION =
-  'Browser tools for data and platform engineers: run SQL on CSV and Parquet files, test cron schedules, ' +
+  'Browser tools for data analysts and engineers: run SQL on CSV and Parquet files, test cron schedules, ' +
   'find idle Snowflake credits. Nothing is uploaded.';
 
 /**

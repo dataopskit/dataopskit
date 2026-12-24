@@ -18,6 +18,111 @@ const tryInStudio = (page: Page) => page.getByRole('link', { name: 'Try this in 
 /** Visible text saying no tool matched, anywhere on the page (quick-open's hidden copy aside). */
 const noToolsMatch = (page: Page) => page.getByText(/No tools match/).filter({ visible: true });
 
+const SENTENCE = 'Browser tools for data analysts, data engineers and platform engineers';
+const stopRolling = (page: Page) => page.getByRole('button', { name: 'Stop the moving heading' });
+
+/**
+ * The roles in view in the heading's blank: one while it holds, two halfway through a roll. With
+ * `time`, the roll first jumps to that point of its cycle.
+ */
+const rolesInView = (page: Page, time?: number) =>
+  page.locator('#home-roll-track').evaluate((track, time) => {
+    if (time !== undefined) track.getAnimations()[0]!.currentTime = time;
+    const blank = track.parentElement!.getBoundingClientRect();
+    // More than 3 px in view counts, so rounding doesn't.
+    return [...track.querySelectorAll<HTMLElement>('.home-roll-role')]
+      .filter((role) => {
+        const { top, bottom } = role.getBoundingClientRect();
+        return Math.min(bottom, blank.bottom) - Math.max(top, blank.top) > 3;
+      })
+      .map((role) => role.dataset.role);
+  }, time);
+
+test.describe('Rolling heading', () => {
+  test('shows one role at a time for 1.6 seconds each, while its text stays the whole sentence', { tag: '@smoke' }, async ({ page }) => {
+    await page.goto('/', { waitUntil: 'networkidle' });
+    await expect(page.getByRole('heading', { level: 1, name: SENTENCE, exact: true })).toHaveText(SENTENCE);
+
+    // It moves by itself.
+    await expect.poll(() => rolesInView(page), { timeout: 6000 }).toEqual(['engineers']);
+    await expect.poll(() => rolesInView(page), { timeout: 6000 }).toEqual(['platform engineers']);
+
+    const cycle: [number, string[]][] = [
+      [0, ['analysts']],
+      [1590, ['analysts']],
+      [1775, ['analysts', 'engineers']],
+      [1950, ['engineers']],
+      [3540, ['engineers']],
+      [3900, ['platform engineers']],
+      [5490, ['platform engineers']],
+      [5850, ['analysts']],
+    ];
+    const button = await stopRolling(page).boundingBox();
+    for (const [time, roles] of cycle) {
+      expect(await rolesInView(page, time), `${time} ms`).toEqual(roles);
+      expect(await stopRolling(page).boundingBox(), `${time} ms: the button stays put`).toEqual(button);
+    }
+    // Each role's line is as long as the role.
+    const widths = await page.locator('.home-roll-role').evaluateAll((roles) => roles.map((r) => Math.round(r.getBoundingClientRect().width)));
+    expect(widths[0]).toBeLessThan(widths[1]!);
+    expect(widths[1]).toBeLessThan(widths[2]!);
+    expect(await cspViolations(page)).toEqual([]);
+  });
+
+  test('the button stops it on a whole word and starts it again, and "/" still opens the search', async ({ page }) => {
+    await page.goto('/', { waitUntil: 'networkidle' });
+    await stopRolling(page).focus();
+    await rolesInView(page, 1700);
+    await page.keyboard.press('Space');
+    await expect(stopRolling(page)).toHaveAttribute('aria-pressed', 'true');
+    const stopped = await rolesInView(page);
+    expect(stopped).toHaveLength(1);
+    await page.waitForTimeout(2600);
+    expect(await rolesInView(page)).toEqual(stopped);
+
+    await page.keyboard.press('/');
+    await expect(search(page)).toBeFocused();
+
+    await stopRolling(page).click();
+    await expect(stopRolling(page)).toHaveAttribute('aria-pressed', 'false');
+    await expect.poll(() => rolesInView(page), { timeout: 6000 }).not.toEqual(stopped);
+  });
+
+  test('keeps two lines, with room for the longest role and the button beside it at every width', async ({ page }) => {
+    await page.goto('/', { waitUntil: 'networkidle' });
+    for (const width of [320, 340, 360, 361, 375, 390, 414, 480, 560, 561, 640, 768, 899, 900, 901, 960, 1024, 1100, 1280, 1600]) {
+      await page.setViewportSize({ width, height: 800 });
+      const m = await page.evaluate(() => {
+        const box = (selector: string) => document.querySelector(selector)!.getBoundingClientRect();
+        const h1 = document.querySelector('#home-title')!;
+        return {
+          lines: box('#home-title').height / parseFloat(getComputedStyle(h1).fontSize),
+          room: box('.home-hero-copy').right - box('#home-roll-stop').right,
+          sideways: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+        };
+      });
+      expect(m.lines, `${width} px: two lines`).toBeLessThan(2.5);
+      expect(m.room, `${width} px: the button fits`).toBeGreaterThanOrEqual(0);
+      expect(m.sideways, `${width} px: no sideways scroll`).toBeLessThanOrEqual(0);
+    }
+  });
+
+  test('with reduced motion or no JavaScript it is the whole sentence, still, with no button', async ({ browser, baseURL }) => {
+    for (const options of [{ reducedMotion: 'reduce' }, { javaScriptEnabled: false }] as const) {
+      const context = await browser.newContext({ baseURL, viewport: { width: 390, height: 844 }, ...options });
+      const page = await context.newPage();
+      await page.goto('/');
+      const title = page.getByRole('heading', { level: 1 });
+      await expect(title).toHaveText(SENTENCE);
+      await expect(page.locator('.home-roll')).toBeHidden();
+      await expect(page.locator('#home-roll-stop')).toBeHidden();
+      // In view, not only in the accessibility tree.
+      expect((await page.locator('.home-title-roles').boundingBox())!.width, JSON.stringify(options)).toBeGreaterThan(100);
+      await context.close();
+    }
+  });
+});
+
 test.describe('Homepage hero (#24)', () => {
   test('search, Open a file, privacy line, task links and a static preview, with no engine load', { tag: '@smoke' }, async ({
     page,
@@ -30,7 +135,7 @@ test.describe('Homepage hero (#24)', () => {
     await page.goto('/', { waitUntil: 'networkidle' });
 
     // Search and Open a file side by side in the first screen.
-    await expect(page.getByRole('heading', { level: 1 })).toHaveText('Browser tools for data and platform engineers');
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText('Browser tools for data analysts, data engineers and platform engineers');
     const field = await search(page).boundingBox();
     const open = await page.getByRole('button', { name: 'Open a file' }).boundingBox();
     expect(Math.abs(field!.y + field!.height / 2 - (open!.y + open!.height / 2))).toBeLessThan(4);

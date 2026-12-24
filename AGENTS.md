@@ -1,6 +1,6 @@
 # Instructions for AI agents
 
-DataOpsKit is a set of browser tools for data and platform engineers. Every tool runs in the user's browser: no login, no backend, no upload. These instructions govern AI agents. Human contributors should start with [CONTRIBUTING.md](CONTRIBUTING.md), which also covers setup, shared coding rules and the release checklist.
+DataOpsKit is a set of browser tools for data analysts, data engineers and platform engineers. Every tool runs in the user's browser: no login, no backend, no upload. These instructions govern AI agents. Human contributors should start with [CONTRIBUTING.md](CONTRIBUTING.md), which also covers setup, shared coding rules and the release checklist.
 
 ## Files
 

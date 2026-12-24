@@ -16,6 +16,7 @@ import { homeResultLabel, wantsSqlVisualization } from '../lib/home-search.ts';
 import { homeSearchResults, type FilterState } from '../lib/tool-filter.ts';
 import { copyText, COPY_MESSAGES } from '@dataopskit/ui/copy';
 import { keepSelectAllInside } from '@dataopskit/ui/select-all';
+import { initHomeTitle } from './home-title.ts';
 import { isTypingTarget } from './quick-open.ts';
 
 /** How many matches the hero lists under the search field. */
@@ -368,6 +369,7 @@ function initDropZone() {
   });
 }
 
+initHomeTitle();
 init();
 initDropZone();
 
