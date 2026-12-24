@@ -273,6 +273,9 @@ function waitForActivatedWorker(reg: ServiceWorkerRegistration, preferLatest = f
 
 async function getActiveServiceWorker(): Promise<ServiceWorker> {
   const reg = await registerTrustedServiceWorker('/sw.js', { scope: '/' });
+  // Check for a newer sw.js before starting a save so an existing worker from an older release
+  // hands over first instead of caching during a mid-update worker swap.
+  await reg.update().catch(() => {});
   return waitForActivatedWorker(reg, true);
 }
 
@@ -347,6 +350,7 @@ export function initOfflineControl(): void {
   let liveRequest: Promise<void> | null = null;
   let progress: CacheProgress | null = null;
   let errorText = '';
+  let failedAction: 'update' | 'remove' | null = null;
   // Bumped by every user action that changes the offline copy (make, remove, clear local data).
   // The startup check commits its result only if no such action started while it was waiting, so a
   // slow check cannot bring back Ready, or the saved hint, after the copy was removed.
@@ -354,13 +358,20 @@ export function initOfflineControl(): void {
 
   function render() {
     const focusWasInPanel = !panel.hidden && panel.contains(document.activeElement);
+    const hasExistingCopy = release !== null;
     root.dataset.offlineState = state;
     badge.dataset.state = state;
-    badge.textContent = BADGE_TEXT[state];
-    toggleState.textContent = TOGGLE_DESCRIPTION[state];
+    badge.textContent =
+      state === 'error' && hasExistingCopy
+        ? (failedAction === 'remove' ? 'Remove failed' : 'Update failed')
+        : BADGE_TEXT[state];
+    toggleState.textContent =
+      state === 'error' && hasExistingCopy
+        ? (failedAction === 'remove' ? 'Available offline, removal failed' : 'Available offline, update failed')
+        : TOGGLE_DESCRIPTION[state];
 
     let size: string | null = null;
-    if ((state === 'ready' || state === 'removing') && release) {
+    if ((state === 'ready' || state === 'removing' || (state === 'error' && hasExistingCopy)) && release) {
       size = sizeSummary(release);
     } else if (state === 'update' && live) {
       size = `Update: ${sizeSummary(live, true).replace(/^About/, 'about')}`;
@@ -382,11 +393,11 @@ export function initOfflineControl(): void {
     errorLine.hidden = state !== 'error';
     errorLine.textContent = state === 'error' ? errorText : '';
 
-    makeBtn.hidden = !(state === 'idle' || state === 'error' || state === 'caching' || state === 'checking');
+    makeBtn.hidden = !(state === 'idle' || (state === 'error' && !hasExistingCopy) || state === 'caching' || state === 'checking');
     makeBtn.disabled = state === 'caching' || state === 'checking';
     makeBtn.textContent = state === 'caching' ? 'Saving…' : 'Make available offline';
-    updateBtn.hidden = state !== 'update';
-    removeBtn.hidden = !(state === 'ready' || state === 'update' || state === 'removing' || state === 'caching');
+    updateBtn.hidden = !(state === 'update' || (state === 'error' && hasExistingCopy && failedAction !== 'remove'));
+    removeBtn.hidden = !(state === 'ready' || state === 'update' || state === 'removing' || state === 'caching' || (state === 'error' && hasExistingCopy));
     removeBtn.disabled = state === 'removing';
     removeBtn.textContent = state === 'removing' ? 'Removing…' : 'Remove offline copy';
 
@@ -463,6 +474,7 @@ export function initOfflineControl(): void {
     const id = crypto.randomUUID();
     let worker: ServiceWorker | undefined;
     errorText = '';
+    failedAction = null;
     progress = null;
     setState('caching');
     announce('Saving the site for offline use.');
@@ -532,6 +544,11 @@ export function initOfflineControl(): void {
         if (stale()) return;
         const status = await sendSwMessage<OfflineStatus>(verifier, { type: 'CHECK_STATUS' });
         if (stale()) return;
+        if (!status.ready && attempt === 0 && verifier !== worker) {
+          progress = null;
+          render();
+          continue;
+        }
         if (status.ready) live = null;
         if (!showVerified(status)) throw new Error('Offline verification failed: active release is incomplete.');
         return;
@@ -546,14 +563,22 @@ export function initOfflineControl(): void {
           (await sendSwMessage<OfflineStatus>(await currentActiveWorker(worker), { type: 'CHECK_STATUS' }).catch(() => null));
         if (stale() || (status && showVerified(status))) return;
       }
-      errorText = err instanceof Error ? err.message : 'Offline setup failed.';
+      const baseError = err instanceof Error ? err.message : 'Offline setup failed.';
+      failedAction = release ? 'update' : null;
+      const punctuated = /[.!?]$/.test(baseError) ? baseError : `${baseError}.`;
+      errorText =
+        release && !/earlier offline copy|previous offline version preserved/i.test(baseError)
+          ? `${punctuated} Your earlier offline copy still works.`
+          : baseError;
       setState('error');
+      announce(errorText);
     }
   }
 
   async function handleRemove() {
     const startedAt = ++generation;
     errorText = '';
+    failedAction = null;
     setState('removing');
     try {
       await removeOfflineCopy();
@@ -564,8 +589,10 @@ export function initOfflineControl(): void {
       if (isOpen() && !live) void loadLiveManifest();
     } catch (err) {
       if (generation !== startedAt) return;
+      failedAction = 'remove';
       errorText = err instanceof Error ? err.message : 'Could not remove the offline copy.';
       setState('error');
+      announce(errorText);
     }
   }
 
