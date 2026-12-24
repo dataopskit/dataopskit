@@ -12,7 +12,7 @@ Each run reads the rows that are visible and pass the filter, then saves the lar
 The first four scenarios load the same nine row versions at 10:00, 11:00, 12:00 and 13:00. Only the filter differs. Row 4 shares its `updated_at` with row 3 but becomes visible a minute after the first run. Row 7 is stamped 10:40 and becomes visible at 11:25, after the second run saved 10:50.
 
 | Scenario | Misses | Repeat reads |
-|---|---|---|
+|---|---|---:|
 | `updated_at >` | Rows 4 and 7 | 0 |
 | `updated_at >=` | Row 7 | 3 |
 | `(updated_at, id) >` | Row 7 | 0 |

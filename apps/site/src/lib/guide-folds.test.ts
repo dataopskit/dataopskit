@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { foldGuideSections, guideFoldsPlugin, isGuideFile, type HastNode } from './guide-folds.ts';
+import { enhanceGuideTables, foldGuideSections, guideFoldsPlugin, isGuideFile, type HastNode } from './guide-folds.ts';
 
 const t = (value: string): HastNode => ({ type: 'text', value });
 const el = (tagName: string, ...children: HastNode[]): HastNode => ({ type: 'element', tagName, properties: {}, children });
@@ -77,5 +77,32 @@ describe('foldGuideSections (#125)', () => {
     guideFoldsPlugin.after(page, ctx('/repo/packages/tools/DAT-01/guide.md'));
     expect(page).toEqual(guide());
     expect(set[0]!.filter((c) => c.tagName === 'details')).toHaveLength(2);
+  });
+
+  it('wraps guide tables in a focusable scroll region and converts right alignment to CSP-safe classes', () => {
+    const rightTh: HastNode = { type: 'element', tagName: 'th', properties: { style: 'text-align:right' }, children: [t('Repeat reads')] };
+    const rightTd: HastNode = { type: 'element', tagName: 'td', properties: { align: 'right' }, children: [t('4')] };
+    const leftTd: HastNode = { type: 'element', tagName: 'td', properties: { align: 'left' }, children: [t('None')] };
+    const table = el(
+      'table',
+      el('thead', el('tr', el('th', t('Scenario')), rightTh)),
+      el('tbody', el('tr', leftTd, rightTd)),
+    );
+    const tree: HastNode = {
+      type: 'root',
+      children: [el('h2', t('Worked examples')), nl, table],
+    };
+    enhanceGuideTables(tree);
+    const wrap = tree.children!.find((c) => c.tagName === 'div')!;
+    expect(wrap.properties).toEqual({
+      className: ['guide-table-wrap', 'table-scroll-edges'],
+      tabIndex: 0,
+      role: 'region',
+      ariaLabel: 'Worked examples',
+    });
+    expect(wrap.children).toEqual([table]);
+    expect(rightTh.properties).toEqual({ className: ['guide-table-num'] });
+    expect(rightTd.properties).toEqual({ className: ['guide-table-num'] });
+    expect(leftTd.properties).toEqual({});
   });
 });
