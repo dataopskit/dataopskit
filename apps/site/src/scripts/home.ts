@@ -214,7 +214,11 @@ function init() {
         window.location.assign(first.href);
       }
     } else if (e.key === 'ArrowDown') {
-      const first = (results && !results.hidden && results.querySelector<HTMLAnchorElement>('a')) || firstVisible();
+      const firstResultLink =
+        results && !results.hidden
+          ? [...results.querySelectorAll<HTMLAnchorElement>('a')].find((link) => !link.closest('[hidden]'))
+          : null;
+      const first = firstResultLink || firstVisible();
       if (first) {
         e.preventDefault();
         first.focus();

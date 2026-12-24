@@ -285,10 +285,15 @@ test.describe('Homepage hero (#24)', () => {
       await expect(sqlCrack(page)).toHaveAttribute('rel', 'noreferrer');
       await expect(page.locator('#home-sql-crack')).toContainText('External site');
     }
-    // ArrowDown moves to the first link under the search.
+    // ArrowDown moves to the first visible link under the search (SQL Crack or .xlsx workbook guidance).
     await search(page).fill('visualize SQL');
     await search(page).press('ArrowDown');
     await expect(sqlCrack(page)).toBeFocused();
+    await search(page).fill('xlsx');
+    await expect(page.locator('#home-sql-crack')).toBeHidden();
+    await expect(page.locator('#home-excel-hint a')).toBeVisible();
+    await search(page).press('ArrowDown');
+    await expect(page.locator('#home-excel-hint a')).toBeFocused();
     // Clearing the search hides the list again.
     await search(page).fill('');
     await expect(page.locator('#home-results')).toBeHidden();
