@@ -136,7 +136,7 @@ test('SQL-24 keeps "Link copied" through a live run that has no valid result to 
   await expect(toast).toHaveText('Link copied.');
 });
 
-test('SQL-24 keeps 320 px layout without horizontal page overflow in light and dark themes', async ({ page }) => {
+test('SQL-24 keeps calendar rows readable and scrolls wide tables by keyboard in both themes', async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 800 });
   await page.goto(PAGE, { waitUntil: 'networkidle' });
   await page.getByLabel('Table name').fill('a'.repeat(64));
@@ -147,7 +147,28 @@ test('SQL-24 keeps 320 px layout without horizontal page overflow in light and d
     if ((await page.locator('html').getAttribute('data-theme')) !== theme) {
       await page.getByRole('button', { name: theme === 'dark' ? 'Dark theme' : 'Light theme', exact: true }).click();
     }
-    const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
-    expect(overflow, `${theme} theme overflow`).toBe(0);
+    for (const width of [320, 1366]) {
+      await page.setViewportSize({ width, height: 800 });
+      await page.evaluate(() => document.fonts.ready);
+      const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+      expect(overflow, [theme, width].join(' ')).toBe(0);
+
+      for (const name of ['Fiscal year summary table', 'Calendar preview table']) {
+        const region = page.getByRole('region', { name, exact: true });
+        const metrics = await region.evaluate((el) => {
+          el.scrollLeft = 0;
+          const rows = Array.from(el.querySelectorAll('tr'));
+          return { tallest: Math.max(...rows.map((row) => row.offsetHeight)), wide: el.scrollWidth > el.clientWidth };
+        });
+        // One line including padding and the 53-week badge. Broken dates used to reach 237 px.
+        expect(metrics.tallest, [name, theme, width].join(' ')).toBeLessThan(50);
+        if (width === 320 || name === 'Calendar preview table') expect(metrics.wide).toBe(true);
+        if (metrics.wide) {
+          await region.focus();
+          await region.press('ArrowRight');
+          await expect.poll(() => region.evaluate((el) => el.scrollLeft)).toBeGreaterThan(0);
+        }
+      }
+    }
   }
 });

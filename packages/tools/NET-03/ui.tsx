@@ -268,7 +268,7 @@ function OverlapResult({ out }: { out: OverlapOutput }) {
           that only touch do not overlap.
         </p>
       ) : (
-        <div className="net03-table-wrap" role="region" aria-label="Overlapping pairs table" tabIndex={0}>
+        <div className="net03-table-wrap table-scroll-edges" role="region" aria-label="Overlapping pairs table" tabIndex={0}>
           <table className="net03-table" data-field="pairs">
             <caption>
               Overlapping pairs{out.pairsTruncated ? ` (first ${out.pairs.length.toLocaleString('en-US')})` : ''}
@@ -305,7 +305,7 @@ function OverlapResult({ out }: { out: OverlapOutput }) {
       )}
       <details className="raw-json">
         <summary>Parsed entries ({out.entries.length})</summary>
-        <div className="net03-table-wrap" role="region" aria-label="Parsed entries table" tabIndex={0}>
+        <div className="net03-table-wrap table-scroll-edges" role="region" aria-label="Parsed entries table" tabIndex={0}>
           <table className="net03-table">
             <caption>Each line as read, in canonical form</caption>
             <thead>
@@ -426,7 +426,7 @@ function SplitResult({ out, onCopy }: { out: SplitOutput; onCopy?: (r: MapRegion
           />
         </div>
       )}
-      <div className="net03-table-wrap" role="region" aria-label="Planned subnets table" tabIndex={0}>
+      <div className="net03-table-wrap table-scroll-edges" role="region" aria-label="Planned subnets table" tabIndex={0}>
         <table className="net03-table" data-field="subnets">
           <caption>
             Planned subnets

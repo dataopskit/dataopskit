@@ -612,7 +612,7 @@ export function Sql24ToolUi() {
             {out.fiscalYears.length > 0 && (
               <div className="sql24-section">
                 <h3>Fiscal year summary</h3>
-                <div className="studio-table-wrap" tabIndex={0} role="region" aria-label="Fiscal year summary table">
+                <div className="studio-table-wrap table-scroll-edges" tabIndex={0} role="region" aria-label="Fiscal year summary table">
                   <table className="studio-table">
                     <thead>
                       <tr>
@@ -655,7 +655,7 @@ export function Sql24ToolUi() {
               <h3>
                 Calendar preview (first {out.previewRows.length} of {out.totalDays.toLocaleString('en-US')} days)
               </h3>
-              <div className="studio-table-wrap" tabIndex={0} role="region" aria-label="Calendar preview table">
+              <div className="studio-table-wrap table-scroll-edges" tabIndex={0} role="region" aria-label="Calendar preview table">
                 <table className="studio-table">
                   <thead>
                     <tr>
