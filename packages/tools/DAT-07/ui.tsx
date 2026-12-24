@@ -186,7 +186,7 @@ export function Dat07ToolUi({ createEngine = defaultEngine }: { createEngine?: E
       const otherBytes = otherBytesHint ?? (other.table?.dataBytes ?? other.bytes);
       const fail = (errors: DataDiagnostic[]) => {
         if (id !== sideSeq.current[side]) return null;
-        patchSide(side, { busy: false, diagnostics: tag(errors, side) });
+        patchSide(side, { busy: false, bytes: 0, diagnostics: tag(errors, side) });
         setStatus(`Could not open ${input.name}.`);
         return null;
       };
