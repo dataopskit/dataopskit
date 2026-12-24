@@ -156,7 +156,11 @@ export const TABLE_NAME_FUNCTIONS: ReadonlySet<string> = new Set(['histogram', '
 /** The table-name argument of a TABLE_NAME_FUNCTIONS call: the one named `source`, else the first. */
 function tableNameArgument(children: unknown): unknown {
   if (!Array.isArray(children)) return undefined;
-  const named = children.find((c) => (c as { alias?: unknown } | null)?.alias === 'source');
+  // DuckDB preserves the spelling of named arguments even though it binds them case-insensitively.
+  const named = children.find((child) => {
+    const alias = (child as { alias?: unknown } | null)?.alias;
+    return typeof alias === 'string' && alias.toLowerCase() === 'source';
+  });
   return named ?? children.find((c) => !(c as { alias?: unknown } | null)?.alias);
 }
 

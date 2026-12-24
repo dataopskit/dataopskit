@@ -347,6 +347,27 @@ test.describe('Home drop zone (issue #62)', () => {
     expect(new URL(hash.link).pathname).toBe('/tools/hash-uuid-workbench/');
     await expect(hash.opened.getByRole('radio', { name: 'Generate IDs' })).toBeChecked();
     await expect(hash.opened.getByLabel('How many', { exact: true })).toHaveValue('12');
+
+    // SQL Studio opens through the viewer. Both kinds of link must leave Home.
+    await gotoHome(page);
+    await dropFile(page, '#home-drop-zone', 'report.sql', Buffer.from(SQL));
+    await offers(page).getByRole('button', { name: 'Open in SQL Studio' }).click();
+    await expect(sqlEditor(page)).toHaveText(SQL);
+    const include = root.getByLabel('Include the query in the link', { exact: true });
+    const copy = root.getByRole('button', { name: 'Copy share link', exact: true });
+    await expect(include).not.toBeChecked();
+    await copy.click();
+    await expect(root.getByText(/without the query\./)).toBeVisible();
+    expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(new URL('/tools/sql-studio/', page.url()).href);
+
+    await include.check();
+    await copy.click();
+    await expect(root.getByText(/Copied a link with the query/)).toBeVisible();
+    const studio = await openLink();
+    expect(new URL(studio.link).pathname).toBe('/tools/sql-studio/');
+    expect(new URL(studio.link).hash).toMatch(/^#state=/);
+    await expect(sqlEditor(studio.opened)).toHaveText(SQL);
+    await expect(studio.opened.locator('[data-field="sql-result"] table')).toHaveCount(0);
   });
 
   // #148: the Flattener's status line repeats the file name, which must wrap at 320 px, in both themes.

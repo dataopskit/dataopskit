@@ -309,10 +309,10 @@ export function SqlPanel({ engine, table, importId, active, incoming, runSample,
       setLinkMessage(encoded.message);
       return;
     }
-    const url = `${window.location.origin}${window.location.pathname}${shareQuery ? encoded.hash : ''}`;
+    const url = `${window.location.origin}/tools/${sql04Tool.slug}/${shareQuery ? encoded.hash : ''}`;
     try {
       await navigator.clipboard.writeText(url);
-      setLinkMessage(shareQuery ? 'Copied a link with the query. It never includes your file.' : 'Copied a link to this page, without the query.');
+      setLinkMessage(shareQuery ? 'Copied a link with the query. It never includes your file.' : 'Copied a link to SQL Studio without the query.');
     } catch {
       setLinkMessage('Clipboard unavailable.');
     }

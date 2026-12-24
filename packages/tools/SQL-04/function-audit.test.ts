@@ -126,11 +126,20 @@ describe('SQL-04 histogram macros read only a named table (#173)', () => {
     path = (await engine.registerFile('t.csv', new TextEncoder().encode('a\n1\n2\n'))).path;
   });
 
+  it.each(['source', 'SOURCE', 'Source'])('checks the named %s argument regardless of case', async (alias) => {
+    const sql = (table: string) => `SELECT * FROM histogram(col_name := a, ${alias} := '${table}')`;
+    expect(await checkStatement(engine, sql('input'))).toBeNull();
+    for (const file of [path, 'https://example.invalid/data.csv']) {
+      const verdict = await checkStatement(engine, sql(file));
+      expect(verdict?.code).toBe('STATEMENT_BLOCKED');
+      expect(verdict?.message).toContain('looks like a file path');
+    }
+  });
+
   it.each([
     ['a string path', (p: string) => `SELECT * FROM histogram('${p}', a)`],
     ['histogram_values', (p: string) => `SELECT * FROM histogram_values('${p}', a)`],
     ['a quoted name that is a path', (p: string) => `SELECT * FROM histogram("${p}", a)`],
-    ['the named source argument', (p: string) => `SELECT * FROM histogram(col_name := a, source := '${p}')`],
     ['a call inside a subquery', (p: string) => `SELECT count(*) FROM (SELECT * FROM histogram('${p}', a))`],
   ])('blocks %s', async (_label, sql) => {
     const verdict = await checkStatement(engine, sql(path));
