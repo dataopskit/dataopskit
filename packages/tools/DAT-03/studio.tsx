@@ -68,14 +68,15 @@ export interface StudioPanelProps {
    * so every panel sees the new type. The inferred type clears the override.
    */
   retype?: (column: string, type: string) => void;
-  /** Opens the studio's file picker, as "Choose a file" does. Undefined while a file is being read. */
-  openFile?: () => void;
+  /** A file is being read; the studio's status line says so. */
+  reading?: boolean;
   /**
    * Loads the CSV sample without running anything for this panel. Resolves true once the sample is the
-   * active file; false if it failed or another file replaced it first (issue #40). Undefined while a
-   * file is being read.
+   * active file; false if it failed or another file replaced it first (issue #40).
    */
   loadSample?: () => Promise<boolean>;
+  /** Goes up each time "Load sample data" is clicked in the drop bar (see StudioPanel.ownsSample). */
+  sampleClicks?: number;
   /** True for the panel the page opened at: the tool page's own panel (SQL-04 reads `#sample` only then). */
   startPanel?: boolean;
   /**
@@ -94,9 +95,9 @@ export interface StudioPanel {
   /** Files this panel takes itself instead of importing them as data, e.g. .sql. */
   claims?: (fileName: string) => boolean;
   /**
-   * The panel's empty state offers the CSV sample itself, loaded but not run (SQL-04, issue #34). On
-   * the page that opens at this panel the drop bar leaves out "Try a sample", which runs it, so the
-   * page has one sample action. Other pages keep "Try a sample".
+   * The panel loads the CSV sample itself, without running it (SQL-04, issue #34). On the page that
+   * opens at this panel the drop bar has one sample button, "Load sample data", which asks the panel
+   * to do that. Other pages keep "Try a sample", which runs it, and the Parquet sample.
    */
   ownsSample?: boolean;
 }
@@ -528,8 +529,8 @@ export function DataStudio({
   };
 
   const busy = phase === 'starting' || phase === 'reading';
-  const openFile = useCallback(() => fileInput.current?.click(), []);
   const loadSample = useCallback(() => load(SAMPLE_FILES.csv(), 'auto'), [load]);
+  const [sampleClicks, setSampleClicks] = useState(0);
   const panelOwnsSample = panels.some((p) => p.id === initialPanel && p.ownsSample);
   const isCsv = table?.format.kind === 'CSV' || diagnostics.some((d) => d.code === 'AMBIGUOUS_DIALECT');
   const delimiterId = `${ids}-delimiter`;
@@ -552,14 +553,20 @@ export function DataStudio({
           <button ref={chooseButton} type="button" className="btn btn-primary" onClick={() => fileInput.current?.click()}>
             Choose a file
           </button>
-          {panelOwnsSample ? null : (
-            <button type="button" className="btn" onClick={() => void load(SAMPLE_FILES.csv(), 'auto', {}, activeId)}>
-              Try a sample
+          {panelOwnsSample ? (
+            <button type="button" className="btn" onClick={() => setSampleClicks((n) => n + 1)}>
+              Load sample data
             </button>
+          ) : (
+            <>
+              <button type="button" className="btn" onClick={() => void load(SAMPLE_FILES.csv(), 'auto', {}, activeId)}>
+                Try a sample
+              </button>
+              <button type="button" className="btn" onClick={() => void load(SAMPLE_FILES.parquet(), 'auto')}>
+                Try a Parquet sample
+              </button>
+            </>
           )}
-          <button type="button" className="btn" onClick={() => void load(SAMPLE_FILES.parquet(), 'auto')}>
-            Try a Parquet sample
-          </button>
           {phase !== 'empty' && (
             <button type="button" className="btn btn-subtle" onClick={closeFile}>
               Close file and clear results
@@ -654,8 +661,9 @@ export function DataStudio({
               active={panel.id === activeId}
               incoming={incoming[panel.id] ?? null}
               retype={busy ? undefined : retype}
-              openFile={busy ? undefined : openFile}
-              loadSample={busy ? undefined : loadSample}
+              reading={busy}
+              loadSample={loadSample}
+              sampleClicks={panel.id === initialPanel ? sampleClicks : 0}
               startPanel={panel.id === initialPanel}
               reserveBytes={reserveBytes}
               session={session}

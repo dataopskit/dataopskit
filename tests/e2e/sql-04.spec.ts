@@ -23,7 +23,7 @@ const results = (page: Page) => page.locator('.studio-sql .studio-table-wrap');
 
 /** SQL Studio's one sample action (#34): Load sample data opens the file and its query, then Run runs it. */
 async function loadAndRunSample(page: Page) {
-  await page.locator('[data-field="sql-empty-state"]').getByRole('button', { name: 'Load sample data', exact: true }).click();
+  await page.getByRole('button', { name: 'Load sample data', exact: true }).click();
   await expect(page.locator('.studio-status')).toContainText('orders.csv: 6 records');
   await page.getByRole('button', { name: 'Run', exact: true }).click();
 }
@@ -321,14 +321,13 @@ test.describe('SQL-04 empty state, #sample and SQL Crack (#25)', () => {
     await expectCleanNetwork(request, baseURL, w, ['sample', 'region', 'quantity']);
   });
 
-  test('the empty state has one sample action, and nothing runs until Run (#34)', { tag: '@smoke' }, async ({ page }) => {
+  test('the page has one sample action and one way to choose a file, and nothing runs until Run (#34)', { tag: '@smoke' }, async ({ page }) => {
     const sent = await countQueriesSent(page, 'count(*) AS orders');
     await page.goto(PAGE, { waitUntil: 'networkidle' });
     const sampleButtons = page.getByRole('button', { name: /sample/i });
-    // Load sample data is the one CSV sample; the drop bar's Try a sample (which runs SQL) is left out here.
-    // Try a Parquet sample opens a different file and, like Load sample data, runs nothing.
-    await expect(sampleButtons).toHaveText(['Try a Parquet sample', 'Load sample data']);
-    await expect(page.locator('[data-field="sql-empty-state"]').getByRole('button', { name: /sample/i })).toHaveText(['Load sample data']);
+    // The other file tools' Try a sample (which runs SQL) and Parquet sample are left out here.
+    await expect(sampleButtons).toHaveText(['Load sample data']);
+    await expect(page.locator('#data-studio-root').getByRole('button', { name: /file/i })).toHaveText(['Choose a file']);
 
     await page.getByRole('button', { name: 'Load sample data', exact: true }).click();
     await expect(page.locator('.studio-status')).toContainText('orders.csv: 6 records');
@@ -345,17 +344,9 @@ test.describe('SQL-04 empty state, #sample and SQL Crack (#25)', () => {
     await expect(results(page).getByRole('columnheader', { name: /orders/ })).toBeVisible();
     expect(await sent()).toBeGreaterThan(0);
 
-    // The Parquet sample loads and runs nothing either.
-    await page.getByRole('button', { name: 'Close file and clear results' }).click();
-    await page.getByRole('button', { name: 'Try a Parquet sample', exact: true }).click();
-    await expect(page.locator('.studio-status')).toContainText('orders.parquet:');
-    await page.waitForTimeout(500);
-    await expect(results(page)).toHaveCount(0);
-    await expect(page.getByText('Running…')).toHaveCount(0);
-
     // The other Data Studio pages keep their own Try a sample.
     await page.goto('/tools/parquet-csv-json-viewer/', { waitUntil: 'networkidle' });
-    await expect(page.getByRole('button', { name: 'Try a sample', exact: true })).toHaveCount(1);
+    await expect(page.getByRole('button', { name: /sample/i })).toHaveText(['Try a sample', 'Try a Parquet sample']);
   });
 
   // #40: the "Loaded…" note waits for the sample to open. If the engine can't start, the studio's
@@ -368,7 +359,7 @@ test.describe('SQL-04 empty state, #sample and SQL Crack (#25)', () => {
 
     for (const start of ['link', 'button'] as const) {
       if (start === 'link') await page.goto(`${PAGE}#sample`, { waitUntil: 'networkidle' });
-      else await page.locator('[data-field="sql-empty-state"]').getByRole('button', { name: 'Load sample data', exact: true }).click();
+      else await page.getByRole('button', { name: 'Load sample data', exact: true }).click();
       await expect(page.locator('.studio-status'), start).toContainText('Could not open orders.csv');
       await expect(loadedNote, start).toHaveCount(0);
       await expect(loadingNote, start).toHaveCount(0);
@@ -381,7 +372,7 @@ test.describe('SQL-04 empty state, #sample and SQL Crack (#25)', () => {
     await page.goto(PAGE, { waitUntil: 'networkidle' });
     const loadedNote = page.getByRole('status').filter({ hasText: 'Loaded the sample orders file' });
     const loadSample = () =>
-      page.locator('[data-field="sql-empty-state"]').getByRole('button', { name: 'Load sample data', exact: true }).click();
+      page.getByRole('button', { name: 'Load sample data', exact: true }).click();
 
     await loadSample();
     await expect(page.locator('.studio-status')).toContainText('orders.csv: 6 records');
@@ -392,8 +383,8 @@ test.describe('SQL-04 empty state, #sample and SQL Crack (#25)', () => {
 
     await loadSample();
     await expect(loadedNote).toBeVisible();
-    await page.getByRole('button', { name: 'Try a Parquet sample', exact: true }).click();
-    await expect(page.locator('.studio-status')).toContainText('orders.parquet:');
+    await chooseFile(page, 'other.csv', Buffer.from('amount\n17\n'), 'text/csv');
+    await expect(page.locator('.studio-status')).toContainText('other.csv: 1 record');
     await expect(loadedNote).toHaveCount(0);
   });
 
@@ -406,7 +397,7 @@ test.describe('SQL-04 empty state, #sample and SQL Crack (#25)', () => {
     await expect(sqlEditor(page)).not.toHaveText(SAMPLE_QUERY);
   });
 
-  test('the empty state opens a file or the sample, then puts the cursor in the editor', async ({ page, context, request, baseURL }) => {
+  test('a chosen file or the sample puts the cursor in the editor', async ({ page, context, request, baseURL }) => {
     const w = await watch(page, context);
     await page.goto(PAGE, { waitUntil: 'networkidle' });
     const empty = page.locator('[data-field="sql-empty-state"]');
@@ -415,8 +406,8 @@ test.describe('SQL-04 empty state, #sample and SQL Crack (#25)', () => {
     await expect(page.getByRole('button', { name: 'Run', exact: true })).toBeDisabled();
     w.inputStarted();
 
-    // Open a file: the studio's own picker.
-    const [chooser] = await Promise.all([page.waitForEvent('filechooser'), empty.getByRole('button', { name: 'Open a file', exact: true }).click()]);
+    const choose = page.getByRole('button', { name: 'Choose a file', exact: true });
+    const [chooser] = await Promise.all([page.waitForEvent('filechooser'), choose.click()]);
     await chooser.setFiles({ name: 'PRIVATE_SENTINEL.csv', mimeType: 'text/csv', buffer: Buffer.from('amount\n17\n') });
     await expect(page.locator('.studio-status')).toContainText('PRIVATE_SENTINEL.csv: 1 record');
     await expect(empty).toHaveCount(0);
@@ -429,7 +420,7 @@ test.describe('SQL-04 empty state, #sample and SQL Crack (#25)', () => {
     await expect(empty).toBeVisible();
 
     // Load sample data: the file and its query, not run.
-    await empty.getByRole('button', { name: 'Load sample data', exact: true }).click();
+    await page.getByRole('button', { name: 'Load sample data', exact: true }).click();
     await expect(page.locator('.studio-status')).toContainText('orders.csv: 6 records');
     await expect(sqlEditor(page)).toHaveText(SAMPLE_QUERY);
     await expect(sqlEditor(page)).toBeFocused();
@@ -440,7 +431,7 @@ test.describe('SQL-04 empty state, #sample and SQL Crack (#25)', () => {
     // A query the user typed is kept when they load the sample afterwards.
     await page.getByRole('button', { name: 'Close file and clear results' }).click();
     await enterSql(page, 'SELECT count(*) AS PRIVATE_QUERY FROM "input"');
-    await empty.getByRole('button', { name: 'Load sample data', exact: true }).click();
+    await page.getByRole('button', { name: 'Load sample data', exact: true }).click();
     await expect(page.locator('.studio-status')).toContainText('orders.csv: 6 records');
     await expect(sqlEditor(page)).toHaveText('SELECT count(*) AS PRIVATE_QUERY FROM "input"');
 
@@ -490,6 +481,92 @@ test.describe('SQL-04 empty state, #sample and SQL Crack (#25)', () => {
       expect(await page.evaluate(() => window.scrollY)).toBe(0);
     });
   }
+
+  for (const size of [{ width: 412, height: 823 }, { width: 1366, height: 820 }]) {
+    test(`nothing moves when the page's scripts arrive, at ${size.width} px`, async ({ page }) => {
+      await page.setViewportSize(size);
+      let release = () => {};
+      const held = new Promise<void>((resolve) => (release = resolve));
+      // All but the small script in <head> that the browser waits for before it draws anything.
+      await page.route(/\/_astro\/(?!header-boot\.)[^/]+\.js$/, async (route) => {
+        await held;
+        await route.continue();
+      });
+      const tops = () =>
+        page.evaluate(() =>
+          ['.tool-meta .badge', '.tool-summary', '.studio-dropzone', '.sql-editor-box', '.sql04-run-row', '.sql04-foot'].map((s) => [
+            s,
+            Math.round(document.querySelector(s)!.getBoundingClientRect().top + scrollY),
+          ]),
+        );
+      await page.goto(PAGE, { waitUntil: 'commit' });
+      await expect(page.locator('.sql04-foot')).toBeAttached();
+      await page.evaluate(() => document.fonts.ready.then(() => undefined));
+      await expect(page.locator('.cm-editor')).toHaveCount(0);
+      const before = await tops();
+      release();
+      await expect(page.locator('.cm-editor')).toBeVisible();
+      await expect(page.getByRole('button', { name: 'Star SQL Studio' })).toBeVisible();
+      expect(await tops()).toEqual(before);
+    });
+  }
+
+  test('a short query stays whole above its result after a Run', async ({ page }) => {
+    await page.setViewportSize({ width: 1366, height: 820 });
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await page.goto(PAGE, { waitUntil: 'networkidle' });
+    await loadAndRunSample(page);
+    await expect(results(page)).toBeInViewport();
+    const editor = (await page.locator('.sql-editor-box').boundingBox())!;
+    expect(editor.y).toBeGreaterThanOrEqual(72);
+    expect((await page.locator('[data-field="sql-result"]').boundingBox())!.y + 160).toBeLessThan(820);
+  });
+
+  test('on a laptop, a Run shows the end of the query and the start of its result together', async ({ page }) => {
+    await page.setViewportSize({ width: 1366, height: 820 });
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await page.goto(`${PAGE}#sample`, { waitUntil: 'networkidle' });
+    await expect(page.locator('.studio-status')).toContainText('orders.csv: 6 records');
+    // A long query and a side panel much taller than the editor.
+    await sqlEditor(page).press('ControlOrMeta+a');
+    await page.keyboard.insertText(`SELECT region,\n${Array.from({ length: 24 }, (_, i) => `  ${i} AS n${i},`).join('\n')}\n  quantity\nFROM "input"`);
+    await expect(sqlEditor(page)).toContainText('23 AS n23');
+    await expect(sqlEditor(page)).toBeFocused();
+    await page.keyboard.press('ControlOrMeta+Enter');
+    await expect(results(page)).toBeVisible();
+    const box = async (selector: string) => (await page.locator(selector).boundingBox())!;
+    const [editor, run, result, side] = [await box('.sql-editor-box'), await box('.sql04-run-row'), await box('[data-field="sql-result"]'), await box('.sql04-side')];
+    // Straight under the query: only the Run row and a gap between them, whatever the side's height.
+    expect(result.y).toBeGreaterThan(run.y);
+    expect(result.y - (editor.y + editor.height)).toBeLessThan(100);
+    expect(side.x).toBeGreaterThan(editor.x + editor.width - 1);
+    // Both on screen, clear of the header, with the result's first rows.
+    expect(editor.y + editor.height).toBeGreaterThan(72 + 60);
+    expect(result.y + 160).toBeLessThan(820);
+    await expect(page.getByRole('button', { name: /^Tables/ })).toBeHidden();
+  });
+
+  test('on a phone, the tables, columns and history fold away between the query and the result', async ({ page }) => {
+    await page.setViewportSize({ width: 320, height: 720 });
+    await page.goto(`${PAGE}#sample`, { waitUntil: 'networkidle' });
+    await expect(page.locator('.studio-status')).toContainText('orders.csv: 6 records');
+    const fold = page.getByRole('button', { name: 'Tables and columns', exact: true });
+    const columns = page.locator('[data-field="sql-columns"]');
+    await expect(fold).toHaveAttribute('aria-expanded', 'false');
+    await expect(columns).toBeHidden();
+    // Keyboard only: open it, then insert a column.
+    await fold.press('Enter');
+    await expect(fold).toHaveAttribute('aria-expanded', 'true');
+    await enterSql(page, 'SELECT  FROM "input"');
+    await page.keyboard.press('Home');
+    for (let i = 0; i < 7; i++) await page.keyboard.press('ArrowRight');
+    await columns.getByRole('button', { name: /^region/ }).press('Enter');
+    await expect(sqlEditor(page)).toHaveText('SELECT "region" FROM "input"');
+    await page.keyboard.press('ControlOrMeta+Enter');
+    await expect(results(page)).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Tables, columns and history', exact: true })).toHaveAttribute('aria-expanded', 'true');
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
+  });
 
   test('links to SQL Crack without the query', async ({ page }) => {
     await page.goto(PAGE, { waitUntil: 'networkidle' });

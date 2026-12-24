@@ -140,10 +140,11 @@ test.describe('SQL-04 editor depth (#8)', () => {
     await expect(history(page)).toHaveCount(0);
   });
 
-  test('the column list sits beside the editor and reflows at 320 px', async ({ page }) => {
+  test('the column list folds away on a phone, and reflows at 320 px once open', async ({ page }) => {
     await page.setViewportSize({ width: 320, height: 900 });
     await page.goto(PAGE, { waitUntil: 'networkidle' });
     await chooseFile(page, 'wide.csv', Buffer.from(`${Array.from({ length: 40 }, (_, i) => `a_rather_long_column_name_${i}`).join(',')}\n${'1,'.repeat(39)}1\n`), 'text/csv');
+    await page.getByRole('button', { name: 'Tables and columns', exact: true }).click();
     await expect(columns(page).getByRole('button')).toHaveCount(40);
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
   });
