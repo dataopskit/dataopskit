@@ -212,7 +212,22 @@ export function withExpected(out: HashOutput, expected: string): HashOutput {
 }
 
 const HEX_LENGTH: Readonly<Record<number, Algorithm>> = { 40: 'SHA-1', 64: 'SHA-256', 96: 'SHA-384', 128: 'SHA-512' };
-const PREFIX = /^(?:sha-?(?:1|256|384|512))[:=-]/i;
+const BASE64_LENGTH: Readonly<Record<number, Algorithm>> = { 27: 'SHA-1', 43: 'SHA-256', 64: 'SHA-384', 86: 'SHA-512' };
+/** The algorithm a hash is labelled with, as in "sha256:" (Docker) and "sha256-" (Subresource Integrity). */
+const LABEL = /^sha-?(1|256|384|512)[:=-]/i;
+
+/**
+ * Why a labelled hash can't be compared: its length belongs to no algorithm or to another one. Going
+ * by the length alone would call a SHA-1 hash labelled "sha256:" a match.
+ */
+function wrongLength(label: Algorithm, length: number, lengths: Readonly<Record<number, Algorithm>>, unit: string): Comparison {
+  const expected = Object.keys(lengths).find((key) => lengths[Number(key)] === label)!;
+  const other = lengths[length];
+  return {
+    status: 'unknown-length',
+    message: `The label says ${label}, which has ${expected} ${unit}, but this hash has ${length}${other ? `, the length of ${other}` : ''}. Nothing was compared. Check the label and the hash.`,
+  };
+}
 
 function firstDiff(a: string, b: string): number {
   let i = 0;
@@ -222,15 +237,17 @@ function firstDiff(a: string, b: string): number {
 
 /**
  * Compares an expected hash with the computed digests. Hex ignores case and whitespace
- * (FIPS 180-4's examples group hex in words of 8). A "sha256:" or "sha256-" prefix (Docker,
- * Subresource Integrity) is dropped. `sha256sum` output ("<hash>  <file>") is read by its first word.
+ * (FIPS 180-4's examples group hex in words of 8). The length picks the algorithm; a "sha256:" or
+ * "sha256-" label (Docker, Subresource Integrity) must agree with it. `sha256sum` output ("<hash>  <file>") is read by its first word.
  * Otherwise the text is tried as Base64 or Base64URL, with or without padding.
  */
 export function compareHash(expected: string, digests: readonly Digest[]): Comparison {
   let text = expected.trim();
   if (!text) return { status: 'none' };
   let note: string | undefined;
-  if (PREFIX.test(text)) text = text.replace(PREFIX, '');
+  const labelled = LABEL.exec(text);
+  const label = labelled ? (`SHA-${labelled[1]}` as Algorithm) : undefined;
+  if (labelled) text = text.slice(labelled[0].length);
   let hex = text.replace(/\s+/g, '').toLowerCase();
   if (!/^[0-9a-f]+$/.test(hex)) {
     const first = text.split(/\s+/)[0]!.toLowerCase();
@@ -241,6 +258,7 @@ export function compareHash(expected: string, digests: readonly Digest[]): Compa
   }
   if (/^[0-9a-f]+$/.test(hex)) {
     const algorithm = HEX_LENGTH[hex.length];
+    if (label && algorithm !== label) return wrongLength(label, hex.length, HEX_LENGTH, 'hex digits');
     if (!algorithm) {
       const message =
         hex.length === 32
@@ -255,6 +273,7 @@ export function compareHash(expected: string, digests: readonly Digest[]): Compa
   }
   const b64 = text.replace(/\s+/g, '').replace(/-/g, '+').replace(/_/g, '/').replace(/=+$/, '');
   if (/^[A-Za-z0-9+/]+$/.test(b64)) {
+    if (label && BASE64_LENGTH[b64.length] !== label) return wrongLength(label, b64.length, BASE64_LENGTH, 'Base64 characters without padding');
     for (const d of digests) {
       const actual = d.base64.replace(/=+$/, '');
       if (actual.length !== b64.length) continue;

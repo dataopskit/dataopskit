@@ -172,6 +172,26 @@ describe('hash: compare with an expected hash', () => {
     expect(line.status === 'match' && line.note).toContain('first word');
   });
 
+  it('never matches a hash whose label names another algorithm', async () => {
+    const d = await digestsOf('abc');
+    const labels = { 'SHA-1': 'sha1', 'SHA-256': 'sha256', 'SHA-384': 'SHA-384', 'SHA-512': 'Sha512' } as const;
+    for (const { algorithm, hex, base64 } of d) {
+      for (const [named, label] of Object.entries(labels)) {
+        const status = named === algorithm ? 'match' : 'unknown-length';
+        for (const text of [`${label}:${hex}`, `${label}=${hex.toUpperCase()}`, `${label}-${base64}`, `${label}:${hex}  abc.txt`]) {
+          expect(compareHash(text, d), text).toMatchObject({ status });
+        }
+      }
+    }
+    const sha1 = compareHash(`sha256:${d[0]!.hex}`, d);
+    expect(sha1.status === 'unknown-length' && sha1.message).toBe(
+      'The label says SHA-256, which has 64 hex digits, but this hash has 40, the length of SHA-1. Nothing was compared. Check the label and the hash.',
+    );
+    const short = compareHash('sha256:abcdef', d);
+    expect(short.status === 'unknown-length' && short.message).toContain('but this hash has 6. Nothing was compared.');
+    expect(compareHash('sha256:', d).status).toBe('unreadable');
+  });
+
   it('explains lengths it can’t check, including MD5', async () => {
     const d = await digestsOf('abc');
     const md5 = compareHash('900150983cd24fb0d6963f7d28e17f72', d);
