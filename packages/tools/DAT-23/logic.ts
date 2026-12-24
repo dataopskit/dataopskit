@@ -16,45 +16,68 @@ function instant(value: string, offset: string) {
     throw Error('Invalid listing timestamp: ' + value);
   return ms;
 }
-function csv(line: string) {
+/**
+ * The cells of one CSV record (RFC 4180). A quote may only open a cell, close it, or be doubled inside
+ * one. Dropping a misplaced quote would turn part-a"b".parquet into another file's path.
+ */
+function csv(line: string, number: number) {
   const fields: string[] = [];
   let cell = '',
-    quoted = false;
+    state: 'start' | 'plain' | 'quoted' | 'closed' = 'start';
   for (let i = 0; i < line.length; i++) {
     const c = line[i];
-    if (c === '"') {
-      if (quoted && line[i + 1] === '"') {
+    if (state === 'quoted') {
+      if (c !== '"') cell += c;
+      else if (line[i + 1] === '"') {
         cell += '"';
         i++;
-      } else quoted = !quoted;
-    } else if (c === ',' && !quoted) {
+      } else state = 'closed';
+    } else if (c === ',') {
       fields.push(cell);
       cell = '';
-    } else cell += c;
+      state = 'start';
+    } else if (c === '"' && state === 'start') state = 'quoted';
+    else if (c === '"' || state === 'closed')
+      throw Error(
+        `Line ${number} has a misplaced quote. Put quotes around the whole value and double any quote inside it, as in "a""b".`,
+      );
+    else {
+      cell += c;
+      state = 'plain';
+    }
   }
-  if (quoted) throw Error('Unclosed CSV quote');
+  if (state === 'quoted') throw Error(`Line ${number} has a quote that is never closed. Each record must fit on one line.`);
   return [...fields, cell];
+}
+/** The first line's cells, lower-cased, or none when it isn't a CSV header (a cloud listing). */
+function headerOf(line: string) {
+  if (/^\s*(\d{4}-|\d+\s)/.test(line)) return [];
+  try {
+    return csv(line, 1).map((s) => s.trim().toLowerCase());
+  } catch {
+    return [];
+  }
 }
 export function parse(text: string, offset: string): Entry[] {
   if (text.length > 2000000) throw Error('Listing exceeds 2 million characters.');
   const lines = text
     .replace(/^\uFEFF/, '')
     .split(/\r?\n/)
-    .filter((l) => l.trim());
-  const header = (/^\s*(\d{4}-|\d+\s)/.test(lines[0] ?? '') ? [] : csv(lines[0] ?? '')).map((s) =>
-    s.trim().toLowerCase(),
-  );
+    .map((line, i) => ({ line, number: i + 1 }))
+    .filter(({ line }) => line.trim());
+  const header = headerOf(lines[0]?.line ?? '');
   const name = header.findIndex((s) => ['path', 'name', 'key'].includes(s)),
     size = header.findIndex((s) => ['size', 'bytes'].includes(s)),
     date = header.findIndex((s) => ['modified', 'lastmodified', 'timestamp'].includes(s));
   if (name >= 0 && size >= 0) lines.shift();
 
   const entries: Entry[] = [];
-  for (const line of lines) {
+  for (const { line, number } of lines) {
     let path, bytes, time;
     if (name >= 0 && size >= 0) {
-      const cells = csv(line);
-      if (cells.length !== header.length) throw Error('CSV column count differs from header.');
+      const cells = csv(line, number);
+      if (cells.length !== header.length)
+        throw Error(`Line ${number} has ${cells.length} columns, but the header has ${header.length}.`);
       path = cells[name]?.replace(/^(?:s3|gs):\/\/[^/]+\//, '');
       bytes = cells[size];
       time = cells[date];
