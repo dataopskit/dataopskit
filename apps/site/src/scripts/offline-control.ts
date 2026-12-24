@@ -37,11 +37,12 @@ type ManifestSummary = ReleaseSizes & { version: string; count: number };
 // 'update': an offline copy exists, but the live site has a newer release.
 type OfflineState = 'checking' | 'idle' | 'caching' | 'ready' | 'update' | 'removing' | 'error';
 
-export const LOCAL_DATA_CLEARED_EVENT = 'dataopskit:local-data-cleared';
-// Sent when "Clear preferences and offline copy" starts, before anything is deleted, so a status check still in
-// flight is ignored instead of re-saving the hint mid-clear.
-export const LOCAL_DATA_CLEAR_FAILED_EVENT = 'dataopskit:local-data-clear-failed';
-export const LOCAL_DATA_CLEARING_EVENT = 'dataopskit:local-data-clearing';
+// The offline half of "Clear preferences and offline copy" in the footer (chrome.ts). Clearing is sent
+// before anything is deleted, so a status check still in flight is ignored instead of re-saving the
+// hint mid-clear. Then one of the other two says how it went.
+export const OFFLINE_CLEARING_EVENT = 'dataopskit:offline-clearing';
+export const OFFLINE_CLEARED_EVENT = 'dataopskit:offline-cleared';
+export const OFFLINE_CLEAR_FAILED_EVENT = 'dataopskit:offline-clear-failed';
 
 // The last release this browser verified as available offline: only the version and sizes, never
 // user input. On a refresh, src/scripts/header-boot.js uses it to show Ready from the first paint, and
@@ -687,11 +688,11 @@ export function initOfflineControl(): void {
   updateBtn.addEventListener('click', () => void handleMake());
   removeBtn.addEventListener('click', () => void handleRemove());
 
-  window.addEventListener(LOCAL_DATA_CLEARING_EVENT, () => {
+  window.addEventListener(OFFLINE_CLEARING_EVENT, () => {
     generation += 1;
     setState('removing');
   });
-  window.addEventListener(LOCAL_DATA_CLEARED_EVENT, () => {
+  window.addEventListener(OFFLINE_CLEARED_EVENT, () => {
     generation += 1;
     release = null;
     errorText = '';
@@ -739,7 +740,7 @@ export function initOfflineControl(): void {
     }
   }
 
-  window.addEventListener(LOCAL_DATA_CLEAR_FAILED_EVENT, () => void syncStatus());
+  window.addEventListener(OFFLINE_CLEAR_FAILED_EVENT, () => void syncStatus());
 
   render();
   void syncStatus();

@@ -1,5 +1,5 @@
 import { FULL_WIDTH_KEY, readFullWidth, writeFullWidth } from '../lib/full-width.ts';
-import { LOCAL_DATA_CLEARED_EVENT } from './offline-control.ts';
+import { PREFERENCES_CLEARED_EVENT } from '../lib/local-data.ts';
 
 function storage(): Storage | null {
   try {
@@ -36,7 +36,7 @@ export function initFullWidthToggle(): void {
     on = readFullWidth(storage());
     apply(on, toggles);
   });
-  window.addEventListener(LOCAL_DATA_CLEARED_EVENT, () => {
+  window.addEventListener(PREFERENCES_CLEARED_EVENT, () => {
     on = false;
     apply(on, toggles);
   });
