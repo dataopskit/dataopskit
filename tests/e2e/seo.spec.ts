@@ -65,6 +65,12 @@ test.describe('Search titles, descriptions and structured data (#54)', () => {
         await expect(page.locator('.tool-header')).not.toContainText(BACKLOG_ID);
         await expect(page.locator('[data-tool-ref]')).toHaveText(BACKLOG_ID);
 
+        // Related tools shows 1–4 curated cards plus a link to the whole catalog.
+        const relatedCards = await page.locator('.related-box .tool-card').count();
+        expect(relatedCards, `${path} related card count`).toBeGreaterThanOrEqual(1);
+        expect(relatedCards, `${path} related card count`).toBeLessThanOrEqual(4);
+        await expect(page.locator('.related-box a.related-all')).toHaveAttribute('href', '/');
+
         const app = nodes.find((n) => n['@type'] === 'WebApplication');
         expect(app, path).toBeTruthy();
         expect(app!.name).toBe(h1);

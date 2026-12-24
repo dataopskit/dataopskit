@@ -59,7 +59,7 @@ test.describe('IDN-01 JWT Inspector — privacy, headers, and offline checks', (
     await expect(page.getByRole('heading', { name: 'Limits' })).toBeVisible();
     await expect(page.getByText('Your data stays in this browser.')).toBeVisible();
     await expect(page.getByLabel(/Include my input in link/i)).toHaveCount(0);
-    await expect(page.getByRole('link', { name: /Open IPv4 CIDR Calculator/i })).toBeVisible();
+    await expect(page.getByRole('link', { name: /Open Base64 & URL Encoder \/ Decoder/i })).toBeVisible();
 
     inputStarted = true;
 

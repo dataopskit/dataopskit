@@ -25,9 +25,12 @@ const { tool, fullWidth = false } = Astro.props;
 const categoryLabel = CATEGORY_LABELS[tool.category];
 const categoryHref = categoryPath(tool.category);
 const canonicalPath = `/tools/${tool.slug}/`;
-const relatedTools = LIVE_TOOLS.filter(
-  (t) => t.id !== tool.id && (tool.related?.includes(t.id) || t.category === tool.category),
-);
+const liveById = new Map(LIVE_TOOLS.map((t) => [t.id, t]));
+const relatedTools = [...new Set(tool.related ?? [])]
+  .filter((id) => id !== tool.id)
+  .map((id) => liveById.get(id))
+  .filter((t): t is (typeof LIVE_TOOLS)[number] => t !== undefined)
+  .slice(0, 4);
 ---
 <BaseLayout
   title={toolTitle(tool)}
@@ -116,8 +119,11 @@ const relatedTools = LIVE_TOOLS.filter(
   </article>
 
   <section class="related-box" aria-labelledby="related-heading">
-    <h2 id="related-heading">Related tools</h2>
-    {relatedTools.length > 0 ? (
+    <div class="related-head">
+      <h2 id="related-heading">Related tools</h2>
+      <a class="related-all" href="/">Browse all tools <span aria-hidden="true">→</span></a>
+    </div>
+    {relatedTools.length > 0 && (
       <div class="card-grid">
         {relatedTools.map((rel) => (
           <article class="tool-card" data-tool-id={rel.id}>
@@ -138,11 +144,6 @@ const relatedTools = LIVE_TOOLS.filter(
           </article>
         ))}
       </div>
-    ) : (
-      <p>
-        Only working, tested tools appear on DataOpsKit. Browse all currently available tools on the{' '}
-        <a href="/">workbench home page</a>.
-      </p>
     )}
   </section>
   <nav class="button-row tool-feedback" aria-label="Tool feedback">

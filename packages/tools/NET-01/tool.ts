@@ -48,7 +48,7 @@ export const net01Tool: ToolDef<CidrInput, CidrOptions, CidrOutput> = {
     input: { cidr: '10.42.5.17/24' },
     options: { includeBinary: false },
   },
-  related: [],
+  related: ['NET-02', 'NET-03', 'CLD-03'],
   async run(input, options) {
     return calculateIpv4Cidr(input, options);
   },

@@ -51,7 +51,7 @@ export const orc03Tool: ToolDef<TimezoneInput, TimezoneOptions, TimezoneOutput> 
     input: { instant: '2026-12-02T18:30:00Z' },
     options: { timezone: 'Asia/Kolkata' },
   },
-  related: ['NET-01', 'IDN-01'],
+  related: ['ORC-04', 'ORC-01', 'SQL-12'],
   async run(input, options) {
     return convertTimezone(input, options);
   },

@@ -73,7 +73,7 @@ export const idn01Tool: ToolDef<JwtInput, JwtOptions, JwtOutput> = {
     input: { token: SYNTHETIC_SAMPLE_JWT },
     options: {},
   },
-  related: ['NET-01', 'ORC-03'],
+  related: ['SWE-01', 'DAT-02', 'ORC-04'],
   async run(input, options) {
     return inspectJwt(input, options);
   },

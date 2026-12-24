@@ -101,7 +101,7 @@ export const dat21Tool: ToolDef<CompareListsInput, CompareListsOptions, CompareL
     input: DEFAULT_INPUT,
     options: DEFAULT_OPTIONS,
   },
-  related: ['DAT-07', 'DAT-18', 'SQL-24'],
+  related: ['DAT-20', 'DAT-07', 'DAT-22'],
   async run(input, options) {
     return compareLists(input, options);
   },

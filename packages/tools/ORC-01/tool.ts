@@ -45,7 +45,7 @@ export const orc01Tool: ToolDef<CronInput, CronOptions, CronReport> = {
     },
     label: 'Weekdays at 09:00 UTC',
   },
-  related: ['ORC-03'],
+  related: ['ORC-02', 'ORC-03', 'ORC-04'],
   async run(input, options) {
     return explainCron(input, options);
   },

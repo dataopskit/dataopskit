@@ -50,7 +50,7 @@ export const swe01Tool: ToolDef<CodecInput, CodecOptions, CodecOutput> = {
       rfc3986: true,
     },
   },
-  related: ['IDN-01', 'DAT-02'],
+  related: ['IDN-01', 'DAT-02', 'SWE-04'],
   async run(input, options) {
     return transformText(input, options);
   },

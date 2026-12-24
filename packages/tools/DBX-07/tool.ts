@@ -82,7 +82,7 @@ export const dbx07Tool: ToolDef<Dbx07Input, Dbx07Options, Dbx07Output> = {
     input: { files: buildSampleLog() },
     options: DBX07_DEFAULT_OPTIONS,
   },
-  related: ['DAT-03', 'ORC-11'],
+  related: ['DAT-03', 'DAT-23', 'SQL-13', 'ORC-11'],
   async run(input, options) {
     return exploreDeltaLog(input, options);
   },
