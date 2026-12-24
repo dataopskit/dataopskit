@@ -4,7 +4,8 @@
  * only decides which of its candidates can be opened here, and how. Built into each page as data,
  * so the paste scripts load no tool code.
  */
-import type { PasteCandidate, PasteDetection } from '@dataopskit/core/detect-text';
+import { PASTE_SOURCE, type PasteCandidate, type PasteDetection } from '@dataopskit/core/detect-text';
+import { MAX_HANDOFF_BYTES } from '@dataopskit/core/handoff';
 import type { ToolDef } from '@dataopskit/core';
 import { FLATTENER_ID, formatSize, looksNested } from './home-drop.ts';
 
@@ -29,8 +30,8 @@ export const PASTE_RECEIVERS: ReadonlySet<string> = new Set([
 
 /**
  * Tools the home page opens in place with the paste, as it does a dropped file, so the paste is
- * never put in browser storage: those whose input is never stored (shareInput "never"), and the
- * JSON Flattener (#153), whose input runs to 2 MiB, far past what the hand-off carries. Elsewhere
+ * never put in browser storage: those whose input is never stored (shareInput "never"), and tools
+ * whose input limit runs far past what the 16 KiB hand-off carries (DAT-05, DAT-20). Elsewhere
  * they are offered as a plain link to the tool, without the paste.
  */
 export const PASTE_IN_PLACE: ReadonlySet<string> = new Set([
@@ -39,6 +40,7 @@ export const PASTE_IN_PLACE: ReadonlySet<string> = new Set([
   'SWE-07',
   'SWE-03',
   'SWE-04',
+  'DAT-20',
   'DAT-21',
   'DAT-03',
   'DAT-19',
@@ -86,8 +88,10 @@ export interface PasteTool {
   id: string;
   name: string;
   slug: string;
-  /** True when the paste is never passed to the tool's page, only opened in place on Home. */
+  /** True when the home page opens this tool in place with the paste. */
   inPlace: boolean;
+  /** True when an in-place tool's own page also accepts bounded Quick-Open hand-offs. */
+  handoff?: boolean;
   /** The tool's input limit in bytes, for a tool opened in place (ToolDef.limits.maxInputBytes). */
   maxInputBytes?: number;
 }
@@ -96,11 +100,17 @@ export interface PasteTool {
 export function pasteCatalog(tools: readonly ToolDef<unknown, unknown, unknown>[]): PasteTool[] {
   return tools.flatMap((t) => {
     const inPlace = PASTE_IN_PLACE.has(t.id);
-    if (!inPlace && !PASTE_RECEIVERS.has(t.id)) return [];
-    // A tool that never shares its input must never get it through storage either.
-    if (!inPlace && t.shareInput === 'never') return [];
+    const canHandoff = PASTE_RECEIVERS.has(t.id) && t.shareInput !== 'never';
+    if (!inPlace && !canHandoff) return [];
     const max = pasteMaxInputBytes(t);
-    return [{ id: t.id, name: t.name, slug: t.slug, inPlace, ...(max !== undefined ? { maxInputBytes: max } : {}) }];
+    return [{
+      id: t.id,
+      name: t.name,
+      slug: t.slug,
+      inPlace,
+      ...(inPlace && canHandoff ? { handoff: true } : {}),
+      ...(max !== undefined ? { maxInputBytes: max } : {}),
+    }];
   });
 }
 
@@ -184,12 +194,136 @@ export function withFlattener(d: PasteDetection, text: string, tool: PasteTool |
 export const PASTE_KINDS_TEXT =
   'a JWT, AWS ARN, UUID or SHA hash, cron expression, Unix or ISO time, IP address or CIDR, JSON, YAML, TOML, SQL, CSV, table or list of IDs';
 
+const TSV_SAMPLE_CHARS = MAX_HANDOFF_BYTES;
+const TSV_MAX_SCAN_CHARS = 256 * 1024;
+const TSV_SAMPLE_ROWS = 200;
+
+/**
+ * True when a bounded prefix of `pasted` parses as at least 2 rectangular tab-separated rows
+ * (2+ columns), handling Excel-style quoted cells with embedded line breaks. Scans beyond 16 KiB
+ * up to `maxScanChars` when wide rows mean fewer than 2 rows fit in the first 16 KiB, counts a
+ * complete final row at EOF, and accepts bounded 2-row evidence when an oversized second row runs
+ * past the scan cap. Rejects tab-indented code and logs by requiring a non-empty cell before a tab.
+ */
+export function looksLikeLargeTsv(pasted: string, maxScanChars = TSV_MAX_SCAN_CHARS): boolean {
+  const limit = Math.max(TSV_SAMPLE_CHARS, maxScanChars);
+  const truncated = pasted.length > limit;
+  const sample = pasted.slice(0, limit).replace(/\r\n?/g, '\n').replace(/^\n+/, '');
+  if (!sample.includes('\t')) return false;
+  const rows: string[][] = [];
+  let row: string[] = [];
+  let cell = '';
+  let quoted = false;
+  let closed = false;
+  let i = 0;
+  for (; i < sample.length && rows.length < TSV_SAMPLE_ROWS; i += 1) {
+    const c = sample[i]!;
+    if (quoted) {
+      if (c !== '"') cell += c;
+      else if (sample[i + 1] === '"') {
+        cell += '"';
+        i += 1;
+      } else {
+        quoted = false;
+        closed = true;
+      }
+    } else if (c === '\t' || c === '\n') {
+      row.push(cell);
+      cell = '';
+      closed = false;
+      if (c === '\n') {
+        rows.push(row);
+        row = [];
+        if (rows.length >= 2 && i + 1 >= TSV_SAMPLE_CHARS) {
+          i += 1;
+          break;
+        }
+      }
+    } else if (closed) {
+      return false;
+    } else if (c === '"' && cell === '') {
+      quoted = true;
+    } else {
+      cell += c;
+    }
+  }
+  if (!truncated && i === sample.length) {
+    if (quoted) return false;
+    if (row.length > 0 || cell !== '') {
+      row.push(cell);
+      rows.push(row);
+      row = [];
+      cell = '';
+    }
+  }
+  if (rows.length >= 2) {
+    const width = rows[0]!.length;
+    if (width < 2) return false;
+    if (!rows.every((r) => r.length === width)) return false;
+    // Require at least one non-empty cell before a tab so tab-indented code/logs never match.
+    return rows.some((r) => r.slice(0, -1).some((c) => c.trim() !== ''));
+  }
+  // Oversized wide row: row 0 completed with >= 2 columns and row 1 is still running at the scan cap.
+  if (truncated && rows.length === 1) {
+    const width = rows[0]!.length;
+    if (width < 2) return false;
+    if (row.length < 1 || row.length >= width) return false;
+    return rows[0]!.slice(0, -1).some((c) => c.trim() !== '') || row.some((c) => c.trim() !== '');
+  }
+  return false;
+}
+
+/** True when the full JSON-encoded sessionStorage hand-off record fits within MAX_HANDOFF_BYTES. */
+function fitsHandoff(id: string, text: string, what: string): boolean {
+  if (text.length > MAX_HANDOFF_BYTES) return false;
+  const record = { v: 1, from: PASTE_SOURCE, to: id, at: Date.now(), input: { text }, what };
+  return new TextEncoder().encode(JSON.stringify(record)).byteLength <= MAX_HANDOFF_BYTES;
+}
+
+/**
+ * Recognises tab-separated spreadsheet pastes missed by detectPaste (above 16 KiB, or smaller TSVs
+ * whose first cell contains a quoted line break) for Paste to Table (DAT-20).
+ */
+export function withLargeTable(d: PasteDetection, text: string, tool: PasteTool | undefined): PasteDetection {
+  if (!tool) return d;
+  const fallbackMatch =
+    d.kind === 'match' &&
+    text.length > MAX_HANDOFF_BYTES &&
+    (d.snippet === 'csv' || d.snippet === 'yaml' || d.snippet === 'id-list');
+  if (d.kind !== 'unknown' && !fallbackMatch) return d;
+  if (!looksLikeLargeTsv(text, tool.maxInputBytes)) return d;
+  const what = 'the pasted table';
+  const tooLarge = !fitsHandoff(tool.id, text, what);
+  return {
+    kind: 'match',
+    snippet: 'table',
+    label: 'Pasted table',
+    candidates: [{
+      id: tool.id,
+      reason: 'Convert a TSV table',
+      likely: true,
+      tooLarge,
+      handoff: tooLarge ? { what } : { input: { text }, what },
+    }],
+  };
+}
+
 /** Explanation appended to an offer when a paste exceeds its limit. */
-export function tooLargeNote(tool: PasteTool): string {
+export function tooLargeNote(
+  tool: PasteTool,
+  opts: { overToolLimit?: boolean; inQuickOpen?: boolean } = {},
+): string {
   if (PASTE_AS_FILE.has(tool.id)) {
     return tool.maxInputBytes !== undefined
       ? `. Over this tool's ${formatSize(tool.maxInputBytes)} limit: split the file into smaller parts first.`
       : '. Too large for this tool: split the file into smaller parts first.';
+  }
+  if (opts.overToolLimit && tool.maxInputBytes !== undefined) {
+    return `. Over this tool's ${formatSize(tool.maxInputBytes)} limit: paste a smaller slice or split the table.`;
+  }
+  if (opts.inQuickOpen && tool.id === 'DAT-20') {
+    const limit = tool.maxInputBytes !== undefined ? ` (up to ${formatSize(tool.maxInputBytes)})` : '';
+    return `. Too large to pass from Quick-Open${limit}: paste it on the home page or in ${tool.name}.`;
   }
   return '. Too large to pass on: paste it there.';
 }
@@ -199,7 +333,7 @@ export function pasteStatus(
   d: PasteDetection,
   offered: number,
   tooLarge: number,
-  opts: { csvHomeOnly?: boolean } = {},
+  opts: { csvHomeOnly?: boolean; overLimitBytes?: number; overLimitTool?: string; quickOpenHomeHint?: boolean } = {},
 ): string {
   if (d.kind === 'match' && opts.csvHomeOnly) {
     const intro = d.candidates.every((c) => !c.likely) ? `This may be ${d.label}.` : `Pasted text: ${d.label}.`;
@@ -211,6 +345,12 @@ export function pasteStatus(
   if (tooLarge === offered) {
     if (d.snippet === 'csv') {
       return `Pasted text: ${d.label}. It exceeds the CSV tools' size limits; split the file into smaller parts before opening it.`;
+    }
+    if (opts.overLimitBytes !== undefined && opts.overLimitTool) {
+      return `Pasted text: ${d.label}. It exceeds ${opts.overLimitTool}'s ${formatSize(opts.overLimitBytes)} limit; paste a smaller slice or split it first.`;
+    }
+    if (opts.quickOpenHomeHint) {
+      return `Pasted text: ${d.label}. It is too large to pass from Quick-Open; paste it on the home page or open the tool and paste it there.`;
     }
     return `Pasted text: ${d.label}. It is too large to pass on, so open the tool and paste it there.`;
   }

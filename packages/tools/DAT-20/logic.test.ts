@@ -98,3 +98,38 @@ it('keeps empty Markdown cells with and without borders', () => {
     ['3', ''],
   ]);
 });
+
+it('keeps TSV columns in Auto for single rows, leading empty cells, trailing empty columns, CRLF and quoted line breaks', () => {
+  const single = convert('a\tb\tc', { header: false });
+  expect(single.detected).toBe('tsv');
+  expect(single.columns).toEqual(['column_1', 'column_2', 'column_3']);
+  expect(single.preview).toEqual([['a', 'b', 'c']]);
+  expect(() => convert('a\tb\tc', { header: true })).toThrow(/1–25,000 data rows/);
+
+  const leadingEmpty = convert('\ta\n\tb', { header: false });
+  expect(leadingEmpty.detected).toBe('tsv');
+  expect(leadingEmpty.columns).toEqual(['column_1', 'column_2']);
+  expect(leadingEmpty.preview).toEqual([
+    ['', 'a'],
+    ['', 'b'],
+  ]);
+
+  const trailingEmptyAndCrlf = convert('id\tname\tnote\r\n1\t"line1\r\nline2"\t\r\n2\t\t\r\n');
+  expect(trailingEmptyAndCrlf.detected).toBe('tsv');
+  expect(trailingEmptyAndCrlf.columns).toEqual(['id', 'name', 'note']);
+  expect(trailingEmptyAndCrlf.preview).toEqual([
+    ['1', 'line1\nline2', ''],
+    ['2', '', ''],
+  ]);
+});
+
+it('accepts a table at exactly 256 KiB and rejects one byte over', () => {
+  const max = dat20Tool.limits.maxInputBytes!;
+  expect(max).toBe(262_144);
+  const header = 'id\tval\n';
+  const row = '1\t' + 'x'.repeat(max - header.length - 2);
+  const exact = header + row;
+  expect(exact.length).toBe(max);
+  expect(convert(exact).rowCount).toBe(1);
+  expect(() => convert(exact + 'x')).toThrow(/256 KiB/);
+});

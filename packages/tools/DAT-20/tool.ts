@@ -2,7 +2,7 @@ import type { ToolDef } from '@dataopskit/core';
 import { z } from '@dataopskit/core/zod';
 import { run, type Input, type Output, type Options } from './logic.ts';
 import { formats } from './logic.ts';
-import { sources } from './parse.ts';
+import { MAX_INPUT_BYTES, sources } from './parse.ts';
 import { SQL_LIST_DIALECTS, SQL_VALUE_TYPES } from '@dataopskit/sql-list';
 export const dat20Tool: ToolDef<Input, Options, Output> = {
   id: 'DAT-20',
@@ -54,6 +54,7 @@ export const dat20Tool: ToolDef<Input, Options, Output> = {
     },
   },
   limits: {
+    maxInputBytes: MAX_INPUT_BYTES,
     notes: [
       '256 KiB, 25,000 data rows and 100 columns. Paste one rectangular table. Spans and nested HTML tables are unsupported.',
       'Terminal cells are trimmed. Use TSV for literal pipes or ambiguous wraps. INSERT and SQL Studio use text for every cell. SQL lists skip blanks and literal NULL.',

@@ -323,3 +323,122 @@ test('SQL pasted on Home opens SQL Studio with the query in the editor, and the 
   expect(w.requests.some((r) => r.url.includes('/duckdb/'))).toBe(false);
   expectNoPasteInRequests(w.requests, ['PRIVATE_PASTE_SQL']);
 });
+
+test('large spreadsheet TSV (> 16 KiB) opens in Paste to Table in place with exact cells, honors 256 KiB limit, and guides Quick-Open', async ({
+  page,
+  context,
+  request,
+  baseURL,
+}) => {
+  const w = await watch(page, context);
+  await gotoHome(page);
+  w.inputStarted();
+
+  const row = '1001\t"PRIVATE_TSV_CELL\r\nsecond line"\t\r\n';
+  const bigTsv = 'id\tnote\tempty\r\n' + row.repeat(550);
+  expect(bigTsv.length).toBeGreaterThan(16_384);
+  expect(bigTsv.length).toBeLessThan(256 * 1024);
+
+  expect(await paste(page, bigTsv)).toBe(true);
+  await expect(status(page)).toHaveText('Pasted text: Pasted table. Open it in the tool below; nothing runs until you run it there.');
+  await homeOffers(page).getByRole('button', { name: 'Open in Paste to Table' }).click();
+
+  const workbench = page.locator('#home-workbench');
+  await expect(workbench).toBeVisible();
+  await expect(status(page)).toHaveText('Opened Paste to Table below.');
+  const input = workbench.getByLabel('Pasted table', { exact: true });
+  // HTML textarea normalizes CRLF to LF; tabs, empty cells, trailing empty column and quoted line breaks stay intact.
+  await expect(input).toHaveValue(bigTsv.replace(/\r\n/g, '\n'));
+  await workbench.getByRole('button', { name: 'Convert table' }).click();
+  await expect(workbench.locator('[data-field="output"]')).toContainText('"PRIVATE_TSV_CELL\nsecond line",');
+  await expectNotStored(page, ['PRIVATE_TSV_CELL']);
+  await expectCleanNetwork(request, baseURL, w, ['PRIVATE_TSV_CELL']);
+  await page.getByRole('button', { name: 'Close' }).first().click();
+
+  // Over 256 KiB: says so and gives the 256.0 KiB limit.
+  const hugeTsv = 'id\tval\n' + ('1\t' + 'x'.repeat(200) + '\n').repeat(1350);
+  expect(hugeTsv.length).toBeGreaterThan(256 * 1024);
+  expect(await paste(page, hugeTsv)).toBe(true);
+  await expect(status(page)).toContainText('256.0 KiB');
+  await expect(homeOffers(page).getByRole('button')).toHaveCount(0);
+  await expect(homeOffers(page).getByRole('listitem')).toContainText('256.0 KiB');
+
+  // Tab-indented code over 16 KiB is not mistaken for a table.
+  expect(await paste(page, '\tconst x = 1;\n'.repeat(1400))).toBe(true);
+  await expect(status(page)).toContainText('No tool here recognizes that paste');
+
+  // Wide first data row (> 16 KiB, no trailing newline) opens in place and converts cleanly.
+  const wideTsv = 'id\tnote\n1\t' + 'a'.repeat(17_000);
+  expect(await paste(page, wideTsv)).toBe(true);
+  await expect(status(page)).toHaveText('Pasted text: Pasted table. Open it in the tool below; nothing runs until you run it there.');
+  await homeOffers(page).getByRole('button', { name: 'Open in Paste to Table' }).click();
+  await expect(workbench.getByLabel('Pasted table', { exact: true })).toHaveValue(wideTsv);
+  await workbench.getByRole('button', { name: 'Convert table' }).click();
+  await expect(workbench.locator('[data-field="output"]')).toContainText('id,note');
+  await page.getByRole('button', { name: 'Close' }).first().click();
+
+  // Wide over-limit row (> 256 KiB) still shows the 256.0 KiB limit guidance.
+  const wideHugeTsv = 'id\tnote\n1\t' + 'a'.repeat(267_000);
+  expect(await paste(page, wideHugeTsv)).toBe(true);
+  await expect(status(page)).toContainText('256.0 KiB');
+  await expect(homeOffers(page).getByRole('listitem')).toContainText('256.0 KiB');
+
+  // Share links copied from Home's in-place DAT-20 point to /tools/paste-to-table/ and restore in a fresh tab.
+  await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+  const smallTsv = 'id\tname\n1\tAbby\n2\tEve';
+  expect(await paste(page, smallTsv)).toBe(true);
+  await homeOffers(page).getByRole('button', { name: 'Open in Paste to Table' }).click();
+  await expect(workbench.getByLabel('Pasted table', { exact: true })).toHaveValue(smallTsv);
+  await workbench.getByLabel('Output format').selectOption('markdown');
+
+  await workbench.getByRole('button', { name: 'Copy share link' }).click();
+  const settingsOnlyUrl = await page.evaluate(() => navigator.clipboard.readText());
+  expect(new URL(settingsOnlyUrl).pathname).toBe('/tools/paste-to-table/');
+  expect(new URL(settingsOnlyUrl).hash).toMatch(/^#state=/);
+  const settingsTab = await context.newPage();
+  await settingsTab.goto(settingsOnlyUrl, { waitUntil: 'networkidle' });
+  await expect(settingsTab.getByLabel('Output format')).toHaveValue('markdown');
+  await expect(settingsTab.getByLabel('Pasted table', { exact: true })).not.toHaveValue(smallTsv);
+  await settingsTab.close();
+
+  await workbench.getByLabel('Include input in link').check();
+  await workbench.getByRole('button', { name: 'Copy share link' }).click();
+  const withInputUrl = await page.evaluate(() => navigator.clipboard.readText());
+  expect(new URL(withInputUrl).pathname).toBe('/tools/paste-to-table/');
+  const inputTab = await context.newPage();
+  await inputTab.goto(withInputUrl, { waitUntil: 'networkidle' });
+  await expect(inputTab.getByLabel('Output format')).toHaveValue('markdown');
+  await expect(inputTab.getByLabel('Pasted table', { exact: true })).toHaveValue(smallTsv);
+  await inputTab.close();
+  await page.getByRole('button', { name: 'Close' }).first().click();
+
+  // Quick-Open tells the user where a > 16 KiB TSV paste can be opened.
+  await page.goto('/about/', { waitUntil: 'networkidle' });
+  await page.locator('#quick-open-toggle').click();
+  expect(await paste(page, bigTsv, '#quick-open-input')).toBe(true);
+  await expect(page.locator('#quick-open-status')).toContainText('paste it on the home page');
+  await expect(page.getByRole('list', { name: 'Tools that can open this paste' }).getByRole('link', { name: 'Open Paste to Table' })).toHaveAttribute(
+    'href',
+    '/tools/paste-to-table/',
+  );
+
+  // Quick-Open still transfers small TSV pastes via bounded sessionStorage handoff to Paste to Table.
+  expect(await paste(page, smallTsv, '#quick-open-input')).toBe(true);
+  await page.getByRole('list', { name: 'Tools that can open this paste' }).getByRole('button', { name: 'Open in Paste to Table' }).click();
+  await page.waitForURL('**/tools/paste-to-table/');
+  expect(await pending(page)).toBeNull();
+  await expect(page.getByLabel('Pasted table', { exact: true })).toHaveValue(smallTsv);
+  await expect(page.getByRole('status').filter({ hasText: 'Pasted table loaded.' })).toBeVisible();
+
+  // Quick-Open also transfers a small TSV whose first cell has a quoted line break (fallback scanner path).
+  const multilineFirstCell = '"a\nb"\tc\n1\t2\n';
+  await page.goto('/about/', { waitUntil: 'networkidle' });
+  await page.locator('#quick-open-toggle').click();
+  expect(await paste(page, multilineFirstCell, '#quick-open-input')).toBe(true);
+  await page.getByRole('list', { name: 'Tools that can open this paste' }).getByRole('button', { name: 'Open in Paste to Table' }).click();
+  await page.waitForURL('**/tools/paste-to-table/');
+  expect(await pending(page)).toBeNull();
+  await expect(page.getByLabel('Pasted table', { exact: true })).toHaveValue(multilineFirstCell);
+  await expect(page.getByRole('status').filter({ hasText: 'Pasted table loaded.' })).toBeVisible();
+  expect(await cspViolations(page)).toEqual([]);
+});

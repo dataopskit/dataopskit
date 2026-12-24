@@ -39,6 +39,7 @@ const OPENERS: Record<Opener, () => Promise<{ mount: Mount }>> = {
   diff: () => import('./home-open-diff.ts'),
   hash: () => import('./home-open-hash.ts'),
   lists: () => import('./home-open-lists.ts'),
+  table: () => import('./home-open-table.ts'),
   duplicates: () => import('./home-open-duplicates.ts'),
   delta: () => import('./home-open-delta.ts'),
 };
