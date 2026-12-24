@@ -11,8 +11,15 @@ import { duckdbKeywords } from './keywords.ts';
 import { runScope, type RunScope } from './editor-depth.ts';
 import { MAX_SQL_CHARS } from './logic.ts';
 
+/**
+ * Keywords the editor reads as something else. CodeMirror colors the first four as values. "input"
+ * is the table every file opens as: read as a keyword, it could have no alias to complete.
+ */
+const NOT_KEYWORDS: ReadonlySet<string> = new Set(['true', 'false', 'null', 'unknown', 'input']);
+
 const dialect = SQLDialect.define({
-  keywords: duckdbKeywords,
+  // CodeMirror splits this on single spaces only.
+  keywords: duckdbKeywords.filter((word) => !NOT_KEYWORDS.has(word)).join(' '),
   caseInsensitiveIdentifiers: true,
   doubleDollarQuotedStrings: true,
   operatorChars: '*+-%<>!=&|~^/:',
@@ -25,7 +32,7 @@ const highlights = {
   'dok-sql-comment': 'var(--muted)',
 };
 
-const highlighter = tagHighlighter([
+export const highlighter = tagHighlighter([
   { tag: tags.keyword, class: 'dok-sql-keyword' },
   { tag: [tags.string, tags.special(tags.string)], class: 'dok-sql-string' },
   { tag: [tags.number, tags.bool, tags.null], class: 'dok-sql-literal' },
@@ -115,7 +122,7 @@ export interface SchemaTable {
   columns: readonly Column[];
 }
 
-function language(tables: readonly SchemaTable[] | undefined) {
+export function sqlLanguage(tables: readonly SchemaTable[] | undefined) {
   return sql({
     dialect,
     upperCaseKeywords: true,
@@ -155,7 +162,7 @@ export function mountSqlEditor(
     parent: root,
     doc: value,
     extensions: [
-      schema.of(language(columns)),
+      schema.of(sqlLanguage(columns)),
       theme,
       syntaxColors,
       bracketMatching(),
@@ -192,7 +199,7 @@ export function mountSqlEditor(
     update(nextValue: string, nextColumns: readonly SchemaTable[] | undefined) {
       if (columns !== nextColumns) {
         columns = nextColumns;
-        view.dispatch({ effects: schema.reconfigure(language(columns)) });
+        view.dispatch({ effects: schema.reconfigure(sqlLanguage(columns)) });
       }
       if (nextValue !== value) {
         value = nextValue;

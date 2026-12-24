@@ -1,0 +1,9 @@
+{
+  "id": "sql-studio-keywords",
+  "published": "2026-12-24T20:39:00Z",
+  "title": "SQL Studio recognizes every DuckDB keyword",
+  "detail": "JOIN, ORDER BY, LEFT, NOT and about 140 other keywords now have the keyword color and appear as suggestions. Suggestions no longer include two keywords stuck together. In a join, the columns of the second table are suggested without giving it an alias. true, false and null share one color.",
+  "tools": [
+    "SQL-04"
+  ]
+}
