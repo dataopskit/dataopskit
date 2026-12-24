@@ -15,7 +15,7 @@ import { useLiveRun } from '@dataopskit/core/live';
 import { net01Tool } from './tool.ts';
 import { bitmaskView, type BitmaskView, type CidrOutput } from './logic.ts';
 import type { AddressType } from './ranges.ts';
-import { CodeBlock, FieldError, LiveStatus, StaleNotice } from '@dataopskit/ui';
+import { CodeBlock, DiagnosticText, FieldError, LiveStatus, StaleNotice } from '@dataopskit/ui';
 
 /** The subnet planner takes the network as its block to split (#128). */
 const SUBNET_PLANNER = { id: 'NET-03', slug: 'cidr-overlap-subnet-planner' };
@@ -180,7 +180,7 @@ export function CidrResultView({
         <div className="diagnostic-list">
           {others.map((d, idx) => (
             <div key={`${d.code}-${idx}`} className={`diagnostic diagnostic-${d.level}`}>
-              <strong className="mono">{d.code}</strong>: {d.message}
+              <DiagnosticText code={d.code} message={d.message} />
             </div>
           ))}
         </div>
@@ -342,7 +342,7 @@ export function Net01ToolUi() {
     if (restoreLink(window.location.hash)) {
       // The link's state is in the form.
     } else if (!handoff.ok) {
-      setLinkNotice({ kind: 'info', text: `${handoff.code}: ${handoff.message} Nothing was run. Enter a CIDR block or click Try a sample.` });
+      setLinkNotice({ kind: 'info', text: `${handoff.message} Nothing was run. Enter a CIDR block or click Try a sample. (${handoff.code})` });
     } else if (handoff.handoff) {
       // Fill the form without a live run: a hand-off waits for one explicit run, as a link does (#6).
       live.pause();
@@ -551,7 +551,7 @@ export function Net01ToolUi() {
         {!result && linkNotice?.kind === 'error' && (
           <div className="diagnostic-list" role="alert">
             <div className="diagnostic diagnostic-error">
-              <strong className="mono">INVALID_HASH</strong>: {linkNotice.text}
+              <DiagnosticText code="INVALID_HASH" message={linkNotice.text} />
             </div>
           </div>
         )}
@@ -566,7 +566,7 @@ export function Net01ToolUi() {
           <div className="diagnostic-list" role="alert">
             {result.diagnostics.map((d, idx) => (
               <div key={`${d.code}-${idx}`} className="diagnostic diagnostic-error">
-                <strong className="mono">{d.code}</strong>: {d.message}
+                <DiagnosticText code={d.code} message={d.message} />
               </div>
             ))}
           </div>

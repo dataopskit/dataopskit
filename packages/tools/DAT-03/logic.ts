@@ -479,16 +479,16 @@ export function detectSample(name: string, sample: FileSample): Detected {
     return { ok: true, kind: 'Parquet' };
   }
   if (startsWith(bytes, [0x4f, 0x62, 0x6a, 0x01]) || ext === 'avro') {
-    return { ok: false, diagnostic: error('READER_UNAVAILABLE', 'Avro is outside this release. Convert the file to Parquet, CSV or JSON.') };
+    return { ok: false, diagnostic: error('READER_UNAVAILABLE', 'Avro files are not supported. Convert the file to Parquet, CSV or JSON.') };
   }
   if (startsWith(bytes, [0x1f, 0x8b]) || ['gz', 'zst', 'zip', 'bz2', 'xz'].includes(ext)) {
-    return { ok: false, diagnostic: error('INVALID_FORMAT', 'Compressed files are not read in this release. Decompress the file first.') };
+    return { ok: false, diagnostic: error('INVALID_FORMAT', 'Compressed files are not supported. Decompress the file first.') };
   }
   if (ext === 'parquet') {
     return { ok: false, diagnostic: error('INVALID_FORMAT', 'The file is named .parquet but is not a Parquet file (no PAR1 header).') };
   }
   if (['xlsx', 'xls', 'sqlite', 'db', 'orc', 'arrow', 'feather'].includes(ext)) {
-    return { ok: false, diagnostic: error('READER_UNAVAILABLE', `.${ext} files are outside this release. Export the data as Parquet, CSV or JSON.`) };
+    return { ok: false, diagnostic: error('READER_UNAVAILABLE', `.${ext} files are not supported. Export the data as Parquet, CSV or JSON.`) };
   }
   if (ext === 'json' || ext === 'ndjson' || ext === 'jsonl') return { ok: true, kind: 'JSON' };
   if (ext === 'csv' || ext === 'tsv' || ext === 'txt') return { ok: true, kind: 'CSV' };
@@ -545,8 +545,16 @@ export function engineDiagnostic(failure: unknown, context: string): DataDiagnos
         : `${context} ran out of memory in the browser engine: ${message}`,
     );
   }
-  if (code === 'QUERY_FAILED') return error('INVALID_FORMAT', `${context} failed: ${message}`);
+  // The file is already open here, so the query failed, not the file. readingDiagnostic is for opening one.
+  if (code === 'QUERY_FAILED') return error('ENGINE_ERROR', `${context} failed: ${message}`);
   return error('ENGINE_ERROR', `The local engine stopped: ${message}`);
+}
+
+/** engineDiagnostic for opening a file: a query that fails there means the file isn't valid. */
+export function readingDiagnostic(failure: unknown): DataDiagnostic {
+  const found = engineDiagnostic(failure, 'Reading the file');
+  const refused = (failure as { code?: unknown } | null)?.code === 'QUERY_FAILED' && found.code === 'ENGINE_ERROR';
+  return refused ? { ...found, code: 'INVALID_FORMAT' } : found;
 }
 
 /**
@@ -962,7 +970,7 @@ export async function importFile(
     if (!data) throw new TypeError('There is no file to read.');
     file = await engine.registerFile(input.name, data);
   } catch (failure) {
-    return { ok: false, diagnostics: [engineDiagnostic(failure, 'Reading the file')] };
+    return { ok: false, diagnostics: [readingDiagnostic(failure)] };
   }
 
   try {
@@ -1019,7 +1027,7 @@ export async function importFile(
     };
   } catch (failure) {
     await releaseTable(engine, { file, ...named } as ImportedTable);
-    return { ok: false, diagnostics: [engineDiagnostic(failure, 'Reading the file')] };
+    return { ok: false, diagnostics: [readingDiagnostic(failure)] };
   }
 }
 

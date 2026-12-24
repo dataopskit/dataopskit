@@ -37,7 +37,7 @@ test.describe('DAT-03 pre-import scan (issue #89)', () => {
 
     await dropFile(page, '.studio-dropzone', 'PRIVATE_DATA.csv.gz', Buffer.from([0x1f, 0x8b, 0x08, 0x00, 0x00]));
     await expect(status).toContainText('Could not open PRIVATE_DATA.csv.gz.');
-    await expect(alert).toContainText('Compressed files are not read in this release.');
+    await expect(alert).toContainText('Compressed files are not supported.');
 
     await chooseFile(page, 'PRIVATE_FAKE.parquet', Buffer.from('id,name\n1,a\n'));
     await expect(status).toContainText('Could not open PRIVATE_FAKE.parquet.');

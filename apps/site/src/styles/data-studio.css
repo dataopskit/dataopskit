@@ -6,7 +6,7 @@
 }
 .studio-dropzone {
   padding: 16px;
-  border: 1px dashed var(--line);
+  border: 1px dashed var(--field-border);
   border-radius: var(--radius);
   background: var(--surface);
   transition: border-color 120ms ease, background-color 120ms ease;

@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState } from 'react';
-import { CodeBlock, FilePicker, ResultCue, useFileDrop, useResultCue, type FileDropOptions } from '@dataopskit/ui';
+import { CodeBlock, DiagnosticText, type FileDropOptions, FilePicker, ResultCue, useFileDrop, useResultCue } from '@dataopskit/ui';
 import { swe03Tool as tool } from './tool.ts';
 import { MAX_BYTES, run, type Options } from './logic.ts';
 
@@ -179,7 +179,7 @@ export function Swe03ToolUi({ initialFile, initialBefore, initialFormat }: Swe03
           <div role="alert" className="diagnostic-list">
             {result.diagnostics.map((d) => (
               <p key={d.code} className="diagnostic diagnostic-error">
-                <strong>{d.code}</strong> {d.message}
+                <DiagnosticText code={d.code} message={d.message} />
               </p>
             ))}
           </div>

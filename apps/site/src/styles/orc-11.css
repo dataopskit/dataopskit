@@ -10,7 +10,7 @@
   min-width: 0;
 }
 .orc11-drop {
-  border-style: dashed;
+  border: 1px dashed var(--field-border);
   transition: border-color 120ms ease, background-color 120ms ease;
 }
 .orc11-drop-active {
@@ -178,6 +178,11 @@
   cursor: pointer;
   overflow-wrap: anywhere;
 }
+@media (pointer: coarse) {
+  .orc11-link {
+    padding-block: 6px;
+  }
+}
 .orc11-link:focus-visible {
   outline: 2px solid var(--focus);
   outline-offset: 2px;
@@ -280,7 +285,7 @@
 .orc11-slot {
   min-width: 0;
   padding: 12px;
-  border: 1px dashed var(--line);
+  border: 1px dashed var(--field-border);
   border-radius: 8px;
 }
 .orc11-slot.orc11-drop-active {

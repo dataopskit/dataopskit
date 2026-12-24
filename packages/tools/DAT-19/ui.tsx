@@ -1,4 +1,4 @@
-import { FilePicker, ResultCue, useFileDrop, useResultCue, type FileDropOptions } from '@dataopskit/ui';
+import { DiagnosticText, type FileDropOptions, FilePicker, ResultCue, useFileDrop, useResultCue } from '@dataopskit/ui';
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { isSampleHash, type Diagnostic, type ToolResult } from '@dataopskit/core';
 import { trustedWorker } from '@dataopskit/core/trusted-types';
@@ -107,7 +107,7 @@ function Notes({ items }: { items: readonly Diagnostic[] }) {
     <div className="dat19-notes" data-field="diagnostics">
       {items.map((d, i) => (
         <p key={`${d.code}-${i}`} className={`result-note diagnostic-${d.level}`} data-code={d.code}>
-          <strong className="mono">{d.code}</strong>: {d.message}
+          <DiagnosticText code={d.code} message={d.message} />
         </p>
       ))}
     </div>
@@ -564,7 +564,7 @@ export function Dat19ToolUi({ initialFile }: { initialFile?: File }) {
           <div role="alert" className="diagnostic-list">
             {result.diagnostics.map((d, i) => (
               <p key={`${d.code}-${i}`} className={`diagnostic diagnostic-${d.level}`}>
-                <strong className="mono">{d.code}</strong>: {d.message}
+                <DiagnosticText code={d.code} message={d.message} />
               </p>
             ))}
           </div>

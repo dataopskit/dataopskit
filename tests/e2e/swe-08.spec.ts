@@ -51,7 +51,7 @@ test('SWE-08 reports errors: an alert on request, and politely under the field w
   await expect(field(page, 'summary')).toBeVisible();
   // A live run keeps the last valid result, marked, with its output locked.
   await box(page).fill('{"items": [{"id": 1}]}\n{"items": [');
-  await expect(field(page, 'field-error')).toContainText('INVALID_JSON: Page 2 is not valid JSON at line 2, column 12: the text ends too early.');
+  await expect(field(page, 'field-error')).toContainText('Page 2 is not valid JSON at line 2, column 12: the text ends too early. INVALID_JSON');
   await expect(field(page, 'stale-notice')).toBeVisible();
   await expect(page.getByRole('alert')).toHaveCount(0);
   for (const name of ['Download NDJSON', 'Copy NDJSON', 'Send to JSON Flattener']) await expect(button(page, name)).toBeDisabled();
@@ -68,7 +68,7 @@ test('SWE-08 reports errors: an alert on request, and politely under the field w
   await expect(page.getByRole('alert')).toContainText('EMPTY_INPUT');
 
   await page.locator('input[type=file]').setInputFiles({ name: 'latin.json', mimeType: 'application/json', buffer: Buffer.from([0x22, 0xe9, 0x22]) });
-  await expect(page.getByRole('alert')).toContainText('FILE_UNREADABLE: latin.json could not be read as UTF-8 text.');
+  await expect(page.getByRole('alert')).toContainText('latin.json could not be read as UTF-8 text. FILE_UNREADABLE');
   await box(page).fill('{"items":[{"id":1}]}');
   await expect(field(page, 'records')).toHaveText('1');
 });

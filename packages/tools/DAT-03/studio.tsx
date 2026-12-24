@@ -11,13 +11,14 @@
 import { useCallback, useEffect, useId, useReducer, useRef, useState, type DragEvent, type KeyboardEvent, type ReactNode } from 'react';
 import type { QueryEngine } from '@dataopskit/core';
 import { downloadPercent, progressMessage, type EngineProgress } from '@dataopskit/engines';
+import { DiagnosticText } from '@dataopskit/ui';
 import {
   cellText,
   claimedFileText,
   DELIMITERS,
   DELIMITER_NAMES,
   describeFormat,
-  engineDiagnostic,
+  readingDiagnostic,
   engineOwner,
   FILE_LOAD_DOCTOR_PATH,
   formatSize,
@@ -182,7 +183,7 @@ export function DiagnosticList({ diagnostics }: { diagnostics: readonly DataDiag
     <ul className="diagnostic-list" role={errors ? 'alert' : 'status'}>
       {diagnostics.map((d, i) => (
         <li key={`${d.code}-${i}`} className={`diagnostic diagnostic-${d.level}`}>
-          <strong className="mono">{d.code}</strong> {d.message}
+          <DiagnosticText code={d.code} message={d.message} />
           {d.doctor ? (
             <>
               {' '}
@@ -416,7 +417,7 @@ export function DataStudio({
             loaded.columns.length === 1 ? 'column' : 'columns'
           }.`,
         );
-      }).catch((failure) => fail([engineDiagnostic(failure, 'Reading the file')]));
+      }).catch((failure) => fail([readingDiagnostic(failure)]));
       return opened && id === selection.current;
     },
     [clearDataset, mutateRelation, startEngine],
@@ -469,7 +470,7 @@ export function DataStudio({
         activate(claimant.id);
         setStatus(`Opened ${file.name} in ${claimant.label}.`);
       } catch (failure) {
-        if (id === selection.current) setDiagnostics([engineDiagnostic(failure, 'Reading the file')]);
+        if (id === selection.current) setDiagnostics([readingDiagnostic(failure)]);
       }
     },
     [activate, load, panels],

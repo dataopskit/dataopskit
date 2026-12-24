@@ -9,7 +9,7 @@ import {
 } from '@dataopskit/core';
 import { useLiveRun } from '@dataopskit/core/live';
 import { BarChart, formatNumber, LineChart, useFrameWidth } from '@dataopskit/charts';
-import { FieldError, LiveStatus, ResultCue, StaleNotice, useResultCue } from '@dataopskit/ui';
+import { DiagnosticText, FieldError, LiveStatus, ResultCue, StaleNotice, useResultCue } from '@dataopskit/ui';
 import { burnCurves, ninesComparison, type SloInput, type SloOptions, type SloOutput } from './logic.ts';
 
 /**
@@ -420,7 +420,7 @@ export function Obs03ToolUi() {
           <div className="diagnostic-list" role="alert">
             {result.diagnostics.map((d) => (
               <p className="diagnostic diagnostic-error" key={d.code}>
-                <strong>{d.code}</strong>: {d.message}
+                <DiagnosticText code={d.code} message={d.message} />
               </p>
             ))}
           </div>
@@ -522,7 +522,7 @@ export function Obs03ToolUi() {
             </p>
             {result?.diagnostics.map((d) => (
               <p className="result-note" key={d.code}>
-                <strong>{d.code}</strong>: {d.message}
+                <DiagnosticText code={d.code} message={d.message} />
               </p>
             ))}
           </>
@@ -530,7 +530,7 @@ export function Obs03ToolUi() {
         {linkError && (
           <div className="diagnostic-list" role="alert">
             <p className="diagnostic diagnostic-error">
-              <strong>INVALID_HASH</strong>: {linkError}
+              <DiagnosticText code="INVALID_HASH" message={linkError} />
             </p>
           </div>
         )}

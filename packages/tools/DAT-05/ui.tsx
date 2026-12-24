@@ -70,7 +70,7 @@ export function Dat05ToolUi({ initialFile }: { initialFile?: File }) {
     function restore(hash: string) {
       const decoded = decodeToolHash(dat05Tool, hash);
       reset();
-      if (!decoded.ok) return setError('INVALID_HASH — ' + decoded.message);
+      if (!decoded.ok) return setError(`${decoded.message} (INVALID_HASH)`);
       if (decoded.input) replaceText(decoded.input.text);
       if (decoded.options) setOptions(decoded.options);
       if (decoded.input || decoded.options) setMessage('Loaded from link. Select Flatten to start.');
@@ -84,7 +84,7 @@ export function Dat05ToolUi({ initialFile }: { initialFile?: File }) {
       const link = decodeToolHash(dat05Tool, location.hash);
       restore(location.hash);
       if (link.ok && !link.input && !link.options) {
-        if (!sent.ok) setError(`${sent.code} — ${sent.message}`);
+        if (!sent.ok) setError(`${sent.message} (${sent.code})`);
         else if (sent.handoff) {
           setText(sent.handoff.input.text);
           setOptions(sent.handoff.options);
@@ -230,7 +230,7 @@ export function Dat05ToolUi({ initialFile }: { initialFile?: File }) {
     <section ref={cue.resultRef} aria-busy={busy} className="tool-panel result-panel" aria-label="Flattened JSON result">
       <h2 className="panel-title">Local result</h2>
       {!busy && !output && !error && <p className="muted-copy">Paste or open JSON, then select Flatten. Tables over the limits stop before they are built.</p>}
-      {error && <div className="diagnostic-list" role="alert"><p className="diagnostic diagnostic-error"><strong>FLATTEN</strong> — {error}</p></div>}
+      {error && <div className="diagnostic-list" role="alert"><p className="diagnostic diagnostic-error">{error}</p></div>}
       {output && <>
         <p><strong>{dimensions(output)}</strong></p>
         {output.collisions > 0 && <p className="result-note">Conflicting paths {options.collisions === 'first' ? 'dropped' : 'renamed'}: {output.collisions}</p>}

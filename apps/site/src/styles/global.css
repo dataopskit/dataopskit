@@ -1393,6 +1393,12 @@ main {
   border: 1px solid transparent;
 }
 
+.diagnostic-code {
+  font-family: var(--font-mono);
+  font-size: 0.85em;
+  overflow-wrap: anywhere;
+}
+
 .diagnostic-error {
   background: var(--error-bg);
   color: var(--error-ink);
@@ -2708,5 +2714,35 @@ html:has(.result-cue) {
   }
   .file-picker[data-dragging='true'] {
     outline-color: Highlight;
+  }
+}
+
+/* Touch targets (WCAG 2.5.8 asks for 24px): on a touch screen, a control that stands on its own is
+   at least 32px tall. Links inside a sentence keep the line's height. Padding rather than a height
+   where the element may be inline or a list item. */
+@media (pointer: coarse) {
+  .btn,
+  .chip,
+  .text-input,
+  .sql04-column {
+    min-height: 36px;
+  }
+  .tool-star {
+    min-width: 40px;
+  }
+  summary {
+    padding-block: 7px;
+  }
+  label:has(> input:is([type='checkbox'], [type='radio'])),
+  .home-preview-try {
+    padding-block: 6px;
+  }
+  .footer-links a,
+  .breadcrumb a,
+  .release-links a,
+  .guide-article li > a:only-child {
+    display: inline-flex;
+    align-items: center;
+    min-height: 32px;
   }
 }

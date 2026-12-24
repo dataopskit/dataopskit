@@ -74,7 +74,7 @@ test.describe('DAT-19 CSV file load doctor', () => {
 
     // A dropped workbook is refused with a way forward.
     await dropFile(page, '[aria-label="File and options"]', 'workbook.xlsx', readFileSync(fixture('workbook.xlsx')));
-    await expect(result(page).getByRole('alert')).toContainText('NOT_TEXT: This is a ZIP archive (an .xlsx workbook is one). Export the sheet as CSV first.');
+    await expect(result(page).getByRole('alert')).toContainText('This is a ZIP archive (an .xlsx workbook is one). Export the sheet as CSV first. NOT_TEXT');
 
     // A stray quote: read as text on Detect, and an error that names the line when quoting is chosen.
     await page.getByRole('button', { name: 'Clear', exact: true }).click();

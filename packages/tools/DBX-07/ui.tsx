@@ -1,4 +1,4 @@
-import { FilePicker, ResultCue, useFileDrop, useResultCue, type FileDropOptions } from '@dataopskit/ui';
+import { DiagnosticText, type FileDropOptions, FilePicker, ResultCue, useFileDrop, useResultCue } from '@dataopskit/ui';
 import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { useFrameWidth } from '@dataopskit/charts';
 import type { Diagnostic, ToolResult } from '@dataopskit/core';
@@ -23,7 +23,7 @@ function Diagnostics({ items, alert }: { items: Diagnostic[]; alert?: boolean })
     <div className="diagnostic-list" role={alert ? 'alert' : undefined} data-field="diagnostics">
       {items.map((d, i) => (
         <p key={`${d.code}-${i}`} className={`diagnostic diagnostic-${d.level}`} data-code={d.code}>
-          <strong className="mono">{d.code}</strong>: {d.message}
+          <DiagnosticText code={d.code} message={d.message} />
         </p>
       ))}
     </div>

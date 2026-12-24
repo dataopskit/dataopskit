@@ -119,19 +119,13 @@ function put<T>(target: Record<string, T>, key: string, value: T): void {
 
 /**
  * Maps an engine failure during duplicate analysis to a diagnostic.
- * Unlike file-import errors, a query failure on an already-imported table is an engine failure
- * rather than an INVALID_FORMAT problem with the file.
  */
 export function duplicateEngineDiagnostic(failure: unknown, context: string): DataDiagnostic {
   const code = (failure as { code?: unknown } | null)?.code;
   if ((failure as { name?: unknown } | null)?.name === 'AbortError' && code !== 'CANCELLED') {
     return error('CANCELLED', 'Cancelled.');
   }
-  const diag = engineDiagnostic(failure, context);
-  if (code === 'QUERY_FAILED' && diag.code === 'INVALID_FORMAT') {
-    return { ...diag, code: 'ENGINE_ERROR' };
-  }
-  return diag;
+  return engineDiagnostic(failure, context);
 }
 
 function isTextType(type: TypeNode): boolean {

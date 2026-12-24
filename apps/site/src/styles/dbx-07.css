@@ -10,7 +10,7 @@
   min-width: 0;
 }
 .dbx07-drop {
-  border-style: dashed;
+  border: 1px dashed var(--field-border);
   transition: border-color 120ms ease, background-color 120ms ease;
 }
 .dbx07-drop-active {

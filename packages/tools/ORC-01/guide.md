@@ -1,7 +1,7 @@
 ## How to use
 
 1. Choose the scheduler profile before pasting the expression.
-2. The form starts at the current instant in your browser’s timezone. Change either field for your schedule. The preview excludes the start instant. Select **Try a sample** for a weekday schedule in the selected profile.
+2. The page opens with a weekday example, already explained. The form starts at the current instant in your browser’s timezone. Change either field for your schedule. The preview excludes the start instant. Select **Try a sample** for a weekday schedule in the selected profile.
 3. The preview updates once you stop typing; **Explain and preview** runs at once. Read the field interpretation, date rule and UTC/local matches together.
 
 **Weekly cadence.** Above the next matches, a grid shows runs per hour for the 7 days from the start date, in the chosen timezone. Darker cells run more often (bands 0, 1, 2–5, 6–15, 16+). A dashed red outline marks an hour that daylight saving time skips, and an amber one an hour it repeats. Hover, or focus the grid and use the arrow keys, to read the exact count.

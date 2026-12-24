@@ -11,6 +11,7 @@ import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { isSampleHash, type QueryEngine } from '@dataopskit/core';
 import {
   engineDiagnostic,
+  readingDiagnostic,
   ensureInput,
   formatSize,
   inputSize,
@@ -208,7 +209,7 @@ export function Dat18ToolUi({ createEngine = defaultEngine }: { createEngine?: E
         patchSide(side, { busy: false, table, bytes: table.dataBytes ?? size, diagnostics: tag(table.diagnostics, side) });
         setStatus(`${input.name}: ${plural(table.rowCount, 'record')}, ${plural(table.columns.length, 'column')}.`);
         return table;
-      }).catch((failure: unknown) => fail([engineDiagnostic(failure, 'Reading the file')]));
+      }).catch((failure: unknown) => fail([readingDiagnostic(failure)]));
     },
     [clearResult, serial, startEngine],
   );

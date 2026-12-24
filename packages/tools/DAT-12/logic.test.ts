@@ -84,9 +84,9 @@ describe('DAT-12 with the synthetic sample', () => {
     expect(rules.every((r) => r.reason.length > 0)).toBe(true);
     // CSV decimals are DECIMAL now (#55): an exact range, trailing zeros kept.
     expect(rules.find((r) => r.kind === 'range' && r.column === 'amount')).toMatchObject({ min: '15.00', max: '2450.00' });
-    // ordered_at is TIMESTAMPTZ: date and time ranges are outside this release.
+    // ordered_at is TIMESTAMPTZ: date and time ranges are not suggested.
     expect(skipped).toEqual([
-      { column: 'ordered_at', message: 'Date and time ranges are outside this release: literal syntax differs by warehouse.' },
+      { column: 'ordered_at', message: 'Date and time ranges are not suggested: literal syntax differs by warehouse.' },
     ]);
   });
 
