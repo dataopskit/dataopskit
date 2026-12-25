@@ -120,6 +120,21 @@ describe('converting files with the real engine', () => {
     expect(text((await convert(back, { format: 'csv' })).bytes)).toBe(source);
   });
 
+  it('writes decimals between -1 and 1 with their zero, so CSV and TSV open again as the same numbers', async () => {
+    // DuckDB alone writes DECIMAL(2,2) 0.25 as ".25", which reads back as text.
+    const source = 'id,rate,share\n1,0.25,-0.05\n2,0.5,0\n3,,0.99\n';
+    const csv = await open('rates.csv', bytes(source));
+    expect(types(csv)).toEqual({ id: 'BIGINT', rate: 'DECIMAL(2,2)', share: 'DECIMAL(2,2)' });
+    const out = await convert(csv, { format: 'csv' });
+    expect(text(out.bytes)).toBe('id,rate,share\n1,0.25,-0.05\n2,0.50,0.00\n3,,0.99\n');
+    expect(types(await open('rates-2.csv', out.bytes))).toEqual(types(csv));
+    const tsv = await convert(csv, { format: 'csv', delimiter: '\t' });
+    expect(types(await open('rates.tsv', tsv.bytes))).toEqual(types(csv));
+    // From Parquet, where the type is declared.
+    const parquet = await open('rates.parquet', (await convert(csv, { format: 'parquet' })).bytes);
+    expect(text((await convert(parquet, { format: 'csv' })).bytes)).toBe(text(out.bytes));
+  });
+
   it('keeps whole numbers past 64 bits from JSON exact in every format', async () => {
     const nines = '9'.repeat(38);
     const source = `[{"id":10000000000000000003},{"id":-${nines}},{"id":null}]`;

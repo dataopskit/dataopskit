@@ -15,7 +15,7 @@ Save a local file as CSV, JSON, NDJSON or Parquet. It is the **Convert** tab of 
 
 A CSV or JSON source starts at Parquet, and a Parquet source starts at CSV. Once the user picks a format it stays for later files. A tab-separated file is saved as `.tsv`.
 
-**What changes.** Before the download, list only the changes that apply to the file's columns and the chosen format. `logic.test.ts` checks the wording against what the pinned DuckDB writes. Columns whose numbers were rounded when a JSON file was read (DAT-03's PRECISION_LOSS) come first, for every format: it is the only listed change that alters a value. Nested values in CSV use DuckDB's text form (`[1, 2]`, `{'a': 1}`), which is not JSON.
+**What changes.** Before the download, list only the changes that apply to the file's columns and the chosen format. `logic.test.ts` checks the wording against what the pinned DuckDB writes. Columns whose numbers were rounded when a JSON file was read (DAT-03's PRECISION_LOSS) come first, for every format: it is the only listed change that alters a value. Nested values in CSV use DuckDB's text form (`[1, 2]`, `{'a': 1}`), which is not JSON. Decimals between -1 and 1 are written with their zero (`0.25`, also inside nested values), where DuckDB alone writes `.25`, which DAT-03 reads as text; so a CSV or TSV written here opens again with the same DECIMAL types. `logic.test.ts` checks the round trip.
 
 **Refusals.** Over 1,000,000 rows: `EXPORT_LIMIT`. `NaN` or `Infinity` in JSON or NDJSON: `JSON_NONFINITE`. A `HUGEINT` that Parquet can't hold exactly: refused, as in the viewer. Nothing is saved in any of these cases.
 
