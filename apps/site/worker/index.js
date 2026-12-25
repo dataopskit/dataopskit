@@ -9,6 +9,7 @@
 // 1. Applies the security headers (SECURITY.md, privacy model) to every response it produces.
 // 2. Serves /duckdb/**/*.wasm from the pre-compressed .br or .gz asset with Content-Encoding
 //    and encodeBody: "manual", so the 32.66 MiB engine stays under the 25 MiB per-file limit.
+//    Each copy has its own ETag, and a request that names it gets a 304 without the file.
 // 3. Serves only canonical engine paths: the .br/.gz files themselves are not addressable.
 // 4. Answers every path that has no asset with the 404 page (dist/404.html), status 404 and
 //    Cache-Control: no-store. wrangler.jsonc sets not_found_handling to "none" for this: with
@@ -65,6 +66,19 @@ function pickEncoding(accept) {
 }
 
 /**
+ * Whether an If-None-Match value names this ETag (RFC 9110, 13.1.2). W/ is ignored on both sides:
+ * Cloudflare weakens the tag of an answer it converts for the visitor.
+ * https://developers.cloudflare.com/cache/reference/etag-headers/
+ * @param {string} ifNoneMatch
+ * @param {string} etag
+ */
+function matchesEtag(ifNoneMatch, etag) {
+  if (ifNoneMatch.trim() === '*') return true;
+  const strong = etag.replace(/^W\//, '');
+  return [...ifNoneMatch.matchAll(/"[^"]*"/g)].some(([tag]) => tag === strong);
+}
+
+/**
  * @param {Request} request
  * @param {Env} env
  * @param {URL} url
@@ -88,10 +102,20 @@ async function serveWasm(request, env, url) {
   }
 
   const headers = applySecurity(new Headers());
-  headers.set('Content-Type', 'application/wasm');
-  headers.set('Content-Encoding', encoding);
   headers.set('Vary', 'Accept-Encoding');
   headers.set('Cache-Control', cacheControlFor(url.pathname) ?? 'public, max-age=0, must-revalidate');
+  // The store's tag is a hash of the compressed file. The encoding is added so that the two copies
+  // can never share a tag.
+  const etag = asset.headers.get('ETag')?.replace(/"$/, `-${encoding}"`);
+  if (etag) {
+    headers.set('ETag', etag);
+    if (matchesEtag(request.headers.get('If-None-Match') ?? '', etag)) {
+      await asset.body?.cancel();
+      return new Response(null, { status: 304, headers });
+    }
+  }
+  headers.set('Content-Type', 'application/wasm');
+  headers.set('Content-Encoding', encoding);
   // The body is already compressed: tell the runtime not to encode it again.
   // encodeBody is a Cloudflare Workers extension of ResponseInit.
   return new Response(asset.body, /** @type {ResponseInit & { encodeBody: 'manual' }} */ ({ status: 200, headers, encodeBody: 'manual' }));

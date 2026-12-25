@@ -12,22 +12,37 @@ import {
 } from './security-headers.js';
 import { SCRIPT_URL_POLICY_NAME } from '../../../packages/core/src/trusted-types.ts';
 
-// A stand-in for the Workers Static Assets binding.
+// A stand-in for the Workers Static Assets binding. As the real one does, it gives each file an
+// ETag and knows only the file's own, so a tag the Worker made is no match here.
 function assets(files: Record<string, string>) {
   const seen: Array<{ method: string; path: string }> = [];
+  const cancelled: string[] = [];
   const binding = {
     async fetch(request: Request) {
       const { pathname } = new URL(request.url);
       seen.push({ method: request.method, path: pathname });
-      const body = files[pathname];
-      if (body === undefined) return new Response('missing', { status: 404 });
-      return new Response(request.method === 'HEAD' ? null : body, {
-        status: 200,
-        headers: { 'Content-Type': 'application/octet-stream', 'Cache-Control': 'public, max-age=0, must-revalidate' },
-      });
+      const content = files[pathname];
+      if (content === undefined) return new Response('missing', { status: 404 });
+      const etag = `"hash of ${content}"`;
+      const headers = {
+        'Content-Type': 'application/octet-stream',
+        'Cache-Control': 'public, max-age=0, must-revalidate',
+        ETag: etag,
+      };
+      if (request.headers.get('If-None-Match') === etag) return new Response(null, { status: 304, headers });
+      const body = new ReadableStream({
+        pull(controller) {
+          controller.enqueue(new TextEncoder().encode(content));
+          controller.close();
+        },
+        cancel() {
+          cancelled.push(pathname);
+        },
+      }, { highWaterMark: 0 });
+      return new Response(request.method === 'HEAD' ? null : body, { status: 200, headers });
     },
   };
-  return { env: { ASSETS: binding }, seen };
+  return { env: { ASSETS: binding }, seen, cancelled };
 }
 
 const WASM = '/duckdb/1.32.0/duckdb-eh.wasm';
@@ -36,6 +51,7 @@ const files = {
   [`${WASM}.br`]: 'BR-BYTES',
   [`${WASM}.gz`]: 'GZ-BYTES',
   [`${EXT}.br`]: 'EXT-BR',
+  [`${EXT}.gz`]: 'EXT-GZ',
   '/duckdb/1.32.0/duckdb-browser-eh.worker.js': 'worker js',
 };
 
@@ -175,6 +191,110 @@ describe('site Worker: pre-compressed engine files', () => {
     expect(res.status).toBe(404);
     expect(res.headers.get('Cache-Control')).toBe('no-store');
     expectSecurityHeaders(res);
+  });
+});
+
+describe('site Worker: ETag and 304 for the engine files', () => {
+  const ask = (path: string, accept: string, init: { method?: string; match?: string; files?: Record<string, string> } = {}) => {
+    const { env, seen, cancelled } = assets(init.files ?? files);
+    const headers: Record<string, string> = { 'Accept-Encoding': accept };
+    if (init.match !== undefined) headers['If-None-Match'] = init.match;
+    return worker.fetch(get(path, { method: init.method ?? 'GET', headers }), env).then((res) => ({ res, seen, cancelled }));
+  };
+  const etagOf = async (path: string, accept: string) => {
+    const etag = (await ask(path, accept)).res.headers.get('ETag');
+    expect(etag).toMatch(/^"[^"]+"$/);
+    return etag ?? '';
+  };
+
+  it('sends a different ETag for each encoding, the same one every time', async () => {
+    for (const path of [WASM, EXT]) {
+      const br = await etagOf(path, 'br');
+      const gzip = await etagOf(path, 'gzip');
+      expect(br).not.toBe(gzip);
+      expect(await etagOf(path, 'br')).toBe(br);
+    }
+    // Also if the file store gave both copies the same tag.
+    const same = { [`${EXT}.br`]: 'SAME', [`${EXT}.gz`]: 'SAME' };
+    const tags = await Promise.all(['br', 'gzip'].map(async (accept) => (await ask(EXT, accept, { files: same })).res.headers.get('ETag')));
+    expect(new Set(tags).size).toBe(2);
+  });
+
+  it.each([
+    ['GET', 'br'],
+    ['GET', 'gzip'],
+    ['HEAD', 'br'],
+    ['HEAD', 'gzip'],
+  ])('answers 304 to a %s for an unchanged %s copy, with its headers and no body', async (method, accept) => {
+    for (const [path, cache] of [[EXT, 'public, max-age=86400'], [WASM, 'public, max-age=31536000, immutable']] as const) {
+      const etag = await etagOf(path, accept);
+      const { res, seen, cancelled } = await ask(path, accept, { method, match: etag });
+      expect(res.status).toBe(304);
+      expect(res.body).toBeNull();
+      expect(res.headers.get('ETag')).toBe(etag);
+      expect(res.headers.get('Vary')).toBe('Accept-Encoding');
+      expect(res.headers.get('Cache-Control')).toBe(cache);
+      expectSecurityHeaders(res);
+      // The file is not read, and HEAD opens none.
+      const file = path + (accept === 'br' ? '.br' : '.gz');
+      expect(seen).toEqual([{ method, path: file }]);
+      expect(cancelled).toEqual(method === 'GET' ? [file] : []);
+    }
+  });
+
+  it('matches a weak tag, a tag in a list and *', async () => {
+    const etag = await etagOf(EXT, 'br');
+    // Cloudflare weakens the tag of an answer it converts for the visitor.
+    for (const match of [`W/${etag}`, `"other", ${etag}`, `"other",W/${etag} , "more"`, '*', ' * ']) {
+      expect((await ask(EXT, 'br', { match })).res.status, match).toBe(304);
+    }
+  });
+
+  it('sends the file for a changed one, the other encoding or a tag it does not know', async () => {
+    const etag = await etagOf(EXT, 'br');
+    const changed = await ask(EXT, 'br', { match: etag, files: { [`${EXT}.br`]: 'NEW-BYTES' } });
+    expect(changed.res.status).toBe(200);
+    expect(await changed.res.text()).toBe('NEW-BYTES');
+    expect(changed.res.headers.get('ETag')).not.toBe(etag);
+
+    const other = await ask(EXT, 'gzip', { match: etag });
+    expect(other.res.status).toBe(200);
+    expect(await other.res.text()).toBe('EXT-GZ');
+    expect(other.res.headers.get('Vary')).toBe('Accept-Encoding');
+
+    for (const match of ['"other"', '', etag.replaceAll('"', ''), '"*"', `"${etag.slice(1, -1)} more"`]) {
+      expect((await ask(EXT, 'br', { match })).res.status, match).toBe(200);
+    }
+  });
+
+  it('answers HEAD with the headers of the GET', async () => {
+    const got = (await ask(EXT, 'br')).res;
+    const head = (await ask(EXT, 'br', { method: 'HEAD' })).res;
+    expect(head.status).toBe(200);
+    expect(head.body).toBeNull();
+    expect(Object.fromEntries(head.headers)).toEqual(Object.fromEntries(got.headers));
+  });
+
+  it('keeps 404, 405 and 406 ahead of a match, without an ETag', async () => {
+    for (const [path, accept, method, status] of [
+      ['/duckdb/1.32.0/nope.wasm', 'br', 'GET', 404],
+      [WASM, 'br', 'DELETE', 405],
+      [WASM, 'identity', 'GET', 406],
+    ] as const) {
+      const { res } = await ask(path, accept, { method, match: '*' });
+      expect(res.status).toBe(status);
+      expect(res.headers.get('ETag')).toBeNull();
+      expect(res.headers.get('Cache-Control')).toBe('no-store');
+      expectSecurityHeaders(res);
+    }
+  });
+
+  it('sends the file without an ETag if the file store gives none', async () => {
+    const bare = { ASSETS: { fetch: async () => new Response('EXT-BR') } };
+    const res = await worker.fetch(get(EXT, { headers: { 'Accept-Encoding': 'br', 'If-None-Match': '"x"' } }), bare);
+    expect(res.status).toBe(200);
+    expect(res.headers.get('ETag')).toBeNull();
+    expect(await res.text()).toBe('EXT-BR');
   });
 });
 
