@@ -130,3 +130,20 @@ it('validates options through the contract', async () => {
     ).diagnostics[0]?.code,
   ).toBe('INVALID_OPTIONS');
 });
+
+it('accepts space-separated instants with offsets and sub-millisecond fractions', () => {
+  for (const [space, withT] of [
+    ['2026-12-02 18:30:00Z', '2026-12-02T18:30:00Z'],
+    ['2026-12-02 18:30:00.123456Z', '2026-12-02T18:30:00.123456Z'],
+    ['2026-11-01 01:30:00.987654321-04:00', '2026-11-01T01:30:00.987654321-04:00'],
+    ['2026-03-08 03:00:00+05:30', '2026-03-08T03:00:00+05:30'],
+  ] as const) {
+    const a = convertEpoch({ value: space }, { direction: 'iso-to-epoch', unit: 'auto' });
+    const b = convertEpoch({ value: withT }, { direction: 'iso-to-epoch', unit: 'auto' });
+    expect(a.ok, space).toBe(true);
+    expect(b.ok, withT).toBe(true);
+    if (a.ok && b.ok) {
+      expect(a.output).toEqual(b.output);
+    }
+  }
+});
