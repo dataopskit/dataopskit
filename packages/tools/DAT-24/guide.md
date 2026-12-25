@@ -14,7 +14,7 @@ NULL ends, the selected sentinel day and `infinity` count as open. Clear the dat
 
 PostgreSQL defines `infinity` as later than all other dates and times, and `-infinity` as earlier than all of them ([PostgreSQL documentation, 8.5.1.4](https://www.postgresql.org/docs/current/datatype-datetime.html#DATATYPE-DATETIME-SPECIAL-VALUES)). So an end of `infinity` is open, and a start of `-infinity` means valid since the beginning: its bar starts at the left edge. A version that starts at `infinity` never begins, and one that ends at `-infinity` is over before it starts. Both are **Inverted or empty**. Text columns read the word as DuckDB does: in any case, with spaces around it, and also `inf`. `+infinity` is an invalid date.
 
-The CSV includes the source row number, findings and imported values as text. NULL exports as an empty field. Formula-like text gets a leading apostrophe. The warehouse draft requires review before use. It compares ends with `TIMESTAMP 'infinity'` and `TIMESTAMP '-infinity'`, which PostgreSQL and DuckDB accept. On a warehouse without infinite timestamps, remove those comparisons. It also uses DuckDB's `TRY_CAST` and drops time zone offsets in text, so adapt the casts.
+The CSV includes the source row number, findings and imported values as text. NULL exports as an empty field. Formula-like text gets a leading apostrophe. The warehouse draft requires review before use. It compares ends with `TIMESTAMP 'infinity'` and `TIMESTAMP '-infinity'`, which PostgreSQL and DuckDB accept. On a warehouse without infinite timestamps, remove those comparisons. It also uses DuckDB's `TRY_CAST`, so adapt the casts and time zones for your warehouse.
 
 ## Gotchas
 

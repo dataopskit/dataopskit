@@ -84,7 +84,7 @@ test("DAT-24 reads PostgreSQL's infinity dates as open ends", async ({ page }) =
   });
   await page.getByRole('button', { name: 'Check history' }).click({ timeout: 25000 });
   await expect(result).toContainText('0 flagged rows · 0 of 2 keys affected');
-  await expect(result).not.toContainText('Invalid date');
+  await expect(result.getByRole('listitem')).toHaveCount(0);
   // A -infinity start draws from the left edge and an infinity end to the right edge.
   await page.locator('input[type=file]').setInputFiles({
     name: 'overlap.csv',
