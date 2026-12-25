@@ -94,6 +94,7 @@ export const dat21Tool: ToolDef<CompareListsInput, CompareListsOptions, CompareL
       'Compares one value per line verbatim by default (007 and 7 differ). Multi-column pastes are flagged rather than split automatically.',
       'Pasted lists often contain customer IDs or emails, so everything stays in this tab and no share links are created.',
       'SQL quoting follows documented lexical rules for each database. DuckDB IN and VALUES output is executed in CI; Snowflake, Databricks, BigQuery and PostgreSQL output should be reviewed before running in production.',
+      'With "Remove duplicates" unticked, "In both" keeps paired occurrences (min of List A and List B counts, like SQL INTERSECT ALL) in List A’s order and spelling.',
     ],
   },
   sample: {

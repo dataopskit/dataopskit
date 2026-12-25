@@ -53,7 +53,7 @@ function downloadTextFile(filename: string, text: string) {
   a.href = url;
   a.download = filename;
   a.click();
-  setTimeout(() => URL.revokeObjectURL(url), 1000);
+  setTimeout(() => URL.revokeObjectURL(url), 60_000);
 }
 
 /** Shows leading/trailing spaces explicitly in the near-match table so users can see them. */
