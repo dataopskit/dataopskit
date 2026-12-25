@@ -1009,9 +1009,18 @@ export function planSplit(input: Net03Input, options: Net03Options): ToolResult<
       const p = prefixForHosts(family, cloud, r.hosts);
       if (p === null || p < base) {
         const name = r.label ? ` (${r.label})` : '';
+        const blockCidr = formatCidr(family, blockStart, base);
+        const blockUsable = usableHosts(family, base, cloud);
+        if (p !== null && p < base && blockUsable >= r.hosts) {
+          const reason =
+            cloud !== 'none'
+              ? `${r.hosts.toLocaleString('en-US')} hosts require at least a /${p} subnet under ${CLOUD_RULES[cloud].name} sizing rules, which is larger than ${blockCidr}.`
+              : `IPv6 subnets are planned as /${p} or larger, which is larger than ${blockCidr}.`;
+          return fail('REQUIREMENT_TOO_LARGE', `Line ${r.line}${name}: ${reason}`, 'hosts');
+        }
         return fail(
           'REQUIREMENT_TOO_LARGE',
-          `Line ${r.line}${name}: ${r.hosts.toLocaleString('en-US')} hosts do not fit in ${formatCidr(family, blockStart, base)}, which has ${usableHosts(family, base, cloud).toLocaleString('en-US')} usable.`,
+          `Line ${r.line}${name}: ${r.hosts.toLocaleString('en-US')} hosts do not fit in ${blockCidr}, which has ${blockUsable.toLocaleString('en-US')} usable.`,
           'hosts',
         );
       }
@@ -1128,8 +1137,12 @@ export interface AddressMap {
   last: string;
   regions: MapRegion[];
   lanes: number;
-  /** Regions left out to stay within MAX_MAP_REGIONS or MAX_MAP_LANES. */
+  /** Regions left out to stay within MAX_MAP_REGIONS, MAX_MAP_LANES, or MAX_SUBNETS_LISTED. */
   omitted: number;
+  /** Exact decimal string of omitted regions (for IPv6 splits exceeding Number.MAX_SAFE_INTEGER). */
+  omittedCount: string;
+  /** False when the table itself was truncated (e.g. > 1,024 subnets), so omitted blocks are not all in the table. */
+  omittedInTable?: boolean;
 }
 
 /** True when a region drawn on `width` pixels would be narrower than `minPx` at true scale. */
@@ -1180,6 +1193,8 @@ export function splitMap(out: SplitOutput, maxRegions = MAX_MAP_REGIONS): Addres
   });
   regions.sort(byStart);
   const kept = regions.slice(0, maxRegions);
+  const unlisted = BigInt(out.subnetCount) - BigInt(out.subnets.length);
+  const totalOmitted = BigInt(regions.length - kept.length) + (unlisted > 0n ? unlisted : 0n);
   return {
     family,
     start,
@@ -1188,7 +1203,9 @@ export function splitMap(out: SplitOutput, maxRegions = MAX_MAP_REGIONS): Addres
     last: formatAddress(family, end),
     regions: kept,
     lanes: 1,
-    omitted: regions.length - kept.length,
+    omitted: totalOmitted > BigInt(Number.MAX_SAFE_INTEGER) ? Number.MAX_SAFE_INTEGER : Number(totalOmitted),
+    omittedCount: String(totalOmitted),
+    omittedInTable: !out.subnetsTruncated,
   };
 }
 
@@ -1240,6 +1257,8 @@ export function overlapMaps(
       regions: laid.kept,
       lanes: laid.lanes,
       omitted: laid.omitted,
+      omittedCount: String(laid.omitted),
+      omittedInTable: true,
     };
   });
   return { maps, omittedMaps: clusters.length - maps.length };

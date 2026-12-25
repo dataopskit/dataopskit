@@ -570,4 +570,41 @@ describe('address-space maps (#139)', () => {
     expect(belowScale({ start: 0n, end: 2n ** 127n }, v6, 600, 3)).toBe(false);
     expect(belowScale({ start: 0n, end: 1n }, { start: 0n, end: 0n }, 600, 3)).toBe(false);
   });
+
+  it('split: explains cloud and IPv6 minimum subnet sizes without contradicting usable host counts', () => {
+    const awsSmall = runNet03(
+      { list: '', block: '10.0.0.0/29', hosts: 'app 2' },
+      { mode: 'split', splitBy: 'hosts', count: 2, prefix: 24, cloud: 'aws', strictHostBits: false },
+    );
+    expect(awsSmall.ok).toBe(false);
+    if (!awsSmall.ok) {
+      expect(awsSmall.diagnostics[0]?.code).toBe('REQUIREMENT_TOO_LARGE');
+      expect(awsSmall.diagnostics[0]?.message).toContain('/28');
+      expect(awsSmall.diagnostics[0]?.message).toContain('AWS');
+      expect(awsSmall.diagnostics[0]?.message).not.toContain('which has 3 usable');
+    }
+
+    const v6Small = runNet03(
+      { list: '', block: '2001:db8::/80', hosts: 'app 10' },
+      { mode: 'split', splitBy: 'hosts', count: 2, prefix: 64, cloud: 'none', strictHostBits: false },
+    );
+    expect(v6Small.ok).toBe(false);
+    if (!v6Small.ok) {
+      expect(v6Small.diagnostics[0]?.code).toBe('REQUIREMENT_TOO_LARGE');
+      expect(v6Small.diagnostics[0]?.message).toContain('/64');
+      expect(v6Small.diagnostics[0]?.message).not.toContain('usable');
+    }
+  });
+
+  it('splitMap: counts all omitted subnets when the split list is truncated at 1,024', () => {
+    const out = split('10.0.0.0/16', { splitBy: 'prefix', prefix: 28 });
+    expect(out.subnetCount).toBe('4096');
+    expect(out.subnets).toHaveLength(1024);
+    expect(out.subnetsTruncated).toBe(true);
+    const m = splitMap(out, 256)!;
+    expect(m.regions).toHaveLength(256);
+    expect(m.omitted).toBe(3840);
+    expect(m.omittedCount).toBe('3840');
+    expect(m.omittedInTable).toBe(false);
+  });
 });
