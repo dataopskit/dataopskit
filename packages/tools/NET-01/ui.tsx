@@ -175,7 +175,7 @@ export function CidrResultView({
   const others = diagnostics.filter((d) => d.code !== NORMALIZED);
   const view = bitmaskView(out.inputAddress, out.prefixLength);
   return (
-    <div className="result-content" role="status" aria-live="polite">
+    <div className="result-content">
       {others.length > 0 && (
         <div className="diagnostic-list">
           {others.map((d, idx) => (
@@ -272,6 +272,7 @@ export function Net01ToolUi() {
   );
   const [includeInputInLink, setIncludeInputInLink] = useState<boolean>(false);
   const [result, setResult] = useState<ToolResult<CidrOutput> | null>(null);
+  const [resultStatus, setResultStatus] = useState<string>('');
   const [copyMessage, setCopyMessage] = useState<string>('');
   /** What opening a #state= link did: filled the form (info), or could not be read (error). */
   const [linkNotice, setLinkNotice] = useState<{ kind: 'info' | 'error'; text: string } | null>(null);
@@ -310,6 +311,13 @@ export function Net01ToolUi() {
     }
     setFieldErrors([]);
     setResult(res);
+    if (res.ok) {
+      setResultStatus(
+        `Calculated ${res.output.network}: ${res.output.usableHosts.toLocaleString('en-US')} usable ${res.output.usableHosts === 1 ? 'host' : 'hosts'}.`,
+      );
+    } else {
+      setResultStatus('');
+    }
   }
 
   /** Fills the form from a #state= link and returns true, or returns false when there is none. Never runs. */
@@ -355,6 +363,7 @@ export function Net01ToolUi() {
     // Another link pasted into this tab changes only the fragment, so the page doesn't reload (#172).
     return watchSharedLinks((hash) => {
       setResult(null);
+      setResultStatus('');
       setCopyMessage('');
       restoreLink(hash);
     });
@@ -380,6 +389,7 @@ export function Net01ToolUi() {
     setFieldErrors([]);
     setCidr('');
     setResult(null);
+    setResultStatus('');
     setCopyMessage('');
     setLinkNotice(null);
   }
@@ -582,6 +592,10 @@ export function Net01ToolUi() {
             onPick={(p) => pickPrefix(result.output, p)}
           />
         )}
+
+        <p className="visually-hidden" role="status" data-field="resultStatus">
+          {resultStatus}
+        </p>
 
         <p className="toast-status" role="status" aria-live="polite">
           {copyMessage}

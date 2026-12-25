@@ -676,3 +676,39 @@ test.describe('DAT-02 live formatting stops above 64 KiB (#6)', () => {
     await expect(shown(page, tool)).toContainText(tool.valid.expected);
   });
 });
+
+test.describe('Result containers are not live regions and live errors announce once (IDN-01, NET-01, ORC-03)', () => {
+  for (const id of ['IDN-01', 'NET-01', 'ORC-03'] as const) {
+    const tool = LIVE_TOOLS.find((t) => t.id === id)!;
+    test(`${id} announces a short summary outside .result-content and announces live errors once`, async ({ page }) => {
+      await openWithSample(page, tool);
+      const panel = region(page, tool);
+      const content = panel.locator('.result-content');
+      await expect(content).toBeVisible();
+      await expect(content).not.toHaveAttribute('role', 'status');
+      await expect(content).not.toHaveAttribute('aria-live');
+
+      const summary = panel.locator('[data-field="resultStatus"]');
+      await expect(summary).toHaveAttribute('role', 'status');
+      const before = await summary.textContent();
+      expect(before?.trim().length).toBeGreaterThan(0);
+
+      // Invalid live edit: only FieldError announces the error, not resultStatus or an alert.
+      await input(page, tool).fill(tool.invalid!.value);
+      await page.clock.runFor(250);
+      await expect(fieldError(page)).toContainText(tool.invalid!.code);
+      await expect(page.getByRole('alert')).toHaveCount(0);
+      await expect(summary).toHaveText(before!);
+      const liveErrorRegions = await page.locator('[role="status"], [role="alert"], [aria-live]').evaluateAll(
+        (els, code) => els.filter((el) => (el.textContent ?? '').includes(code)).length,
+        tool.invalid!.code,
+      );
+      expect(liveErrorRegions).toBe(1);
+
+      // Valid edit updates the short summary.
+      await input(page, tool).fill(tool.valid.value);
+      await page.clock.runFor(250);
+      await expect(summary).not.toHaveText(before!);
+    });
+  }
+});

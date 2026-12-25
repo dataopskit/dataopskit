@@ -104,6 +104,7 @@ export function Dat23ToolUi() {
       className="dat23"
       onSubmit={(e) => {
         e.preventDefault();
+        if (busy) return;
         cue.arm();
         run();
       }}
@@ -128,6 +129,7 @@ export function Dat23ToolUi() {
             onKeyDown={(e) => {
               if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
                 e.preventDefault();
+                if (busy) return;
                 cue.arm();
                 run();
               }
@@ -185,7 +187,7 @@ export function Dat23ToolUi() {
           grace, arrivals after the UTC partition closes count as late. Increase grace for overnight deliveries.
         </p>
         <div className="button-row">
-          <button className="btn btn-primary" disabled={busy} type="submit">
+          <button className="btn btn-primary" aria-disabled={busy || undefined} type="submit">
             Check files
           </button>
           <button

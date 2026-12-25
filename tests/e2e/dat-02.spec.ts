@@ -232,3 +232,14 @@ test('DAT-02 first visit works offline, is keyboard reachable and fits 375px in 
     ).toBe(true);
   }
 });
+
+test('DAT-02 runs immediately on Ctrl/Cmd+Enter in the JSON text box', async ({ page }) => {
+  await page.clock.install();
+  await page.goto(PATH, { waitUntil: 'networkidle' });
+  await expect(page.getByRole('button', { name: 'Format JSON', exact: true })).toBeEnabled();
+  await page.clock.pauseAt(new Date(Date.now() + 60_000));
+  const input = page.getByLabel('JSON document', { exact: true });
+  await input.fill('{"shortcut":true}');
+  await input.press('ControlOrMeta+Enter');
+  await expect(page.getByLabel('Formatted JSON', { exact: true })).toHaveValue(/"shortcut": true/);
+});

@@ -72,3 +72,20 @@ test('DAT-24 advances closed timestamps by exactly the selected tick', async ({ 
   await page.getByRole('button', { name: 'Check history' }).click();
   await expect(page.locator('.dat24-results')).toContainText('Gap: 4');
 });
+
+test('DAT-24 keeps keyboard focus on FilePicker button while loading a chosen file', async ({ page }) => {
+  await page.goto('/tools/scd-type-2-debugger/', { waitUntil: 'networkidle' });
+  const pick = page.getByRole('button', { name: /Choose a file for History file/ });
+  await pick.focus();
+  const waiting = page.waitForEvent('filechooser');
+  await page.keyboard.press('Enter');
+  await (await waiting).setFiles({
+    name: 'focus-check.csv',
+    mimeType: 'text/csv',
+    buffer: Buffer.from('id,valid_from,valid_to\n1,2025-01-01,2025-02-01\n1,2025-02-01,\n'),
+  });
+  await expect(pick).not.toHaveAttribute('disabled');
+  await expect(pick).toBeFocused();
+  await expect(page.locator('.dat24')).toContainText('focus-check.csv', { timeout: 25000 });
+  await expect(pick).toBeFocused();
+});

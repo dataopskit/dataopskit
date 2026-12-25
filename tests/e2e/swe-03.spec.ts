@@ -53,3 +53,13 @@ test('SWE-03 accepts independent file inputs and preserves both on refusal', asy
   await expect(after).toHaveValue('n: 2');
   await expectCleanNetwork(request, baseURL, network, ['PRIVATE_LEFT', 'PRIVATE_RIGHT']);
 });
+
+test('SWE-03 keeps keyboard focus on Compare after a run', async ({ page }) => {
+  await page.goto('/tools/text-json-yaml-diff/', { waitUntil: 'networkidle' });
+  const compare = page.getByRole('button', { name: 'Compare', exact: true });
+  await compare.focus();
+  await page.keyboard.press('Enter');
+  await expect(page.locator('[data-field="diff"]')).toContainText('$.regions[1]');
+  await expect(compare).toBeFocused();
+  await expect(compare).not.toHaveAttribute('disabled');
+});
