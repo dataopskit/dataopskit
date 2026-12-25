@@ -1,10 +1,9 @@
 ## How to use
 
-1. Fetch two or three pages of one endpoint with your usual client, and paste the responses one after another in the order you fetched them. You can also open or drop files, with one or more pages in each.
-2. For an API that pages with a `Link` header, paste the headers too. `curl -i` prints them above the body.
-3. Check **Records path** and **Key for duplicates**. Both are guesses from your samples. Pick another one from the list, or choose **Another path…** and type it.
-4. Read the pages table for the next-page value on each page, then any duplicates and changed fields.
-5. Download or copy the combined records as NDJSON, or send up to 16 KiB of pasted or sample records to [JSON Flattener](/tools/json-flattener/). File records stay out of session storage, so open the downloaded NDJSON in JSON Flattener instead. For a `CREATE TABLE` statement, download them and open the file in [Schema to DDL](/tools/schema-to-ddl/).
+1. Fetch two or three pages of one endpoint with your usual client and paste the responses one after another in the order you fetched them, or open or drop files (with one or more pages in each). For an API that pages with a `Link` header, paste the headers too (`curl -i` prints them above the body).
+2. Check **Records path** and **Key for duplicates**. Both are guesses from your samples; pick another one from the list, or choose **Another path…** and type it.
+3. Read the **Pages** table for the next-page value on each page, then review any duplicate keys or records and changed fields.
+4. Click **Download NDJSON** or **Copy NDJSON** for the combined records, or **Send to JSON Flattener** for up to 16 KiB of pasted or sample records (file records stay out of session storage, so open the downloaded NDJSON in [JSON Flattener](/tools/json-flattener/) instead). For a `CREATE TABLE` statement, download the NDJSON and open it in [Schema to DDL](/tools/schema-to-ddl/).
 
 The tool never calls an API, so a token in your request never comes near it. Responses can hold customer data or signed URLs. They stay in this tab, and this tool makes no share links.
 
