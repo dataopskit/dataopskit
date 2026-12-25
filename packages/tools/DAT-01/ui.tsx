@@ -73,6 +73,7 @@ function DictionaryBar({ fileName, rows, types }: { fileName: string; rows: read
           Copy dictionary as Markdown
         </button>
       </div>
+      <p className="field-hint">Import untrusted CSV as text. Spreadsheet apps can interpret values as formulas.</p>
       <p className="muted-copy studio-download-status" role="status" aria-live="polite">
         {message}
       </p>

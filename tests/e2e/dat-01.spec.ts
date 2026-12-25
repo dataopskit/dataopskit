@@ -182,6 +182,7 @@ test.describe('DAT-01 column profiler', () => {
     const dictionary = await downloadFrom(page, 'the data dictionary as CSV');
     expect(dictionary.text).toContain('m,"STRUCT<n BIGINT, s VARCHAR>",0,1,"[{""n"":1,""s"":""1""}]",""');
     expect(dictionary.text).toContain('l,LIST<BIGINT>,0,1,[[9007199254740993]],""');
+    await expect(page.getByText('Import untrusted CSV as text. Spreadsheet apps can interpret values as formulas.')).toBeVisible();
   });
 
   for (const colorScheme of ['light', 'dark'] as const) {
