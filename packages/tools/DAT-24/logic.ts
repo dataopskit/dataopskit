@@ -1,6 +1,7 @@
 import type { QueryEngine } from '@dataopskit/core';
 import { ensureInput, rowsSql, type ImportedTable } from '@dataopskit/tool-dat-03/logic';
-import { quoteIdent as q } from '@dataopskit/tool-dat-03/types';
+import { duckSql, quoteIdent as q } from '@dataopskit/tool-dat-03/types';
+import { textSql } from '@dataopskit/engines/decimal-text';
 export interface Options {
   keys: string[];
   from: string;
@@ -61,7 +62,11 @@ export function sqlFor(table: ImportedTable, o: Options, warehouse = false) {
   const sentinel = o.sentinel ? "CAST(finish AS DATE) = DATE '" + o.sentinel + "'" : 'FALSE';
   const flag = o.current ? 'TRY_CAST(src.' + q(o.current) + ' AS BOOLEAN)' : 'NULL';
   const ord = warehouse ? 'src.source_row_id' : 'src.' + q(table.ordinal);
-  const values = names.map((name, i) => 'CAST(src.' + q(name) + ' AS VARCHAR) AS v' + i).join(',\n    ');
+  // In the browser, a decimal between -1 and 1 keeps its zero (0.25, never DuckDB's .25). The
+  // warehouse draft stays plain SQL.
+  const text = (c: ImportedTable['columns'][number]) =>
+    warehouse ? 'CAST(src.' + q(c.name) + ' AS VARCHAR)' : textSql('src.' + q(c.name), duckSql(c.type));
+  const values = table.columns.map((c, i) => text(c) + ' AS v' + i).join(',\n    ');
   // A running maximum handles an interval nested inside a longer version. Open ends
   // are tracked separately so there is no artificial cap on valid dates.
   return `WITH raw_data AS (
