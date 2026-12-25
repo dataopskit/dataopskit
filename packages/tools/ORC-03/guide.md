@@ -28,7 +28,7 @@
 - **Use full zone names, not abbreviations:** `BST` can mean British Summer Time or Bangladesh, and `CST` can mean Chicago or China. The tool refuses abbreviations like these and suggests full names, such as `Europe/London`. `UTC` and `GMT` work.
 - **`EST` and `MST` never change for summer:** they stay at `-05:00` and `-07:00` all year. For New York or Denver local time, use `America/New_York` or `America/Denver`.
 - **Runtime timezone database:** Offset and DST results depend on the IANA timezone database bundled with your browser or Node runtime. Regions with recently changed DST legislation may differ across older browsers.
-- **Milliseconds vs. seconds:** Fractional seconds up to 3 digits (`.789`) are preserved in `utc`, `localIso`, and `unixSeconds` (as decimal seconds).
+- **Milliseconds vs. seconds:** Up to 9 fractional digits are accepted. Milliseconds (the first 3 digits, such as `.789`) are preserved in `utc`, `localIso`, and `unixSeconds` (as decimal seconds); any digits past milliseconds are truncated (never rounded) with a warning note.
 
 ## FAQ
 

@@ -39,7 +39,7 @@ export const orc03Tool: ToolDef<TimezoneInput, TimezoneOptions, TimezoneOutput> 
   limits: {
     maxInputBytes: ORC03_MAX_INPUT_BYTES,
     notes: [
-      'Takes ISO 8601 with seconds and Z or an explicit ±HH:mm offset (years 1000–9999; maximum offset ±14:00), or a wall time without an offset plus the source timezone it was recorded in.',
+      'Takes ISO 8601 with T or a space, seconds, and Z or an explicit ±HH:mm offset (years 1000–9999; maximum offset ±14:00), or a wall time without an offset plus the source timezone it was recorded in. Up to 9 fractional digits are accepted; digits past milliseconds are truncated (never rounded) with a note.',
       'A wall time inside a DST spring-forward gap is refused; one in a fall-back hour happens twice, so both instants are listed and you pick which one to use.',
       'Timezones need full IANA names. Abbreviations that can mean several places, such as BST or CST, are refused.',
       'Leap seconds (:60) are not supported.',
