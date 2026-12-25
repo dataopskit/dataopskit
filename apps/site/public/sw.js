@@ -19,7 +19,7 @@
 // apps/site/service-worker.d.ts. They are comments: the browser runs this file as written.
 
 /** @typedef {import('../src/lib/offline-format.ts').CacheProgress} CacheProgress The page's progress type */
-/** @typedef {{ url: string, transferBytes?: number }} ManifestAsset */
+/** @typedef {{ url: string, decodedBytes?: number, transferBytes?: number }} ManifestAsset */
 /** @typedef {{ version: string, cacheName: string, assets: ManifestAsset[], totalTransferBytes?: number }} OfflineManifest */
 /**
  * The published release fetch() serves from, as writeActiveRelease stores it.
@@ -31,6 +31,10 @@ const RELEASE_CACHE_PREFIX = 'dataopskit-offline-';
 const STAGING_CACHE_PREFIX = 'dataopskit-staging-';
 const ACTIVE_META_CACHE = 'dataopskit-active-meta';
 const ACTIVE_META_KEY = '/__active_release__';
+// No new byte of a file for this long ends the save, as the page's own 30 s silence timeout does.
+const STALL_TIMEOUT_MS = 30_000;
+// Progress while a file's bytes arrive is posted at most this often.
+const PROGRESS_INTERVAL_MS = 250;
 // A network-first request that has not answered by then gets the cached copy instead, if there is
 // one; without one it keeps waiting for the network.
 const NETWORK_TIMEOUT_MS = 3000;
@@ -143,9 +147,39 @@ function extractAstroAssetPaths(html) {
   return paths;
 }
 
-// onProgress, if given, is called after each file is staged with
-// { done, total, transferBytes, totalTransferBytes }: files staged so far, and the manifest's
-// estimated download size of those files, so the page can show progress.
+/**
+ * Reads a response body as it arrives, calling onBytes with the decoded bytes so far.
+ * @param {Response} res
+ * @param {(received: number) => void} onBytes
+ * @returns {Promise<ArrayBuffer>}
+ */
+async function readBody(res, onBytes) {
+  if (!res.body) return res.arrayBuffer();
+  const reader = res.body.getReader();
+  /** @type {Uint8Array[]} */
+  const chunks = [];
+  let received = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    chunks.push(value);
+    received += value.byteLength;
+    onBytes(received);
+  }
+  const joined = new Uint8Array(received);
+  let offset = 0;
+  for (const chunk of chunks) {
+    joined.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return joined.buffer;
+}
+
+// onProgress, if given, is called after each file is staged, and while a file's bytes arrive (at
+// most every PROGRESS_INTERVAL_MS), with { done, total, transferBytes, totalTransferBytes }: files
+// staged so far, and the manifest's estimated download size of what has arrived, so the page can
+// show progress. The page treats 30 s without a message as a stall, so a large file on a slow
+// connection must keep it informed.
 /** Whether a newer service worker is installing, waiting, or has already taken over. */
 function isSuperseded() {
   if (self.serviceWorker?.state === 'redundant') return true;
@@ -187,8 +221,14 @@ async function publishAtomicRelease(expectedVersion, onProgress, signal) {
   let stagedTransferBytes = 0;
   const stagedEntries = [];
   const totalTransferBytes = typeof manifest.totalTransferBytes === 'number' ? manifest.totalTransferBytes : 0;
-  const report = (/** @type {number} */ done) => {
-    if (onProgress) onProgress({ done, total: urls.length, transferBytes: stagedTransferBytes, totalTransferBytes });
+  let lastReport = 0;
+  // partial: the estimated download size of the part of the current file that has arrived.
+  const report = (/** @type {number} */ done, partial = 0, force = true) => {
+    if (!onProgress) return;
+    const now = Date.now();
+    if (!force && now - lastReport < PROGRESS_INTERVAL_MS) return;
+    lastReport = now;
+    onProgress({ done, total: urls.length, transferBytes: Math.round(stagedTransferBytes + partial), totalTransferBytes });
   };
 
   let unpublishedCache;
@@ -205,13 +245,52 @@ async function publishAtomicRelease(expectedVersion, onProgress, signal) {
         cache: 'reload',
         credentials: 'same-origin',
       });
-      const res = await fetch(req, { signal });
-      if (!res.ok) {
-        throw new Error(`Failed to fetch ${url} (HTTP ${res.status})`);
+      const listed = manifest.assets[index] && manifest.assets[index].transferBytes;
+      const listedBytes = typeof listed === 'number' && listed >= 0 ? listed : 0;
+      const expectedBytes = manifest.assets[index] && manifest.assets[index].decodedBytes;
+
+      // A file that receives no byte for STALL_TIMEOUT_MS ends the save, also when no page is waiting.
+      const download = new AbortController();
+      const stopDownload = () => download.abort();
+      signal.addEventListener('abort', stopDownload);
+      let stalled = false;
+      /** @type {ReturnType<typeof setTimeout> | undefined} */
+      let stallTimer;
+      const arm = () => {
+        clearTimeout(stallTimer);
+        stallTimer = setTimeout(() => {
+          stalled = true;
+          download.abort();
+        }, STALL_TIMEOUT_MS);
+      };
+      /** @type {Response} */
+      let res;
+      /** @type {ArrayBuffer} */
+      let buf;
+      try {
+        arm();
+        res = await fetch(req, { signal: download.signal });
+        if (!res.ok) {
+          throw new Error(`Failed to fetch ${url} (HTTP ${res.status})`);
+        }
+        buf = await readBody(res, (received) => {
+          arm();
+          // Decoded bytes against the decoded size the manifest lists, never the compressed
+          // Content-Length, and capped at the file's share, so progress never passes 100%.
+          const share = typeof expectedBytes === 'number' && expectedBytes > 0 ? Math.min(1, received / expectedBytes) : 0;
+          report(index, listedBytes * share, false);
+        });
+      } catch (err) {
+        if (stalled && !signal.aborted) {
+          throw new Error(`Downloading ${url} stalled: nothing arrived for ${STALL_TIMEOUT_MS / 1000} s.`);
+        }
+        throw err;
+      } finally {
+        clearTimeout(stallTimer);
+        signal.removeEventListener('abort', stopDownload);
       }
 
       const contentType = res.headers.get('content-type') || '';
-      const buf = await res.arrayBuffer();
       decodedBytes += buf.byteLength;
 
       // Guard against mid-deploy skew: every /_astro/* asset referenced by cached HTML
@@ -242,7 +321,6 @@ async function publishAtomicRelease(expectedVersion, onProgress, signal) {
       signal.throwIfAborted();
       await stagingCache.put(url, storedResponse.clone());
       stagedEntries.push({ url, response: storedResponse });
-      const listed = manifest.assets[index] && manifest.assets[index].transferBytes;
       stagedTransferBytes += typeof listed === 'number' ? listed : buf.byteLength;
       report(index + 1);
     }

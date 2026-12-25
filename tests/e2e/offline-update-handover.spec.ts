@@ -25,11 +25,23 @@ interface ReleaseServer {
   setDelay(ms: number): void;
   failPath(pathname: string | null): void;
   hangPath(pathname: string | null): void;
+  /** Send this path in small pieces spread over ms. */
+  slowPath(pathname: string | null, ms?: number): void;
+  /** Send the first half of this path, then nothing more. */
+  stallPath(pathname: string | null): void;
   close(): Promise<void>;
 }
 
-async function startTwoReleaseServer(options: { changeSw?: boolean } = {}): Promise<ReleaseServer> {
+async function startTwoReleaseServer(options: { changeSw?: boolean; stallTimeoutMs?: number } = {}): Promise<ReleaseServer> {
   const changeSw = options.changeSw ?? true;
+  // The worker's stall timeout, shortened so a test need not wait 30 s.
+  const workerSource = () => {
+    const source = readFileSync(join(DIST, 'sw.js'), 'utf8');
+    if (options.stallTimeoutMs === undefined) return source;
+    const line = 'const STALL_TIMEOUT_MS = 30_000;';
+    if (!source.includes(line)) throw new Error('sw.js no longer has the stall timeout this test shortens.');
+    return source.replace(line, `const STALL_TIMEOUT_MS = ${options.stallTimeoutMs};`);
+  };
   const base = JSON.parse(readFileSync(join(DIST, 'offline-manifest.json'), 'utf8')) as {
     version: string;
     cacheName: string;
@@ -42,6 +54,8 @@ async function startTwoReleaseServer(options: { changeSw?: boolean } = {}): Prom
   let delayMs = 0;
   let failOn: string | null = null;
   let hangOn: string | null = null;
+  let slowOn: { path: string; ms: number } | null = null;
+  let stallOn: string | null = null;
 
   const server = http.createServer(async (req, res) => {
     const pathname = decodeURIComponent(new URL(req.url ?? '/', 'http://127.0.0.1').pathname);
@@ -52,7 +66,7 @@ async function startTwoReleaseServer(options: { changeSw?: boolean } = {}): Prom
       return;
     }
     if (pathname === '/sw.js') {
-      const body = changeSw ? `${readFileSync(join(DIST, 'sw.js'), 'utf8')}\n// release ${release}\n` : readFileSync(join(DIST, 'sw.js'), 'utf8');
+      const body = changeSw ? `${workerSource()}\n// release ${release}\n` : workerSource();
       res.writeHead(200, { 'content-type': 'text/javascript; charset=utf-8', 'cache-control': 'no-cache' });
       res.end(body);
       return;
@@ -84,6 +98,22 @@ async function startTwoReleaseServer(options: { changeSw?: boolean } = {}): Prom
       'content-type': MIME[extname(file)] ?? 'application/octet-stream',
       'cache-control': pathname.startsWith('/_astro/') ? 'max-age=31536000, immutable' : 'no-cache',
     });
+    if (stallOn === pathname) {
+      res.write(body.subarray(0, Math.floor(body.length / 2)));
+      return;
+    }
+    const slow = slowOn?.path === pathname ? slowOn : null;
+    if (slow) {
+      const pieces = 40;
+      const size = Math.ceil(body.length / pieces);
+      for (let i = 0; i < body.length; i += size) {
+        if (res.destroyed) return;
+        res.write(body.subarray(i, i + size));
+        await new Promise((r) => setTimeout(r, slow.ms / pieces));
+      }
+      res.end();
+      return;
+    }
     res.end(body);
   });
 
@@ -97,6 +127,8 @@ async function startTwoReleaseServer(options: { changeSw?: boolean } = {}): Prom
     setDelay(ms: number) { delayMs = ms; },
     failPath(p: string | null) { failOn = p; },
     hangPath(p: string | null) { hangOn = p; },
+    slowPath(p: string | null, ms = 9_000) { slowOn = p ? { path: p, ms } : null; },
+    stallPath(p: string | null) { stallOn = p; },
     async close() {
       server.closeAllConnections();
       await new Promise<void>((resolve) => server.close(() => resolve()));
@@ -333,6 +365,120 @@ test.describe('Offline update handover and recovery', () => {
       await expect(page.locator('#offline-control')).toHaveAttribute('data-offline-state', 'idle', { timeout: 15_000 });
       const remaining = await page.evaluate(async () => (await caches.keys()).filter((n) => n.startsWith('dataopskit-')));
       expect(remaining).toEqual([]);
+    } finally {
+      await context.close();
+      await server.close();
+    }
+  });
+});
+
+/** Makes the page's 30 s silence timeout `ms` instead, so a test need not wait 30 s. */
+async function shortenPageSilence(page: import('@playwright/test').Page, ms: number) {
+  await page.evaluate((shortMs) => {
+    const realTimeout = window.setTimeout;
+    window.setTimeout = ((fn: TimerHandler, delay?: number, ...args: unknown[]) =>
+      realTimeout(fn, delay === 30_000 ? shortMs : delay, ...args)) as typeof window.setTimeout;
+  }, ms);
+}
+
+test.describe('Offline update on a slow connection', () => {
+  // The worker's stall timeout becomes 3 s and the page's silence timeout 6 s: the same rules, 10
+  // times faster. A file takes 9 s, so it outlasts both, as the DuckDB engine outlasts 30 s on a
+  // link under about 1.4 Mbps.
+  test('a file that takes longer than the silence timeout still saves while its bytes keep arriving', async ({ browser }) => {
+    test.setTimeout(90_000);
+    const server = await startTwoReleaseServer({ changeSw: false, stallTimeoutMs: 3_000 });
+    const context = await browser.newContext();
+    const page = await context.newPage();
+    try {
+      await page.goto(`${server.origin}/`, { waitUntil: 'networkidle' });
+      await page.locator('#offline-toggle').click();
+      await page.locator('[data-offline-action="make"]').click();
+      await expect(page.locator('#offline-control')).toHaveAttribute('data-offline-state', 'ready', { timeout: 30_000 });
+
+      server.setRelease(2);
+      await page.reload({ waitUntil: 'networkidle' });
+      await expect(page.locator('#offline-control')).toHaveAttribute('data-offline-state', 'update', { timeout: 30_000 });
+      await shortenPageSilence(page, 6_000);
+      server.slowPath('/about/', 9_000);
+      const started = Date.now();
+      await page.locator('#offline-toggle').click();
+      await page.locator('[data-offline-action="update"]').click();
+      await expect(page.locator('#offline-control')).toHaveAttribute('data-offline-state', 'ready', { timeout: 45_000 });
+      expect(Date.now() - started, 'the slow file really took longer than both timeouts').toBeGreaterThan(8_000);
+
+      await server.close();
+      for (const path of ['/about/', '/']) {
+        await page.goto(`${server.origin}${path}`, { waitUntil: 'domcontentloaded', timeout: 15_000 });
+        await expect(page.locator('body')).toHaveAttribute('data-rel', '2');
+      }
+    } finally {
+      await context.close();
+      await server.close();
+    }
+  });
+
+  test('a file that stops arriving part-way fails the update with a clear message, and the earlier copy keeps working', async ({ browser }) => {
+    test.setTimeout(60_000);
+    const server = await startTwoReleaseServer({ changeSw: false, stallTimeoutMs: 3_000 });
+    const context = await browser.newContext();
+    const page = await context.newPage();
+    try {
+      await page.goto(`${server.origin}/`, { waitUntil: 'networkidle' });
+      await page.locator('#offline-toggle').click();
+      await page.locator('[data-offline-action="make"]').click();
+      await expect(page.locator('#offline-control')).toHaveAttribute('data-offline-state', 'ready', { timeout: 30_000 });
+
+      server.setRelease(2);
+      await page.reload({ waitUntil: 'networkidle' });
+      await expect(page.locator('#offline-control')).toHaveAttribute('data-offline-state', 'update', { timeout: 30_000 });
+      await shortenPageSilence(page, 6_000);
+      server.stallPath('/about/');
+      await page.locator('#offline-toggle').click();
+      await page.locator('[data-offline-action="update"]').click();
+      await expect(page.locator('#offline-control')).toHaveAttribute('data-offline-state', 'error', { timeout: 30_000 });
+      await expect(page.locator('[data-offline-error]')).toHaveText(
+        'Downloading /about/ stalled: nothing arrived for 3 s. Your earlier offline copy still works.',
+      );
+
+      await server.close();
+      for (const path of ['/about/', '/tools/jwt-inspector/', '/']) {
+        await page.goto(`${server.origin}${path}`, { waitUntil: 'domcontentloaded', timeout: 15_000 });
+        await expect(page.locator('body')).toHaveAttribute('data-rel', '1');
+      }
+    } finally {
+      await context.close();
+      await server.close();
+    }
+  });
+
+  test('when the page gives up part-way through a file, the save is cancelled and the earlier copy keeps working', async ({ browser }) => {
+    test.setTimeout(60_000);
+    // The worker keeps its 30 s; the page gives up after 1.5 s, mid-file.
+    const server = await startTwoReleaseServer({ changeSw: false });
+    const context = await browser.newContext();
+    const page = await context.newPage();
+    try {
+      await page.goto(`${server.origin}/`, { waitUntil: 'networkidle' });
+      await page.locator('#offline-toggle').click();
+      await page.locator('[data-offline-action="make"]').click();
+      await expect(page.locator('#offline-control')).toHaveAttribute('data-offline-state', 'ready', { timeout: 30_000 });
+
+      server.setRelease(2);
+      await page.reload({ waitUntil: 'networkidle' });
+      await expect(page.locator('#offline-control')).toHaveAttribute('data-offline-state', 'update', { timeout: 30_000 });
+      await shortenPageSilence(page, 1_500);
+      server.stallPath('/about/');
+      await page.locator('#offline-toggle').click();
+      await page.locator('[data-offline-action="update"]').click();
+      // Cancelled, not failed: the panel offers the update again, and a new save can start at once.
+      await expect(page.locator('#offline-control')).toHaveAttribute('data-offline-state', 'update', { timeout: 20_000 });
+      const caches = await page.evaluate(async () => (await window.caches.keys()).filter((n) => n.startsWith('dataopskit-')));
+      expect(caches.filter((n) => n.startsWith('dataopskit-staging-'))).toEqual([]);
+
+      server.stallPath(null);
+      await page.locator('[data-offline-action="update"]').click();
+      await expect(page.locator('#offline-control')).toHaveAttribute('data-offline-state', 'ready', { timeout: 30_000 });
     } finally {
       await context.close();
       await server.close();
