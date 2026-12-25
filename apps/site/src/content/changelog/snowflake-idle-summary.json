@@ -1,7 +1,7 @@
 {
   "id": "snowflake-idle-summary",
   "published": "2026-12-25T05:11:00Z",
-  "title": "Snowflake idle summary across all warehouses",
-  "detail": "The “Most idle” summary in Snowflake Warehouse Idle Credits now checks every warehouse in the export rather than only the top 10 shown in the chart.",
+  "title": "Snowflake idle summary and keyboard shortcut",
+  "detail": "The “Most idle” summary in Snowflake Warehouse Idle Credits now checks every warehouse in the export rather than only the top 10 shown in the chart, and pressing Ctrl+Enter or ⌘+Enter in the CSV box runs the analysis.",
   "tools": ["SNF-01"]
 }

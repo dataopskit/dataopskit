@@ -467,6 +467,13 @@ export function Snf01ToolUi({ initialFile }: { initialFile?: File }) {
             reset();
             setText(e.target.value);
           }}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' && (e.ctrlKey || e.metaKey) && text) {
+              e.preventDefault();
+              reset();
+              cue.arm(run(text, version.current));
+            }
+          }}
         />
         <div className="button-row">
           <button
