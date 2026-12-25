@@ -521,7 +521,7 @@ test.describe('Fresh-profile offline check and release safety (Issue #2)', () =>
     expect(interruptedResult.ok).toBe(false);
     await context.unroute('**/favicon.svg', abortRoute);
 
-    // Confirm no staging caches remain and the previous release is still Ready
+    // Confirm the interrupted save left no cache behind and the previous release is still Ready
     const afterInterrupt = await page.evaluate(async () => {
       const names = await caches.keys();
       const reg = await navigator.serviceWorker.getRegistration('/');
@@ -533,6 +533,7 @@ test.describe('Fresh-profile offline check and release safety (Issue #2)', () =>
       return { names, status };
     });
     expect(afterInterrupt.names.some((n) => n.startsWith('dataopskit-staging-'))).toBe(false);
+    expect(afterInterrupt.names.filter((n) => n.startsWith('dataopskit-offline-'))).toHaveLength(1);
     expect(afterInterrupt.status.ready).toBe(true);
 
     // 3. Simulate a version change between the first and second /offline-manifest.json reads

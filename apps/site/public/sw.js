@@ -1,9 +1,11 @@
 // @ts-check
 // DataOpsKit Service Worker (same-origin GET only).
 // Publishes one complete, verified offline release at a time:
-// - Stages into an isolated staging cache; never exposes partial caches to fetch().
-// - Confirms /offline-manifest.json version did not change during staging AND that
-//   every cached HTML page's /_astro/* assets belong to the staged manifest.
+// - Writes each file straight into a new release cache with a name of its own. fetch() never reads
+//   it until the pointer below names it, so a partial cache is never exposed, and each file leaves
+//   memory once it is written.
+// - Confirms /offline-manifest.json version did not change during the download AND that
+//   every cached HTML page's /_astro/* assets belong to the manifest.
 // - Atomically flips the active release pointer only after full verification,
 //   preserving any previously published offline release on interruption or deploy skew.
 // - Serves pages network-first and hashed bundles cache-first, so a deploy still reaches people
@@ -28,6 +30,7 @@
 /** @typedef {{ id: unknown, abort: AbortController, done: Promise<unknown> }} InstallJob */
 
 const RELEASE_CACHE_PREFIX = 'dataopskit-offline-';
+// Earlier versions staged into caches with this prefix; a publish still deletes any left behind.
 const STAGING_CACHE_PREFIX = 'dataopskit-staging-';
 const ACTIVE_META_CACHE = 'dataopskit-active-meta';
 const ACTIVE_META_KEY = '/__active_release__';
@@ -214,12 +217,12 @@ async function publishAtomicRelease(expectedVersion, onProgress, signal) {
 
   const urls = manifest.assets.map((a) => a.url);
   const urlSet = new Set(urls);
-  const stagingName = `${STAGING_CACHE_PREFIX}${manifest.version}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
-  const targetCacheName = manifest.cacheName;
+  // A name no other save uses, even one for the same version running in an older worker during a
+  // handover: a failed save deletes its own cache, and must never delete another save's.
+  const newCacheName = `${manifest.cacheName}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
 
   let decodedBytes = 0;
   let stagedTransferBytes = 0;
-  const stagedEntries = [];
   const totalTransferBytes = typeof manifest.totalTransferBytes === 'number' ? manifest.totalTransferBytes : 0;
   let lastReport = 0;
   // partial: the estimated download size of the part of the current file that has arrived.
@@ -231,10 +234,13 @@ async function publishAtomicRelease(expectedVersion, onProgress, signal) {
     onProgress({ done, total: urls.length, transferBytes: Math.round(stagedTransferBytes + partial), totalTransferBytes });
   };
 
+  // Set while the new cache exists but is not published, so a failure deletes it.
+  /** @type {string | undefined} */
   let unpublishedCache;
   try {
     signal.throwIfAborted();
-    const stagingCache = await caches.open(stagingName);
+    unpublishedCache = newCacheName;
+    const newCache = await caches.open(newCacheName);
     report(0);
 
     for (const [index, url] of urls.entries()) {
@@ -313,19 +319,15 @@ async function publishAtomicRelease(expectedVersion, onProgress, signal) {
       const headers = new Headers(res.headers);
       headers.delete('content-encoding');
       headers.delete('content-length');
-      const storedResponse = new Response(buf, {
-        status: res.status,
-        statusText: res.statusText,
-        headers,
-      });
       signal.throwIfAborted();
-      await stagingCache.put(url, storedResponse.clone());
-      stagedEntries.push({ url, response: storedResponse });
+      throwIfSuperseded();
+      // Written once and not kept: nothing holds the file in memory after this.
+      await newCache.put(url, new Response(buf, { status: res.status, statusText: res.statusText, headers }));
       stagedTransferBytes += typeof listed === 'number' ? listed : buf.byteLength;
       report(index + 1);
     }
 
-    // Re-read the manifest after fetching all assets to confirm no deployment occurred mid-stage.
+    // Re-read the manifest after fetching all assets to confirm no deployment occurred mid-download.
     const { manifest: confirmManifest } = await fetchManifestFresh(signal);
     if (confirmManifest.version !== manifest.version) {
       throw Object.assign(
@@ -334,25 +336,9 @@ async function publishAtomicRelease(expectedVersion, onProgress, signal) {
       );
     }
 
-    // Promote verified release into the final versioned cache (distinct from any previous release cache).
-    // If the same version cache already existed, write into a fresh generation key so the previous
-    // active cache stays untouched until the atomic pointer flip completes.
-    const activeBefore = await readActiveReleaseFromStorage();
-    const finalCacheName =
-      activeBefore && activeBefore.cacheName === targetCacheName
-        ? `${targetCacheName}-r${Date.now()}`
-        : targetCacheName;
-
     signal.throwIfAborted();
     throwIfSuperseded();
-    unpublishedCache = finalCacheName;
-    const finalCache = await caches.open(finalCacheName);
-    for (const entry of stagedEntries) {
-      signal.throwIfAborted();
-      throwIfSuperseded();
-      await finalCache.put(entry.url, entry.response);
-    }
-    await finalCache.put(
+    await newCache.put(
       '/offline-manifest.json',
       new Response(manifestText, {
         status: 200,
@@ -360,9 +346,9 @@ async function publishAtomicRelease(expectedVersion, onProgress, signal) {
       }),
     );
 
-    // Verify every asset and the manifest are readable in finalCache before flipping the pointer.
+    // Verify every asset and the manifest are readable in the new cache before flipping the pointer.
     for (const url of [...urls, '/offline-manifest.json']) {
-      const hit = await finalCache.match(url);
+      const hit = await newCache.match(url);
       if (!hit) {
         throw new Error(`Cache verification failed for ${url}`);
       }
@@ -370,7 +356,7 @@ async function publishAtomicRelease(expectedVersion, onProgress, signal) {
 
     const releaseRecord = {
       version: manifest.version,
-      cacheName: finalCacheName,
+      cacheName: newCacheName,
       urls,
       totalTransferBytes: manifest.totalTransferBytes,
       totalDecodedBytes: decodedBytes,
@@ -382,13 +368,14 @@ async function publishAtomicRelease(expectedVersion, onProgress, signal) {
     await writeActiveRelease(releaseRecord);
     unpublishedCache = undefined;
 
-    // Clean up staging and superseded release caches after atomic publish succeeds.
+    // Clean up superseded release caches, and staging caches older versions left, after the
+    // atomic publish succeeds.
     const allNames = await caches.keys();
     await Promise.all(
       allNames
         .filter(
           (name) =>
-            (name.startsWith(RELEASE_CACHE_PREFIX) && name !== finalCacheName) ||
+            (name.startsWith(RELEASE_CACHE_PREFIX) && name !== newCacheName) ||
             name.startsWith(STAGING_CACHE_PREFIX),
         )
         .map((name) => caches.delete(name)),
@@ -401,8 +388,7 @@ async function publishAtomicRelease(expectedVersion, onProgress, signal) {
       decodedBytes,
     };
   } catch (err) {
-    // Discard incomplete staging cache without disturbing the previously active release.
-    await caches.delete(stagingName);
+    // Discard the incomplete new cache without disturbing the previously active release.
     if (unpublishedCache) await caches.delete(unpublishedCache);
     const code = signal.aborted ? 'CACHE_CANCELLED' : /** @type {{ code?: string } | undefined} */ (err)?.code ?? 'CACHE_FAILED';
     return {
@@ -549,7 +535,7 @@ self.addEventListener('fetch', (event) => {
         return new Response('Offline manifest unavailable', { status: 503 });
       }
 
-      // Only serve from the single last-completed active release cache (never partial staging caches).
+      // Only serve from the single last-completed active release cache (never a cache still being written).
       if (!active?.cacheName) {
         try {
           return await fetch(req);
