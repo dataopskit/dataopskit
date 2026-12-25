@@ -1,6 +1,6 @@
 /**
  * Tool filter for the homepage quick-jump (scripts/home.ts) and the quick-open dialog on every
- * page (scripts/quick-open.ts). Pure functions with no DOM access, so they are unit tested in Vitest.
+ * page (scripts/quick-open-panel.ts). Pure functions with no DOM access, so they are unit tested in Vitest.
  */
 
 export interface FilterableTool {

@@ -740,8 +740,20 @@ button[aria-disabled='true'] {
   font-size: 12px;
 }
 
+/* The tool list didn't load (scripts/quick-open.ts): Try again, or the home page's list. */
+.quick-open-failed {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 14px;
+  margin: 0;
+  padding: 8px 10px;
+  font-size: 14px;
+}
+
 .quick-open-sql-crack[hidden],
 .quick-open-empty[hidden],
+.quick-open-failed[hidden],
 .quick-open-suggest[hidden] {
   display: none;
 }
