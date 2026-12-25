@@ -3,8 +3,8 @@ import { startTwoReleaseServer, type ReleaseServer } from './harness/release-ser
 
 /**
  * Updating the offline copy (public/sw.js): an update stopped at any stage leaves the earlier copy
- * working, an update downloads only the files that changed, and a damaged file in the earlier copy
- * is downloaded again. Each test plays two
+ * working, an update downloads only the files that changed, a damaged file in the earlier copy is
+ * downloaded again, and a server error on a saved page shows the saved page. Each test plays two
  * releases from a local server (harness/release-server.ts); "offline" means that server is stopped.
  */
 
@@ -224,6 +224,47 @@ test.describe('Offline update: reusing the earlier copy', () => {
         return [...new Uint8Array(await crypto.subtle.digest('SHA-256', body))].map((b) => b.toString(16).padStart(2, '0')).join('');
       }, file.url);
       expect(savedHash).toBe(file.sha256);
+    } finally {
+      await context.close();
+      await server.close();
+    }
+  });
+});
+
+test.describe('Offline copy: a server error on a saved page', () => {
+  test('a 5xx on a saved page shows the saved page; a 404, a page not saved and other requests are not hidden', async ({ browser }) => {
+    test.setTimeout(60_000);
+    const server = await startTwoReleaseServer({ changeSw: false });
+    const context = await browser.newContext();
+    const page = await context.newPage();
+    try {
+      await saveReleaseOne(page, server);
+
+      for (const status of [500, 502, 503]) {
+        server.failPath('/about/', status);
+        const res = await page.goto(`${server.origin}/about/`, { waitUntil: 'domcontentloaded' });
+        expect(res?.status(), `${status}`).toBe(200);
+        await expect(page.locator('body')).toHaveAttribute('data-rel', '1');
+        await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
+      }
+
+      // A request that is not a page navigation gets the error, as tool data would.
+      expect(await page.evaluate(async () => (await fetch('/about/')).status)).toBe(503);
+
+      // A page that was really removed: the 404, not the saved copy.
+      server.failPath('/about/', 404);
+      const gone = await page.goto(`${server.origin}/about/`, { waitUntil: 'domcontentloaded' });
+      expect(gone?.status()).toBe(404);
+      await expect(page.locator('body')).not.toHaveAttribute('data-rel', '1');
+
+      server.failPath('/about/', 410);
+      const goneForGood = await page.goto(`${server.origin}/about/`, { waitUntil: 'domcontentloaded' });
+      expect(goneForGood?.status()).toBe(410);
+
+      // A page the offline copy doesn't have: the server's error.
+      server.failPath('/not-in-the-copy/', 500);
+      const missing = await page.goto(`${server.origin}/not-in-the-copy/`, { waitUntil: 'domcontentloaded' });
+      expect(missing?.status()).toBe(500);
     } finally {
       await context.close();
       await server.close();

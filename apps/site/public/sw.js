@@ -17,6 +17,7 @@
 //   starts, or when the page deleted the caches behind its back).
 // - Falls back to the cached copy when a network-first request takes longer than
 //   NETWORK_TIMEOUT_MS, and serves /offline/ for a page that is not cached while offline.
+// - Serves the saved copy of a page when the server answers it with a 5xx error.
 //
 // Type-checked by tsconfig.workers.json (npm run typecheck), with the JSDoc types below and
 // apps/site/service-worker.d.ts. They are comments: the browser runs this file as written.
@@ -673,9 +674,19 @@ self.addEventListener('fetch', (event) => {
       }
 
       // Pages and other unversioned files: network first, so a deploy reaches people who made the
-      // site available offline. The cached release answers when the network is unreachable or slow.
+      // site available offline. The cached release answers when the network is unreachable or slow,
+      // and when the server fails on a page (5xx) that the offline copy has. Not for any other
+      // request, such as tool data, and not for 404 or 410: those say the page is gone.
       try {
-        return await networkFirst(req, matchCached);
+        const res = await networkFirst(req, matchCached);
+        if (req.mode === 'navigate' && res.status >= 500 && res.status <= 599) {
+          const saved = await matchCached();
+          if (saved) {
+            res.body?.cancel().catch(() => {});
+            return saved;
+          }
+        }
+        return res;
       } catch (err) {
         const hit = await matchCached();
         if (hit) return hit;
