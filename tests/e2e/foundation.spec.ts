@@ -514,11 +514,18 @@ test.describe('Fresh-profile offline check and release safety (Issue #2)', () =>
       timeout: 20_000,
     });
 
-    // 2. Simulate an interrupted refresh (network failure on one asset mid-staging)
+    // 2. Simulate an interrupted refresh: a deploy changed the favicon, and its download fails.
+    // (An unchanged file would come from the earlier copy, without a download that could fail.)
     const abortRoute = async (route: import('@playwright/test').Route) => {
       await route.abort('failed');
     };
+    const changedFaviconRoute = async (route: import('@playwright/test').Route) => {
+      const data = (await (await route.fetch()).json()) as OfflineManifest;
+      const assets = data.assets.map((a) => (a.url === '/favicon.svg' ? { ...a, sha256: 'f'.repeat(64) } : a));
+      await route.fulfill({ status: 200, contentType: 'application/json; charset=utf-8', body: JSON.stringify({ ...data, assets }) });
+    };
     await context.route('**/favicon.svg', abortRoute);
+    await context.route('**/offline-manifest.json', changedFaviconRoute);
 
     const interruptedResult = await page.evaluate(async () => {
       const reg = await navigator.serviceWorker.getRegistration('/');
@@ -532,6 +539,7 @@ test.describe('Fresh-profile offline check and release safety (Issue #2)', () =>
     });
     expect(interruptedResult.ok).toBe(false);
     await context.unroute('**/favicon.svg', abortRoute);
+    await context.unroute('**/offline-manifest.json', changedFaviconRoute);
 
     // Confirm the interrupted save left no cache behind and the previous release is still Ready
     const afterInterrupt = await page.evaluate(async () => {

@@ -219,9 +219,10 @@ test.describe('Offline update handover and recovery', () => {
         await page.locator('[data-offline-action="make"]').click();
         await expect(page.locator('#offline-control')).toHaveAttribute('data-offline-state', 'ready', { timeout: 30_000 });
 
-        // 2. Deploy release 2, but interrupt one asset during the update.
+        // 2. Deploy release 2, but interrupt one asset during the update: a page, since each release
+        // changes the pages, and an unchanged file comes from the earlier copy without a download.
         server.setRelease(2);
-        server.failPath('/THIRD-PARTY-NOTICES.txt');
+        server.failPath('/about/');
         await page.reload({ waitUntil: 'networkidle' });
         await expect(page.locator('#offline-control')).toHaveAttribute('data-offline-state', 'update', { timeout: 30_000 });
 
@@ -336,7 +337,8 @@ test.describe('Offline update handover and recovery', () => {
         };
       });
 
-      server.hangPath('/THIRD-PARTY-NOTICES.txt');
+      // A page: each release changes it, so the update has to download it.
+      server.hangPath('/about/');
       await page.locator('#offline-toggle').click();
       await page.locator('[data-offline-action="update"]').click();
       await expect(page.locator('#offline-control')).toHaveAttribute('data-offline-state', 'update', { timeout: 20_000 });

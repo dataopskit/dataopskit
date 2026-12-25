@@ -118,7 +118,7 @@ async function writeActiveRelease(release) {
 
 /**
  * @param {AbortSignal} signal
- * @returns {Promise<{ text: string, manifest: OfflineManifest }>}
+ * @returns {Promise<{ text: string, manifest: OfflineManifest, headers: Headers }>}
  */
 async function fetchManifestFresh(signal) {
   const res = await fetch(
@@ -146,7 +146,35 @@ async function fetchManifestFresh(signal) {
   ) {
     throw new Error('Malformed offline manifest.');
   }
-  return { text, manifest: parsed };
+  return { text, manifest: parsed, headers: res.headers };
+}
+
+// The headers apps/site/worker/security-headers.js sets on every response (worker.test.ts keeps
+// this list in step). A reused file keeps the headers it was saved with, so a file is reused only
+// while these are the same as the live site's.
+const SECURITY_HEADER_NAMES = ['content-security-policy', 'x-content-type-options', 'referrer-policy', 'cross-origin-opener-policy', 'cross-origin-resource-policy', 'permissions-policy', 'strict-transport-security'];
+
+/**
+ * The earlier copy's file at url, if it is exactly the file this release lists: the same SHA-256,
+ * and saved with the security headers the live site sends now. null means download it.
+ * @param {string} cacheName
+ * @param {string} url
+ * @param {string | undefined} expected
+ * @param {Headers} liveHeaders
+ * @returns {Promise<{ buf: ArrayBuffer, init: { status: number, statusText: string, headers: Headers } } | null>}
+ */
+async function reusableFile(cacheName, url, expected, liveHeaders) {
+  try {
+    const cached = await caches.match(url, { cacheName });
+    if (!cached || !cached.ok) return null;
+    if (SECURITY_HEADER_NAMES.some((name) => cached.headers.get(name) !== liveHeaders.get(name))) return null;
+    const buf = await cached.arrayBuffer();
+    if ((await sha256Hex(buf)) !== expected) return null;
+    return { buf, init: { status: cached.status, statusText: cached.statusText, headers: new Headers(cached.headers) } };
+  } catch {
+    // The earlier copy went away (Remove in another worker): download instead.
+    return null;
+  }
 }
 
 /** @param {ArrayBuffer} buf */
@@ -224,7 +252,7 @@ function throwIfSuperseded() {
  */
 async function publishAtomicRelease(expectedVersion, onProgress, signal) {
   throwIfSuperseded();
-  const { text: manifestText, manifest } = await fetchManifestFresh(signal);
+  const { text: manifestText, manifest, headers: manifestHeaders } = await fetchManifestFresh(signal);
   if (expectedVersion && manifest.version !== expectedVersion) {
     return {
       ok: false,
@@ -252,6 +280,11 @@ async function publishAtomicRelease(expectedVersion, onProgress, signal) {
     onProgress({ done, total: urls.length, transferBytes: Math.round(stagedTransferBytes + partial), totalTransferBytes });
   };
 
+  // The published copy this save replaces, read with caches.match only, which never creates a cache.
+  const earlier = await readActiveReleaseFromStorage();
+  const earlierCacheName = earlier?.cacheName && (await caches.has(earlier.cacheName)) ? earlier.cacheName : null;
+  let reusedCount = 0;
+
   // Set while the new cache exists but is not published, so a failure deletes it.
   /** @type {string | undefined} */
   let unpublishedCache;
@@ -264,69 +297,82 @@ async function publishAtomicRelease(expectedVersion, onProgress, signal) {
     for (const [index, url] of urls.entries()) {
       signal.throwIfAborted();
       throwIfSuperseded();
-      const req = new Request(url, {
-        method: 'GET',
-        cache: 'reload',
-        credentials: 'same-origin',
-      });
+      const expected = manifest.assets[index]?.sha256;
       const listed = manifest.assets[index] && manifest.assets[index].transferBytes;
-      const listedBytes = typeof listed === 'number' && listed >= 0 ? listed : 0;
-      const expectedBytes = manifest.assets[index] && manifest.assets[index].decodedBytes;
-
-      // A file that receives no byte for STALL_TIMEOUT_MS ends the save, also when no page is waiting.
-      const download = new AbortController();
-      const stopDownload = () => download.abort();
-      signal.addEventListener('abort', stopDownload);
-      let stalled = false;
-      /** @type {ReturnType<typeof setTimeout> | undefined} */
-      let stallTimer;
-      const arm = () => {
-        clearTimeout(stallTimer);
-        stallTimer = setTimeout(() => {
-          stalled = true;
-          download.abort();
-        }, STALL_TIMEOUT_MS);
-      };
-      /** @type {Response} */
-      let res;
-      /** @type {ArrayBuffer} */
-      let buf;
-      try {
-        arm();
-        res = await fetch(req, { signal: download.signal });
-        if (!res.ok) {
-          throw new Error(`Failed to fetch ${url} (HTTP ${res.status})`);
-        }
-        buf = await readBody(res, (received) => {
-          arm();
-          // Decoded bytes against the decoded size the manifest lists, never the compressed
-          // Content-Length, and capped at the file's share, so progress never passes 100%.
-          const share = typeof expectedBytes === 'number' && expectedBytes > 0 ? Math.min(1, received / expectedBytes) : 0;
-          report(index, listedBytes * share, false);
+      // An unchanged file comes from the earlier copy, after the same hash check as a download.
+      let file = earlierCacheName ? await reusableFile(earlierCacheName, url, expected, manifestHeaders) : null;
+      if (file) {
+        reusedCount += 1;
+      } else {
+        const req = new Request(url, {
+          method: 'GET',
+          cache: 'reload',
+          credentials: 'same-origin',
         });
-      } catch (err) {
-        if (stalled && !signal.aborted) {
-          throw new Error(`Downloading ${url} stalled: nothing arrived for ${STALL_TIMEOUT_MS / 1000} s.`);
-        }
-        throw err;
-      } finally {
-        clearTimeout(stallTimer);
-        signal.removeEventListener('abort', stopDownload);
-      }
+        const listedBytes = typeof listed === 'number' && listed >= 0 ? listed : 0;
+        const expectedBytes = manifest.assets[index] && manifest.assets[index].decodedBytes;
 
-      const contentType = res.headers.get('content-type') || '';
-      // The exact bytes this release built, or nothing is saved.
-      if ((await sha256Hex(buf)) !== manifest.assets[index]?.sha256) {
-        throw Object.assign(
-          new Error(`${url} does not match the offline manifest of version ${manifest.version}.`),
-          { code: 'HASH_MISMATCH' },
-        );
+        // A file that receives no byte for STALL_TIMEOUT_MS ends the save, also when no page is waiting.
+        const download = new AbortController();
+        const stopDownload = () => download.abort();
+        signal.addEventListener('abort', stopDownload);
+        let stalled = false;
+        /** @type {ReturnType<typeof setTimeout> | undefined} */
+        let stallTimer;
+        const arm = () => {
+          clearTimeout(stallTimer);
+          stallTimer = setTimeout(() => {
+            stalled = true;
+            download.abort();
+          }, STALL_TIMEOUT_MS);
+        };
+        /** @type {Response} */
+        let res;
+        /** @type {ArrayBuffer} */
+        let buf;
+        try {
+          arm();
+          res = await fetch(req, { signal: download.signal });
+          if (!res.ok) {
+            throw new Error(`Failed to fetch ${url} (HTTP ${res.status})`);
+          }
+          buf = await readBody(res, (received) => {
+            arm();
+            // Decoded bytes against the decoded size the manifest lists, never the compressed
+            // Content-Length, and capped at the file's share, so progress never passes 100%.
+            const share = typeof expectedBytes === 'number' && expectedBytes > 0 ? Math.min(1, received / expectedBytes) : 0;
+            report(index, listedBytes * share, false);
+          });
+        } catch (err) {
+          if (stalled && !signal.aborted) {
+            throw new Error(`Downloading ${url} stalled: nothing arrived for ${STALL_TIMEOUT_MS / 1000} s.`);
+          }
+          throw err;
+        } finally {
+          clearTimeout(stallTimer);
+          signal.removeEventListener('abort', stopDownload);
+        }
+
+        // The exact bytes this release built, or nothing is saved.
+        if ((await sha256Hex(buf)) !== expected) {
+          throw Object.assign(
+            new Error(`${url} does not match the offline manifest of version ${manifest.version}.`),
+            { code: 'HASH_MISMATCH' },
+          );
+        }
+        // buf is already decoded (e.g. the brotli-served DuckDB .wasm), so the stored copy must
+        // not claim an encoding or the compressed length.
+        const headers = new Headers(res.headers);
+        headers.delete('content-encoding');
+        headers.delete('content-length');
+        file = { buf, init: { status: res.status, statusText: res.statusText, headers } };
       }
+      const { buf, init } = file;
       decodedBytes += buf.byteLength;
 
       // Guard against mid-deploy skew: every /_astro/* asset referenced by cached HTML
       // must exist in this exact manifest release.
-      if (contentType.includes('text/html')) {
+      if ((init.headers.get('content-type') || '').includes('text/html')) {
         const html = new TextDecoder('utf-8').decode(buf);
         const refs = extractAstroAssetPaths(html);
         for (const ref of refs) {
@@ -339,15 +385,11 @@ async function publishAtomicRelease(expectedVersion, onProgress, signal) {
         }
       }
 
-      // buf is already decoded (e.g. the brotli-served DuckDB .wasm), so the stored copy must
-      // not claim an encoding or the compressed length.
-      const headers = new Headers(res.headers);
-      headers.delete('content-encoding');
-      headers.delete('content-length');
       signal.throwIfAborted();
       throwIfSuperseded();
       // Written once and not kept: nothing holds the file in memory after this.
-      await newCache.put(url, new Response(buf, { status: res.status, statusText: res.statusText, headers }));
+      await newCache.put(url, new Response(buf, init));
+      file = null;
       stagedTransferBytes += typeof listed === 'number' ? listed : buf.byteLength;
       report(index + 1);
     }
@@ -410,6 +452,7 @@ async function publishAtomicRelease(expectedVersion, onProgress, signal) {
       ok: true,
       release: releaseRecord,
       count: urls.length,
+      reused: reusedCount,
       decodedBytes,
     };
   } catch (err) {
