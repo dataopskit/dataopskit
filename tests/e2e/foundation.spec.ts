@@ -89,7 +89,8 @@ test.describe('Security headers and static assets', () => {
     const noticesTxt = await noticesTxtRes.text();
     expect(noticesTxt).toContain('react');
     expect(noticesTxt).toContain('zod');
-    expect(noticesTxt).toContain('@observablehq/plot');
+    expect(noticesTxt).toContain('@codemirror/view');
+    expect(noticesTxt).not.toContain('@observablehq/plot');
     expect(noticesTxt).toContain('@duckdb/duckdb-wasm');
     expect(noticesTxt).toContain('duckdb-extension-parquet');
 

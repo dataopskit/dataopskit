@@ -40,12 +40,12 @@ describe('collectThirdPartyNotices', () => {
     expect(report.packageCount).toBe(report.entries.length);
     expect(report.packageCount).toBeGreaterThan(20);
 
-    // Core bundled browser/WASM dependencies
+    // Core bundled browser/WASM dependencies, including one only a tool's own package declares
     for (const expected of [
       'react',
       'react-dom',
       'zod',
-      '@observablehq/plot',
+      '@codemirror/view',
       '@duckdb/duckdb-wasm',
       'apache-arrow',
       'duckdb-extension-parquet',
@@ -56,6 +56,9 @@ describe('collectThirdPartyNotices', () => {
 
     // Internal monorepo workspaces and build-only SSG packages stay out
     expect([...byName.keys()].some((n) => n.startsWith('@dataopskit/'))).toBe(false);
+    // SNF-01 draws its chart with @dataopskit/charts, so Observable Plot and d3 no longer ship.
+    expect(byName.has('@observablehq/plot')).toBe(false);
+    expect([...byName.keys()].some((n) => n === 'd3' || n.startsWith('d3-'))).toBe(false);
     expect(byName.has('astro')).toBe(false);
     expect(byName.has('@astrojs/react')).toBe(false);
 
@@ -94,7 +97,7 @@ describe('collectThirdPartyNotices', () => {
 
     const formatted = formatThirdPartyNoticesText(report);
     expect(formatted).toContain('DataOpsKit — Third-Party Software Notices');
-    expect(formatted).toContain('@observablehq/plot');
+    expect(formatted).toContain('@codemirror/view');
     expect(formatted).toContain('@duckdb/duckdb-wasm');
     expect(formatted).toContain('duckdb-extension-parquet');
   });

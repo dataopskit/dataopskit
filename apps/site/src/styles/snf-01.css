@@ -1,10 +1,5 @@
 /* SNF-01 Snowflake Warehouse Idle Credits. A stylesheet of its own, not a page <style>, so the
    home drop zone can load it too (#180). Theme tokens only; no inline styles (CSP). */
-/* Shared chart tokens from global.css (issue #137), so both themes come with them. */
-.snf01 {
-  --snf-bar-complete: var(--viz-1);
-  --snf-bar-partial: var(--viz-warn);
-}
 .snf01 .snf-query-box {
   display: flex;
   flex-direction: column;
@@ -55,36 +50,15 @@
   border-radius: 3px;
   display: inline-block;
 }
-.snf01 .snf-legend-complete {
-  background: var(--snf-bar-complete);
+/* The daily chart and its legend: complete days take the first chart colour (--viz-1), partial
+   days the warning colour, in both themes (issue #137). */
+.snf01 .snf-daily .dok-viz-c2 {
+  --dok-viz-color: var(--viz-warn);
 }
-.snf01 .snf-legend-partial {
-  background: var(--snf-bar-partial);
-}
+/* The chart's figure already has the dot-grid stage; it scrolls rather than widen the page. */
 .snf01 .snf-chart-frame {
   max-width: 100%;
   overflow-x: auto;
-  padding: 12px;
-  border: 1px solid var(--line);
-  border-radius: var(--radius);
-  background: var(--stage-grid);
-}
-.snf01 svg.snf-plot {
-  display: block;
-  max-width: 100%;
-  height: auto;
-  overflow: visible;
-  color: var(--ink);
-  background: transparent;
-  font: 11px/1.3 var(--font-sans);
-}
-.snf01 svg.snf-plot text {
-  fill: currentColor;
-}
-/* Plot draws its grid at stroke-opacity 0.1, so the grid takes the axis colour and stays faint. */
-.snf01 svg.snf-plot [aria-label='y-grid'] line,
-.snf01 svg.snf-plot [aria-label='rule'] line {
-  stroke: var(--viz-axis);
 }
 .snf01 .snf-pager {
   align-items: center;
