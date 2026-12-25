@@ -196,6 +196,42 @@ describe('ORC-02 invalid inputs', () => {
     expect(codes({ schedule: '@daily', startDate: '2026-12-01T00:00:00Z' }, { runs: Number.NaN })).toEqual(['INVALID_RUNS']);
     expect(codes({ schedule: '@daily', startDate: '1969-12-01T00:00:00Z' })).toEqual(['OUT_OF_RANGE']);
   });
+
+  it('stops listing runs at the end of 2099 instead of spilling into 2100', () => {
+    const trigger = explainSchedule(
+      { schedule: '@daily', startDate: '2099-12-30T00:00:00Z' },
+      { ...base, timetable: 'CronTriggerTimetable', now: '2099-12-30T00:00:00Z', runs: 5 },
+    );
+    expect(trigger.ok).toBe(true);
+    if (trigger.ok) {
+      expect(trigger.output.runs.map((r) => r.logicalDate.utc)).toEqual([
+        '2099-12-30T00:00:00Z',
+        '2099-12-31T00:00:00Z',
+      ]);
+      expect(trigger.diagnostics.map((d) => d.code)).toEqual(['RANGE_LIMIT']);
+    }
+
+    const interval = explainSchedule(
+      { schedule: '@daily', startDate: '2099-12-30T00:00:00Z' },
+      { ...base, timetable: 'CronDataIntervalTimetable', now: '2099-12-30T00:00:00Z', runs: 5 },
+    );
+    expect(interval.ok).toBe(true);
+    if (interval.ok) {
+      expect(interval.output.runs.map((r) => [r.dataIntervalStart.utc, r.dataIntervalEnd.utc])).toEqual([
+        ['2099-12-30T00:00:00Z', '2099-12-31T00:00:00Z'],
+      ]);
+      expect(interval.diagnostics.map((d) => d.code)).toEqual(['RANGE_LIMIT']);
+    }
+
+    const noneInRange = explainSchedule(
+      { schedule: '@yearly', startDate: '2099-06-01T00:00:00Z' },
+      { ...base, now: '2099-06-01T00:00:00Z', runs: 3 },
+    );
+    expect(noneInRange.ok).toBe(false);
+    if (!noneInRange.ok) {
+      expect(noneInRange.diagnostics[0]?.code).toBe('NO_RUNS');
+    }
+  });
 });
 
 describe('ORC-02 tool contract', () => {
