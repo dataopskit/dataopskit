@@ -514,12 +514,20 @@ export interface WarehouseCredits {
   total: number;
 }
 
+export interface WarehouseCreditsSummary {
+  rows: WarehouseCredits[];
+  omitted: number;
+  /** The warehouse with the most idle credits across all eligible warehouses, or null if none is idle. */
+  mostIdle: WarehouseCredits | null;
+}
+
 /**
  * Warehouses ranked by total credits, largest first, each split into active and idle, summed
  * over the hours that have both compute and attribution (the same hours the idle totals use).
- * Warehouses with no such hour are left out; the rest past `top` are left out too.
+ * Warehouses with no such hour are left out; the rest past `top` are left out of `rows`, while
+ * `mostIdle` still considers every eligible warehouse.
  */
-export function warehouseCredits(report: Report, top = 10): { rows: WarehouseCredits[]; omitted: number } {
+export function warehouseCredits(report: Report, top = 10): WarehouseCreditsSummary {
   // The sum reads every hourly row. A report never changes once made, so each one keeps its
   // answer: typing a price per credit re-renders the page but no longer re-sums (#5).
   let byTop = creditsCache.get(report);
@@ -529,9 +537,9 @@ export function warehouseCredits(report: Report, top = 10): { rows: WarehouseCre
   return cached;
 }
 
-const creditsCache = new WeakMap<Report, Map<number, { rows: WarehouseCredits[]; omitted: number }>>();
+const creditsCache = new WeakMap<Report, Map<number, WarehouseCreditsSummary>>();
 
-function sumWarehouseCredits(report: Report, top: number): { rows: WarehouseCredits[]; omitted: number } {
+function sumWarehouseCredits(report: Report, top: number): WarehouseCreditsSummary {
   const names = new Map(report.warehouses.map((w) => [w.id, w.name]));
   const sums = new Map<string, { compute: number; idle: number }>();
   for (const r of report.rows) {
@@ -548,7 +556,11 @@ function sumWarehouseCredits(report: Report, top: number): { rows: WarehouseCred
       return { id, name: names.get(id) || id, active: round6(Math.max(0, total - idle)), idle, total };
     })
     .sort((a, b) => b.total - a.total || a.name.localeCompare(b.name));
-  return { rows: all.slice(0, Math.max(0, top)), omitted: Math.max(0, all.length - Math.max(0, top)) };
+  let mostIdle: WarehouseCredits | null = null;
+  for (const w of all) {
+    if (w.idle > 0 && (!mostIdle || w.idle > mostIdle.idle)) mostIdle = w;
+  }
+  return { rows: all.slice(0, Math.max(0, top)), omitted: Math.max(0, all.length - Math.max(0, top)), mostIdle };
 }
 
 const round6 = (v: number) => Math.round(v * 1e6) / 1e6;

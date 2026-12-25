@@ -168,9 +168,8 @@ const DailyTrendChart = memo(function DailyTrendChart({ days }: { days: Report['
  */
 function WarehouseCreditsChart({ data, idleCost }: { data: Report; idleCost: ((idle: string | null) => string) | null }) {
   const [frameRef, width] = useFrameWidth(440);
-  const { rows, omitted } = warehouseCredits(data, 10); // cached per report
+  const { rows, omitted, mostIdle } = warehouseCredits(data, 10); // cached per report
   if (!rows.length) return null;
-  const worst = rows.reduce((m, r) => (r.idle > m.idle ? r : m), rows[0]!);
   return (
     <section aria-label="Active and idle credits by warehouse" className="snf-credits" data-field="warehouseCredits">
       <h3>Active and idle credits by warehouse</h3>
@@ -195,10 +194,10 @@ function WarehouseCreditsChart({ data, idleCost }: { data: Report; idleCost: ((i
         download="warehouse-credits"
       />
       <p className="field-hint" data-field="biggestIdle">
-        {worst.idle > 0 ? (
+        {mostIdle ? (
           <>
-            Most idle: <strong>{worst.name}</strong>, {formatNumber(worst.idle)} of {formatNumber(worst.total)} credits idle
-            {idleCost ? ` (${idleCost(reportTables(data).idleById.get(worst.id) ?? null)})` : ''}.
+            Most idle: <strong>{mostIdle.name}</strong>, {formatNumber(mostIdle.idle)} of {formatNumber(mostIdle.total)} credits idle
+            {idleCost ? ` (${idleCost(reportTables(data).idleById.get(mostIdle.id) ?? null)})` : ''}.
           </>
         ) : (
           'No idle credits in these warehouses.'
