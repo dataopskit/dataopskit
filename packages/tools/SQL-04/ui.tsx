@@ -244,7 +244,7 @@ export function SqlPanel({ engine, ensureEngine, table, importId, active, incomi
     startWithSample();
   }, [sampleClicks]);
 
-  const canRun = Boolean(engine || ensureEngine) && !reading && tables.reading === '';
+  const canRun = Boolean(engine || ensureEngine) && !reading && tables.reading === '' && sampleClicks === handledClicks.current;
   const result = run.phase === 'done' && run.table === table ? run : null;
   // A wide result draws fewer rows, so the page stays quick (RESULT_CELLS). The chart and downloads use them all.
   const returned = result?.output?.rows ?? [];
