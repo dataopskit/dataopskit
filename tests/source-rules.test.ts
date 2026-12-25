@@ -120,6 +120,14 @@ const RULES: Rule[] = [
     bad: ['copy(location.origin + location.pathname + link.hash);', 'const url = window.location.href;'],
     good: ['copy(`${location.origin}/tools/${tool.slug}/${link.hash}`);', 'if (isSampleHash(location.hash)) demo();'],
   },
+  {
+    name: 'no short URL.revokeObjectURL timers',
+    fix: 'Give browser downloads at least 30 seconds (60_000 ms) before revoking the object URL so slow save dialogs do not fail.',
+    applies: (path) => !isTest(path),
+    pattern: /setTimeout\s*\([^;\n]*revokeObjectURL\([^)]*\)\s*,\s*\d{1,4}\b/,
+    bad: ['setTimeout(() => URL.revokeObjectURL(url), 1000);', 'setTimeout(() => URL.revokeObjectURL(url), 0);'],
+    good: ['setTimeout(() => URL.revokeObjectURL(url), 60_000);', 'setTimeout(() => URL.revokeObjectURL(a.href), 30000);'],
+  },
 ];
 
 const asList = (value: string | readonly string[]): readonly string[] =>

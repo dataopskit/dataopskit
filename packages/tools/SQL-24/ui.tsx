@@ -67,7 +67,7 @@ function downloadCsvFile(filename: string, csv: string) {
   link.href = url;
   link.download = filename;
   link.click();
-  setTimeout(() => URL.revokeObjectURL(url), 1000);
+  setTimeout(() => URL.revokeObjectURL(url), 60_000);
 }
 
 function formatCell(val: unknown): string {
