@@ -39,8 +39,9 @@ test('keyboard, same-file retry, drop, rejection and long private names', async 
   await page.keyboard.press(browserName === 'webkit' ? 'Alt+Tab' : 'Tab');
   await expect(zone.getByRole('button')).toBeFocused();
   for (const key of ['Enter', 'Space']) {
+    // Pressed on the button, not with page.keyboard: see home-drop.spec.ts.
     const waiting = page.waitForEvent('filechooser');
-    await page.keyboard.press(key);
+    await zone.getByRole('button').press(key);
     await (await waiting).setFiles({ name, mimeType: 'text/csv', buffer: Buffer.from('x') });
     await expect(status).toHaveText(name + ' · 1 byte');
   }

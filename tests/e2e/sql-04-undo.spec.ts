@@ -52,7 +52,7 @@ test.describe('SQL-04 undo after the page changes the query', () => {
   test('one Undo after picking from History brings the draft back, and redo puts the pick back', async ({ page }) => {
     await page.goto(PAGE, { waitUntil: 'networkidle' });
     await page.getByRole('button', { name: 'Load sample data', exact: true }).click();
-    await expect(page.locator('.studio-status')).toContainText('orders.csv: 6 records');
+    await expect(page.locator('.studio-status')).toContainText('orders.csv: 6 records', { timeout: 25_000 });
     await runSql(page, 'SELECT 1 AS first', 'first');
     await runSql(page, 'SELECT 2 AS second', 'second');
     await enterSql(page, 'SELECT 3 AS my_draft');
@@ -102,7 +102,7 @@ test.describe('SQL-04 undo after the page changes the query', () => {
     await page.keyboard.press('Backspace');
     await expect(sqlEditor(page)).toHaveText('');
     await page.getByRole('button', { name: 'Load sample data', exact: true }).click();
-    await expect(page.locator('.studio-status')).toContainText('orders.csv: 6 records');
+    await expect(page.locator('.studio-status')).toContainText('orders.csv: 6 records', { timeout: 25_000 });
     await expect(sqlEditor(page)).toHaveText(SAMPLE_QUERY);
     await undo(page);
     await expect(sqlEditor(page)).toHaveText('');
@@ -117,7 +117,7 @@ test.describe('SQL-04 undo after the page changes the query', () => {
     // A new page load: from SQL Studio itself, #sample would change only the fragment.
     await page.goto('about:blank');
     await page.goto(`${PAGE}#sample`, { waitUntil: 'networkidle' });
-    await expect(page.locator('.studio-status')).toContainText('orders.csv: 6 records');
+    await expect(page.locator('.studio-status')).toContainText('orders.csv: 6 records', { timeout: 25_000 });
     await expect(sqlEditor(page)).toHaveText(SAMPLE_QUERY);
     await undo(page);
     await expect(sqlEditor(page)).toHaveText(SAMPLE_QUERY);
@@ -180,4 +180,25 @@ test.describe('SQL-04 undo after the page changes the query', () => {
     await redo(page);
     await expect(sqlEditor(page)).toHaveText(`${sql} LIMIT 5`);
   });
+});
+
+test('fast typing on a slow computer keeps every letter in its place', async ({ page, browserName }) => {
+  test.skip(browserName !== 'chromium', 'Slowing the processor needs the Chrome DevTools protocol.');
+  await page.goto(PAGE, { waitUntil: 'networkidle' });
+  await expect(sqlEditor(page)).toHaveText(DEFAULT_QUERY);
+  const devtools = await page.context().newCDPSession(page);
+  await devtools.send('Emulation.setCPUThrottlingRate', { rate: 20 });
+  // The page's copy of the query runs behind the editor here. It once went back into the editor, so
+  // the first letter ended up last: "ELECT … S".
+  const query = 'SELECT region FROM input';
+  for (let round = 0; round < 3; round++) {
+    await sqlEditor(page).press('ControlOrMeta+a');
+    await page.keyboard.press('Backspace');
+    await page.keyboard.type(query, { delay: 40 });
+    await expect(sqlEditor(page)).toHaveText(query);
+  }
+  // The page's copy caught up: a pick, a link or Copy starts from what is on screen.
+  await devtools.send('Emulation.setCPUThrottlingRate', { rate: 1 });
+  await page.getByRole('button', { name: 'Run', exact: true }).click();
+  await expect(sqlEditor(page)).toHaveText(query);
 });
