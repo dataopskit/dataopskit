@@ -29,6 +29,8 @@ test.describe('Quick-open tool search (issue #69)', () => {
     await expect(dialog(page)).toBeVisible();
     await expect(search(page)).toBeFocused();
     await expect(search(page)).toHaveValue('');
+    // The list loads on first use, so wait for it before counting.
+    await expect(options(page).first()).toBeVisible();
     const total = await options(page).count();
     expect(total).toBeGreaterThanOrEqual(16);
     await expect(dialog(page).getByRole('status')).toHaveText(`Showing all ${total} tools`);
