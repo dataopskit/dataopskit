@@ -409,6 +409,16 @@ describe('non-UTC fast path equivalence and performance', () => {
         timezone: 'Asia/Kolkata',
         after: '2026-06-15T18:29:50Z',
       },
+      {
+        name: 'St. Johns 2010 fall-back just after midnight (repeats 23:01-24:00 on evening before)',
+        profile: 'unix',
+        expression: '14 23 * * *',
+        hours: [23],
+        minutes: [14],
+        seconds: [0],
+        timezone: 'America/St_Johns',
+        after: '2010-11-06T16:33:27Z',
+      },
     ];
 
     for (const tc of cases) {
@@ -426,6 +436,13 @@ describe('non-UTC fast path equivalence and performance', () => {
           tc.after,
         );
         expect(res.output.matches, tc.name).toEqual(expected);
+        if (tc.timezone === 'America/St_Johns') {
+          expect(res.output.matches.slice(0, 3).map((m) => m.local)).toEqual([
+            '2010-11-06T23:14:00-02:30',
+            '2010-11-06T23:14:00-03:30',
+            '2010-11-07T23:14:00-03:30',
+          ]);
+        }
       }
     }
   });

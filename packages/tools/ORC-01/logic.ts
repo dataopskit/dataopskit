@@ -487,8 +487,12 @@ function preview(
           }).epochMilliseconds === dayStart.epochMilliseconds &&
           nextDayStart.epochMilliseconds - dayStart.epochMilliseconds ===
             86_400_000 &&
+          // Require the next transition to be at least 24 hours past the end of the day so a
+          // fall-back just after midnight (e.g. America/St_Johns 00:01 -> 23:01 the evening before)
+          // never skips the repeated evening hour.
           (nextTransition === null ||
-            nextTransition.epochMilliseconds >= nextDayStart.epochMilliseconds));
+            nextTransition.epochMilliseconds >=
+              nextDayStart.epochMilliseconds + 86_400_000));
 
       if (steadyDay) {
         if (nextDayStart.epochMilliseconds > afterMs) {
@@ -556,7 +560,8 @@ function preview(
               hourStartEarly.epochMilliseconds ===
               3_600_000 &&
             (hourNextT === null ||
-              hourNextT.epochMilliseconds >= nextHourStart.epochMilliseconds);
+              hourNextT.epochMilliseconds >=
+                nextHourStart.epochMilliseconds + 3 * 3_600_000);
 
           if (steadyHour) {
             const hourBaseMs = hourStartEarly.epochMilliseconds;
