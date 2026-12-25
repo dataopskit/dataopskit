@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, test, type ElementHandle, type Locator } from '@playwright/test';
 import { cspViolations, downloadFrom, expectCleanNetwork, watch } from './data-studio.ts';
 
 const PAGE = '/tools/duplicate-finder/';
@@ -81,6 +81,34 @@ test('DAT-22 keeps 320 px layout without horizontal overflow in light and dark t
   }
 });
 
+/**
+ * Presses `start`, then interrupts the work it began: presses Cancel or, given a `select`, changes
+ * that setting. It does so inside the page, right after the engine is sent its first message, so the
+ * work is always under way. A check here can take 50 ms, less than a click from the test needs.
+ */
+async function interrupt(start: Locator, change?: { select: ElementHandle | null; value: string }): Promise<void> {
+  await start.evaluate((button, setting) => new Promise<void>((resolve, reject) => {
+    const send = Worker.prototype.postMessage;
+    Worker.prototype.postMessage = function (this: Worker, ...message: unknown[]) {
+      Worker.prototype.postMessage = send;
+      Reflect.apply(send, this, message);
+      queueMicrotask(() => {
+        if (setting) {
+          const select = setting.select as HTMLSelectElement;
+          select.value = setting.value;
+          select.dispatchEvent(new Event('change', { bubbles: true }));
+          return resolve();
+        }
+        const cancel = [...document.querySelectorAll('button')].find((item) => item.textContent?.trim() === 'Cancel');
+        if (!cancel) return reject(new Error('Work began, but the page shows no Cancel button.'));
+        cancel.click();
+        resolve();
+      });
+    };
+    (button as HTMLButtonElement).click();
+  }), change);
+}
+
 function buildLargeCsv(rows: number): Buffer {
   const lines = new Array<string>(rows + 1);
   lines[0] = 'id,code,region,status,amount,updated_at';
@@ -103,16 +131,13 @@ test('DAT-22 cancels a real run and a download, then succeeds without choosing t
     buffer: csv,
   });
 
-  // Wait for the initial import & run to finish, then cancel a deliberate Whole-row run so Cancel is always caught.
+  // Wait for the initial import & run to finish, then cancel a Whole-row run.
   await expect(page.locator('[data-field="totalRows"]')).toHaveText('350,000', { timeout: 45_000 });
 
   // 1. Cancel a real run via the Cancel button; keep file & options and say it was cancelled.
   await page.getByLabel('Check uniqueness on', { exact: true }).selectOption('whole-row');
   const findBtn = page.getByRole('button', { name: 'Find duplicates', exact: true });
-  const cancelBtn = page.getByRole('button', { name: 'Cancel', exact: true });
-  await findBtn.click();
-  await expect(cancelBtn).toBeVisible({ timeout: 15_000 });
-  await cancelBtn.click();
+  await interrupt(findBtn);
 
   await expect(page.locator('.result-panel')).toContainText(/cancelled/i, { timeout: 15_000 });
   await expect(page.locator('.dat22-file-meta')).toContainText('350,000 rows');
@@ -127,9 +152,9 @@ test('DAT-22 cancels a real run and a download, then succeeds without choosing t
   await expect(page.locator('.result-panel')).not.toContainText('INVALID_FORMAT');
 
   // 2. Change an option while a check runs (triggers mid-run cancel & engine restart), then re-run.
-  await findBtn.click();
-  await expect(cancelBtn).toBeVisible({ timeout: 15_000 });
-  await page.getByLabel('Row to keep when deduplicating', { exact: true }).selectOption('max');
+  const keepRule = page.getByLabel('Row to keep when deduplicating', { exact: true });
+  await interrupt(findBtn, { select: await keepRule.elementHandle(), value: 'max' });
+  await expect(keepRule).toHaveValue('max');
   await page.getByLabel('Order column', { exact: false }).selectOption('updated_at');
   await findBtn.click();
   await expect(page.locator('[data-field="totalRows"]')).toHaveText('350,000', { timeout: 45_000 });
@@ -137,9 +162,7 @@ test('DAT-22 cancels a real run and a download, then succeeds without choosing t
 
   // 3. Cancel an in-progress download, then download again without re-choosing the file or re-running.
   const dedupBtn = page.getByRole('button', { name: 'Download deduplicated CSV', exact: true });
-  await dedupBtn.click();
-  await expect(cancelBtn).toBeVisible({ timeout: 15_000 });
-  await cancelBtn.click();
+  await interrupt(dedupBtn);
   await expect(page.locator('.result-panel')).toContainText(/cancelled/i, { timeout: 15_000 });
   await expect(dedupBtn).toBeFocused();
   await expect(page.locator('.dat22-file-meta')).toContainText('350,000 rows');
@@ -226,10 +249,7 @@ test('DAT-22 keeps tie count and report warnings when a rerun is cancelled, and 
   await expect(page.locator('.result-panel')).toContainText('CONFLICTING_DUPLICATES');
 
   // Rerun with unchanged settings and cancel mid-run: retained warnings and tie count must stay visible.
-  await findBtn.click();
-  const cancelBtn = page.getByRole('button', { name: 'Cancel', exact: true });
-  await expect(cancelBtn).toBeVisible({ timeout: 15_000 });
-  await cancelBtn.click();
+  await interrupt(findBtn);
 
   await expect(page.locator('.result-panel .diagnostic', { hasText: 'CANCELLED' })).toHaveCount(1);
   await expect(page.locator('.result-panel')).toContainText('KEEP_RULE_TIES');
