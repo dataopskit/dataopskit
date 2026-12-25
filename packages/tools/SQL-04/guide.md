@@ -1,12 +1,9 @@
 ## How to use
 
-1. Drop a Parquet, CSV or JSON file anywhere on this page, or click **Choose a file**. **Load sample data** opens the example orders CSV and fills its query without running it. Once a file has loaded, the cursor is in the editor.
-2. Your file becomes the table `"input"`. Write one query in the editor, for example `SELECT region, count(*) FROM "input" GROUP BY region`. Press Ctrl + Space to see keyword and column suggestions.
-3. Press **Run**, or Ctrl/⌘ + Enter. **Cancel** stops a long query; every Run stops after 30 seconds.
-4. To save the result, click **CSV**, **JSON**, **NDJSON** or **Parquet** above it. The file holds the full result, not only the rows shown, up to 1,000,000 rows. **Copy as Markdown** copies the result as a table for a ticket or a pull request. With more than 20 rows, the button reads **Copy first 20 rows as Markdown**.
-5. Click **Chart** above the result to draw it. A category and a number make a bar chart, a date and up to three numbers make a line chart, and two numbers make a scatter chart. Change the chart type and the columns, then click **Download SVG** to save the picture. **Table** brings the rows back.
-6. To JOIN or UNION with other files, click **Add a table** under **Tables**. Each file becomes a named table from its file name, for example `orders_2024.csv` as `orders_2024`, which you can **Rename** or **Remove**. Up to 4 tables in all, holding up to 256 MiB of data together: `SELECT * FROM "input" JOIN customers USING (customer_id)`. Closing the main file closes them all.
-7. Use **Preview**, **Profile** and **DDL** on the same file without dropping it again.
+1. **Open a file, or start writing SQL.** Drop a Parquet, CSV or JSON file anywhere on this page, click **Choose a file**, or click **Load sample data** to open the example orders CSV and its query without running it. Your file becomes the table `"input"`; to JOIN or UNION up to 4 files (256 MiB total), click **Add a table** under **Tables**. Queries that do not read `"input"` (such as `VALUES` from Paste to Table) run with no file open.
+2. **Write one read-only query.** For example `SELECT region, count(*) FROM "input" GROUP BY region`. Press Ctrl + Space for keyword and column suggestions, or select text to run only that part.
+3. **Press Run** (or Ctrl/⌘ + Enter). **Cancel** stops a long query; every Run stops after 30 seconds.
+4. **Chart, download or switch tabs.** Click **Chart** to draw the result (**Download SVG** saves it; **Table** brings the rows back). Click **CSV**, **JSON**, **NDJSON** or **Parquet** to save the full result (up to 1,000,000 rows), or **Copy as Markdown** (**Copy first 20 rows as Markdown** for larger results). Use **Preview**, **Profile** and **DDL** on the same file without opening it again.
 
 ## Examples
 

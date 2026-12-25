@@ -444,3 +444,85 @@ describe('SQL-04 downloads (issue #58)', () => {
     expect(outcome).toMatchObject({ ok: false, diagnostics: [{ code: 'EXPORT_FAILED' }] });
   });
 });
+
+describe('SQL-04 without an open file', () => {
+  let emptyEngine: NodeDuckDBEngine;
+
+  beforeAll(async () => {
+    emptyEngine = new NodeDuckDBEngine();
+    await emptyEngine.ready();
+  }, 60_000);
+
+  afterAll(async () => {
+    await emptyEngine.close();
+  });
+
+  it('runs standalone queries (VALUES, expressions) and exports results without a file', async () => {
+    const calc = await runQuery(emptyEngine, null, 'SELECT 1 + 1 AS two');
+    expect(calc.ok && calc.output).toEqual({
+      schema: [['two', 'INTEGER']],
+      rows: [[2]],
+    });
+
+    const pasted = await runQuery(
+      emptyEngine,
+      null,
+      "SELECT * FROM (VALUES ('007', 'Alice'), ('008', 'Bob')) AS pasted(id, name) ORDER BY id",
+    );
+    expect(pasted.ok && pasted.output).toEqual({
+      schema: [
+        ['id', 'VARCHAR'],
+        ['name', 'VARCHAR'],
+      ],
+      rows: [
+        ['007', 'Alice'],
+        ['008', 'Bob'],
+      ],
+    });
+
+    const viaTool = await executeTool(sql04Tool, { sql: 'SELECT 1 + 1 AS two' }, { delimiter: 'auto' }, { engine: emptyEngine });
+    expect(viaTool.ok && viaTool.output).toEqual({
+      schema: [['two', 'INTEGER']],
+      rows: [[2]],
+    });
+
+    const exported = await exportQuery(emptyEngine, null, 'SELECT 1 + 1 AS two', 'csv');
+    expect(exported.ok).toBe(true);
+    if (exported.ok) {
+      expect(new TextDecoder().decode(exported.file.bytes)).toBe('two\n2\n');
+    }
+  });
+
+  it('gives a plain NO_FILE message when a query uses "input" with no file open', async () => {
+    const outcome = await runQuery(emptyEngine, null, 'SELECT * FROM "input" LIMIT 10');
+    expect(outcome.ok).toBe(false);
+    expect(outcome.diagnostics).toEqual([
+      {
+        level: 'error',
+        code: 'NO_FILE',
+        message: 'No file is open, so there is no "input" table yet. Open a file or load sample data above, or run a query that does not need a file.',
+      },
+    ]);
+
+    const otherMissing = await runQuery(emptyEngine, null, 'SELECT * FROM orders');
+    expect(otherMissing.ok).toBe(false);
+    expect(otherMissing.diagnostics[0]?.code).toBe('QUERY_ERROR');
+    expect(otherMissing.diagnostics[0]?.message).toContain('No file is open yet.');
+  });
+
+  it('still blocks file-reading functions, paths, and writes with no file open', async () => {
+    for (const sql of [
+      "SELECT * FROM read_csv('x.csv')",
+      "SELECT * FROM glob('/user/*')",
+      "SELECT * FROM 'x.csv'",
+      'CREATE TABLE t AS SELECT 1',
+      'SELECT 1; SELECT 2',
+    ]) {
+      const counting = new ScriptedEngine(emptyEngine, () => null);
+      const outcome = await runQuery(counting, null, sql);
+      expect(outcome.ok, sql).toBe(false);
+      expect(['STATEMENT_BLOCKED', 'MULTIPLE_STATEMENTS']).toContain(outcome.diagnostics[0]?.code);
+      expect(counting.executions, sql).toBe(1);
+    }
+  });
+});

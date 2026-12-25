@@ -53,6 +53,8 @@ export interface IncomingText {
 export interface StudioPanelProps {
   /** The locked engine, once it has started. */
   engine: QueryEngine | null;
+  /** Starts the locked engine on demand (e.g. when SQL Studio runs a query with no file open). */
+  ensureEngine?: () => Promise<QueryEngine>;
   /** The imported file, or null before the first import or after a failed one. */
   table: ImportedTable | null;
   /** Changes on every import, so panels can reset their results. */
@@ -266,6 +268,7 @@ export function DataStudio({
     initialFile && !panels.some((p) => p.claims?.(initialFile.name)) ? 'reading' : 'empty',
   );
   const [status, setStatus] = useState('');
+  const [engineStarting, setEngineStarting] = useState(false);
   const { percent: enginePercent, onProgress: onEngineProgress, clear: clearEngineProgress } = useEngineProgress(setStatus);
   const [diagnostics, setDiagnostics] = useState<DataDiagnostic[]>([]);
   const [lastFile, setLastFile] = useState<InputFile | null>(null);
@@ -303,6 +306,28 @@ export function DataStudio({
     }
     return engineRef.current;
   }, [createEngine, onEngineProgress, clearEngineProgress, adoptEngine]);
+
+  const ensureEngine = useCallback(async () => {
+    if (engineRef.current) {
+      const ready = await engineRef.current;
+      setEngine(ready);
+      return ready;
+    }
+    const startedSelection = selection.current;
+    setEngineStarting(true);
+    setStatus('Starting the local engine…');
+    try {
+      const ready = await startEngine();
+      setEngine(ready);
+      if (selection.current === startedSelection) setStatus('');
+      return ready;
+    } catch (failure) {
+      if (selection.current === startedSelection) setStatus('');
+      throw failure;
+    } finally {
+      setEngineStarting(false);
+    }
+  }, [startEngine]);
 
   // Imports and releases mutate the same DuckDB relations. Let file reads overlap,
   // but finish each engine mutation and its cleanup before starting the next one.
@@ -652,7 +677,7 @@ export function DataStudio({
         {status}
         {table && phase === 'ready' ? <span className="studio-format"> {describeFormat(table.format)}</span> : null}
       </p>
-      {phase === 'starting' ? <EngineDownload percent={enginePercent} /> : null}
+      {phase === 'starting' || engineStarting ? <EngineDownload percent={enginePercent} /> : null}
       <DiagnosticList diagnostics={diagnostics} />
 
       <div className="studio-tabs" role="tablist" aria-label="File tools">
@@ -691,6 +716,7 @@ export function DataStudio({
           {seen.has(panel.id) ? (
             <panel.Component
               engine={engine}
+              ensureEngine={ensureEngine}
               table={table}
               importId={importId}
               runSample={panel.id === samplePanel}
