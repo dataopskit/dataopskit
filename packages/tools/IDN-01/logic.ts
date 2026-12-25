@@ -46,6 +46,57 @@ export function stripAuthorizationPrefix(raw: string): { token: string; prefixRe
 const BASE64URL_SEGMENT_REGEX = /^[A-Za-z0-9_-]+$/;
 const BASE64URL_SIGNATURE_REGEX = /^[A-Za-z0-9_-]*$/;
 
+/**
+ * Hidden Unicode direction-control (BiDi overrides/isolates/marks) and zero-width / invisible
+ * formatting characters that can make a claim value visually spoof another string.
+ */
+const HIDDEN_UNICODE_RE = /[\u00AD\u061C\u200B-\u200F\u202A-\u202E\u2060\u2066-\u2069\uFEFF]/g;
+
+function escapeHiddenUnicode(text: string): string {
+  return text.replace(
+    HIDDEN_UNICODE_RE,
+    (ch) => `\\u${ch.charCodeAt(0).toString(16).toUpperCase().padStart(4, '0')}`,
+  );
+}
+
+/**
+ * Formats decoded JWT JSON for display, escaping hidden BiDi and zero-width characters as
+ * valid JSON `\uXXXX` sequences so visually spoofed claims are unmistakable.
+ */
+export function formatJwtJson(value: unknown): string {
+  return escapeHiddenUnicode(JSON.stringify(value, null, 2));
+}
+
+function collectHiddenUnicodeFields(
+  value: unknown,
+  path: string,
+  fields: Set<string>,
+  codePoints: Set<string>,
+): void {
+  const scanString = (s: string, fieldPath: string) => {
+    HIDDEN_UNICODE_RE.lastIndex = 0;
+    let m: RegExpExecArray | null;
+    while ((m = HIDDEN_UNICODE_RE.exec(s)) !== null) {
+      fields.add(fieldPath);
+      codePoints.add(`U+${m[0].charCodeAt(0).toString(16).toUpperCase().padStart(4, '0')}`);
+    }
+  };
+  if (typeof value === 'string') {
+    scanString(value, path);
+  } else if (Array.isArray(value)) {
+    for (let i = 0; i < value.length; i++) {
+      collectHiddenUnicodeFields(value[i], `${path}[${i}]`, fields, codePoints);
+    }
+  } else if (isPlainObject(value)) {
+    for (const [k, v] of Object.entries(value)) {
+      const safeKey = escapeHiddenUnicode(k);
+      const childPath = `${path}.${safeKey}`;
+      scanString(k, childPath);
+      collectHiddenUnicodeFields(v, childPath, fields, codePoints);
+    }
+  }
+}
+
 export type DecodePartResult =
   | { ok: true; value: unknown }
   | { ok: false; code: 'INVALID_BASE64URL' | 'INVALID_UTF8' | 'INVALID_JSON'; message: string };
@@ -304,6 +355,14 @@ export function inspectJwt(input: JwtInput, options: JwtOptions = {}): ToolResul
       message: `nbf claim is invalid: ${nbf.text}.`,
     });
   }
+  if (iat.invalid) {
+    diagnostics.push({
+      level: 'warning',
+      code: 'INVALID_NUMERIC_DATE',
+      path: 'claims.iat',
+      message: `iat claim is invalid: ${iat.text}.`,
+    });
+  }
 
   for (const [key, label] of [
     ['exp', 'expiry'],
@@ -321,12 +380,37 @@ export function inspectJwt(input: JwtInput, options: JwtOptions = {}): ToolResul
   }
 
   const alg = header.alg;
-  if (typeof alg === 'string' && alg.trim().toLowerCase() === 'none') {
+  const isAlgNone = typeof alg === 'string' && alg.trim().toLowerCase() === 'none';
+  if (isAlgNone) {
     diagnostics.push({
       level: 'warning',
       code: 'ALG_NONE',
       path: 'header.alg',
       message: `The header says alg "${alg}": this token is unsigned${parts[2].length > 0 ? ', whatever the signature segment holds' : ''}. Anyone can write one. A verifier must reject it wherever a signed token is expected.`,
+    });
+  } else if (parts[2].length === 0) {
+    diagnostics.push({
+      level: 'warning',
+      code: 'EMPTY_SIGNATURE',
+      path: 'signature',
+      message: 'Signature segment is empty even though header.alg is not "none". A signed JWS must include a non-empty signature.',
+    });
+  }
+
+  const hiddenFields = new Set<string>();
+  const hiddenCodePoints = new Set<string>();
+  collectHiddenUnicodeFields(header, 'header', hiddenFields, hiddenCodePoints);
+  collectHiddenUnicodeFields(claims, 'claims', hiddenFields, hiddenCodePoints);
+  if (hiddenFields.size > 0) {
+    const fieldList = [...hiddenFields];
+    const shownFields = fieldList.slice(0, 5).join(', ');
+    const more = fieldList.length > 5 ? ` and ${fieldList.length - 5} more` : '';
+    const codes = [...hiddenCodePoints].slice(0, 6).join(', ');
+    diagnostics.push({
+      level: 'warning',
+      code: 'HIDDEN_UNICODE_CHARS',
+      path: fieldList[0],
+      message: `Hidden direction-control or zero-width characters (${codes}) found in ${shownFields}${more}. They are shown as \\uXXXX escapes in the decoded JSON so values cannot be visually spoofed.`,
     });
   }
 
@@ -416,11 +500,12 @@ export function tokenLifetime(claims: Record<string, unknown>, nowSeconds: numbe
   marks.push({ key: 'now', at: nowSeconds }, { key: 'exp', at: exp });
   marks.sort((a, b) => a.at - b.at);
   const elapsed = ((nowSeconds - start) / (exp - start)) * 100;
+  const markTimes = marks.map((m) => m.at);
   return {
     start,
     end: exp,
     now: nowSeconds,
-    domain: { start: Math.min(start, nowSeconds), end: Math.max(exp, nowSeconds) },
+    domain: { start: Math.min(...markTimes), end: Math.max(...markTimes) },
     marks,
     state,
     elapsedPercent: Math.round(Math.min(100, Math.max(0, elapsed)) * 10) / 10,
