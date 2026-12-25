@@ -178,6 +178,9 @@ checks this.
   never scrolls sideways.
 - **Copy feedback:** one `<p className="toast-status" role="status" aria-live="polite">` at the end
   of the tool, which the Copy and share actions write to.
+- **Result announcements:** never put `role="status"` or `aria-live` on the whole result container;
+  announce a short summary in a separate status element instead, and leave it unchanged when a live
+  run fails so `FieldError` stays the only announcement.
 - **Read-only code and output** (raw JSON, generated SQL, lists to paste elsewhere): `CodeBlock`
   from `@dataopskit/ui`, not a bare `<pre>`. It is focusable, so Cmd/Ctrl + A selects only its text,
   and it has a copy icon that reports its own result beside it (#53). An editable query box gets a
