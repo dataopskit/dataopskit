@@ -172,9 +172,14 @@ async function hasOnlyDateValues(engine: QueryEngine, table: ImportedTable, o: O
   const textCols = [o.from, o.to].filter((_, i) => types[i]?.kind === 'scalar' && types[i]?.name === 'VARCHAR');
   const checks = textCols.map((k, i) => {
     const col = 'src.' + q(k);
-    const parsed = `make_timestamp(epoch_us(TRY_CAST(${col} AS TIMESTAMPTZ))) IS NOT NULL`;
+    // Finite values only: infinity and -infinity say nothing about dates or times.
+    const instant = `make_timestamp(epoch_us(TRY_CAST(${col} AS TIMESTAMPTZ)))`;
+    const parsed = `${instant} IS NOT NULL`;
     const isDateLiteral = `regexp_matches(trim(${col}), '^\\d{4}-\\d{1,2}-\\d{1,2}$')`;
-    return `count(*) FILTER (WHERE ${parsed}) AS n_${i}, count(*) FILTER (WHERE ${parsed} AND NOT ${isDateLiteral}) AS t_${i}`;
+    // An open end on the sentinel day, such as 9999-12-31 00:00:00, is a marker, not a time of day.
+    // sqlFor() has already checked that the sentinel is a real YYYY-MM-DD date.
+    const notMarker = k === o.to && o.sentinel ? ` AND CAST(${instant} AS DATE) <> DATE '${o.sentinel}'` : '';
+    return `count(*) FILTER (WHERE ${parsed}) AS n_${i}, count(*) FILTER (WHERE ${parsed} AND NOT ${isDateLiteral}${notMarker}) AS t_${i}`;
   });
   const res = await engine.query(`SELECT ${checks.join(', ')} FROM ${rowsSql(table)} src`, { signal, maxRows: 1 });
   const row = res.rows[0];

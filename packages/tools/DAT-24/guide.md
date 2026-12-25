@@ -8,7 +8,7 @@ In the sample, A has a short February version inside a longer one. Coverage ends
 
 ## Reading the results
 
-With `[from, to)`, touching windows are adjacent. With `[from, to]`, they overlap. For DATE columns (including text columns whose readable values are dates without times), the day after an inclusive end is adjacent. Rows with invalid or reversed dates do not extend coverage. A gap or overlap marks the later row.
+With `[from, to)`, touching windows are adjacent. With `[from, to]`, they overlap. For DATE columns (including text columns whose readable values are dates without times, apart from open ends on the sentinel day such as `9999-12-31 00:00:00`), the day after an inclusive end is adjacent. Rows with invalid or reversed dates do not extend coverage. A gap or overlap marks the later row.
 
 NULL ends, the selected sentinel day and `infinity` count as open. Clear the date to use NULL and `infinity` alone. Mixed markers are checked across the file. Without a flag, open rows count as current. With a flag, check mismatches against the open ends. Current counts apply to whole keys, so review all versions for those keys. NULL key values group together.
 

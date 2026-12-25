@@ -100,6 +100,33 @@ it('keeps day steps for closed date ranges even when one unreadable date makes t
   }
 });
 
+it('keeps day steps when the open end is written as a timestamp on the sentinel day', async () => {
+  const engine = new NodeDuckDBEngine();
+  const bytes = new TextEncoder().encode(
+    [
+      'id,valid_from,valid_to,is_current',
+      'A,2025-01-01,2025-01-31,false',
+      'A,2025-02-01,9999-12-31 00:00:00,true',
+      'B,not-a-date,2025-01-31,false',
+      'B,2025-02-01,,true',
+      'C,2025-01-01,2025-01-31,false',
+      'C,2025-02-01, infinity ,true',
+    ].join('\n'),
+  );
+  try {
+    const r = await dat24Tool.run(
+      { name: 'history.csv', bytes },
+      { ...defaults, inclusive: true },
+      { engine, signal: new AbortController().signal },
+    );
+    if (!r.ok) throw Error(JSON.stringify(r.diagnostics));
+    expect(Object.fromEntries(r.output.counts)).toEqual({ 'Invalid date': 1 });
+    expect(r.output.sql).toContain("INTERVAL '1' DAY");
+  } finally {
+    await engine.close();
+  }
+});
+
 it('still uses timestamp precision when a VARCHAR column contains timestamps plus an unreadable value', async () => {
   const engine = new NodeDuckDBEngine();
   const bytes = new TextEncoder().encode(
