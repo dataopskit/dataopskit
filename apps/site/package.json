@@ -62,8 +62,8 @@
   },
   "devDependencies": {
     "@astrojs/check": "0.9.12",
-    "@types/react": "19.3.3",
+    "@types/react": "19.3.4",
     "@types/react-dom": "19.3.0",
-    "wrangler": "4.171.0"
+    "wrangler": "4.177.0"
   }
 }
