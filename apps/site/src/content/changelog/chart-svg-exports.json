@@ -1,0 +1,6 @@
+{
+  "id": "chart-svg-exports",
+  "published": "2026-12-25T05:10:00Z",
+  "title": "Standalone chart SVGs and safer chart highlights",
+  "detail": "Downloaded SVG charts now use local references only, so hatching and graph arrows stay intact when opened on their own without including the page address. Highlighted chart items also clear cleanly when the data shrinks."
+}
