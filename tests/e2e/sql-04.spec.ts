@@ -503,6 +503,9 @@ test.describe('SQL-04 empty state, #sample and SQL Crack (#25)', () => {
         );
       await page.goto(PAGE, { waitUntil: 'commit' });
       await expect(page.locator('.sql04-foot')).toBeAttached();
+      // On a busy machine the elements can arrive before the stylesheet. The browser draws nothing until
+      // it has it, so positions measured earlier are ones nobody sees.
+      await page.waitForFunction(() => [...document.querySelectorAll<HTMLLinkElement>('link[rel="stylesheet"]')].every((link) => link.sheet));
       // The self-hosted fonts, not document.fonts.ready: Firefox and WebKit hold that back until the
       // page's scripts have loaded, and they are held here on purpose.
       await page.evaluate(() => Promise.all([document.fonts.load('16px Inter'), document.fonts.load('16px "JetBrains Mono"')]).then(() => undefined));
