@@ -176,3 +176,16 @@ test('search ranks the hero, catalog and Enter together, even with a favorite', 
     await expect(page).toHaveURL(href);
   }
 });
+
+test('Enter opens the first "Did you mean" suggestion when no catalog cards match', async ({ page }) => {
+  await page.goto('/', { waitUntil: 'networkidle' });
+  const filter = page.getByLabel('Find a tool');
+  await filter.fill('cronjob');
+  await expect(visibleCards(page)).toHaveCount(0);
+  await expect(page.locator('#home-matches a.home-match').first()).toHaveAttribute(
+    'href',
+    /\/tools\/scheduler-cron-lab\/$/,
+  );
+  await filter.press('Enter');
+  await expect(page).toHaveURL(/\/tools\/scheduler-cron-lab\/$/);
+});

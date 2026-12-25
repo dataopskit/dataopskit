@@ -18,8 +18,12 @@ const stored = (page: Page) => page.evaluate(() => ({ local: Object.keys(localSt
 test('clears what the site stored in both storages, and nothing else', { tag: '@smoke' }, async ({ page }) => {
   await page.goto('/', { waitUntil: 'networkidle' });
   await saveEverything(page);
-  await clear(page);
+  const btn = page.getByRole('button', { name: 'Clear preferences and offline copy' });
+  await btn.focus();
+  await page.keyboard.press('Enter');
   await expect(status(page)).toHaveText('Cleared local preferences and offline cache.');
+  await expect(btn).toBeFocused();
+  await expect(btn).not.toHaveAttribute('aria-disabled');
   expect(await stored(page)).toEqual({ local: ['unrelated'], session: ['unrelated'] });
 });
 
