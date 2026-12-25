@@ -285,7 +285,7 @@ export function Dat02ToolUi() {
             spellCheck={false}
             autoComplete="off"
             value={text}
-            disabled={busy}
+            readOnly={busy}
             onChange={(e) => change(e.target.value)}
             onKeyDown={(e: KeyboardEvent<HTMLTextAreaElement>) => {
               if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {

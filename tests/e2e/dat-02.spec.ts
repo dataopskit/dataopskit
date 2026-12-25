@@ -242,4 +242,5 @@ test('DAT-02 runs immediately on Ctrl/Cmd+Enter in the JSON text box', async ({ 
   await input.fill('{"shortcut":true}');
   await input.press('ControlOrMeta+Enter');
   await expect(page.getByLabel('Formatted JSON', { exact: true })).toHaveValue(/"shortcut": true/);
+  await expect(input).toBeFocused();
 });
