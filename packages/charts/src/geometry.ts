@@ -151,6 +151,8 @@ export interface BarBox extends BarRect {
   label: string;
   /** The label cut to `labelMax` characters, for the axis. */
   shortLabel: string;
+  /** Whether the axis draws this bar's label: false only for a bar that `labelRoom` thins out. */
+  showLabel: boolean;
   value: number | null;
   missing: boolean;
   parts: (BarRect & { key: string; value: number; index: number })[];
@@ -165,6 +167,13 @@ export interface BarOptions {
   gap?: number;
   labelMax?: number;
   ticks?: number;
+  /**
+   * The least room, in px along the category axis, that each drawn label needs. Where bars are
+   * narrower, only every n-th bar keeps its label, counted back from the last bar, so the last one
+   * (the newest, on a time axis) is always labelled and no two labels are closer than this. Unset,
+   * every bar keeps its label.
+   */
+  labelRoom?: number;
 }
 
 export interface BarLayout {
@@ -209,6 +218,9 @@ export function layoutBars(data: readonly BarDatum[], opts: BarOptions): BarLayo
   const base = scale.map(0);
   const band = items.length ? bandLen / items.length : 0;
   const thick = band * (1 - gap);
+  // Labelled bars are `step` bands apart. A zero band leaves only the last bar's label.
+  const room = toNumber(opts.labelRoom) ?? 0;
+  const step = room > 0 ? (band > 0 ? Math.max(1, Math.ceil(room / band)) : Infinity) : 1;
   const rect = (slot: number, from: number, to: number): BarRect => {
     const a = Math.min(scale.map(from), scale.map(to));
     const b = Math.max(scale.map(from), scale.map(to));
@@ -234,6 +246,7 @@ export function layoutBars(data: readonly BarDatum[], opts: BarOptions): BarLayo
       key: it.d.key,
       label: it.d.label,
       shortLabel: truncateLabel(it.d.label, opts.labelMax ?? 16),
+      showLabel: (items.length - 1 - slot) % step === 0,
       value: it.value,
       missing: it.value === null,
       parts,

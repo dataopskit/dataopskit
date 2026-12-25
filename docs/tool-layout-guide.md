@@ -184,10 +184,11 @@ checks this.
   `CopyButton` in its corner, as SQL Studio's editor does.
 - **Test hooks:** put `data-field="…"` on values the tests read, rather than matching CSS classes.
 - **Charts:** colours from the `--viz-*` tokens, on a `.stage-grid` backdrop where it helps. Give the
-  chart one name (the `<svg>`'s label or a caption). A chart library's inline styles and unroled
-  `aria-label`s are stripped before it is attached, as SNF-01 does with Observable Plot. Size a
-  chart from its frame with `useFrameWidth` from `@dataopskit/charts`, so a phone draws it at its
-  own width instead of shrinking a 600-wide drawing and its text (#180).
+  chart one name (the `<svg>`'s label or a caption). Draw it with `@dataopskit/charts`, which
+  needs no inline styles; a bar chart with many dates thins its labels with `labelRoom`, as
+  SNF-01's daily chart does. Size a chart from its frame with `useFrameWidth` from
+  `@dataopskit/charts`, so a phone draws it at its own width instead of shrinking a 600-wide
+  drawing and its text (#180).
 
 ## 5. The guide (`guide.md`)
 

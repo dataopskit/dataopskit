@@ -1,5 +1,4 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react';
-import * as Plot from '@observablehq/plot';
 import { executeTool, type ToolResult } from '@dataopskit/core';
 import { BarChart, formatNumber, useFrameWidth } from '@dataopskit/charts';
 import {
@@ -83,95 +82,39 @@ const Table = memo(function Table({
   );
 });
 
-/** Room one date tick label ("2026-11-01" at 11px) needs, in px. */
-const DATE_TICK_ROOM = 68;
+/** Room one date label ("2026-11-01" at 11px) needs, with a gap to the next, in px. */
+const DATE_LABEL_ROOM = 68;
+
+/** The readout for one day: its exact idle credits as the export gives them, never rounded. */
+const dayReadout = (p: DailyPoint) => `${p.day} (UTC): ${p.idleText} idle credits (${p.coverageLabel})`;
 
 // Memoized: it depends on the report's days only, not on the price per credit (#5).
 const DailyTrendChart = memo(function DailyTrendChart({ days }: { days: Report['days'] }) {
-  const containerRef = useRef<HTMLDivElement>(null);
-  const [measureRef, width] = useFrameWidth(680);
+  const [frameRef, width] = useFrameWidth(680);
   const { points, unavailableDays, overflowDays } = dailyTrend(days);
+  // One bar per day, in two parts so complete and partial days take different colours: the
+  // day's value sits in one part, and the other is zero, which draws nothing.
+  const { bars, readouts } = useMemo(
+    () => ({
+      bars: points.map((p) => ({
+        key: p.day,
+        label: p.day,
+        parts: [
+          { key: 'complete', value: p.complete ? p.value : 0 },
+          { key: 'partial', value: p.complete ? 0 : p.value },
+        ],
+      })),
+      readouts: new Map(points.map((p) => [p.day, dayReadout(p)])),
+    }),
+    [points],
+  );
 
   const hasComplete = points.some((p) => p.complete);
   const hasPartial = points.some((p) => !p.complete);
 
-  useEffect(() => {
-    const container = containerRef.current;
-    if (!container) return;
-    if (points.length === 0) {
-      container.replaceChildren();
-      return;
-    }
-
-    // Dates stay level, like the warehouse chart's labels, and every second (third, ...) one is
-    // dropped when they don't fit, so none crowd each other or the "UTC date" label (#163).
-    const marginLeft = 56;
-    const marginRight = 16;
-    const band = (width - marginLeft - marginRight) / points.length;
-    const tickStep = Math.max(1, Math.ceil(DATE_TICK_ROOM / band));
-    const tickDays = points
-      // Counted back from the last day, so the newest date always has a label and none crowd it.
-      .filter((_, idx) => (points.length - 1 - idx) % tickStep === 0)
-      .map((p) => p.day);
-
-    const chart = Plot.plot({
-      width,
-      height: 240,
-      marginTop: 18,
-      marginRight,
-      marginBottom: 42,
-      marginLeft,
-      className: 'snf-plot',
-      ariaLabel: 'Daily idle credits trend (UTC)',
-      x: {
-        label: 'UTC date',
-        type: 'band',
-        domain: points.map((p) => p.day),
-        ticks: tickDays,
-      },
-      y: {
-        label: 'Idle credits',
-        grid: true,
-        nice: true,
-      },
-      marks: [
-        Plot.ruleY([0]),
-        Plot.barY(points, {
-          x: 'day',
-          y: 'value',
-          fill: (d: DailyPoint) =>
-            d.complete ? 'var(--snf-bar-complete)' : 'var(--snf-bar-partial)',
-          title: (d: DailyPoint) =>
-            `${d.day} (UTC): ${d.idleText} idle credits (${d.coverageLabel})`,
-        }),
-      ],
-    });
-
-    // Strip any inline <style> elements or style attributes emitted by Plot
-    // before attaching to the live DOM so strict `style-src 'self'` CSP has
-    // zero violations. Equivalent chart rules live in the external stylesheet.
-    for (const styleEl of chart.querySelectorAll('style')) {
-      styleEl.remove();
-    }
-    chart.removeAttribute('style');
-    for (const styled of chart.querySelectorAll('[style]')) {
-      styled.removeAttribute('style');
-    }
-    // Plot names each mark group ("bar", "y-axis tick"), but a <g> without a role may not carry
-    // aria-label (axe aria-prohibited-attr). The <svg> keeps its label, and each bar its <title>.
-    for (const group of chart.querySelectorAll('g[aria-label]:not([role])')) {
-      group.removeAttribute('aria-label');
-    }
-
-    container.replaceChildren(chart);
-    return () => {
-      container.replaceChildren();
-    };
-  }, [days, width]);
-
   return (
-    <section aria-label="Daily idle-credits chart">
-      <h3>Daily idle-credits trend (UTC)</h3>
+    <section aria-label="Daily idle-credits chart" className="snf-daily" data-field="dailyTrend">
+      <h3>Daily idle credits (UTC)</h3>
       {points.length === 0 ? (
         <p className="muted-copy">
           No eligible daily idle-credit totals to chart.
@@ -181,29 +124,28 @@ const DailyTrendChart = memo(function DailyTrendChart({ days }: { days: Report['
           <div className="snf-chart-legend" role="group" aria-label="Chart coverage legend">
             {hasComplete && (
               <span className="snf-legend-item">
-                <span
-                  className="snf-legend-swatch snf-legend-complete"
-                  aria-hidden="true"
-                />
+                <span className="snf-legend-swatch dok-viz-swatch dok-viz-c1" aria-hidden="true" />
                 Complete coverage
               </span>
             )}
             {hasPartial && (
               <span className="snf-legend-item">
-                <span
-                  className="snf-legend-swatch snf-legend-partial"
-                  aria-hidden="true"
-                />
+                <span className="snf-legend-swatch dok-viz-swatch dok-viz-c2" aria-hidden="true" />
                 Partial coverage
               </span>
             )}
           </div>
-          <div
-            ref={(el) => {
-              containerRef.current = el;
-              measureRef(el);
-            }}
+          <BarChart
+            title={`Idle credits per UTC date, ${points.length === 1 ? '1 day' : `${points.length} days`}`}
+            desc="Each bar is one UTC date's idle credits, from the hours with both compute and query attribution. On a partial day, some hours lack one of them and are left out."
             className="snf-chart-frame"
+            grid
+            frameRef={frameRef}
+            width={width}
+            height={240}
+            data={bars}
+            labelRoom={DATE_LABEL_ROOM}
+            readout={(bar) => readouts.get(bar.key) ?? bar.label}
           />
           {(unavailableDays > 0 || overflowDays > 0) && (
             <p className="field-hint">
