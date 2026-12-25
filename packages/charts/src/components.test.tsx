@@ -214,8 +214,8 @@ describe('package rules', () => {
     expect(Object.keys(pkg.peerDependencies ?? {})).toEqual(['react']);
   });
 
-  // 8 KiB until useFrameWidth and adaptive ticks (#163) took it just past; raised by half a KiB.
-  it('stays within 8.5 KiB gzipped, minified, React excluded', async () => {
+  // 8 KiB originally, 8.5 KiB after #163, 9 KiB after stale-highlight and standalone-SVG fixes.
+  it('stays within 9 KiB gzipped, minified, React excluded', async () => {
     const out = await build({
       entryPoints: [join(dir, 'index.ts')],
       bundle: true,
@@ -227,6 +227,6 @@ describe('package rules', () => {
       jsx: 'automatic',
     });
     const size = gzipSync(out.outputFiles[0]!.contents).length;
-    expect(size).toBeLessThanOrEqual(8.5 * 1024);
+    expect(size).toBeLessThanOrEqual(9 * 1024);
   });
 });
