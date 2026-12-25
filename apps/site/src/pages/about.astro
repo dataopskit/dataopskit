@@ -5,6 +5,7 @@ import BaseLayout from '../layouts/BaseLayout.astro';
 import { suggestToolUrl } from '../lib/feedback.ts';
 import { OWNER, REPO_URL, ownerLinks } from '../lib/owner.ts';
 import { LIVE_TOOLS } from '../lib/registry.ts';
+import { CHANGELOG_PATH } from '../lib/release-notes.ts';
 import { aboutJsonLd, pageTitle } from '../lib/seo.ts';
 
 const links = ownerLinks();
@@ -45,6 +46,9 @@ const toolCount = LIVE_TOOLS.length;
         <a href={`${REPO_URL}/blob/main/CONTRIBUTING.md#release-checklist`} target="_blank" rel="noopener noreferrer">release
         checklist<span class="nav-external" aria-hidden="true">↗</span></a>.
       </p>
+      <p>
+        New tools and fixes are listed on <a href={CHANGELOG_PATH}>What’s new</a>, which also has an RSS feed.
+      </p>
     </section>
 
     <section aria-labelledby="privacy-heading">
@@ -77,6 +81,10 @@ const toolCount = LIVE_TOOLS.length;
         Running in the browser does not override your employer's data policy. If your company restricts where
         its data may be opened, that still applies here.
       </p>
+      <p>
+        The <a href="/privacy/">privacy page</a> lists exactly what the site stores in your browser, what a shared
+        link holds and what Cloudflare sees.
+      </p>
     </section>
 
     <section aria-labelledby="verify-heading">
@@ -102,15 +110,20 @@ const toolCount = LIVE_TOOLS.length;
 
     <section aria-labelledby="who-heading">
       <h2 id="who-heading">Who built it</h2>
+      {/* The bio and personal links come from the owner (lib/owner.ts). Until then the section reads as
+          finished without them: no placeholder, and only the links that are filled in. */}
       <p>
-        DataOpsKit is built and maintained by {OWNER.name}.{OWNER.bio ? ` ${OWNER.bio}` : ''}
+        DataOpsKit is a side project, built and maintained by {OWNER.name}.{OWNER.bio ? ` ${OWNER.bio}` : ''}
       </p>
       {links.length > 0 && (
-        <ul class="about-links" aria-label={`${OWNER.name} elsewhere`}>
-          {links.map((l) => (
-            <li><a href={l.url} target="_blank" rel="noopener noreferrer me">{l.label}<span class="nav-external" aria-hidden="true">↗</span></a></li>
-          ))}
-        </ul>
+        <div class="about-elsewhere">
+          <span class="about-elsewhere-label" aria-hidden="true">Elsewhere</span>
+          <ul class="about-links" aria-label={`${OWNER.name} elsewhere`}>
+            {links.map((l) => (
+              <li><a href={l.url} target="_blank" rel="noopener noreferrer me">{l.label}<span class="nav-external" aria-hidden="true">↗</span></a></li>
+            ))}
+          </ul>
+        </div>
       )}
     </section>
 
@@ -139,3 +152,21 @@ const toolCount = LIVE_TOOLS.length;
     </p>
   </div>
 </BaseLayout>
+<style>
+  .about-elsewhere {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 4px 16px;
+  }
+  .about-elsewhere-label {
+    font-size: 12px;
+    font-weight: 700;
+    letter-spacing: 1.2px;
+    text-transform: uppercase;
+    color: var(--muted);
+  }
+  .about-elsewhere .about-links {
+    margin: 0;
+  }
+</style>

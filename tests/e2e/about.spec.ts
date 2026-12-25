@@ -1,5 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import { classifyRequests, type RecordedRequest } from '../../packages/core/src/netcheck.ts';
+import { OWNER } from '../../apps/site/src/lib/owner.ts';
 
 // #63: the About page and the footer byline.
 
@@ -52,6 +53,16 @@ test.describe('About page (#63)', () => {
     }
     const ownerLinks = page.getByRole('list', { name: 'Buvan elsewhere' }).getByRole('link');
     await expect(ownerLinks.filter({ hasText: 'SQL Crack' })).toHaveAttribute('href', 'https://sqlcrack.com/');
+    // The section reads as finished with or without the owner's bio and links: only filled-in links
+    // show, and no empty paragraph or list is left behind.
+    const who = page.locator('section', { has: page.getByRole('heading', { name: 'Who built it' }) });
+    await expect(who).toContainText('a side project, built and maintained by Buvan.');
+    for (const link of OWNER.links) await expect(who.getByRole('link', { name: link.label }), link.label).toHaveCount(link.url ? 1 : 0);
+    if (OWNER.bio) await expect(who).toContainText(OWNER.bio);
+    expect(await who.locator('p, li').evaluateAll((els) => els.filter((el) => !el.textContent?.trim()).length)).toBe(0);
+    // The privacy section points to the full privacy page and What's new to its feed.
+    await expect(main.getByRole('link', { name: 'privacy page' })).toHaveAttribute('href', '/privacy/');
+    await expect(main.getByRole('link', { name: 'What’s new' })).toHaveAttribute('href', '/changelog/');
 
     // Structured data parses and names the page and its author.
     const ld = JSON.parse((await page.locator('script[type="application/ld+json"]').textContent()) ?? '');
