@@ -70,6 +70,41 @@ describe('site Worker: pre-compressed engine files', () => {
     expect(ext.headers.get('Cache-Control')).toBe('public, max-age=86400');
   });
 
+  it.each([
+    // [Accept-Encoding, what is sent; null is a 406]
+    ['br;q=0', null],
+    ['br;q=0, gzip;q=0', null],
+    ['br; q=0.000, identity', null],
+    ['*;q=0', null],
+    ['gzip;q=0, *;q=0', null],
+    ['identity', null],
+    ['', null],
+    ['abrupt, gzipped', null],
+    ['br;q=0, gzip', 'gzip'],
+    ['gzip, *;q=0', 'gzip'],
+    ['br;q=0, *', 'gzip'],
+    ['gzip;q=1, br;q=0.5', 'gzip'],
+    ['*;q=0.5, gzip', 'gzip'],
+    ['x-gzip', 'gzip'],
+    ['*', 'br'],
+    ['gzip;q=0, *;q=0.1', 'br'],
+    ['gzip;q=0.8, br;q=0.8', 'br'],
+    ['gzip, deflate, br, zstd', 'br'],
+    ['GZIP;Q=0.2 , BR ; Q=0.9', 'br'],
+  ])('reads the weights in Accept-Encoding: "%s" gets %s', async (accept, encoding) => {
+    const { env, seen } = assets(files);
+    const res = await worker.fetch(get(WASM, { headers: { 'Accept-Encoding': accept } }), env);
+    expect(res.status).toBe(encoding ? 200 : 406);
+    expect(res.headers.get('Content-Encoding')).toBe(encoding);
+    expectSecurityHeaders(res);
+    if (encoding) {
+      expect(await res.text()).toBe(encoding === 'br' ? 'BR-BYTES' : 'GZ-BYTES');
+    } else {
+      expect(res.headers.get('Cache-Control')).toBe('no-store');
+      expect(seen).toEqual([]);
+    }
+  });
+
   it('refuses other methods, uncompressed requests, direct .br paths and missing files', async () => {
     const { env } = assets(files);
     const post = await worker.fetch(get(WASM, { method: 'POST', body: 'x', headers: { 'Accept-Encoding': 'br' } }), env);

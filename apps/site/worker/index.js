@@ -39,6 +39,32 @@ function plain(status, text, extra = {}) {
 }
 
 /**
+ * The copy to send for an Accept-Encoding value (RFC 9110, 12.5.3), or null if neither fits.
+ * The higher weight wins, br on a tie. q=0 refuses a coding, and * covers those not named.
+ *
+ * Cloudflare replaces this header with "br, gzip" on incoming requests and converts the answer for
+ * a visitor who can't take it, so there the br copy is always picked.
+ * https://developers.cloudflare.com/fundamentals/reference/http-headers/#accept-encoding
+ * @param {string} accept
+ * @returns {'br' | 'gzip' | null}
+ */
+function pickEncoding(accept) {
+  /** @type {Map<string, number>} */
+  const weights = new Map();
+  for (const item of accept.toLowerCase().split(',')) {
+    const [coding = '', ...params] = item.split(';').map((part) => part.trim());
+    const q = params.find((param) => param.startsWith('q='));
+    // A weight that isn't a number is NaN, which counts as a refusal below.
+    weights.set(coding === 'x-gzip' ? 'gzip' : coding, q === undefined ? 1 : Number(q.slice(2)));
+  }
+  const any = weights.get('*') ?? 0;
+  const br = weights.get('br') ?? any;
+  const gzip = weights.get('gzip') ?? any;
+  if (br > 0 && !(gzip > br)) return 'br';
+  return gzip > 0 ? 'gzip' : null;
+}
+
+/**
  * @param {Request} request
  * @param {Env} env
  * @param {URL} url
@@ -48,8 +74,7 @@ async function serveWasm(request, env, url) {
     return plain(405, 'Method not allowed', { Allow: 'GET, HEAD' });
   }
 
-  const accept = request.headers.get('Accept-Encoding') || '';
-  const encoding = /\bbr\b/.test(accept) ? 'br' : /\bgzip\b/.test(accept) ? 'gzip' : null;
+  const encoding = pickEncoding(request.headers.get('Accept-Encoding') ?? '');
   if (!encoding) {
     return plain(406, 'This file is only available compressed (br or gzip).');
   }
