@@ -2,7 +2,7 @@
   "id": "large-spreadsheet-pastes",
   "published": "2026-12-24T20:03:00Z",
   "title": "Home page opens large spreadsheet pastes in Paste to Table",
-  "detail": "Tab-separated pastes over 16 KiB now open in place in Paste to Table up to its 256 KiB limit, keeping tabs, empty cells, trailing empty columns, CRLF and quoted line breaks intact. Quick-Open points oversized spreadsheet pastes to the home page or Paste to Table. Inside Paste to Table, Auto detection now preserves columns for single tab-separated rows and rows starting with an empty cell.",
+  "detail": "Tab-separated pastes over 16 KiB now open in place in Paste to Table up to its 256 KiB limit, keeping tabs, empty cells, trailing empty columns and line breaks intact. Quick-Open points oversized spreadsheet pastes to the home page or Paste to Table. Inside Paste to Table, Auto detection now preserves columns for single tab-separated rows and rows starting with an empty cell.",
   "tools": [
     "DAT-20"
   ]
