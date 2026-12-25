@@ -1,7 +1,8 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { BOOT_TIMEOUT_MS, DuckDBEngine } from './engine.ts';
-import { EngineError, isFatalWorkerError } from './errors.ts';
+import { EngineError, isFatalWorkerError, toEngineError } from './errors.ts';
 import type { BootConfig, EngineInstance, FileRecord, InstanceFactory } from './instance.ts';
+import { NodeDuckDBEngine } from './node-engine.ts';
 import { DUCKDB_WASM_BYTES } from './pins.ts';
 
 // A fake worker boot: records the order of boots, registrations and queries.
@@ -241,8 +242,29 @@ describe('DuckDBEngine cancel and time limit (enforced from outside the worker)'
     }
     expect(isFatalWorkerError(new Error('Out of Memory Error: failed to allocate data of size 8.0 MiB'))).toBe(false);
     expect(isFatalWorkerError(new Error('Parser Error: syntax error'))).toBe(false);
+    expect(isFatalWorkerError(new Error('Binder Error: Referenced column "unreachable" not found in FROM clause!'))).toBe(false);
+    expect(isFatalWorkerError(new Error('Invalid Input Error: the value is unreachable'))).toBe(false);
+    expect(isFatalWorkerError(new Error('Invalid Input Error: Aborted(OOM)'))).toBe(false);
     expect(isFatalWorkerError(new Error('std::bad_alloc'))).toBe(true);
+    expect(isFatalWorkerError(new Error('Aborted(OOM)'))).toBe(true);
+    expect(isFatalWorkerError(new WebAssembly.RuntimeError('unreachable'))).toBe(true);
   });
+
+  it('never classifies DuckDB SQL errors mentioning "unreachable" as fatal worker crashes', async () => {
+    const node = new NodeDuckDBEngine();
+    try {
+      for (const sql of ['SELECT unreachable', "SELECT error('the value is unreachable')"]) {
+        const err = await node.query(sql).catch((e: unknown) => e);
+        expect(err).toBeInstanceOf(EngineError);
+        const engineErr = err as EngineError;
+        expect(engineErr.code).toBe('QUERY_FAILED');
+        expect(isFatalWorkerError(engineErr.cause)).toBe(false);
+        expect(toEngineError(engineErr.cause).code).toBe('QUERY_FAILED');
+      }
+    } finally {
+      await node.close();
+    }
+  }, 60_000);
 
   it('runs operations in order and skips a queued query that was cancelled', async () => {
     const { boot, log } = fakeBoot();
