@@ -136,6 +136,22 @@ describe('URL hash state codec (D-012)', () => {
     expect(decoded).toEqual({ ok: true, options: { showRaw: true }, input: undefined });
   });
 
+  it('refuses a link version it does not know, and still opens one without a version', () => {
+    const linkOf = (payload: object) => `#state=${btoa(JSON.stringify(payload)).replace(/=+$/g, '')}`;
+    const state = { tool: 'TST-01', options: { upper: true } };
+    expect(decodeToolHash(echoTool, linkOf({ v: 1, ...state }))).toEqual({ ok: true, options: { upper: true }, input: undefined });
+    expect(decodeToolHash(echoTool, linkOf(state))).toEqual({ ok: true, options: { upper: true }, input: undefined });
+
+    const refused = {
+      ok: false,
+      code: 'INVALID_HASH',
+      message: 'This shared link was made for a different version of this page. Reload the page, or ask for a new link.',
+    };
+    for (const v of [2, 0, 1.5, '1', null, [1]]) expect(decodeToolHash(echoTool, linkOf({ v, ...state })), String(v)).toEqual(refused);
+    // Another version may name its fields differently, so the version is checked before them.
+    expect(decodeToolHash(echoTool, linkOf({ v: 2, id: 'TST-01', settings: {} }))).toEqual(refused);
+  });
+
   it('restores a link of exactly the largest size, and refuses one byte more', () => {
     /** A link whose JSON is `size` bytes. */
     const linkOf = (size: number) => {
