@@ -13,7 +13,7 @@ import type { QueryResult } from '@dataopskit/core';
 import { trustedWorker } from '@dataopskit/core/trusted-types';
 import bootWorkerUrl from './boot.worker.ts?worker&url';
 import { batchRows, schemaColumns, schemaHasMap } from './arrow.ts';
-import { EngineError, firstLine } from './errors.ts';
+import { EngineError, firstLine, toEngineError } from './errors.ts';
 import { copiedRows } from './export.ts';
 import type { EngineProgress } from './progress.ts';
 import { LOCK_CHECK_SQL, lockProblems, startupStatements, type LockCheckRow, type StartupConfig } from './lockdown.ts';
@@ -71,10 +71,6 @@ export interface EngineInstance {
 }
 
 export type InstanceFactory = (config: BootConfig) => Promise<EngineInstance>;
-
-function queryFailed(error: unknown): EngineError {
-  return error instanceof EngineError ? error : new EngineError('QUERY_FAILED', firstLine(error), { cause: error });
-}
 
 export const bootDuckDB: InstanceFactory = async (config) => {
   const t0 = performance.now();
@@ -230,7 +226,7 @@ export const bootDuckDB: InstanceFactory = async (config) => {
         for (const { batch, take } of buffered) rows.push(...batchRows(batch, mapColumns, take, describedTypes));
         return { columns: mapColumns, rows, rowCount: rows.length, truncated };
       } catch (error) {
-        throw queryFailed(error);
+        throw toEngineError(error);
       }
     },
 
@@ -246,7 +242,7 @@ export const bootDuckDB: InstanceFactory = async (config) => {
           await db.dropFile(path).catch(() => undefined);
         }
       } catch (error) {
-        throw queryFailed(error);
+        throw toEngineError(error);
       }
     },
 

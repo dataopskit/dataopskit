@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { BOOT_TIMEOUT_MS, DuckDBEngine } from './engine.ts';
-import { EngineError } from './errors.ts';
+import { EngineError, isFatalWorkerError } from './errors.ts';
 import type { BootConfig, EngineInstance, FileRecord, InstanceFactory } from './instance.ts';
 import { DUCKDB_WASM_BYTES } from './pins.ts';
 
@@ -34,6 +34,15 @@ function fakeBoot(options: { failBoots?: number } = {}) {
         log.push(`run#${n}:${sql}`);
         if (sql === 'SLOW') return new Promise<never>(() => {});
         if (sql === 'BAD') throw new EngineError('QUERY_FAILED', 'Parser Error: syntax error');
+        if (sql === 'TRAP') throw new WebAssembly.RuntimeError('memory access out of bounds');
+        if (sql === 'TRAP_POSTMESSAGE') {
+          // AsyncDuckDB reconstructs worker ERROR replies as plain Error with `name` copied.
+          const err = new Error('unreachable');
+          err.name = 'RuntimeError';
+          throw err;
+        }
+        if (sql === 'WASM_OOM') throw new RangeError('WebAssembly.Memory.grow(): Unable to grow instance memory');
+        if (sql === 'ABORT_OOM') throw new Error('Aborted(OOM)');
         return { columns: [{ name: 'n', type: 'INTEGER' }], rows: [{ n, maxRows }], rowCount: 1, truncated: false };
       },
       async copyOut(statement: string, path: string) {
@@ -218,6 +227,21 @@ describe('DuckDBEngine cancel and time limit (enforced from outside the worker)'
     await expect(engine.query('BAD')).rejects.toMatchObject({ code: 'QUERY_FAILED', message: /syntax error/ });
     await engine.query('SELECT 1');
     expect(engine.generation).toBe(1);
+  });
+
+  it('a WebAssembly trap or WASM OOM discards the broken worker and restarts', async () => {
+    for (const sql of ['TRAP', 'TRAP_POSTMESSAGE', 'WASM_OOM', 'ABORT_OOM'] as const) {
+      const { boot, instances } = fakeBoot();
+      const engine = new DuckDBEngine({ origin: ORIGIN, boot });
+      await expect(engine.query(sql)).rejects.toMatchObject({ code: 'ENGINE_FAILED' });
+      expect(instances[0]!.disposed).toBe(true);
+      const next = await engine.query('SELECT 1');
+      expect(next.rows).toEqual([{ n: 2, maxRows: 10_000 }]);
+      expect(engine.generation).toBe(2);
+    }
+    expect(isFatalWorkerError(new Error('Out of Memory Error: failed to allocate data of size 8.0 MiB'))).toBe(false);
+    expect(isFatalWorkerError(new Error('Parser Error: syntax error'))).toBe(false);
+    expect(isFatalWorkerError(new Error('std::bad_alloc'))).toBe(true);
   });
 
   it('runs operations in order and skips a queued query that was cancelled', async () => {

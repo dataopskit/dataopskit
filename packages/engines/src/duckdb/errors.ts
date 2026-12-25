@@ -28,3 +28,31 @@ export function firstLine(error: unknown): string {
   const text = error instanceof Error ? error.message : String(error);
   return text.split('\n')[0]?.trim() ?? '';
 }
+
+const FATAL_RANGE_MESSAGE = /memory|allocat|wasm|grow/i;
+const FATAL_WASM_MESSAGE =
+  /\bAborted\(|Cannot enlarge memory|std::bad_alloc|WebAssembly\.Memory|\bunreachable\b|memory access out of bounds|table index is out of bounds/i;
+
+/**
+ * True when an error came from a WebAssembly trap, Emscripten abort or WASM memory-growth
+ * failure. DuckDB's worker catches these inside `onMessage` and sends them back as an ERROR
+ * reply instead of firing `worker.onerror`, so the caller must detect them and discard the
+ * poisoned worker. Normal DuckDB SQL errors (including `Out of Memory Error:` from
+ * `memory_limit`) leave the worker healthy and return false.
+ */
+export function isFatalWorkerError(error: unknown): boolean {
+  if (typeof WebAssembly !== 'undefined' && error instanceof WebAssembly.RuntimeError) return true;
+  if (!(error instanceof Error)) return false;
+  if (error.name === 'RuntimeError') return true;
+  if ((error instanceof RangeError || error.name === 'RangeError') && FATAL_RANGE_MESSAGE.test(error.message)) {
+    return true;
+  }
+  return FATAL_WASM_MESSAGE.test(error.message);
+}
+
+/** Wraps an unknown worker error as ENGINE_FAILED if it broke the WASM instance, else QUERY_FAILED. */
+export function toEngineError(error: unknown): EngineError {
+  if (error instanceof EngineError) return error;
+  const code: EngineErrorCode = isFatalWorkerError(error) ? 'ENGINE_FAILED' : 'QUERY_FAILED';
+  return new EngineError(code, firstLine(error), { cause: error });
+}
