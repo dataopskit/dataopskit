@@ -1,7 +1,7 @@
 /** SQL-07 · the DDL panel of Data Studio: one editable CREATE TABLE per target. */
 import { useEffect, useId, useState } from 'react';
 import { engineDiagnostic } from '@dataopskit/tool-dat-03/logic';
-import { DiagnosticList, useOncePerImport, type StudioPanel, type StudioPanelProps } from '@dataopskit/tool-dat-03/studio';
+import { DiagnosticList, NoFile, useOncePerImport, type StudioPanel, type StudioPanelProps } from '@dataopskit/tool-dat-03/studio';
 import {
   collectFacts,
   ddlEditsKept,
@@ -51,9 +51,7 @@ export function DdlPanel(props: StudioPanelProps) {
   const kept = ddlEditsKept(current, generated, target);
   const editorTarget = edited ? current.target : target;
 
-  if (!table) {
-    return <p className="muted-copy">No file yet. Drop a file, choose one or try a sample to generate a CREATE TABLE from its schema.</p>;
-  }
+  if (!table) return <NoFile phase={props.phase} purpose="generate a CREATE TABLE from its schema" />;
   if (facts.error) return <DiagnosticList diagnostics={[engineDiagnostic(facts.error, 'Checking the data for DDL')]} />;
 
   async function copy() {

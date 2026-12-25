@@ -1,8 +1,8 @@
-/** DAT-03 · the Preview panel of Data Studio: format, schema and the first 100 records. */
+/** DAT-03 · the Preview panel of Data Studio: format, schema and the first records (100, fewer for a wide file). */
 import type { ReactNode } from 'react';
 import { displayType } from './types.ts';
-import { engineDiagnostic, previewRows, PREVIEW_ROWS, type Column, type FileFormat, type ImportedTable } from './logic.ts';
-import { DiagnosticList, ResultTable, useOncePerImport, type DownloadSource, type StudioPanel, type StudioPanelProps } from './studio.tsx';
+import { engineDiagnostic, previewLimit, previewRows, PREVIEW_ROWS, type Column, type FileFormat, type ImportedTable } from './logic.ts';
+import { DiagnosticList, NoFile, ResultTable, useOncePerImport, type DownloadSource, type StudioPanel, type StudioPanelProps } from './studio.tsx';
 import { downloadName, ENGINE_FORMATS, EXPORT_ROW_CAP, exportInput } from './export.ts';
 import { DELIMITER_NAMES } from './csv.ts';
 
@@ -141,13 +141,10 @@ export function SchemaTable({ table, retype }: { table: ImportedTable; retype: S
 export function PreviewPanel(props: StudioPanelProps) {
   const { table, engine } = props;
   const sample = useOncePerImport(props, (engine, t) => previewRows(engine, t));
-  if (!table) {
-    return (
-      <p className="muted-copy">
-        No file yet. Drop a file, choose one or try a sample to see its format, schema and first {PREVIEW_ROWS} records.
-      </p>
-    );
-  }
+  if (!table) return <NoFile phase={props.phase} purpose="see its format, schema and first records" />;
+  // A file with more than 100 columns shows fewer records, so the page stays quick (PREVIEW_CELLS).
+  const limit = previewLimit(table.columns.length);
+  const narrowed = limit < PREVIEW_ROWS && table.rowCount > limit;
   const download: DownloadSource | undefined =
     engine && table.rowCount <= EXPORT_ROW_CAP
       ? {
@@ -169,6 +166,12 @@ export function PreviewPanel(props: StudioPanelProps) {
       <h2 className="panel-title">First records</h2>
       {sample.error ? <DiagnosticList diagnostics={[engineDiagnostic(sample.error, 'Reading the preview')]} /> : null}
       {sample.loading ? <p className="muted-copy">Reading the first records…</p> : null}
+      {sample.value && narrowed ? (
+        <p className="result-note" data-field="preview-narrowed">
+          This file has {table.columns.length.toLocaleString('en-US')} columns, so the preview shows its first {plural(sample.value.length, 'record')} instead of{' '}
+          {PREVIEW_ROWS}, to keep the page quick. The other tabs and the downloads use all {plural(table.rowCount, 'record')}.
+        </p>
+      ) : null}
       {sample.value ? (
         <ResultTable
           columns={table.columns.map((c) => c.name)}

@@ -1,7 +1,7 @@
 /** SQL-04 · the SQL panel of Data Studio: one read-only query per Run, on "input" and any tables opened beside it. */
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { decodeToolHash, isSampleHash, watchSharedLinks, encodeToolHash, sessionStore, takeHandoff } from '@dataopskit/core';
-import type { DataDiagnostic, ImportedTable } from '@dataopskit/tool-dat-03/logic';
+import { rowsWithinCells, type DataDiagnostic, type ImportedTable } from '@dataopskit/tool-dat-03/logic';
 import { DiagnosticList, ResultTable, type DownloadSource, type StudioPanel, type StudioPanelProps } from '@dataopskit/tool-dat-03/studio';
 import { tryParseDuckType } from '@dataopskit/tool-dat-03/types';
 import { downloadName, ENGINE_FORMATS, EXPORT_ROW_CAP } from '@dataopskit/tool-dat-03/export';
@@ -16,6 +16,7 @@ import {
   mayTakeFocus,
   outOfView,
   queryFits,
+  RESULT_CELLS,
   RESULT_START_PX,
   runQuery,
   scrollBehavior,
@@ -244,6 +245,10 @@ export function SqlPanel({ engine, table, importId, active, incoming, runSample,
 
   const hasTable = Boolean(engine && table) && tables.reading === '';
   const result = run.phase === 'done' && run.table === table ? run : null;
+  // A wide result draws fewer rows, so the page stays quick (RESULT_CELLS). The chart and downloads use them all.
+  const returned = result?.output?.rows ?? [];
+  const drawn = result?.output ? rowsWithinCells(result.output.schema.length, returned.length, RESULT_CELLS) : 0;
+  const shownRows = drawn < returned.length ? returned.slice(0, drawn) : returned;
 
   const download: DownloadSource | undefined =
     engine && result?.output
@@ -491,16 +496,21 @@ export function SqlPanel({ engine, table, importId, active, incoming, runSample,
                   ))}
                 </div>
                 {view === 'chart' ? <ChartView key={result.id} output={result.output} /> : null}
+                {view === 'table' && shownRows.length < returned.length ? (
+                  <p className="result-note" data-field="sql-narrowed">
+                    This result has {result.output.schema.length.toLocaleString('en-US')} columns, so the table shows its first {shownRows.length.toLocaleString('en-US')} of{' '}
+                    {returned.length.toLocaleString('en-US')} rows, to keep the page quick. The chart uses all {returned.length.toLocaleString('en-US')}, and downloads hold the
+                    full result.
+                  </p>
+                ) : null}
                 {view === 'table' ? <ResultTable
                   key={result.id}
                   download={download}
                   columns={result.output.schema.map(([name]) => name)}
                   types={result.output.schema.map(([, type]) => type)}
                   valueTypes={result.output.schema.map(([, type]) => tryParseDuckType(type))}
-                  rows={result.output.rows}
-                  caption={`${result.output.rows.length.toLocaleString('en-US')} ${result.output.rows.length === 1 ? 'row' : 'rows'}${
-                    result.output.rows.length === MAX_ROWS && result.diagnostics.some((d) => d.code === 'ROW_LIMIT') ? ' shown (more were returned)' : ''
-                  } · ${result.ms.toLocaleString('en-US')} ms`}
+                  rows={shownRows}
+                  caption={resultCaption(shownRows.length, returned.length, returned.length === MAX_ROWS && result.diagnostics.some((d) => d.code === 'ROW_LIMIT'), result.ms)}
                 /> : null}
               </>
             ) : null}
@@ -535,6 +545,13 @@ export function SqlPanel({ engine, table, importId, active, incoming, runSample,
       </div>
     </div>
   );
+}
+
+/** The result table's caption and name: "12 rows · 4 ms", or "First 41 of 300 rows · 4 ms" for a wide result. */
+function resultCaption(shown: number, returned: number, more: boolean, ms: number): string {
+  const n = (v: number) => v.toLocaleString('en-US');
+  const rows = shown < returned ? `First ${n(shown)} of ${n(returned)} rows` : `${n(returned)} ${returned === 1 ? 'row' : 'rows'}${more ? ' shown' : ''}`;
+  return `${rows}${more ? ' (more were returned)' : ''} · ${n(ms)} ms`;
 }
 
 // ownsSample: on SQL Studio, "Load sample data" is the one sample action and only Run runs SQL (#34).

@@ -27,8 +27,16 @@ import {
   type ExportOutcome,
 } from '@dataopskit/tool-dat-03/export';
 
-/** Rows shown per Run. One more is read to detect truncation. */
+/** Rows kept per Run. One more is read to detect truncation. */
 export const MAX_ROWS = 1000;
+/**
+ * The most values the result table draws (RESULT_CELLS / columns rows, at least one). Measured on a
+ * laptop in Chrome: 1,000 rows of 25 columns drew in under 0.2 s, and later theme changes took 50 ms.
+ * Of 100 columns, 0.7 s and 0.19 s; of 600 columns, the page stopped for 5.8 s and every theme change
+ * took over 1 s. So up to 25 columns keep all 1,000 rows, and a wider result shows fewer. The chart
+ * and downloads still use every row.
+ */
+export const RESULT_CELLS = 25_000;
 /** The deadline per Run, enforced from outside the engine's worker. */
 export const TIME_LIMIT_MS = 30_000;
 /** Queries longer than this are refused before parsing. */
@@ -329,7 +337,7 @@ export async function runQuery(
       diagnostics.push({
         level: 'warning',
         code: 'ROW_LIMIT',
-        message: `The query returned more than ${MAX_ROWS.toLocaleString('en-US')} rows. The first ${MAX_ROWS.toLocaleString('en-US')} are shown; add LIMIT or an aggregate to see the rest.`,
+        message: `The query returned more than ${MAX_ROWS.toLocaleString('en-US')} rows. This page keeps the first ${MAX_ROWS.toLocaleString('en-US')}; add LIMIT or an aggregate to see the rest.`,
       });
     }
     return { ok: true, output: { schema: result.columns.map((c, i) => [c.name, types[i]!]), rows }, diagnostics };
