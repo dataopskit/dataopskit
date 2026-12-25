@@ -2,7 +2,7 @@
  * Thin React SVG renderers over geometry.ts (#138). CSP-native: every color, stroke and font comes
  * from dok-viz-* classes in apps/site/src/styles/charts.css; no style attribute, no innerHTML.
  */
-import { useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
+import { useEffect, useId, useRef, useState, type KeyboardEvent, type MouseEvent, type PointerEvent, type ReactNode } from 'react';
 import {
   layoutBars,
   layoutBins,
@@ -10,6 +10,7 @@ import {
   layoutIntervals,
   layoutSegments,
   layoutSeries,
+  nearestPoint,
   type BarDatum,
   type Bin,
   type DagNode,
@@ -102,6 +103,11 @@ export interface FrameProps {
   className?: string;
   /** Enter or Space on the chart activates the active item; charts also call it on a click. */
   onActivate?: (i: number) => void;
+  /**
+   * For items too small to hit: the item within `reach` of a place in the drawing, or null. A pointer
+   * or a tap then only has to come near one. `next` asks for the next of several in the same place.
+   */
+  pick?: (x: number, y: number, reach: number, current: number | null, next: boolean) => number | null;
   /** The <figure>, for useFrameWidth. */
   frameRef?: (el: HTMLElement | null) => void;
   children: (active: number | null, setActive: (i: number | null) => void) => ReactNode;
@@ -111,9 +117,11 @@ export interface FrameProps {
  * A figure with an accessible SVG (role="img", <title>, <desc>), a legend, and a readout line in
  * plain HTML. Arrow keys, Home and End move through `items`; pointer hover sets the same item.
  */
-export function ChartFrame({ title, desc, width, height, items = [], legend, grid, download, className, onActivate, frameRef, children }: FrameProps) {
+export function ChartFrame({ title, desc, width, height, items = [], legend, grid, download, className, onActivate, pick, frameRef, children }: FrameProps) {
   const id = useId();
   const svgRef = useRef<SVGSVGElement>(null);
+  /** A finger picked the active item. It stays when the finger lifts or taps elsewhere, to be read. */
+  const touched = useRef(false);
   const [active, setActive] = useState<number | null>(null);
   const n = items.length;
   const current = active !== null && active < n ? active : null;
@@ -141,7 +149,28 @@ export function ChartFrame({ title, desc, width, height, items = [], legend, gri
                 : undefined;
     if (next === undefined) return;
     e.preventDefault();
+    touched.current = false;
     setActive(next);
+  };
+  const leave = () => !touched.current && setActive(null);
+  const near = (e: MouseEvent<SVGSVGElement>, next: boolean) => {
+    const box = e.currentTarget.getBoundingClientRect();
+    const scale = width / box.width; // Below its natural width, the drawing is shrunk to fit.
+    // Up to 22 CSS px away: a 44 px target.
+    return pick!((e.clientX - box.left) * scale, (e.clientY - box.top) * scale, 22 * scale, current, next);
+  };
+  const point = (e: PointerEvent<SVGSVGElement>) => {
+    touched.current = e.pointerType === 'touch';
+    if (!touched.current) setActive(near(e, false) ?? current); // A touch may be a scroll, so it waits for the tap.
+  };
+  const picking = pick && {
+    onPointerDown: point,
+    onPointerMove: point,
+    onClick: (e: MouseEvent<SVGSVGElement>) => {
+      const i = near(e, !onActivate);
+      setActive(i);
+      if (i !== null) onActivate?.(i);
+    },
   };
   return (
     <figure ref={frameRef} className={`dok-viz-frame${grid ? ' stage-grid' : ''}${onActivate ? ' dok-viz-clickable' : ''}${className ? ` ${className}` : ''}`}>
@@ -156,8 +185,9 @@ export function ChartFrame({ title, desc, width, height, items = [], legend, gri
         aria-describedby={desc ? `${id}d` : undefined}
         tabIndex={n ? 0 : undefined}
         onKeyDown={onKey}
-        onPointerLeave={() => setActive(null)}
-        onBlur={() => setActive(null)}
+        onPointerLeave={leave}
+        onBlur={leave}
+        {...picking}
       >
         <title id={`${id}t`}>{title}</title>
         {desc && <desc id={`${id}d`}>{desc}</desc>}
@@ -181,7 +211,15 @@ export function ChartFrame({ title, desc, width, height, items = [], legend, gri
             </p>
           )}
           {download && (
-            <button type="button" className="btn btn-subtle dok-viz-download" onClick={() => svgRef.current && downloadSvg(svgRef.current, download)}>
+            <button
+              type="button"
+              className="btn btn-subtle dok-viz-download"
+              onClick={() => {
+                // The file never shows an active item, so save once React has cleared it.
+                setActive(null);
+                setTimeout(downloadSvg, 0, svgRef.current!, download);
+              }}
+            >
               Download SVG
             </button>
           )}
@@ -385,9 +423,21 @@ export function LineChart({
   const items = flat.map(({ s, p }) => (readout ? readout(s, p.i) : `${s.label}: ${formatX(p.x)}, ${formatY(p.y)}`));
   // A point's key is "series key:input index".
   const act = by(flat.map(({ s, p }) => `${s.key}:${p.i}`), onActivate);
+  const places = flat.map(({ p }) => p);
+  const circle = ({ s, p }: (typeof flat)[number], i: number, active: number | null) => (
+    <circle
+      key={i}
+      className={`dok-viz-point ${colorClass(s.index)}${mode === 'scatter' ? ' dok-viz-scatter' : ''}${on(active, i)}`}
+      cx={p.px}
+      cy={p.py}
+      r={mode === 'scatter' || active === i ? 3.5 : 2}
+    />
+  );
+  // Made once, so React skips all but the active point as a pointer moves over 1,000 of them.
+  const circles = flat.map((f, i) => circle(f, i, null));
   return (
-    <ChartFrame {...frame} width={width} height={height} items={items} onActivate={act} legend={series.length > 1 ? series.map((s, color) => ({ label: s.label, color })) : undefined}>
-      {(active, set) => (
+    <ChartFrame {...frame} width={width} height={height} items={items} onActivate={act} pick={(x, y, ...rest) => nearestPoint(places, x - M.left, y - M.top, ...rest)} legend={series.length > 1 ? series.map((s, color) => ({ label: s.label, color })) : undefined}>
+      {(active) => (
         <>
           <ValueTicks ticks={l.yTicks} vertical length={w} offset={M.left} />
           <g transform={`translate(${M.left} ${M.top})`}>
@@ -410,16 +460,7 @@ export function LineChart({
                 {mode !== 'scatter' && s.line && <path className="dok-viz-line" d={s.line} />}
               </g>
             ))}
-            {flat.map(({ s, p }, i) => (
-              <circle
-                key={`${s.key}-${i}`}
-                className={`dok-viz-point ${colorClass(s.index)}${mode === 'scatter' ? ' dok-viz-scatter' : ''}${on(active, i)}`}
-                cx={p.px}
-                cy={p.py}
-                r={mode === 'scatter' || active === i ? 3.5 : 2}
-                {...hover(set, i, act)}
-              />
-            ))}
+            {circles.map((c, i) => (i === active ? circle(flat[i]!, i, i) : c))}
           </g>
         </>
       )}

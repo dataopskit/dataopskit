@@ -191,7 +191,8 @@ checks this.
   needs no inline styles; a bar chart with many dates thins its labels with `labelRoom`, as
   SNF-01's daily chart does. Size a chart from its frame with `useFrameWidth` from
   `@dataopskit/charts`, so a phone draws it at its own width instead of shrinking a 600-wide
-  drawing and its text (#180).
+  drawing and its text (#180). Items too small to tap pass `pick` to `ChartFrame`, which then reads
+  the nearest one, as `LineChart` does.
 
 ## 5. The guide (`guide.md`)
 
