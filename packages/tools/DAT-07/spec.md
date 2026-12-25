@@ -72,7 +72,7 @@ DuckDB treats NaN as equal to NaN.
 
 Tolerances apply to columns that are numeric on both sides, and only when both values are present and finite. Two values match when they're equal, or within **either** tolerance:
 
-- **Absolute** `|l − r| ≤ a`. Entered as decimal text, never parsed as a JS number: at most 20 digits before the point and 18 after. For integer and DECIMAL columns it is exact DECIMAL arithmetic (`TRY(abs(CAST(l AS DECIMAL(38, s)) − CAST(r AS DECIMAL(38, s)))) ≤ a`). A difference too large for DECIMAL(38, s) counts as outside. For FLOAT and DOUBLE it is computed in DOUBLE.
+- **Absolute** `|l − r| ≤ a`. Entered as decimal text, never parsed as a JS number: at most 20 digits before the point and 18 after. For integer and DECIMAL columns it is exact DECIMAL arithmetic (`TRY(abs(CAST(l AS DECIMAL(38, s)) − CAST(r AS DECIMAL(38, s)))) ≤ a`), with `s` the columns' larger scale and `a` at its own scale. A difference too large for DECIMAL(38, s), or for the tolerance's scale, is larger than any tolerance, so it counts as outside. The tolerance's decimal places never change how equality is checked, so adding a tolerance never makes equal values differ: `12345678901234567890123.5` still equals `12345678901234567890123.50` with a tolerance of `0.000000000000000001`. For FLOAT and DOUBLE it is computed in DOUBLE.
 - **Relative** `|l − r| ≤ r × max(|l|, |r|)`, computed in DOUBLE, so about 15 significant digits.
 
 Tests pin the boundary (a difference equal to the tolerance is within) and a 17-digit DECIMAL difference, where DOUBLE would be wrong.

@@ -333,6 +333,27 @@ describe('DAT-07 exact numbers', () => {
     ]);
   });
 
+  it('never lets a tolerance with more decimal places than the columns make equal values differ', async () => {
+    // 23 integer digits fit DECIMAL(38, 2) but not DECIMAL(38, 18), the tolerance's scale.
+    const left = csv('l.csv', 'id,v\n1,12345678901234567890123.5\n2,12345678901234567890123.5\n3,12345678901234567890123.5\n');
+    const right = csv('r.csv', 'id,v\n1,12345678901234567890123.50\n2,12345678901234567890123.51\n3,12345678901234567890123.53\n');
+    const none = await diff(left, right, { keys: ['id'] });
+    expect(none.ok && none.result.summary).toMatchObject({ changed: 2, unchanged: 1 });
+    const tiny = await diff(left, right, { keys: ['id'], absTolerance: '0.000000000000000001' });
+    expect(tiny.ok && tiny.result.summary).toMatchObject({ changed: 2, unchanged: 1 });
+    // A difference of 0.01 is within 0.010000000000000001 and outside 0.009999999999999999, at any size.
+    const within = await diff(left, right, { keys: ['id'], absTolerance: '0.010000000000000001' });
+    expect(within.ok && within.result.changed.rows.map((r) => cellText(r[0]))).toEqual(['3']);
+    const outside = await diff(left, right, { keys: ['id'], absTolerance: '0.009999999999999999' });
+    expect(outside.ok && outside.result.changed.rows.map((r) => cellText(r[0]))).toEqual(['2', '3']);
+    // A difference too large for any tolerance is still outside it.
+    const huge = await diff(csv('a.csv', 'id,v\n1,-99999999999999999999999999999999999999\n'), csv('b.csv', 'id,v\n1,9999999999999999999999999999999999999.5\n'), {
+      keys: ['id'],
+      absTolerance: '99999999999999999999.000000000000000001',
+    });
+    expect(huge.ok && huge.result.summary).toMatchObject({ changed: 1 });
+  });
+
   it('only tolerates finite differences in the summary, preview and CSV export', async () => {
     const cases = [
       ['NaN', '2.5'], ['2.5', 'NaN'], ['inf', '2.5'], ['2.5', 'inf'],

@@ -184,8 +184,9 @@ export function sameExpr(pair: ColumnPair, nulls: NullMode, tolerance: Tolerance
   // As text, a decimal between -1 and 1 keeps its zero (0.25, never .25), and text stays as written.
   const lText = textSql(l, pair.sql.left);
   const rText = textSql(r, pair.sql.right);
-  const exactScale = Math.min(38, Math.max(pair.scale, tolerance.abs?.scale ?? 0));
-  const asDecimal = (x: string) => `CAST(${x} AS DECIMAL(38, ${exactScale}))`;
+  // The columns' own scale, never the tolerance's: a tolerance with more decimal places would
+  // leave less room for integer digits, and an equal value too large for it would differ.
+  const asDecimal = (x: string) => `CAST(${x} AS DECIMAL(38, ${Math.min(38, pair.scale)}))`;
   let equal: string;
   switch (pair.comparison) {
     case 'same':
@@ -214,8 +215,9 @@ export function sameExpr(pair: ColumnPair, nulls: NullMode, tolerance: Tolerance
     within.push(
       isFloat
         ? `abs(${dbl(l)} - ${dbl(r)}) <= CAST(${sqlString(tolerance.abs.value)} AS DOUBLE)`
-        : // Exact: DECIMAL arithmetic. A difference too large for DECIMAL(38, s) is outside any tolerance.
-          `coalesce(TRY(abs(${asDecimal(l)} - ${asDecimal(r)}) <= CAST(${sqlString(tolerance.abs.value)} AS DECIMAL(38, ${exactScale}))), false)`,
+        : // Exact: DECIMAL arithmetic at the columns' scale, then compared with the tolerance at its own.
+          // A difference too large for either is larger than the tolerance, which fits DECIMAL(38, its scale).
+          `coalesce(TRY(abs(${asDecimal(l)} - ${asDecimal(r)}) <= CAST(${sqlString(tolerance.abs.value)} AS DECIMAL(38, ${tolerance.abs.scale}))), false)`,
     );
   }
   if (tolerance.rel) {
