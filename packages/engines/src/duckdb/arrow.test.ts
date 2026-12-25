@@ -310,6 +310,73 @@ describe('TIMETZ, BIT and UHUGEINT inside MAP and compared with CSV/JSON exports
     ]);
   });
 
+  it('decodes lossless types inside UNION, including NULL, multi-member rows and MAPs', async () => {
+    const { columns, rows } = await engine.query(`SELECT
+      union_value(b := true) AS ub_t,
+      union_value(b := false) AS ub_f,
+      union_value(i := '550e8400-e29b-41d4-a716-446655440000'::UUID) AS uu,
+      union_value(h := 5::HUGEINT) AS uh,
+      union_value(u := 340282366920938463463374607431768211455::UHUGEINT) AS uuh,
+      union_value(tz := '12:30:00+05:30'::TIMETZ) AS utz,
+      union_value(bt := '101'::BIT) AS ubt,
+      MAP {'t': union_value(b := true), 'f': union_value(b := false)} AS m_ub`);
+    expect(rows[0]).toEqual({
+      ub_t: true,
+      ub_f: false,
+      uu: '550e8400-e29b-41d4-a716-446655440000',
+      uh: '5',
+      uuh: '340282366920938463463374607431768211455',
+      utz: '12:30:00+05:30',
+      ubt: '101',
+      m_ub: [{ key: 't', value: true }, { key: 'f', value: false }],
+    });
+    expect(columns.map((c) => c.type)).toEqual([
+      'UNION(b BOOLEAN)',
+      'UNION(b BOOLEAN)',
+      'UNION(i UUID)',
+      'UNION(h HUGEINT)',
+      'UNION(u UHUGEINT)',
+      'UNION(tz TIME WITH TIME ZONE)',
+      'UNION(bt BIT)',
+      'MAP(VARCHAR, UNION(b BOOLEAN))',
+    ]);
+
+    const multiSql = `SELECT u FROM (VALUES
+      (union_value(b := true)::UNION(b BOOLEAN, i UUID, h HUGEINT, u UHUGEINT, tz TIMETZ, bt BIT)),
+      (union_value(b := false)::UNION(b BOOLEAN, i UUID, h HUGEINT, u UHUGEINT, tz TIMETZ, bt BIT)),
+      (union_value(i := '550e8400-e29b-41d4-a716-446655440000'::UUID)::UNION(b BOOLEAN, i UUID, h HUGEINT, u UHUGEINT, tz TIMETZ, bt BIT)),
+      (union_value(h := -5::HUGEINT)::UNION(b BOOLEAN, i UUID, h HUGEINT, u UHUGEINT, tz TIMETZ, bt BIT)),
+      (union_value(u := 340282366920938463463374607431768211455::UHUGEINT)::UNION(b BOOLEAN, i UUID, h HUGEINT, u UHUGEINT, tz TIMETZ, bt BIT)),
+      (union_value(tz := '12:30:00+05:30'::TIMETZ)::UNION(b BOOLEAN, i UUID, h HUGEINT, u UHUGEINT, tz TIMETZ, bt BIT)),
+      (union_value(bt := '101'::BIT)::UNION(b BOOLEAN, i UUID, h HUGEINT, u UHUGEINT, tz TIMETZ, bt BIT)),
+      (NULL::UNION(b BOOLEAN, i UUID, h HUGEINT, u UHUGEINT, tz TIMETZ, bt BIT)),
+      (union_value(b := NULL::BOOLEAN)::UNION(b BOOLEAN, i UUID, h HUGEINT, u UHUGEINT, tz TIMETZ, bt BIT))
+    ) t(u)`;
+    const multi = await engine.query(multiSql);
+    expect(multi.rows.map((r) => r.u)).toEqual([
+      true,
+      false,
+      '550e8400-e29b-41d4-a716-446655440000',
+      '-5',
+      '340282366920938463463374607431768211455',
+      '12:30:00+05:30',
+      '101',
+      null,
+      null,
+    ]);
+    const csv = new TextDecoder().decode((await engine.exportQuery(multiSql, 'csv')).bytes);
+    expect(csv.trimEnd().split('\n').slice(1, 9)).toEqual([
+      'true',
+      'false',
+      '550e8400-e29b-41d4-a716-446655440000',
+      '-5',
+      '340282366920938463463374607431768211455',
+      '12:30:00+05:30',
+      '101',
+      '',
+    ]);
+  });
+
   it('matches what CSV and JSON downloads write for TIMETZ, BIT and UHUGEINT', async () => {
     const sql = `SELECT
       '12:30:00+05:30'::TIMETZ AS tz,

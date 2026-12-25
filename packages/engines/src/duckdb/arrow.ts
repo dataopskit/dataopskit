@@ -26,6 +26,7 @@ import {
   Precision,
   TimeUnit,
   Type,
+  UnionMode,
   type Data,
   type DataType,
   type Field,
@@ -248,6 +249,8 @@ type TypeFields = DataType & {
   readonly timezone?: string | null;
   readonly listSize?: number;
   readonly dictionary?: DataType;
+  readonly mode?: UnionMode;
+  readonly typeIdToChildIndex?: Record<number, number>;
 };
 
 type ExtensionKind = 'bool8' | 'hugeint' | 'uhugeint' | 'bit' | 'time_tz' | 'uuid';
@@ -388,6 +391,8 @@ export function duckdbTypeName(type: DataType, field?: Field, hint?: DuckDBType 
     case Type.Dictionary:
       return duckdbTypeName(t.dictionary!, undefined, hint);
     case Type.Union:
+    case Type.DenseUnion:
+    case Type.SparseUnion:
       return `UNION(${(t.children as Field[])
         .map((f, k) => `${quoteIdentifier(f.name)} ${duckdbTypeName(f.type, f, hint?.kind === 'union' ? hint.fields[k]?.type : null)}`)
         .join(', ')})`;
@@ -553,6 +558,19 @@ class Converter {
           defineKey(out, childField.name, this.at(data.children[k] as AnyData, index, childField, childHint));
         });
         return out;
+      }
+      case Type.Union:
+      case Type.DenseUnion:
+      case Type.SparseUnion: {
+        const typeId = data.typeIds[index]!;
+        const childIndex = type.typeIdToChildIndex?.[typeId];
+        if (childIndex === undefined) return null;
+        const child = data.children[childIndex] as AnyData | undefined;
+        if (!child) return null;
+        const childField = (type.children as Field[])[childIndex];
+        const childHint = hint?.kind === 'union' ? hint.fields[childIndex]?.type : null;
+        const childRow = type.mode === UnionMode.Dense ? data.valueOffsets[index]! : index;
+        return this.at(child, childRow, childField, childHint);
       }
       default:
         return this.generic(data, index);
