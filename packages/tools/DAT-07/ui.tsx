@@ -685,6 +685,7 @@ function DiffResultView({ view, engine, resultRef }: { view: { result: DiffResul
           source={download}
           columns={['Result', 'Rows']}
           rows={kpis.map(([label, value]) => [label, String(value)])}
+          markdownLabel="Copy summary as Markdown"
         />
       ) : null}
 

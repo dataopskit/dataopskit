@@ -89,6 +89,7 @@ test.describe('DAT-07 data diff', () => {
     await expect(kpi(page, 'removed')).toHaveText('1');
     await expect(kpi(page, 'added')).toHaveText('2');
     await expect(kpi(page, 'unchanged')).toHaveText('4');
+    await expect(page.getByRole('button', { name: 'Copy summary as Markdown', exact: true })).toBeVisible();
     await expect(page.getByRole('region', { name: 'Schema changes' })).toContainText('currency');
     // Keys past 2^53 print exactly.
     await expect(page.getByRole('region', { name: 'Changed rows', exact: true })).toContainText('9007199254740994');
