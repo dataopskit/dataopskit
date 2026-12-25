@@ -99,5 +99,17 @@ describe('tool contract', () => {
     it('never puts input in shared links if it is an identity tool', () => {
       if (tool.category === 'identity') expect(tool.shareInput, `${id} shareInput`).toBe('never');
     });
+
+    it('lists one to four live related tools, without duplicates or itself', () => {
+      const liveIds = new Set(LIVE_TOOLS.map((t) => t.id));
+      const rel = tool.related ?? [];
+      expect(rel.length, `${id} related count`).toBeGreaterThanOrEqual(1);
+      expect(rel.length, `${id} related count`).toBeLessThanOrEqual(4);
+      expect(new Set(rel).size, `${id} duplicate related ID`).toBe(rel.length);
+      expect(rel, `${id} related to itself`).not.toContain(id);
+      for (const target of rel) {
+        expect(liveIds.has(target), `${id} related target ${target} is live`).toBe(true);
+      }
+    });
   });
 });

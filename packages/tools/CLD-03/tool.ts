@@ -43,7 +43,7 @@ export const cld03Tool: ToolDef<Input, Options, Output> = {
       'Checks common IAM, Lambda, SQS, SNS and S3 bucket forms. Other resource types and region availability are unverified.',
     ],
   },
-  related: ['NET-01', 'IDN-01'],
+  related: ['IDN-01', 'NET-01', 'DAT-02'],
   async run(input, options) {
     return run(input, options);
   },

@@ -1967,15 +1967,24 @@ html:has(.result-cue) {
   margin-top: 10px;
 }
 
+.related-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px 16px;
+  margin-bottom: 12px;
+}
+
 .related-box h2 {
-  margin: 0 0 8px;
+  margin: 0;
   font-size: 17px;
 }
 
-.related-box p {
-  margin: 0;
+.related-all {
   font-size: 14px;
-  color: var(--muted);
+  font-weight: 600;
+  white-space: nowrap;
 }
 
 /* Footer */
@@ -2745,6 +2754,7 @@ html:has(.result-cue) {
   .footer-links a,
   .breadcrumb a,
   .release-links a,
+  .related-all,
   .guide-article li > a:only-child {
     display: inline-flex;
     align-items: center;

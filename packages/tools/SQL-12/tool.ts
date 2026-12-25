@@ -43,7 +43,7 @@ export const sql12Tool: ToolDef<TranslateInput, TranslateOptions, TranslateOutpu
     input: { pattern: 'YYYY-MM-DD"T"HH24:MI:SS.FF3TZH:TZM' },
     options: { from: 'snowflake' },
   },
-  related: ['ORC-04', 'ORC-03', 'SQL-04'],
+  related: ['ORC-04', 'ORC-03', 'SQL-24', 'SQL-04'],
   async run(input, options) {
     return translateFormat(input, options);
   },

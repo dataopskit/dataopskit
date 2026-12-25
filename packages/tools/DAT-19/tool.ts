@@ -85,7 +85,7 @@ export const dat19Tool: ToolDef<Dat19Input, Dat19Options, Dat19Output> = {
     .strict(),
   limits: { maxInputBytes: MAX_INPUT_BYTES, notes: DAT19_LIMITS },
   sample: { input: SAMPLE_FILE(), options: DEFAULT_OPTIONS, label: 'Synthetic Windows-1252 orders export' },
-  related: ['DAT-03', 'DAT-01', 'DAT-07'],
+  related: ['DAT-03', 'DAT-04', 'DAT-01'],
   async run(input, options) {
     return doctorFile(input, options);
   },

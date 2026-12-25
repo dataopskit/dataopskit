@@ -49,7 +49,3 @@ No. Only object keys are sorted; array order is part of the data.
 
 **Can I use this offline?**
 Select **Make available offline**, wait for **Ready**, then disconnect. All processing stays on your machine.
-
-## Related tools
-
-Open the [Parquet, CSV & JSON Viewer](/tools/parquet-csv-json-viewer/) to inspect JSON records as a table, or the [JWT Inspector](/tools/jwt-inspector/) to decode JWT JSON without verifying a signature.

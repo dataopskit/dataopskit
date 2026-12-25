@@ -32,6 +32,7 @@ export const snf01Tool: ToolDef<string, Record<string, never>, Report> = {
     ],
   },
   sample: { input: sample, options: {}, label: 'Two weeks of warehouse usage' },
+  related: ['ORC-01', 'SQL-04', 'ORC-11'],
   async run(csv) {
     return analyze(csv);
   },

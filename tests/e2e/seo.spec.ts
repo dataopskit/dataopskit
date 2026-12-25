@@ -1,4 +1,16 @@
 import { expect, test, type Page } from '@playwright/test';
+import { globSync, readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+
+const rootDir = fileURLToPath(new URL('../../', import.meta.url));
+const relatedByPath = new Map<string, string[]>();
+for (const file of globSync('packages/tools/*/tool.ts', { cwd: rootDir })) {
+  const src = readFileSync(rootDir + file, 'utf8');
+  const slug = src.match(/slug:\s*'([^']+)'/)?.[1];
+  const relRaw = src.match(/related:\s*\[([^\]]*)\]/)?.[1] ?? '';
+  const rel = [...relRaw.matchAll(/'([A-Z]{3}-\d{2})'/g)].map((m) => m[1]!);
+  if (slug) relatedByPath.set(`/tools/${slug}/`, rel);
+}
 
 // #54: unique, descriptive titles without backlog IDs, structured data that parses, and app icons.
 
@@ -64,6 +76,15 @@ test.describe('Search titles, descriptions and structured data (#54)', () => {
         // The backlog ID is out of the title and the header (#124), but stays in the footer note.
         await expect(page.locator('.tool-header')).not.toContainText(BACKLOG_ID);
         await expect(page.locator('[data-tool-ref]')).toHaveText(BACKLOG_ID);
+
+        // Related tools shows exactly the tool's curated related list plus a link to the catalog.
+        const expectedRelated = relatedByPath.get(path);
+        expect(expectedRelated, `${path} in packages/tools/*/tool.ts`).toBeDefined();
+        const renderedIds = await page.locator('.related-box .tool-card').evaluateAll((els) =>
+          els.map((el) => el.getAttribute('data-tool-id')),
+        );
+        expect(renderedIds, `${path} related IDs`).toEqual(expectedRelated);
+        await expect(page.locator('.related-box a.related-all')).toHaveAttribute('href', '/#available-tools-heading');
 
         const app = nodes.find((n) => n['@type'] === 'WebApplication');
         expect(app, path).toBeTruthy();

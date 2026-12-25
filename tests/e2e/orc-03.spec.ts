@@ -53,7 +53,7 @@ test.describe('ORC-03 UTC & Timezone Converter — privacy, DST, and offline che
     await expect(page.getByRole('heading', { level: 1 })).toHaveText('UTC & Timezone Converter');
     await expect(page.getByRole('heading', { name: 'Limits' })).toBeVisible();
     await expect(page.getByText('Your data stays in this browser.')).toBeVisible();
-    await expect(page.getByRole('link', { name: /Open IPv4 CIDR Calculator/i })).toBeVisible();
+    await expect(page.getByRole('link', { name: /Open Unix Epoch Converter/i })).toBeVisible();
 
     inputStarted = true;
 

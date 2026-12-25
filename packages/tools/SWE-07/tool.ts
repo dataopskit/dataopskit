@@ -85,7 +85,7 @@ export const swe07Tool: ToolDef<ConverterInput, ConverterOptions, ConverterOutpu
       'Config files often hold credentials: shared links are disabled and nothing leaves this browser tab.',
     ],
   },
-  related: ['DAT-02', 'DAT-05', 'SWE-08'],
+  related: ['DAT-02', 'DAT-05', 'SWE-03'],
   async run(input, options) {
     return convertConfig(input, options);
   },

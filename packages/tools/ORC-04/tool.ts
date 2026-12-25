@@ -47,7 +47,7 @@ export const orc04Tool: ToolDef<EpochInput, EpochOptions, EpochOutput> = {
     input: { value: '2147483647' },
     options: { direction: 'epoch-to-iso', unit: 'seconds' },
   },
-  related: ['ORC-03', 'ORC-01'],
+  related: ['ORC-03', 'IDN-01', 'SWE-04'],
   async run(input, options) {
     return convertEpoch(input, options);
   },
