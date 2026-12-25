@@ -1,0 +1,9 @@
+{
+  "id": "api-inspector-json-boundaries",
+  "published": "2026-12-25T02:15:00Z",
+  "title": "API Response Inspector rejects invalid JSON like 01 or truefalse",
+  "detail": "Run-together numbers, booleans or nulls such as 01 and truefalse are now reported as invalid JSON instead of being split into two pages. Back-to-back JSON objects and arrays and one-value-per-line NDJSON still work as before.",
+  "tools": [
+    "SWE-08"
+  ]
+}

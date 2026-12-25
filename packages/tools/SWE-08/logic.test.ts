@@ -342,3 +342,17 @@ it('reads a large set of pages within the time limit', () => {
   expect(run(text)).toMatchObject({ records: 70_000, duplicateCount: 0, changeCount: 0 });
   expect(performance.now() - start).toBeLessThan(8_000);
 });
+
+it('rejects glued JSON primitives like 01 and truefalse while keeping concatenated objects and NDJSON', () => {
+  for (const bad of ['01', 'truefalse', 'nullnull', '123true', '0{"a":1}']) {
+    expect(() => readPages(bad), bad).toThrow(/not valid JSON/);
+    const res = inspect({ text: bad }, AUTO);
+    expect(res.ok, bad).toBe(false);
+    if (!res.ok) expect(res.diagnostics[0]?.code).toBe('INVALID_JSON');
+  }
+
+  expect(readPages('{"a":1}{"a":2}')).toHaveLength(2);
+  expect(readPages('[1][2]')).toHaveLength(2);
+  expect(readPages('0\n1')).toHaveLength(2);
+  expect(readPages('true\nfalse')).toHaveLength(2);
+});
