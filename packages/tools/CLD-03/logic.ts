@@ -18,7 +18,10 @@ export type Output = Input & { resourceType: string; identifier: string; separat
 export const blank: Input = { arn: '', partition: 'aws', service: '', region: '', account: '', resource: '' };
 
 export function run(input: Input, { mode }: Options): ToolResult<Output> {
-  const arn = mode === 'parse' ? input.arn : 'arn:' + parts.map((k) => input[k]).join(':');
+  const arn =
+    mode === 'parse'
+      ? input.arn.trim()
+      : 'arn:' + parts.map((k) => input[k].trim()).join(':');
   const diagnostics: Diagnostic[] = [];
   function error(code: string, message: string): ToolResult<Output> {
     return { ok: false, diagnostics: [{ level: 'error', code, message }] };
