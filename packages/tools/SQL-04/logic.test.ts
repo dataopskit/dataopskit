@@ -196,6 +196,27 @@ describe('SQL-04 statement policy', () => {
     }
   });
 
+  it('blocks json_serialize_plan, which plans SQL from text, however it is written', async () => {
+    const plan = "json_serialize_plan('SELECT * FROM read_csv(''/user/f1.csv'')')";
+    for (const sql of [
+      `SELECT ${plan} AS j`,
+      `SELECT ${plan.replace('json_serialize_plan', 'JSON_SERIALIZE_PLAN')} AS j`,
+      `SELECT main.${plan} AS j`,
+      `SELECT system.main.${plan} AS j`,
+      `WITH t AS (SELECT ${plan} AS j) SELECT * FROM t`,
+      `SELECT * FROM (SELECT ${plan} AS j) AS s`,
+      `SELECT count(*) FROM "input" WHERE EXISTS (SELECT ${plan})`,
+      "SELECT json_serialize_plan('SELECT * FROM read_' || 'text(''/user/*'')') AS j",
+      "SELECT json_serialize_plan(concat('COPY (SELECT 1) TO ', '''/user/x.csv''')) AS j",
+      'SELECT json_serialize_plan(q) FROM (VALUES (\'SELECT 1\')) AS t(q)',
+    ]) {
+      expect(await verdict(sql), sql).toBe('STATEMENT_BLOCKED');
+    }
+    expect((await checkStatement(engine, `SELECT ${plan} AS j`))?.message).toContain('json_serialize_plan()');
+    // json_serialize_sql only parses; checkStatement relies on it.
+    expect(await verdict("SELECT json_serialize_sql('SELECT * FROM read_csv(''/user/f1.csv'')') AS j")).toBe('OK');
+  });
+
   it('allows path-like text in string literals and ordinary functions', async () => {
     for (const sql of [
       "SELECT * FROM \"input\" WHERE name LIKE '%/../%'",
