@@ -13,7 +13,7 @@ import {
 import type { QueryResult } from '@dataopskit/core';
 import { trustedWorker } from '@dataopskit/core/trusted-types';
 import bootWorkerUrl from './boot.worker.ts?worker&url';
-import { batchRows, schemaColumns, schemaHasMap } from './arrow.ts';
+import { batchRows, schemaColumns, schemaNeedsDescribe } from './arrow.ts';
 import { EngineError, firstLine, toEngineError } from './errors.ts';
 import { copiedRows } from './export.ts';
 import type { EngineProgress } from './progress.ts';
@@ -104,7 +104,7 @@ export async function runStreamedQuery(conn: StreamableConnection, sql: string, 
       // The schema is read with the first message, so open the reader before using it.
       await reader.open();
       schema = reader.schema;
-      columns = schemaHasMap(schema) ? null : schemaColumns(schema);
+      columns = schemaNeedsDescribe(schema) ? null : schemaColumns(schema);
       for await (const batch of reader) {
         if (batch.numRows === 0) continue;
         const room = maxRows - taken;

@@ -10,6 +10,7 @@
 
 export type DuckDBType =
   | { kind: 'scalar'; name: string }
+  | { kind: 'enum'; values: string[] }
   | { kind: 'list'; element: DuckDBType }
   | { kind: 'array'; element: DuckDBType; size: number }
   | { kind: 'struct'; fields: Array<{ name: string; type: DuckDBType }> }
@@ -116,6 +117,20 @@ class TypeParser {
     }
   }
 
+  private parseEnumValues(): string[] | null {
+    if (!this.consume('(')) return null;
+    const values: string[] = [];
+    if (this.consume(')')) return values;
+    for (;;) {
+      const value = this.readQuoted("'");
+      if (value === null) return null;
+      values.push(value);
+      if (this.consume(',')) continue;
+      if (this.consume(')')) return values;
+      return null;
+    }
+  }
+
   private parseType(): DuckDBType | null {
     const first = this.readWord();
     if (!first) return null;
@@ -133,6 +148,10 @@ class TypeParser {
       const value = this.parseType();
       if (!value || !this.consume(')')) return null;
       node = { kind: 'map', key, value };
+    } else if (upper === 'ENUM' && this.peek() === '(') {
+      const values = this.parseEnumValues();
+      if (!values) return null;
+      node = { kind: 'enum', values };
     } else {
       // Multi-word scalar names like "TIME WITH TIME ZONE" or "TIMESTAMP WITH TIME ZONE".
       const words = [upper];
@@ -174,6 +193,8 @@ function containsHugeInt(node: DuckDBType): boolean {
   switch (node.kind) {
     case 'scalar':
       return node.name === 'HUGEINT' || node.name === 'UHUGEINT';
+    case 'enum':
+      return false;
     case 'list':
     case 'array':
       return containsHugeInt(node.element);

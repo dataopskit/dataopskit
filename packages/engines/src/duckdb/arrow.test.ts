@@ -1,6 +1,6 @@
 import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
-import { tableFromIPC } from 'apache-arrow';
+import { RecordBatchReader, tableFromIPC } from 'apache-arrow';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import {
   batchRows,
@@ -80,7 +80,17 @@ describe('date and time helpers', () => {
 // where the worker hands the page the same IPC bytes.
 const require = createRequire(import.meta.url);
 type BlockingConnection = {
-  useUnsafe<R>(callback: (bindings: { runQuery(conn: number, sql: string): Uint8Array }, conn: number) => R): R;
+  useUnsafe<R>(
+    callback: (
+      bindings: {
+        runQuery(conn: number, sql: string): Uint8Array;
+        startPendingQuery(conn: number, sql: string, allowStreamResult: boolean): Uint8Array | null;
+        pollPendingQuery(conn: number): Uint8Array | null;
+        fetchQueryResults(conn: number): Uint8Array | null;
+      },
+      conn: number,
+    ) => R,
+  ): R;
 };
 let conn: BlockingConnection;
 
@@ -374,6 +384,55 @@ describe('TIMETZ, BIT and UHUGEINT inside MAP and compared with CSV/JSON exports
       '12:30:00+05:30',
       '101',
       '',
+    ]);
+  });
+
+  it('recovers ENUM labels from DESCRIBE when streamed IPC omits DictionaryBatch', async () => {
+    const sql = `SELECT
+      'b'::ENUM('a', 'b', 'it''s') AS e,
+      'it''s'::ENUM('a', 'b', 'it''s') AS quoted,
+      NULL::ENUM('a', 'b', 'it''s') AS n,
+      ['a', 'b', NULL, 'it''s']::ENUM('a', 'b', 'it''s')[] AS es,
+      {'e': 'b'::ENUM('a', 'b')} AS st,
+      MAP {'k': 'b'::ENUM('a', 'b')} AS mp,
+      union_value(e := 'b'::ENUM('a', 'b')) AS un`;
+    const chunks: Uint8Array[] = [];
+    conn.useUnsafe((b, id) => {
+      let header = b.startPendingQuery(id, sql, true);
+      while (header === null) header = b.pollPendingQuery(id);
+      chunks.push(header);
+      for (;;) {
+        const chunk = b.fetchQueryResults(id);
+        if (chunk === null) continue;
+        if (chunk.length === 0) break;
+        chunks.push(chunk);
+      }
+    });
+    async function* stream() {
+      for (const c of chunks) yield c;
+    }
+    const reader = await RecordBatchReader.from(stream());
+    await reader.open();
+    const schema = reader.schema;
+    const batches = [];
+    for await (const batch of reader) batches.push(batch);
+    // Confirm the bug exists in DuckDB-WASM's streamed IPC: dictionary is empty without DESCRIBE hints.
+    expect(batches[0]!.data.children[0]!.dictionary?.length).toBe(0);
+
+    const desc = tableFromIPC(conn.useUnsafe((b, id) => b.runQuery(id, `DESCRIBE ${sql}`)));
+    const describedTypes = desc.toArray().map((r) => String((r.toJSON() as { column_type?: unknown }).column_type ?? ''));
+    const columns = schemaColumns(schema, describedTypes);
+    const rows = batches.flatMap((b) => batchRows(b, columns, 100, describedTypes));
+    expect(rows).toEqual([
+      {
+        e: 'b',
+        quoted: "it's",
+        n: null,
+        es: ['a', 'b', null, "it's"],
+        st: { e: 'b' },
+        mp: [{ key: 'k', value: 'b' }],
+        un: 'b',
+      },
     ]);
   });
 

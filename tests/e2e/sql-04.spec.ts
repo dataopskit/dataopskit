@@ -263,6 +263,17 @@ test.describe('SQL-04 SQL Studio', () => {
     await expect(sqlEditor(page)).toHaveText('SELECT 2');
     await expect(warning).toHaveCount(0);
   });
+
+  test('displays ENUM labels in scalar and list columns instead of NULL', async ({ page }) => {
+    await page.goto(PAGE, { waitUntil: 'networkidle' });
+    await chooseFile(page, 'one.csv', Buffer.from('x\n1\n'), 'text/csv');
+    await expect(page.locator('.studio-status')).toContainText('one.csv: 1 record');
+
+    await runSql(page, `SELECT 'b'::ENUM('a','b') AS e, NULL::ENUM('a','b') AS n, ['a','b','a']::ENUM('a','b')[] AS es`);
+    await expect(results(page).getByRole('cell', { name: 'b', exact: true })).toBeVisible();
+    await expect(results(page).getByRole('cell', { name: 'NULL', exact: true })).toBeVisible();
+    await expect(results(page).getByRole('cell', { name: '["a","b","a"]', exact: true })).toBeVisible();
+  });
 });
 
 

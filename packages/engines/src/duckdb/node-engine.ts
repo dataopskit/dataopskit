@@ -18,7 +18,7 @@ import { dirname, join } from 'node:path';
 import { tableFromIPC } from 'apache-arrow';
 import type { QueryEngine, QueryOptions, QueryResult, RegisteredFile } from '@dataopskit/core';
 import { readPins, vendorExtension, extensionServedPath } from '../../scripts/duckdb-assets.mjs';
-import { batchRows, schemaColumns, schemaHasMap } from './arrow.ts';
+import { batchRows, schemaColumns, schemaNeedsDescribe } from './arrow.ts';
 import { EngineError, firstLine } from './errors.ts';
 import {
   EXPORT_FORMATS,
@@ -186,7 +186,7 @@ export class NodeDuckDBEngine implements QueryEngine {
     }
     const table = tableFromIPC(ipc);
     let describedTypes: string[] | undefined;
-    if (schemaHasMap(table.schema)) {
+    if (schemaNeedsDescribe(table.schema)) {
       try {
         const desc = tableFromIPC(
           this.conn!.useUnsafe((bindings, id) => bindings.runQuery(id, `DESCRIBE ${sql.trim().replace(/;+\s*$/, '')}`)),

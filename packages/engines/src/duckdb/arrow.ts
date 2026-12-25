@@ -317,15 +317,20 @@ const EXTENSION_TYPE_NAME: Record<ExtensionKind, string> = {
   uuid: 'UUID',
 };
 
-function typeHasMap(type: DataType): boolean {
-  if (type.typeId === Type.Map) return true;
+function typeNeedsDescribe(type: DataType): boolean {
+  if (type.typeId === Type.Map || type.typeId === Type.Dictionary) return true;
   const children = (type as TypeFields).children as Field[] | undefined;
-  return children ? children.some((c) => typeHasMap(c.type)) : false;
+  return children ? children.some((c) => typeNeedsDescribe(c.type)) : false;
 }
 
-/** True when any column in `schema` contains a MAP type (at any nesting depth). */
-export function schemaHasMap(schema: Schema): boolean {
-  return schema.fields.some((f) => typeHasMap(f.type));
+/**
+ * True when any column in `schema` needs `DESCRIBE` metadata:
+ * - `MAP`: DuckDB omits Arrow extension metadata on MAP entry children.
+ * - `Dictionary` (`ENUM`): DuckDB-WASM's streaming IPC writer omits `DictionaryBatch` messages,
+ *   so `data.dictionary` is empty and the enum labels must come from `DESCRIBE`.
+ */
+export function schemaNeedsDescribe(schema: Schema): boolean {
+  return schema.fields.some((f) => typeNeedsDescribe(f.type));
 }
 
 export function duckdbTypeName(type: DataType, field?: Field, hint?: DuckDBType | null): string {
@@ -558,6 +563,16 @@ class Converter {
           defineKey(out, childField.name, this.at(data.children[k] as AnyData, index, childField, childHint));
         });
         return out;
+      }
+      case Type.Dictionary: {
+        const dictIndex = Number(values[index]);
+        if (data.dictionary && data.dictionary.length > 0) {
+          return normalizeValue(data.dictionary.get(dictIndex));
+        }
+        if (hint?.kind === 'enum') {
+          return hint.values[dictIndex] ?? null;
+        }
+        return null;
       }
       case Type.Union:
       case Type.DenseUnion:
