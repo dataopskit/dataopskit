@@ -70,3 +70,57 @@ it('runs closed windows against DuckDB without hiding a real gap or flagging hea
     await engine.close();
   }
 });
+
+it('keeps day steps for closed date ranges even when one unreadable date makes the column VARCHAR', async () => {
+  const engine = new NodeDuckDBEngine();
+  const bytes = new TextEncoder().encode(
+    [
+      'id,valid_from,valid_to,is_current',
+      'A,2025-01-01,2025-01-31,false',
+      'A,2025-02-01,,true',
+      'B,not-a-date,2025-01-31,false',
+      'B,2025-02-01,,true',
+    ].join('\n'),
+  );
+  try {
+    const r = await dat24Tool.run(
+      { name: 'history.csv', bytes },
+      { ...defaults, inclusive: true },
+      { engine, signal: new AbortController().signal },
+    );
+    if (!r.ok) throw Error(JSON.stringify(r.diagnostics));
+    expect(r.output.counts.get('Invalid date')).toBe(1);
+    expect(r.output.counts.get('Gap')).toBeUndefined();
+    expect(r.output.problems).toBe(1);
+    expect(r.output.sql).toContain("INTERVAL '1' DAY");
+    expect(r.output.draft).toContain("INTERVAL '1' DAY");
+  } finally {
+    await engine.close();
+  }
+});
+
+it('still uses timestamp precision when a VARCHAR column contains timestamps plus an unreadable value', async () => {
+  const engine = new NodeDuckDBEngine();
+  const bytes = new TextEncoder().encode(
+    [
+      'id,valid_from,valid_to,is_current',
+      'A,2025-01-01 00:00:00,2025-01-31 23:59:58,false',
+      'A,2025-02-01 00:00:00,,true',
+      'B,not-a-date,2025-01-31 23:59:59,false',
+      'B,2025-02-01 00:00:00,,true',
+    ].join('\n'),
+  );
+  try {
+    const r = await dat24Tool.run(
+      { name: 'history.csv', bytes },
+      { ...defaults, inclusive: true, precision: 'second' },
+      { engine, signal: new AbortController().signal },
+    );
+    if (!r.ok) throw Error(JSON.stringify(r.diagnostics));
+    expect(r.output.counts.get('Invalid date')).toBe(1);
+    expect(r.output.counts.get('Gap')).toBe(1);
+    expect(r.output.sql).toContain("INTERVAL '1' SECOND");
+  } finally {
+    await engine.close();
+  }
+});
