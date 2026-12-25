@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+import { createHash } from 'node:crypto';
 import { existsSync, readFileSync, statSync } from 'node:fs';
 import http from 'node:http';
 import { extname, join } from 'node:path';
@@ -45,7 +46,7 @@ async function startTwoReleaseServer(options: { changeSw?: boolean; stallTimeout
   const base = JSON.parse(readFileSync(join(DIST, 'offline-manifest.json'), 'utf8')) as {
     version: string;
     cacheName: string;
-    assets: Array<{ url: string; transferBytes?: number }>;
+    assets: Array<{ url: string; transferBytes?: number; decodedBytes?: number; sha256?: string }>;
     totalTransferBytes: number;
     totalDecodedBytes: number;
   };
@@ -56,6 +57,21 @@ async function startTwoReleaseServer(options: { changeSw?: boolean; stallTimeout
   let hangOn: string | null = null;
   let slowOn: { path: string; ms: number } | null = null;
   let stallOn: string | null = null;
+
+  const distFile = (pathname: string): string | null => {
+    let file = join(DIST, pathname);
+    if (existsSync(file) && statSync(file).isDirectory()) file = join(file, 'index.html');
+    return existsSync(file) ? file : null;
+  };
+  // What the server sends for a path in the current release: pages are marked with it.
+  const fileBody = (pathname: string): Buffer | null => {
+    const file = distFile(pathname);
+    if (!file) return null;
+    const body = readFileSync(file);
+    return file.endsWith('.html')
+      ? Buffer.from(body.toString('utf8').replace('<body', `<body data-rel="${release}"`))
+      : body;
+  };
 
   const server = http.createServer(async (req, res) => {
     const pathname = decodeURIComponent(new URL(req.url ?? '/', 'http://127.0.0.1').pathname);
@@ -72,28 +88,31 @@ async function startTwoReleaseServer(options: { changeSw?: boolean; stallTimeout
       return;
     }
     if (pathname === '/offline-manifest.json') {
+      // Each release's pages differ (data-rel below), so their sizes and hashes do too.
+      const assets = lightAssets.map((asset) => {
+        const served = fileBody(asset.url);
+        return served
+          ? { ...asset, decodedBytes: served.length, sha256: createHash('sha256').update(served).digest('hex') }
+          : asset;
+      });
       const manifest = {
         ...base,
         version: `v${release}`,
         cacheName: `dataopskit-offline-v${release}`,
-        assets: lightAssets,
+        assets,
       };
       res.writeHead(200, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' });
       res.end(JSON.stringify(manifest));
       return;
     }
-    let file = join(DIST, pathname);
-    if (existsSync(file) && statSync(file).isDirectory()) file = join(file, 'index.html');
-    if (!existsSync(file)) {
+    const file = distFile(pathname);
+    const body = fileBody(pathname);
+    if (!file || !body) {
       res.writeHead(404);
       res.end('not found');
       return;
     }
     if (delayMs > 0) await new Promise((r) => setTimeout(r, delayMs));
-    let body = readFileSync(file);
-    if (file.endsWith('.html')) {
-      body = Buffer.from(body.toString('utf8').replace('<body', `<body data-rel="${release}"`));
-    }
     res.writeHead(200, {
       'content-type': MIME[extname(file)] ?? 'application/octet-stream',
       'cache-control': pathname.startsWith('/_astro/') ? 'max-age=31536000, immutable' : 'no-cache',

@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+import { createHash } from 'node:crypto';
 import { classifyRequests, type RecordedRequest } from '../../packages/core/src/netcheck.ts';
 import { openOfflinePanel, startOfflineCopy } from './harness/offline.ts';
 
@@ -30,7 +31,12 @@ interface OfflineManifest {
   cacheName: string;
   totalDecodedBytes: number;
   totalTransferBytes: number;
-  assets: Array<{ url: string; decodedBytes: number; transferBytes: number }>;
+  assets: Array<{ url: string; decodedBytes: number; transferBytes: number; sha256: string }>;
+}
+
+/** The home page of the simulated deploy below: the built page, marked so a test can tell it apart. */
+function deployedHome(html: string): string {
+  return html.replace('<body', '<body data-deploy="next"');
 }
 
 test.describe('Security headers and static assets', () => {
@@ -448,15 +454,21 @@ test.describe('Fresh-profile offline check and release safety (Issue #2)', () =>
       if (new URL(route.request().url()).pathname === '/offline-manifest.json') {
         const data = (await upstream.json()) as OfflineManifest;
         const version = `${data.version}-deployed`;
+        // The deployed home page has its own size and hash, as a real deploy's manifest would say.
+        const home = Buffer.from(deployedHome(await (await route.fetch({ url: new URL('/', route.request().url()).href })).text()));
+        const assets = data.assets.map((asset) =>
+          asset.url === '/'
+            ? { ...asset, decodedBytes: home.length, sha256: createHash('sha256').update(home).digest('hex') }
+            : asset,
+        );
         await route.fulfill({
           status: 200,
           headers,
-          body: JSON.stringify({ ...data, version, cacheName: `dataopskit-offline-${version}` }),
+          body: JSON.stringify({ ...data, version, cacheName: `dataopskit-offline-${version}`, assets }),
         });
         return;
       }
-      const html = await upstream.text();
-      await route.fulfill({ status: 200, headers, body: html.replace('<body', '<body data-deploy="next"') });
+      await route.fulfill({ status: 200, headers, body: deployedHome(await upstream.text()) });
     };
     await context.route(isDeployed, deployRoute);
 

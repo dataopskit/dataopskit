@@ -4,7 +4,8 @@
 // - Writes each file straight into a new release cache with a name of its own. fetch() never reads
 //   it until the pointer below names it, so a partial cache is never exposed, and each file leaves
 //   memory once it is written.
-// - Confirms /offline-manifest.json version did not change during the download AND that
+// - Checks every file against the SHA-256 the manifest lists for it, confirms
+//   /offline-manifest.json version did not change during the download AND that
 //   every cached HTML page's /_astro/* assets belong to the manifest.
 // - Atomically flips the active release pointer only after full verification,
 //   preserving any previously published offline release on interruption or deploy skew.
@@ -21,7 +22,7 @@
 // apps/site/service-worker.d.ts. They are comments: the browser runs this file as written.
 
 /** @typedef {import('../src/lib/offline-format.ts').CacheProgress} CacheProgress The page's progress type */
-/** @typedef {{ url: string, decodedBytes?: number, transferBytes?: number }} ManifestAsset */
+/** @typedef {{ url: string, sha256: string, decodedBytes?: number, transferBytes?: number }} ManifestAsset */
 /** @typedef {{ version: string, cacheName: string, assets: ManifestAsset[], totalTransferBytes?: number }} OfflineManifest */
 /**
  * The published release fetch() serves from, as writeActiveRelease stores it.
@@ -133,10 +134,27 @@ async function fetchManifestFresh(signal) {
   }
   const text = await res.text();
   const parsed = JSON.parse(text);
-  if (!parsed || typeof parsed.version !== 'string' || !Array.isArray(parsed.assets)) {
+  if (
+    !parsed ||
+    typeof parsed.version !== 'string' ||
+    !Array.isArray(parsed.assets) ||
+    // Every file must name its hash: a file that can't be checked is never saved.
+    !parsed.assets.every(
+      (/** @type {Partial<ManifestAsset> | null} */ a) =>
+        a && typeof a.url === 'string' && typeof a.sha256 === 'string' && /^[0-9a-f]{64}$/.test(a.sha256),
+    )
+  ) {
     throw new Error('Malformed offline manifest.');
   }
   return { text, manifest: parsed };
+}
+
+/** @param {ArrayBuffer} buf */
+async function sha256Hex(buf) {
+  const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', buf));
+  let hex = '';
+  for (const byte of digest) hex += byte.toString(16).padStart(2, '0');
+  return hex;
 }
 
 /** @param {string} html */
@@ -297,6 +315,13 @@ async function publishAtomicRelease(expectedVersion, onProgress, signal) {
       }
 
       const contentType = res.headers.get('content-type') || '';
+      // The exact bytes this release built, or nothing is saved.
+      if ((await sha256Hex(buf)) !== manifest.assets[index]?.sha256) {
+        throw Object.assign(
+          new Error(`${url} does not match the offline manifest of version ${manifest.version}.`),
+          { code: 'HASH_MISMATCH' },
+        );
+      }
       decodedBytes += buf.byteLength;
 
       // Guard against mid-deploy skew: every /_astro/* asset referenced by cached HTML

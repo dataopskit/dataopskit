@@ -1,5 +1,6 @@
 // Generates dist/offline-manifest.json with every asset needed for offline use,
-// along with measured brotli transfer size and decoded on-disk size (Q-009 rule 6).
+// along with measured brotli transfer size and decoded on-disk size (Q-009 rule 6), and the
+// SHA-256 of the decoded file, which public/sw.js checks every saved file against.
 // Also verifies that every emitted file is under Cloudflare's 25 MiB per-file cap.
 //
 // Pre-compressed engine files (X.wasm.br + X.wasm.gz, see packages/engines/scripts/duckdb-assets.mjs)
@@ -31,6 +32,11 @@ function walk(dir) {
     }
   }
   return out;
+}
+
+/** Hex SHA-256 of the bytes a browser receives after decoding. */
+function sha256(bytes) {
+  return createHash('sha256').update(bytes).digest('hex');
 }
 
 function toUrlPath(rel) {
@@ -69,7 +75,7 @@ for (const fullPath of files) {
     const urlPath = toUrlPath(rel.slice(0, -'.br'.length));
     hash.update(urlPath);
     hash.update(content);
-    assets.push({ url: urlPath, decodedBytes: decoded.byteLength, transferBytes: content.byteLength });
+    assets.push({ url: urlPath, decodedBytes: decoded.byteLength, transferBytes: content.byteLength, sha256: sha256(decoded) });
     continue;
   }
 
@@ -85,6 +91,7 @@ for (const fullPath of files) {
     url: urlPath,
     decodedBytes: content.byteLength,
     transferBytes: compressed.byteLength,
+    sha256: sha256(content),
   });
 }
 
