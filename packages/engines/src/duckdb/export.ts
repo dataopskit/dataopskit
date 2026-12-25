@@ -16,6 +16,7 @@
  */
 import type { QueryOptions } from '@dataopskit/core';
 import { USER_DIR, sqlString } from './lockdown.ts';
+import { csvValueSql } from './decimal-text.ts';
 import { hasNestedHugeInt, isTopLevelHugeInt } from './type-parse.ts';
 
 export type ExportFormat = 'csv' | 'json' | 'ndjson' | 'parquet';
@@ -140,6 +141,22 @@ export function parquetSelect(select: string, columns: ReadonlyArray<{ name: str
   const quote = (name: string) => `"${name.replaceAll('"', '""')}"`;
   const replace = huge.map((c) => `CAST(${quote(c.name)} AS DECIMAL(38,0)) AS ${quote(c.name)}`).join(', ');
   return `SELECT * REPLACE (${replace}) FROM (\n${select}\n)`;
+}
+
+/**
+ * DuckDB writes a DECIMAL(p,p) to CSV without its leading zero (`.25`), which reads back as text.
+ * For a CSV export, every column holding one, also inside a LIST, STRUCT, MAP or UNION, is written
+ * through decimal-text.ts instead: `0.25`, exactly. `columns` is DESCRIBE's output for `select`.
+ * Returns the SELECT to write; the header keeps the same names.
+ */
+export function csvSelect(select: string, columns: ReadonlyArray<{ name: string; type: string }>): string {
+  const quote = (name: string) => `"${name.replaceAll('"', '""')}"`;
+  const replace = columns.flatMap((c) => {
+    const value = csvValueSql(quote(c.name), c.type);
+    return value === null ? [] : [`${value} AS ${quote(c.name)}`];
+  });
+  if (replace.length === 0) return select;
+  return `SELECT * REPLACE (${replace.join(', ')}) FROM (\n${select}\n)`;
 }
 
 /** DESCRIBE statement for `select` (its result has column_name and column_type). */

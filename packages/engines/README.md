@@ -20,6 +20,7 @@ const result = await engine.query(`SELECT * FROM read_csv('${file.path}', delim 
 - **Startup order** (issue #15): `custom_extension_repository` → `LOAD parquet`, `LOAD json` → `memory_limit` → autoinstall and autoload off → `allowed_directories = ['/user/']` → `enable_external_access = false` → `lock_configuration = true`. The settings are then read back, and the engine is offered only if every one matches. See `src/duckdb/lockdown.ts`.
 - **Files** get a generated path under `/user/` (`/user/f1.csv`). The user's file name never reaches a path or SQL; only a lowercase extension is kept, so DuckDB can detect the format. Only `File`, `Blob` and `Uint8Array` are accepted: a `File` is read through `BROWSER_FILEREADER`, read-only (Q-013 rule 4).
 - **Exact values**: BIGINT, UBIGINT, HUGEINT, UHUGEINT and DECIMAL come back as decimal strings (`"9007199254740993"`, `"12.50"`). `castBigIntToDouble` stays off and `arrowLosslessConversion` stays on, so TIMETZ keeps its offset (`"12:30:00+05:30"`), BIT stays a bit string (`"101"`), TIMESTAMP is ISO 8601 with up to microseconds (`"2024-02-29T12:30:00"`), and TIMESTAMPTZ ends in `Z`. See `src/duckdb/arrow.ts` for every type.
+- **Decimals as text** (`@dataopskit/engines/decimal-text`): DuckDB writes a DECIMAL(p,p), whose values all lie between -1 and 1, without the zero before the point (`.25`, `-.05`, `.00`), in `CAST(… AS VARCHAR)` and in CSV. CSV and TSV exports write `0.25` instead: each such column, also inside a LIST, STRUCT, MAP or UNION, is cast to DECIMAL(p+1,p) first, which holds every value exactly. Tools that compare or show values as text use `textSql(expr, type)` for the same text. Neither goes through DOUBLE.
 - **Cancel and time limit** are enforced from outside the worker. The busy worker is terminated, and a new one boots and locks down. Only then are the registered files registered again, at the same paths. Errors are always `EngineError` with a `code`: `CANCELLED`, `TIMEOUT`, `QUERY_FAILED`, `ENGINE_FAILED`, `ENGINE_CLOSED` or `INVALID_ARGUMENT`.
 - **A failed download is reported at once** (#129). DuckDB's own worker never reports one. `src/duckdb/boot.worker.ts` watches the WASM load, then runs the pinned worker script, which stays unedited. The engine rejects with `ENGINE_FAILED`, and the next call tries again.
 
@@ -41,6 +42,7 @@ To upgrade DuckDB-WASM, re-pin every entry in `duckdb.pins.json`. The extensions
 
 ## Limits
 
+- **DECIMAL(38,38) inside a LIST, STRUCT, MAP or UNION** keeps DuckDB's text, `.5`, in CSV and in text comparisons: it has no wider DECIMAL to cast to. A top-level DECIMAL(38,38) is written `0.5`.
 - **Writes:** `COPY … TO '/user/…'` still writes, to the engine's in-memory file system. SQL-04 must refuse statements other than one read-only query itself, before calling `query()`.
 - **Dev server:** `astro dev` does not serve the engine files. Use `npm run build` and `npm --workspace @dataopskit/site run preview`.
 - **Browsers:** every pull request tests the engine in Chrome. The DAT-03 and SQL-04 `@smoke` journeys also run it in Firefox and WebKit in the nightly CI run (AGENTS.md, workflow rule 9).
