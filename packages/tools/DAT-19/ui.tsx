@@ -293,6 +293,7 @@ function Report({ out, onSave }: { out: Dat19Output; onSave: () => void }) {
           <p className="field-hint" data-field="cleaned">
             UTF-8, {n(out.cleaned.records)} {out.cleaned.records === 1 ? 'record' : 'records'}, {size(out.cleaned.bytes.length)}. Built in this tab.
           </p>
+          <p className="field-hint">Import untrusted CSV as text. Spreadsheet apps can interpret values as formulas.</p>
         </>
       ) : (
         <p className="result-note diagnostic-warning" data-field="blocked">
