@@ -43,7 +43,7 @@ export const sql07Tool: ToolDef<DdlInput, DdlOptions, DdlOutput> = {
   optionsSchema: z.object({ delimiter: z.enum(['auto', ',', ';', '\t']), target: z.enum(TARGETS), unquotedIdentifiers: z.boolean().optional() }).strict(),
   limits: { maxInputBytes: MAX_FILE_BYTES, notes: SQL07_LIMITS },
   sample: { input: SAMPLE_FILES.parquet(), options: { delimiter: 'auto', target: 'snowflake' }, label: 'Synthetic orders (Parquet)' },
-  related: ['DAT-03', 'DAT-01', 'SQL-04'],
+  related: ['DAT-03', 'DAT-01', 'SQL-04', 'SQL-13'],
   async run(input, options, ctx): Promise<ToolResult<DdlOutput>> {
     if (!ctx.engine) {
       const diagnostic: DataDiagnostic = {

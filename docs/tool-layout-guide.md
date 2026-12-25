@@ -15,7 +15,7 @@ guide covers layout and markup.
 2. The tool itself (your `ui.tsx`), inside a section named "<tool name> workbench".
 3. The privacy strip with "How to verify".
 4. **Limits**, from `limits.notes` in `tool.ts`. Don't repeat them in the UI.
-5. Your `guide.md`, then Related tools (from `related` and the tool's category), then the feedback links.
+5. Your `guide.md`, then Related tools (the tool's own `related` list of one to four live tools, checked by `tool-contract.test.ts`, with a link to the full catalog), then the feedback links.
 
 Your UI starts below an `<h1>`, so its top headings are `<h2>`.
 

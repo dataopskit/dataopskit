@@ -50,7 +50,7 @@ export const obs03Tool: ToolDef<SloInput, SloOptions, SloOutput> = {
     },
     options: { window: '30d' },
   },
-  related: ['ORC-01', 'ORC-03', 'ORC-14'],
+  related: ['ORC-03', 'ORC-04'],
   async run(input, options) {
     return calculateSlo(input, options);
   },

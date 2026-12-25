@@ -54,7 +54,7 @@ The first build or engine test needs network access to download DuckDB extension
 
 Start with [NET-01](packages/tools/NET-01/) and the [architecture overview](docs/architecture.md).
 
-1. Agree on a permanent ID. In `packages/tools/<ID>/tool.ts`, define the slug, search keywords, limits, sharing policy and status.
+1. Agree on a permanent ID. In `packages/tools/<ID>/tool.ts`, define the slug, search keywords, `related` (one to four live tool IDs), limits, sharing policy and status.
 2. Write pure logic in `logic.ts`, add synthetic fixtures and boundary tests in `logic.test.ts`, then build `ui.tsx` and write `guide.md`.
 3. Register the workspace in [package.json](package.json) and its dependency in [apps/site/package.json](apps/site/package.json). Run `npm install` from the root and include the updated lockfile.
 4. Add the tool to the [registry](apps/site/src/lib/registry.ts) and create `apps/site/src/pages/tools/<slug>.astro`. Add a complete sentence ending in a period to [catalog-copy.ts](apps/site/src/lib/catalog-copy.ts) (85 characters maximum).

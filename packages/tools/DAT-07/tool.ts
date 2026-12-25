@@ -69,7 +69,7 @@ export const dat07Tool: ToolDef<DiffInput, DiffOptions, DiffResult> = {
     .strict(),
   limits: { maxInputBytes: Math.min(MAX_FILE_BYTES, DIFF_COMBINED_LIMIT), maxRows: DIFF_PREVIEW_ROWS, notes: DAT07_LIMITS },
   sample: { input: { left: SAMPLE_PAIR.left(), right: SAMPLE_PAIR.right() }, options: SAMPLE_OPTIONS, label: 'Synthetic orders, before and after' },
-  related: ['DAT-03', 'DAT-01', 'SQL-04'],
+  related: ['DAT-03', 'DAT-22', 'DAT-24', 'SQL-04'],
   async run(input, options, ctx): Promise<ToolResult<DiffResult>> {
     const engine = ctx.engine;
     if (!engine) {

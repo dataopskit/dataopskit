@@ -31,7 +31,7 @@ export const dat01Tool: ToolDef<FileInput, ViewerOptions, ProfileOutput> = {
   optionsSchema: z.object({ delimiter: z.enum(['auto', ',', ';', '\t']) }).strict(),
   limits: { maxInputBytes: MAX_FILE_BYTES, notes: DAT01_LIMITS },
   sample: { input: SAMPLE_FILES.csv(), options: { delimiter: 'auto' }, label: 'Synthetic orders (CSV)' },
-  related: ['DAT-03', 'SQL-07', 'SQL-04'],
+  related: ['DAT-03', 'DAT-12', 'SQL-07', 'SQL-04'],
   async run(input, options, ctx): Promise<ToolResult<ProfileOutput>> {
     if (!ctx.engine) {
       const diagnostic: DataDiagnostic = {

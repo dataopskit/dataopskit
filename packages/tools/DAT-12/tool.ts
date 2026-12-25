@@ -73,7 +73,7 @@ export const dat12Tool: ToolDef<FileInput, RuleOptions, RuleOutput> = {
     options: { delimiter: 'auto', format: 'dbt', name: 'orders', dbtSyntax: 'arguments', maxAcceptedValues: DEFAULT_ACCEPTED_VALUES },
     label: 'Synthetic orders (CSV)',
   },
-  related: ['DAT-01', 'DAT-03', 'SQL-07'],
+  related: ['DAT-01', 'DAT-03', 'SQL-07', 'ORC-11'],
   async run(input, options, ctx): Promise<ToolResult<RuleOutput>> {
     const name = options.name ?? ruleName(input.name);
     const problem = nameProblem(name);
