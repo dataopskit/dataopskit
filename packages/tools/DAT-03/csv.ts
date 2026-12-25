@@ -323,7 +323,15 @@ export function scanCsv(bytes: Uint8Array, options: CsvOptions = {}): CsvScan | 
   }
 
   if (header === null) return fail('INVALID_FORMAT', 'The file has no header row.');
-  const names = uniqueColumnNames(header);
+  const headerRow = header as string[];
+  const nulColumn = headerRow.findIndex((name) => name.includes('\0'));
+  if (nulColumn >= 0) {
+    return fail(
+      'INVALID_FORMAT',
+      `Header column ${nulColumn + 1} contains a NUL (\\0) byte, which SQL column names cannot hold. Remove the NUL byte and open the file again.`,
+    );
+  }
+  const names = uniqueColumnNames(headerRow);
   return {
     ok: true,
     delimiter,
