@@ -49,6 +49,9 @@ for UTF-8 text. Report refusals through the tool's visible alert, including `onR
 | `folder` | Choose folder | Directory roots passed to `onFolders` |
 | `files-and-folder` | Choose files and Choose folder | Individual files only |
 
+The buttons are plain by default, because the run button is the main one. Pass `primary` only while
+a file is what the tool needs next (see [One main button](#one-main-button)).
+
 A chosen folder passes files with `webkitRelativePath` to `onFiles`. For a dropped folder,
 walk the entries in `onFolders` within the tool's limits. When a larger panel also accepts
 drops, spread `useFileDrop(options).dropProps` on it. A nested picker handles its own drop once.
@@ -75,6 +78,18 @@ One `.button-row` under the inputs, in this order:
 - Work that can take more than a moment runs in a worker (`trustedWorker` from
   `@dataopskit/core/trusted-types`). While it runs, set `aria-busy`, show what is happening and offer
   **Cancel**; an edit cancels it too (ORC-02).
+
+### One main button
+
+Show one `btn-primary` at a time, on the step that comes next, so it stands out.
+
+- A tool that takes typed text or a file: the run button, always (SWE-03, SWE-07, DAT-23).
+- A tool that can't run without a file: the picker (`primary={!file}`) until one is open, then the run
+  button, which is a plain `btn` until then (DAT-22, DBX-07).
+- Several pickers: the first one still empty that the tool needs, never two (ORC-11).
+
+The **View result** button of `ResultCue` floats over the page and doesn't count.
+`tests/e2e/main-button.spec.ts` checks every tool that uses `FilePicker`; add a new one there.
 
 ### Live results
 
@@ -242,6 +257,7 @@ Accessibility (WCAG 2.1 AA):
   stays on the button.
   Include a long name with no spaces, such as a 70-letter file name: text that repeats a file or
   column name needs `overflow-wrap: anywhere` (#148).
+- [ ] One main button at a time (see [One main button](#one-main-button)).
 - [ ] A selected state doesn't rely on a colour that forced-colors mode replaces: use system colours
   there, as `.chip[aria-pressed='true']` does.
 - [ ] Focus stays visible in forced-colors mode (Windows High Contrast drops `box-shadow`): use an

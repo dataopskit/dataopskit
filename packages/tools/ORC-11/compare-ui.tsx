@@ -489,7 +489,7 @@ export function CompareUi({ analyzed, pair, onLoaded }: {
                 {...zones[slot].dropProps}
                 data-field={`compare-${slot}-file`}
               >
-                <FilePicker {...slotOptions(slot)} label={LABEL[slot]} hint={HINT[slot]}
+                <FilePicker {...slotOptions(slot)} label={LABEL[slot]} hint={HINT[slot]} primary={slot === SLOTS.find((s) => !files[s])}
                   accept=".json,application/json" selection={f ? [f] : []}
                 />
                 {f && (
