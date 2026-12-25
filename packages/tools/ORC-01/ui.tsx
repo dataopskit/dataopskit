@@ -147,6 +147,10 @@ export function Orc01ToolUi() {
   );
   const [options, setOptions] = useState<CronOptions>(orc01Tool.sample.options);
   const [result, setResult] = useState<ToolResult<CronReport> | null>(null);
+  const [shown, setShown] = useState<{ expression: string; options: CronOptions }>({
+    expression: orc01Tool.sample.input.expression,
+    options: orc01Tool.sample.options,
+  });
   const [busy, setBusy] = useState(false);
   const [shareInput, setShareInput] = useState(false);
   const [message, setMessage] = useState('');
@@ -268,6 +272,7 @@ export function Orc01ToolUi() {
           } else {
             setFieldErrors([]);
             setResult(value);
+            if (value.ok) setShown({ expression, options });
           }
           cancel();
         },
@@ -522,11 +527,11 @@ export function Orc01ToolUi() {
                 ))}
               </dl>
             </div>
-            <CadenceGrid cadence={result.output.cadence} timezone={options.timezone} />
+            <CadenceGrid cadence={result.output.cadence} timezone={shown.options.timezone} />
             <div className="orc01-section">
               <h3>Next schedule matches</h3>
               <p className="field-hint">
-                Strictly after {options.after}. Each row shows UTC and the local offset.
+                Strictly after {shown.options.after}. Each row shows UTC and the local offset.
               </p>
               {result.output.matches.length ? (
                 <ol className="orc01-matches mono" data-field="matches">
@@ -547,7 +552,7 @@ export function Orc01ToolUi() {
                 {note}
               </p>
             ))}
-            {canExplainInAirflow(options.profile, expression) && (
+            {canExplainInAirflow(shown.options.profile, shown.expression) && (
               <div className="button-row">
                 <button type="button" className="btn btn-subtle" disabled={pendingRun || stale} onClick={sendToAirflow}>
                   Explain in Airflow logical_date Explainer <span aria-hidden="true">→</span>
