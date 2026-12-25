@@ -85,7 +85,7 @@ Show one `btn-primary` at a time, on the step that comes next, so it stands out.
 
 - A tool that takes typed text or a file: the run button, always (SWE-03, SWE-07, DAT-23).
 - A tool that can't run without a file: the picker (`primary={!file}`) until one is open, then the run
-  button, which is a plain `btn` until then (DAT-22, DBX-07).
+  button, which is a plain `btn` until then (DAT-22, DAT-24, DBX-07).
 - Several pickers: the first one still empty that the tool needs, never two (ORC-11).
 
 The **View result** button of `ResultCue` floats over the page and doesn't count.

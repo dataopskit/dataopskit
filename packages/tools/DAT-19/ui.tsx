@@ -485,7 +485,7 @@ export function Dat19ToolUi({ initialFile }: { initialFile?: File }) {
       >
         <h2 className="panel-title">File</h2>
         <div data-field="file">
-          <FilePicker {...picker} label="CSV or text file"
+          <FilePicker {...picker} label="CSV or text file" primary={!file}
             accept=".csv,.tsv,.txt,.psv,.dat,.tab,text/csv,text/plain,text/tab-separated-values"
             hint={`Up to ${MAX_INPUT_BYTES / MiB} MiB. Files stay in this tab.`}
             selection={file ? [{ name: file.name, size: file.bytes.length }] : []}

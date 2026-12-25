@@ -53,21 +53,19 @@ test('dbt-artifact-analyzer: the next file to choose leads', async ({ page }) =>
   await expect.poll(() => mainButtons(page)).toEqual([expect.stringMatching(/ for Baseline manifest$/)]);
 });
 
-for (const [slug, loaded] of [
-  ['csv-file-load-doctor', /^Download /],
-  ['scd-type-2-debugger', 'Check history'],
-] as const) {
-  test(`${slug}: never more than one main button`, async ({ page }) => {
-    await page.goto(`/tools/${slug}/`, { waitUntil: 'networkidle' });
-    await expect(page.locator('.file-picker').first()).toBeVisible();
-    expect((await mainButtons(page)).length).toBeLessThanOrEqual(1);
-    await page.getByRole('button', { name: 'Try a sample', exact: true }).click();
-    if (slug === 'csv-file-load-doctor') {
-      // Its download waits for these choices.
-      await page.getByLabel('Short records').selectOption('pad');
-      await page.getByLabel('Long records').selectOption('truncate');
-    }
-    await expect(page.getByRole('button', { name: loaded })).toBeEnabled({ timeout: 20_000 });
-    expect(await mainButtons(page)).toHaveLength(1);
-  });
-}
+test('csv-file-load-doctor: the picker leads until a file is open, then the download does', async ({ page }) => {
+  await page.goto('/tools/csv-file-load-doctor/', { waitUntil: 'networkidle' });
+  await expect.poll(() => mainButtons(page)).toEqual(['Choose a file for CSV or text file']);
+  await page.getByRole('button', { name: 'Try a sample', exact: true }).click();
+  // Its download waits for these choices.
+  await page.getByLabel('Short records').selectOption('pad');
+  await page.getByLabel('Long records').selectOption('truncate');
+  await expect.poll(() => mainButtons(page)).toEqual([expect.stringMatching(/^Download /)]);
+});
+
+test('scd-type-2-debugger: the picker leads until a file is open, then the run button does', async ({ page }) => {
+  await page.goto('/tools/scd-type-2-debugger/', { waitUntil: 'networkidle' });
+  await expect.poll(() => mainButtons(page)).toEqual(['Choose a file for History file (CSV, Parquet or JSON)']);
+  await page.getByRole('button', { name: 'Try a sample', exact: true }).click();
+  await expect.poll(() => mainButtons(page), { timeout: 20_000 }).toEqual(['Check history']);
+});
