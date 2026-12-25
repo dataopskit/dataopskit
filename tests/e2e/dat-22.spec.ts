@@ -92,7 +92,7 @@ function buildLargeCsv(rows: number): Buffer {
   return Buffer.from(lines.join('\n') + '\n');
 }
 
-test('DAT-22 cancels a real run and a download, then succeeds without choosing the file again', async ({ page }) => {
+test('DAT-22 cancels a real run and a download, then succeeds without choosing the file again', { tag: '@smoke' }, async ({ page }) => {
   test.setTimeout(120_000);
   await page.goto(PAGE, { waitUntil: 'networkidle' });
 

@@ -28,7 +28,7 @@ test.describe('Code font and guide tables', () => {
     expect(monoPreloads).toBe(0);
   });
 
-  test('styles guide tables, right-aligns amounts only, and checks line height and wrapping at 320 px in both themes', async ({ page }) => {
+  test('styles guide tables, right-aligns amounts only, and checks line height and wrapping at 320 px in both themes', async ({ page, browserName }) => {
     await page.setViewportSize({ width: 320, height: 800 });
 
     // ORC-14: "Repeat reads" is an amount (right-aligned); "Scenario" and "Misses" stay left-aligned.
@@ -92,9 +92,20 @@ test.describe('Code font and guide tables', () => {
       await orc01Wrap.evaluate((el) => { el.scrollLeft = 0; });
       const dims = await orc01Wrap.evaluate((el) => ({ scroll: el.scrollWidth, client: el.clientWidth }));
       expect(dims.scroll, `ORC-01 ${theme} wrapper overflows horizontally`).toBeGreaterThan(dims.client);
+      await orc01Wrap.scrollIntoViewIfNeeded();
       await orc01Wrap.focus();
-      await page.keyboard.press('ArrowRight');
-      await expect.poll(() => orc01Wrap.evaluate((el) => el.scrollLeft), { message: `ORC-01 ${theme} ArrowRight scroll` }).toBeGreaterThan(0);
+      if (browserName === 'webkit') {
+        // Playwright's WebKit build scrolls a focused container only when ArrowRight is held briefly.
+        await page.keyboard.down('ArrowRight');
+        try {
+          await expect.poll(() => orc01Wrap.evaluate((el) => el.scrollLeft), { message: `ORC-01 ${theme} ArrowRight scroll` }).toBeGreaterThan(0);
+        } finally {
+          await page.keyboard.up('ArrowRight');
+        }
+      } else {
+        await page.keyboard.press('ArrowRight');
+        await expect.poll(() => orc01Wrap.evaluate((el) => el.scrollLeft), { message: `ORC-01 ${theme} ArrowRight scroll` }).toBeGreaterThan(0);
+      }
     }
     expect(await cspViolations(page)).toEqual([]);
   });

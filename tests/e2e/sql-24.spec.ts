@@ -136,7 +136,7 @@ test('SQL-24 keeps "Link copied" through a live run that has no valid result to 
   await expect(toast).toHaveText('Link copied.');
 });
 
-test('SQL-24 keeps calendar rows readable and scrolls wide tables by keyboard in both themes', async ({ page }) => {
+test('SQL-24 keeps calendar rows readable and scrolls wide tables by keyboard in both themes', async ({ page, browserName }) => {
   await page.setViewportSize({ width: 320, height: 800 });
   await page.goto(PAGE, { waitUntil: 'networkidle' });
   await page.getByLabel('Table name').fill('a'.repeat(64));
@@ -164,9 +164,20 @@ test('SQL-24 keeps calendar rows readable and scrolls wide tables by keyboard in
         expect(metrics.tallest, [name, theme, width].join(' ')).toBeLessThan(50);
         if (width === 320 || name === 'Calendar preview table') expect(metrics.wide).toBe(true);
         if (metrics.wide) {
+          await region.scrollIntoViewIfNeeded();
           await region.focus();
-          await region.press('ArrowRight');
-          await expect.poll(() => region.evaluate((el) => el.scrollLeft)).toBeGreaterThan(0);
+          if (browserName === 'chromium') {
+            await region.press('ArrowRight');
+            await expect.poll(() => region.evaluate((el) => el.scrollLeft)).toBeGreaterThan(0);
+          } else {
+            // Playwright's WebKit and Firefox builds need ArrowRight held briefly to scroll a focused container.
+            await page.keyboard.down('ArrowRight');
+            try {
+              await expect.poll(() => region.evaluate((el) => el.scrollLeft)).toBeGreaterThan(0);
+            } finally {
+              await page.keyboard.up('ArrowRight');
+            }
+          }
         }
       }
     }

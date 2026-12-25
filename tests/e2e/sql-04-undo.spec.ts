@@ -22,7 +22,9 @@ const redo = (page: Page) => sqlEditor(page).press('ControlOrMeta+Shift+z');
 async function enterSql(page: Page, sql: string) {
   const editor = sqlEditor(page);
   await editor.press('ControlOrMeta+a');
-  await page.keyboard.insertText(sql);
+  // Real keystrokes rather than keyboard.insertText, which Firefox collapses into one undo group across edits.
+  await page.keyboard.press('Backspace');
+  await page.keyboard.type(sql);
   await expect(editor).toHaveText(sql);
 }
 

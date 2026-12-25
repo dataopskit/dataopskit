@@ -408,7 +408,8 @@ async function changeField(field: Locator): Promise<() => Promise<unknown>> {
 async function open(page: Page, url: string) {
   await page.clock.install();
   await page.goto(url, { waitUntil: 'networkidle' });
-  await page.clock.pauseAt(new Date(Date.now() + 60_000));
+  // Stay well inside the 60 s hand-off TTL (HANDOFF_MAX_AGE_MS) while still past initial timers.
+  await page.clock.pauseAt(new Date(Date.now() + 5_000));
 }
 
 /** Opens the tool and runs its sample by hand, the starting point for most checks. */
@@ -450,15 +451,16 @@ for (const tool of LIVE_TOOLS) {
     const handoff = tool.handoff;
     if (handoff) {
       test('a hand-off fills the form and waits for one explicit run, without the sample (#7, #128)', async ({ page }) => {
-        await page.goto(tool.path);
+        // Seed sessionStorage on a non-tool page so the target tool cannot hydrate and consume dok:handoff before open().
+        await page.goto('/about/');
         await page.evaluate(
           ({ to, sent }) => sessionStorage.setItem('dok:handoff', JSON.stringify({ v: 1, from: 'paste', to, at: Date.now(), input: sent })),
           { to: tool.id, sent: handoff.input },
         );
         await open(page, tool.path);
-        expect(await page.evaluate(() => sessionStorage.getItem('dok:handoff'))).toBeNull();
         const field = input(page, tool);
         await expect(field).toHaveValue(handoff.value);
+        expect(await page.evaluate(() => sessionStorage.getItem('dok:handoff'))).toBeNull();
         await page.clock.runFor(1000);
         await expect(shown(page, tool)).toHaveCount(0);
 

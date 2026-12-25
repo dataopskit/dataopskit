@@ -81,7 +81,7 @@ test.describe('DAT-07 data diff', () => {
     expect(w.consoleErrors).toEqual([]);
   });
 
-  test('the sample runs at once; tolerance and NULL rules change the counts; downloads hold every differing row', async ({ page, context }) => {
+  test('the sample runs at once; tolerance and NULL rules change the counts; downloads hold every differing row', { tag: '@smoke' }, async ({ page, context }) => {
     const w = await watch(page, context);
     await page.goto(PAGE, { waitUntil: 'networkidle' });
     await page.getByRole('button', { name: 'Try a sample', exact: true }).click();

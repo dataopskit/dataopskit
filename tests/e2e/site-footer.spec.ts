@@ -90,15 +90,17 @@ for (const colorScheme of ['light', 'dark'] as const) {
   });
 }
 
-test('the footer reads in order by keyboard, each stop with a visible focus ring', async ({ page }) => {
+test('the footer reads in order by keyboard, each stop with a visible focus ring', async ({ page, browserName }) => {
   await page.setViewportSize({ width: 1366, height: 768 });
   await page.goto('/privacy/', { waitUntil: 'load' });
+  // macOS WebKit requires Option+Tab (Alt+Tab) to move focus to links and buttons.
+  const tab = browserName === 'webkit' && process.platform === 'darwin' ? 'Alt+Tab' : 'Tab';
   const footer = page.getByRole('contentinfo');
   const byline = footer.getByRole('link', { name: 'Built by Buvan' });
   await byline.focus();
   const stops = [...LINKS.map(([name]) => footerNav(page).getByRole('link', { name, exact: true })), footer.getByRole('button', { name: 'Clear preferences and offline copy' })];
   for (const stop of stops) {
-    await page.keyboard.press('Tab');
+    await page.keyboard.press(tab);
     await expect(stop).toBeFocused();
     expect(await stop.evaluate((el) => getComputedStyle(el).outlineStyle)).not.toBe('none');
   }
