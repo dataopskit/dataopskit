@@ -29,3 +29,21 @@ test('an unchanged engine file is answered with a 304 and the same headers', asy
     expect(other.status()).toBe(200);
   }
 });
+
+test('a percent-encoded path does not lead to the compressed files', async ({ request }) => {
+  for (const [path, status] of [
+    [`${EXTENSION}.%62r`, 404],
+    [`${EXTENSION}%2Egz`, 404],
+    [`${ENGINE}.b%72`, 404],
+    [`${EXTENSION}.%2562r`, 404],
+    [EXTENSION.replace('.wasm', '.%77asm'), 404],
+    [`${EXTENSION}.%ZZr`, 400],
+  ] as const) {
+    const res = await request.get(path, { maxRedirects: 0 });
+    expect(res.status(), path).toBe(status);
+    const headers = res.headers();
+    expect(headers['location'], path).toBeUndefined();
+    expect(headers['cache-control'], path).toBe('no-store');
+    for (const [name, value] of Object.entries(SECURITY_HEADERS)) expect(headers[name.toLowerCase()], path).toBe(value);
+  }
+});

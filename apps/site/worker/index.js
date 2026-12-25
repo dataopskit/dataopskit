@@ -10,7 +10,8 @@
 // 2. Serves /duckdb/**/*.wasm from the pre-compressed .br or .gz asset with Content-Encoding
 //    and encodeBody: "manual", so the 32.66 MiB engine stays under the 25 MiB per-file limit.
 //    Each copy has its own ETag, and a request that names it gets a 304 without the file.
-// 3. Serves only canonical engine paths: the .br/.gz files themselves are not addressable.
+// 3. Serves only canonical engine paths: the .br/.gz files themselves are not addressable,
+//    also when part of the path is percent-encoded.
 // 4. Answers every path that has no asset with the 404 page (dist/404.html), status 404 and
 //    Cache-Control: no-store. wrangler.jsonc sets not_found_handling to "none" for this: with
 //    "404-page" the assets layer answers misses without the Worker, under dist/_headers rules
@@ -37,6 +38,21 @@ function plain(status, text, extra = {}) {
       new Headers({ 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': ERROR_CACHE_CONTROL, ...extra }),
     ),
   });
+}
+
+/**
+ * A path without its percent-encoding, or null if it can't be decoded. The file store decodes a
+ * path before it looks for the file, so the rules here must read it that way too. Decoded once,
+ * as the store does: what is still encoded after that names no file.
+ * @param {string} pathname
+ * @returns {string | null}
+ */
+function decodePath(pathname) {
+  try {
+    return decodeURIComponent(pathname);
+  } catch {
+    return null;
+  }
 }
 
 /**
@@ -152,9 +168,13 @@ export default {
    */
   async fetch(request, env) {
     const url = new URL(request.url);
-    if (url.pathname.startsWith('/duckdb/')) {
-      if (/\.(br|gz)$/.test(url.pathname)) return plain(404, 'Not found');
-      if (url.pathname.endsWith('.wasm')) return serveWasm(request, env, url);
+    const path = decodePath(url.pathname);
+    if (path === null) {
+      if (url.pathname.startsWith('/duckdb/')) return plain(400, 'Bad request');
+    } else if (path.startsWith('/duckdb/')) {
+      if (/\.(br|gz)$/.test(path)) return plain(404, 'Not found');
+      // Only at the plain path: the store would follow its own redirect from an encoded one.
+      if (path.endsWith('.wasm')) return path === url.pathname ? serveWasm(request, env, url) : plain(404, 'Not found');
     }
 
     const res = await env.ASSETS.fetch(request);

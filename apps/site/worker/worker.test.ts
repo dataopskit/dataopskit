@@ -12,8 +12,23 @@ import {
 } from './security-headers.js';
 import { SCRIPT_URL_POLICY_NAME } from '../../../packages/core/src/trusted-types.ts';
 
+/** How Wrangler's file store reads a path: one part at a time, and a part it can't decode as it is. */
+const decodeStorePath = (pathname: string) =>
+  pathname
+    .split('/')
+    .map((part) => {
+      try {
+        return decodeURIComponent(part);
+      } catch {
+        return part;
+      }
+    })
+    .join('/')
+    .replace(/\/+/g, '/');
+
 // A stand-in for the Workers Static Assets binding. As the real one does, it gives each file an
-// ETag and knows only the file's own, so a tag the Worker made is no match here.
+// ETag and knows only the file's own, so a tag the Worker made is no match here. It redirects an
+// encoded path to the plain one.
 function assets(files: Record<string, string>) {
   const seen: Array<{ method: string; path: string }> = [];
   const cancelled: string[] = [];
@@ -21,8 +36,10 @@ function assets(files: Record<string, string>) {
     async fetch(request: Request) {
       const { pathname } = new URL(request.url);
       seen.push({ method: request.method, path: pathname });
-      const content = files[pathname];
+      const plainPath = decodeStorePath(pathname);
+      const content = files[plainPath];
       if (content === undefined) return new Response('missing', { status: 404 });
+      if (plainPath !== pathname) return new Response(null, { status: 307, headers: { Location: plainPath } });
       const etag = `"hash of ${content}"`;
       const headers = {
         'Content-Type': 'application/octet-stream',
@@ -295,6 +312,66 @@ describe('site Worker: ETag and 304 for the engine files', () => {
     expect(res.status).toBe(200);
     expect(res.headers.get('ETag')).toBeNull();
     expect(await res.text()).toBe('EXT-BR');
+  });
+});
+
+describe('site Worker: percent-encoded engine paths', () => {
+  const ask = async (path: string, method = 'GET') => {
+    const { env, seen } = assets(files);
+    const res = await worker.fetch(get(path, { method, headers: { 'Accept-Encoding': 'br' } }), env);
+    return { res, seen };
+  };
+
+  it.each([
+    `${EXT}.br`,
+    `${EXT}.%62r`,
+    `${EXT}.b%72`,
+    `${EXT}.%62%72`,
+    `${EXT}%2Ebr`,
+    `${EXT}%2e%67%7A`,
+    `${EXT}.g%7a?x=1`,
+    `/duckdb%2F${EXT.slice('/duckdb/'.length)}.br`,
+    `/%64uckdb${EXT.slice('/duckdb'.length)}.%62r`,
+    `/x/%2e%2e${EXT}.%62r`,
+    // The file itself has one address too: the plain path.
+    EXT.replace('.wasm', '.%77asm'),
+  ])('hides the compressed file at %s', async (path) => {
+    for (const method of ['GET', 'HEAD']) {
+      const { res, seen } = await ask(path, method);
+      expect(res.status).toBe(404);
+      expect(res.headers.get('Location')).toBeNull();
+      expect(res.headers.get('Cache-Control')).toBe('no-store');
+      expectSecurityHeaders(res);
+      expect(seen).toEqual([]);
+    }
+  });
+
+  it.each([`${EXT}.%ZZr`, `${EXT}.%E0%A4`, `${EXT}.%`, '/duckdb/%FF/x.wasm', `/duckdb/%/..%2f${EXT}.%62r`])(
+    'refuses %s, which cannot be decoded',
+    async (path) => {
+      const { res, seen } = await ask(path);
+      expect(res.status).toBe(400);
+      expect(res.headers.get('Cache-Control')).toBe('no-store');
+      expectSecurityHeaders(res);
+      expect(seen).toEqual([]);
+    },
+  );
+
+  it.each([`${EXT}.%2562r`, `${EXT}.%252562r`, `${EXT}.br%2F`, '/tools/%ZZ/'])(
+    'finds no file at %s',
+    async (path) => {
+      const { res } = await ask(path);
+      expect(res.status).toBe(404);
+      expect(res.headers.get('Cache-Control')).toBe('no-store');
+      expectSecurityHeaders(res);
+    },
+  );
+
+  it('still sends an encoded path of an ordinary file to the plain one', async () => {
+    const { res } = await ask('/duckdb/1.32.0/duckdb-browser-eh.worker.%6as');
+    expect(res.status).toBe(307);
+    expect(res.headers.get('Location')).toBe('/duckdb/1.32.0/duckdb-browser-eh.worker.js');
+    expectSecurityHeaders(res);
   });
 });
 
