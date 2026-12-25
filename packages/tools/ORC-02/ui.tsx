@@ -346,6 +346,7 @@ export function Orc02ToolUi() {
       active = trustedWorker(workerUrl, { type: 'module' });
     } catch {
       setBusy(false);
+      setUpdating(false);
       setMessage('Could not start the local worker. Reload and try again.');
       return;
     }
