@@ -241,6 +241,8 @@ Accessibility (WCAG 2.1 AA):
   stays on the button.
   Include a long name with no spaces, such as a 70-letter file name: text that repeats a file or
   column name needs `overflow-wrap: anywhere` (#148).
+- [ ] A selected state doesn't rely on a colour that forced-colors mode replaces: use system colours
+  there, as `.chip[aria-pressed='true']` does.
 - [ ] Focus stays visible in forced-colors mode (Windows High Contrast drops `box-shadow`): use an
   outline, or add one under `@media (forced-colors: active)`.
 - [ ] Text fields are at least 16 px on phones, so iOS Safari does not zoom in. `global.css` does

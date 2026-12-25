@@ -70,3 +70,35 @@ test('text fields and the SQL editor are 16 px at phone width, so iOS Safari doe
   await page.setViewportSize({ width: 1280, height: 800 });
   await expect(page.locator('.cm-editor').first()).not.toHaveCSS('font-size', '16px');
 });
+
+test('the selected filter chip stands out in forced-colors mode, with its count readable', async ({ page }) => {
+  await page.goto('/', { waitUntil: 'networkidle' });
+  const chips = page.getByRole('group', { name: 'Filter by category' }).locator('.chip[aria-pressed]');
+  await chips.nth(1).click();
+  await expect(chips.nth(1)).toHaveAttribute('aria-pressed', 'true');
+  const colors = (i: number) =>
+    chips.nth(i).evaluate((el) => {
+      const probe = document.createElement('span');
+      const system = (name: string) => ((probe.style.color = name), getComputedStyle(probe).color);
+      document.body.append(probe);
+      const { backgroundColor: fill, color: text } = getComputedStyle(el);
+      const count = getComputedStyle(el.querySelector('.chip-count')!);
+      const out = { fill, text, count: count.color, countOpacity: count.opacity, highlight: system('Highlight'), highlightText: system('HighlightText') };
+      probe.remove();
+      return out;
+    });
+  for (const theme of ['light', 'dark'] as const) {
+    // Both ways to a dark page: the system setting, and the site's own theme button.
+    for (const saved of [null, theme]) {
+      await page.evaluate((t) => (t ? (document.documentElement.dataset.theme = t) : delete document.documentElement.dataset.theme), saved);
+      await page.emulateMedia({ forcedColors: 'active', colorScheme: theme });
+      await expect(async () => {
+        const [on, off] = [await colors(1), await colors(2)];
+        expect(on.fill).toBe(on.highlight);
+        expect(on.fill).not.toBe(off.fill);
+        expect([on.text, on.count]).toEqual([on.highlightText, on.highlightText]);
+        expect([on.countOpacity, off.countOpacity]).toEqual(['1', '1']);
+      }, `${theme}, saved theme ${saved}`).toPass({ timeout: 5_000 }); // The fill changes over 120 ms.
+    }
+  }
+});
