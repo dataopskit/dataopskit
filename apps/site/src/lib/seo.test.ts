@@ -80,7 +80,7 @@ describe('FAQ extraction from guides', () => {
 
   it('returns nothing for a guide without an FAQ', () => {
     expect(extractFaq('## How to use\n\n**Is it?** yes')).toEqual([]);
-    expect(extractFaq(guide('SNF-01'))).toEqual([]);
+    expect(extractFaq('## Examples\n\n**Try a sample** loads data.\n\n## Why is it late?\n\nLag.')).toEqual([]);
   });
 
   it('finds the FAQ of every guide that has one', () => {
