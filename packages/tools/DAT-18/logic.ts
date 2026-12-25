@@ -36,11 +36,13 @@ import {
 } from '@dataopskit/tool-dat-03/logic';
 import { quoteIdent } from '@dataopskit/tool-dat-03/types';
 import { scanInProcess, type Scanner } from '@dataopskit/tool-dat-03/scan';
+import { textSql } from '@dataopskit/engines/decimal-text';
 import {
   compareSchemas,
   findDuplicateKeys,
   keyExpr,
   keyLabel,
+  keyMatch,
   keyTypeDiagnostics,
   nullKeyRows,
   pairColumns,
@@ -191,6 +193,19 @@ const MATCHED = 'ln IS NOT NULL AND rn IS NOT NULL';
 const PRODUCT = 'CAST(ln AS HUGEINT) * rn';
 const asText = (sql: string) => `CAST(${sql} AS VARCHAR)`;
 
+/**
+ * The type of a key in one side's grouping (k0…kn): the column's own when both sides share it,
+ * HUGEINT for two integer types, else VARCHAR (keyExpr already wrote it as text).
+ */
+function groupType(key: ColumnPair, side: Side): string {
+  const match = keyMatch(key);
+  if (match === 'stored') return side === 'left' ? key.sql.left : key.sql.right;
+  return match === 'integer' ? 'HUGEINT' : 'VARCHAR';
+}
+
+/** One side's grouped key column as text: a stored DECIMAL(2,2) key is 0.25, never .25. */
+const keyAsText = (key: ColumnPair, side: Side, expr: string) => textSql(expr, groupType(key, side));
+
 /** The counts every join type follows from, read from the pairs table. Sums come back as text. */
 export function countsSql(pairs: string = WORK_TABLES.pairs): string {
   return `SELECT ${[
@@ -223,9 +238,9 @@ export const HYGIENE_LABELS: Record<HygieneCheck, string> = {
   'leading-zeros': 'Leading zeros',
 };
 
-/** The loose form of one key part, as text. */
-export function normalizeSql(check: HygieneCheck, expr: string): string {
-  const text = `CAST(${expr} AS VARCHAR)`;
+/** The loose form of one key part, as text. `type` is the part's DuckDB type (textSql writes it). */
+export function normalizeSql(check: HygieneCheck, expr: string, type = 'VARCHAR'): string {
+  const text = textSql(expr, type);
   switch (check) {
     case 'whitespace':
       return `regexp_replace(${text}, '^\\s+|\\s+$', '', 'g')`;
@@ -244,14 +259,17 @@ export function normalizeSql(check: HygieneCheck, expr: string): string {
 export function hygieneSql(plan: KeyPlan, check: HygieneCheck, side: Side, mode: 'totals' | 'examples', tables = WORK_TABLES): string {
   const own = side === 'left' ? 'l' : 'r';
   const other = side === 'left' ? tables.right : tables.left;
+  const otherSide: Side = side === 'left' ? 'right' : 'left';
   const ks = kCols(plan);
+  const ownType = (i: number) => groupType(plan.keys[i]!, side);
+  const otherType = (i: number) => groupType(plan.keys[i]!, otherSide);
   const op = plan.nulls === 'equal' ? 'IS NOT DISTINCT FROM' : '=';
   const orphans = `SELECT ${ks.map((k) => `${own}${k} AS ${k}`).join(', ')}, ${own}n AS n, ${own}f AS f FROM ${tables.pairs} WHERE ${side === 'left' ? 'rn' : 'ln'} IS NULL`;
-  const loose = `SELECT ${ks.map((k, i) => `${normalizeSql(check, k)} AS m${i}`).join(', ')}, arg_min([${ks.map((k) => asText(k)).join(', ')}], f) AS ex FROM ${other} GROUP BY ALL`;
-  const on = ks.map((k, i) => `${normalizeSql(check, `o.${k}`)} ${op} x.m${i}`).join(' AND ');
+  const loose = `SELECT ${ks.map((k, i) => `${normalizeSql(check, k, otherType(i))} AS m${i}`).join(', ')}, arg_min([${ks.map((k, i) => textSql(k, otherType(i))).join(', ')}], f) AS ex FROM ${other} GROUP BY ALL`;
+  const on = ks.map((k, i) => `${normalizeSql(check, `o.${k}`, ownType(i))} ${op} x.m${i}`).join(' AND ');
   const from = `FROM (${orphans}) AS o JOIN (${loose}) AS x ON ${on}`;
   if (mode === 'totals') return `SELECT count(*) AS keys, coalesce(sum(o.n), 0) AS rows ${from}`;
-  return `SELECT [${ks.map((k) => asText(`o.${k}`)).join(', ')}] AS key, x.ex AS other ${from} ORDER BY o.f LIMIT ${HYGIENE_EXAMPLES}`;
+  return `SELECT [${ks.map((k, i) => textSql(`o.${k}`, ownType(i))).join(', ')}] AS key, x.ex AS other ${from} ORDER BY o.f LIMIT ${HYGIENE_EXAMPLES}`;
 }
 
 // ---------------------------------------------------------------------------
@@ -383,7 +401,7 @@ export async function checkJoin(engine: QueryEngine, left: ImportedTable, right:
       const p = side === 'left' ? 'l' : 'r';
       const otherCount = side === 'left' ? 'rn' : 'ln';
       const orphanRows = await q(
-        `SELECT [${ks.map((k) => asText(`${p}${k}`)).join(', ')}] AS key, ${p}n AS n FROM ${WORK_TABLES.pairs} WHERE ${otherCount} IS NULL ORDER BY ${p}f LIMIT ${ORPHAN_EXAMPLES}`,
+        `SELECT [${ks.map((k, i) => keyAsText(plan.keys[i]!, side, `${p}${k}`)).join(', ')}] AS key, ${p}n AS n FROM ${WORK_TABLES.pairs} WHERE ${otherCount} IS NULL ORDER BY ${p}f LIMIT ${ORPHAN_EXAMPLES}`,
         ORPHAN_EXAMPLES,
       );
       sides[side] = {
@@ -400,7 +418,7 @@ export async function checkJoin(engine: QueryEngine, left: ImportedTable, right:
 
     // Each matched left record already contributes one row. Rank the surplus before LIMIT.
     const fan = await q(
-      `SELECT [${ks.map((k) => asText(`l${k}`)).join(', ')}] AS key, ln, rn, ${asText(PRODUCT)} AS out FROM ${WORK_TABLES.pairs} WHERE ${MATCHED} AND (ln > 1 OR rn > 1) ORDER BY ${PRODUCT} - ln DESC, lf LIMIT ${TOP_FANOUT}`,
+      `SELECT [${ks.map((k, i) => keyAsText(plan.keys[i]!, 'left', `l${k}`)).join(', ')}] AS key, ln, rn, ${asText(PRODUCT)} AS out FROM ${WORK_TABLES.pairs} WHERE ${MATCHED} AND (ln > 1 OR rn > 1) ORDER BY ${PRODUCT} - ln DESC, lf LIMIT ${TOP_FANOUT}`,
       TOP_FANOUT,
     );
     const fanout = fan.rows.map((row) => ({ key: keyValue(row.key), left: toNumber(row.ln), right: toNumber(row.rn), rows: toBigInt(row.out) }));

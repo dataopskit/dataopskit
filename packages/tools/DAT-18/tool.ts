@@ -38,7 +38,7 @@ export const DAT18_LIMITS = [
   `Checks a join on up to ${MAX_KEYS} key columns, matched by equality only: no ranges, no expressions, no ASOF or fuzzy joins. Row counts are exact, from grouped key counts; the join itself is never run.`,
   JOIN_SIZE_LIMITS,
   `Lists up to ${TOP_FANOUT} repeated matched keys ranked by extra LEFT JOIN rows and the first ${ORPHAN_EXAMPLES} unmatched keys on each side. Hygiene checks look for unmatched keys that would match after trimming whitespace, ignoring case or dropping leading zeros, one check at a time.`,
-  'Keys whose types differ are matched as text, except two integer types, which match exactly; a database may convert one side instead. A note says when this happens.',
+  'Keys whose types differ are matched as text, except two integer types, which match exactly; a database may convert one side instead. A note says when this can keep the same value apart, such as 1 and 1.00.',
 ] as const;
 
 const fileSchema = z.object({ name: z.string(), bytes: z.instanceof(Uint8Array) });
