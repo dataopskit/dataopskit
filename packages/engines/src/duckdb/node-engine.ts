@@ -18,7 +18,7 @@ import { dirname, join } from 'node:path';
 import { tableFromIPC } from 'apache-arrow';
 import type { QueryEngine, QueryOptions, QueryResult, RegisteredFile } from '@dataopskit/core';
 import { readPins, vendorExtension, extensionServedPath } from '../../scripts/duckdb-assets.mjs';
-import { batchRows, schemaColumns } from './arrow.ts';
+import { batchRows, schemaColumns, schemaHasMap } from './arrow.ts';
 import { EngineError, firstLine } from './errors.ts';
 import {
   EXPORT_FORMATS,
@@ -185,12 +185,24 @@ export class NodeDuckDBEngine implements QueryEngine {
       throw new EngineError('QUERY_FAILED', firstLine(error), { cause: error });
     }
     const table = tableFromIPC(ipc);
-    const columns = schemaColumns(table.schema);
+    let describedTypes: string[] | undefined;
+    if (schemaHasMap(table.schema)) {
+      try {
+        const desc = tableFromIPC(
+          this.conn!.useUnsafe((bindings, id) => bindings.runQuery(id, `DESCRIBE ${sql.trim().replace(/;+\s*$/, '')}`)),
+        );
+        const types = desc.toArray().map((r) => String((r.toJSON() as { column_type?: unknown }).column_type ?? ''));
+        if (types.length === table.schema.fields.length) describedTypes = types;
+      } catch {
+        // Non-describable statement: fall back to Arrow schema metadata alone.
+      }
+    }
+    const columns = schemaColumns(table.schema, describedTypes);
     const rows: Record<string, unknown>[] = [];
     for (const batch of table.batches) {
       const room = maxRows - rows.length;
       if (room <= 0) break;
-      rows.push(...batchRows(batch, columns, room));
+      rows.push(...batchRows(batch, columns, room, describedTypes));
     }
     return { columns, rows, rowCount: rows.length, truncated: table.numRows > rows.length };
   }
@@ -284,6 +296,7 @@ export class NodeDuckDBEngine implements QueryEngine {
     db.open({
       path: ':memory:',
       allowUnsignedExtensions: false,
+      arrowLosslessConversion: true,
       query: { castBigIntToDouble: false, castDecimalToDouble: false, castTimestampToDate: false },
     });
     const conn = db.connect();

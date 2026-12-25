@@ -5,15 +5,20 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import {
   batchRows,
   civilFromDays,
+  formatBit,
   formatBlob,
   formatDate,
+  formatHugeInt,
   formatInterval,
   formatScaled,
   formatTime,
+  formatTimeTz,
   formatTimestamp,
+  formatUuid,
   schemaColumns,
   wordsToBigInt,
 } from './arrow.ts';
+import { NodeDuckDBEngine } from './node-engine.ts';
 
 describe('exact number helpers', () => {
   it('reads little-endian two-complement words', () => {
@@ -50,11 +55,23 @@ describe('date and time helpers', () => {
     expect(formatTime(45001500000n, 2)).toBe('12:30:01.5');
   });
 
-  it('formats intervals and blobs like DuckDB', () => {
+  it('formats intervals, blobs, bits, timetz, hugeints and uuids like DuckDB', () => {
     expect(formatInterval(14, 3, 14706789000000n)).toBe('1 year 2 months 3 days 04:05:06.789');
     expect(formatInterval(0, 1, 0n)).toBe('1 day');
     expect(formatInterval(0, 0, 0n)).toBe('00:00:00');
     expect(formatBlob(new Uint8Array([0x78, 0x00, 0xaa, 0x5c]))).toBe('x\\x00\\xAA\\x5C');
+    expect(formatBit(new Uint8Array([0x05, 0xfd]))).toBe('101');
+    expect(formatBit(new Uint8Array([0x07, 0xfe, 0xab]))).toBe('010101011');
+    expect(formatBit(new Uint8Array([0x00, 0x55]))).toBe('01010101');
+    expect(formatTimeTz(new Uint8Array([0xa7, 0x93, 0x00, 0x00, 0x82, 0x35, 0x7a, 0x0a]))).toBe('12:30:00+05:30');
+    expect(formatTimeTz(new Uint8Array([0x86, 0x4a, 0x01, 0x40, 0x64, 0x37, 0x7a, 0x0a]))).toBe('12:30:00.123456-07:30:15');
+    expect(formatTimeTz(new Uint8Array([0xff, 0xe0, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00]))).toBe('00:00:00+00');
+    expect(formatHugeInt(new Uint8Array([42, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]), false)).toBe('42');
+    expect(formatHugeInt(new Uint8Array(16).fill(0xff), false)).toBe('340282366920938463463374607431768211455');
+    expect(formatHugeInt(new Uint8Array(16).fill(0xff), true)).toBe('-1');
+    expect(
+      formatUuid(new Uint8Array([0x55, 0x0e, 0x84, 0x00, 0xe2, 0x9b, 0x41, 0xd4, 0xa7, 0x16, 0x44, 0x66, 0x55, 0x44, 0x00, 0x00])),
+    ).toBe('550e8400-e29b-41d4-a716-446655440000');
   });
 });
 
@@ -79,7 +96,7 @@ beforeAll(async () => {
     duckdb.NODE_RUNTIME,
   );
   await db.instantiate();
-  db.open({ query: { castBigIntToDouble: false, castDecimalToDouble: false } });
+  db.open({ arrowLosslessConversion: true, query: { castBigIntToDouble: false, castDecimalToDouble: false } });
   conn = db.connect();
 }, 60_000);
 
@@ -122,8 +139,8 @@ describe('Arrow results from the pinned DuckDB', () => {
       'BIGINT',
       'DECIMAL(10,2)',
       'DECIMAL(4,2)',
-      'DECIMAL(38,0)',
-      'DECIMAL(38,0)',
+      'HUGEINT',
+      'HUGEINT',
       'UBIGINT',
       'DECIMAL(38,9)',
       'INTEGER',
@@ -190,5 +207,128 @@ describe('Arrow results from the pinned DuckDB', () => {
   it('stops at the row limit', () => {
     const { rows } = run('SELECT range AS i FROM range(10)', 3);
     expect(rows).toEqual([{ i: '0' }, { i: '1' }, { i: '2' }]);
+  });
+
+  it('keeps TIMETZ offsets, BIT strings, UHUGEINT and UUID exact, including nested in LIST, STRUCT and NULL', () => {
+    const { columns, rows } = run(`SELECT
+      '12:30:00+05:30'::TIMETZ AS tz_pos,
+      '12:30:00.123456-07:30:15'::TIMETZ AS tz_neg,
+      '00:00:00+00'::TIMETZ AS tz_utc,
+      NULL::TIMETZ AS tz_null,
+      '101'::BIT AS b_short,
+      '010101011'::BIT AS b_long,
+      NULL::BIT AS b_null,
+      42::UHUGEINT AS u_small,
+      340282366920938463463374607431768211455::UHUGEINT AS u_max,
+      NULL::UHUGEINT AS u_null,
+      '550e8400-e29b-41d4-a716-446655440000'::UUID AS uu,
+      ['12:30:00+05:30'::TIMETZ, NULL] AS l_tz,
+      ['101'::BIT, NULL] AS l_bit,
+      [42::UHUGEINT, 340282366920938463463374607431768211455::UHUGEINT, NULL] AS l_u,
+      {'tz': '12:30:00+05:30'::TIMETZ, 'b': '101'::BIT, 'u': 340282366920938463463374607431768211455::UHUGEINT, 'n': NULL::BIT} AS st`);
+    expect(rows[0]).toEqual({
+      tz_pos: '12:30:00+05:30',
+      tz_neg: '12:30:00.123456-07:30:15',
+      tz_utc: '00:00:00+00',
+      tz_null: null,
+      b_short: '101',
+      b_long: '010101011',
+      b_null: null,
+      u_small: '42',
+      u_max: '340282366920938463463374607431768211455',
+      u_null: null,
+      uu: '550e8400-e29b-41d4-a716-446655440000',
+      l_tz: ['12:30:00+05:30', null],
+      l_bit: ['101', null],
+      l_u: ['42', '340282366920938463463374607431768211455', null],
+      st: {
+        tz: '12:30:00+05:30',
+        b: '101',
+        u: '340282366920938463463374607431768211455',
+        n: null,
+      },
+    });
+    expect(columns.map((c) => c.type)).toEqual([
+      'TIME WITH TIME ZONE',
+      'TIME WITH TIME ZONE',
+      'TIME WITH TIME ZONE',
+      'TIME WITH TIME ZONE',
+      'BIT',
+      'BIT',
+      'BIT',
+      'UHUGEINT',
+      'UHUGEINT',
+      'UHUGEINT',
+      'UUID',
+      'TIME WITH TIME ZONE[]',
+      'BIT[]',
+      'UHUGEINT[]',
+      'STRUCT(tz TIME WITH TIME ZONE, b BIT, u UHUGEINT, n BIT)',
+    ]);
+  });
+});
+
+describe('TIMETZ, BIT and UHUGEINT inside MAP and compared with CSV/JSON exports', () => {
+  let engine: NodeDuckDBEngine;
+
+  beforeAll(async () => {
+    engine = new NodeDuckDBEngine();
+    await engine.ready();
+  }, 60_000);
+
+  afterAll(async () => {
+    await engine.close();
+  });
+
+  it('decodes TIMETZ, BIT, UHUGEINT, HUGEINT, UUID and BOOLEAN inside MAP (including NULL values)', async () => {
+    const { columns, rows } = await engine.query(`SELECT
+      MAP {'a': '12:30:00+05:30'::TIMETZ, 'b': NULL::TIMETZ} AS m_tz,
+      MAP {'a': '101'::BIT, 'b': NULL::BIT} AS m_bit,
+      MAP {'a': 42::UHUGEINT, 'b': 340282366920938463463374607431768211455::UHUGEINT, 'c': NULL::UHUGEINT} AS m_u,
+      MAP {'a': true, 'b': false, 'c': NULL::BOOLEAN} AS m_bool,
+      MAP {42::UHUGEINT: '101'::BIT} AS m_both,
+      {'m': MAP {'k': '12:30:00+05:30'::TIMETZ}} AS st_m`);
+    expect(rows[0]).toEqual({
+      m_tz: [{ key: 'a', value: '12:30:00+05:30' }, { key: 'b', value: null }],
+      m_bit: [{ key: 'a', value: '101' }, { key: 'b', value: null }],
+      m_u: [
+        { key: 'a', value: '42' },
+        { key: 'b', value: '340282366920938463463374607431768211455' },
+        { key: 'c', value: null },
+      ],
+      m_bool: [{ key: 'a', value: true }, { key: 'b', value: false }, { key: 'c', value: null }],
+      m_both: [{ key: '42', value: '101' }],
+      st_m: { m: [{ key: 'k', value: '12:30:00+05:30' }] },
+    });
+    expect(columns.map((c) => c.type)).toEqual([
+      'MAP(VARCHAR, TIME WITH TIME ZONE)',
+      'MAP(VARCHAR, BIT)',
+      'MAP(VARCHAR, UHUGEINT)',
+      'MAP(VARCHAR, BOOLEAN)',
+      'MAP(UHUGEINT, BIT)',
+      'STRUCT(m MAP(VARCHAR, TIME WITH TIME ZONE))',
+    ]);
+  });
+
+  it('matches what CSV and JSON downloads write for TIMETZ, BIT and UHUGEINT', async () => {
+    const sql = `SELECT
+      '12:30:00+05:30'::TIMETZ AS tz,
+      '12:30:00.123456-07:30:15'::TIMETZ AS tz_sub,
+      '00:00:00+00'::TIMETZ AS tz_utc,
+      '101'::BIT AS b,
+      42::UHUGEINT AS u_small,
+      340282366920938463463374607431768211455::UHUGEINT AS u_max`;
+    const result = await engine.query(sql);
+    const row = result.rows[0]!;
+    const csv = new TextDecoder().decode((await engine.exportQuery(sql, 'csv')).bytes);
+    const csvLine = csv.trim().split('\n')[1]!.split(',');
+    expect(csvLine).toEqual([row.tz, row.tz_sub, row.tz_utc, row.b, row.u_small, row.u_max]);
+    const json = new TextDecoder().decode((await engine.exportQuery(sql, 'json')).bytes);
+    expect(json).toContain(`"tz":"${row.tz}"`);
+    expect(json).toContain(`"tz_sub":"${row.tz_sub}"`);
+    expect(json).toContain(`"tz_utc":"${row.tz_utc}"`);
+    expect(json).toContain(`"b":"${row.b}"`);
+    expect(json).toContain(`"u_small":${row.u_small}`);
+    expect(json).toContain(`"u_max":${row.u_max}`);
   });
 });
