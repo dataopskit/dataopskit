@@ -117,6 +117,75 @@ describe('decimals', () => {
     expect(map('postgres', 'numeric(60,10)', 'postgres').sql).toBe('NUMERIC(60,10)');
   });
 
+  describe('a decimal too wide for the target', () => {
+    const wide = (source: Platform, type: string, target: Platform) => {
+      const m = map(source, type, target);
+      return { sql: m.sql, rating: m.rating, note: m.notes.find((n) => n.code === 'DECIMAL_TOO_WIDE')?.message };
+    };
+
+    it('keeps the decimal places, and says how many digits before the point are left', () => {
+      const note = (name: string, p: number, kept: string, from: number, to: number) =>
+        `${name} allows 38 digits; the source allows ${p}. ${kept} Digits before the point go from ${from} to ${to}: check the largest value.`;
+      expect(wide('postgres', 'NUMERIC(40,2)', 'duckdb')).toEqual({ sql: 'DECIMAL(38,2)', rating: 'precision-check', note: note('DuckDB', 40, 'The 2 decimal places are kept.', 38, 36) });
+      expect(wide('postgres', 'NUMERIC(40,2)', 'snowflake')).toEqual({ sql: 'NUMBER(38,2)', rating: 'precision-check', note: note('Snowflake', 40, 'The 2 decimal places are kept.', 38, 36) });
+      expect(wide('postgres', 'NUMERIC(39,1)', 'snowflake')).toEqual({ sql: 'NUMBER(38,1)', rating: 'precision-check', note: note('Snowflake', 39, 'The 1 decimal place is kept.', 38, 37) });
+      expect(wide('postgres', 'NUMERIC(60,9)', 'teradata').sql).toBe('DECIMAL(38,9)');
+      // No decimal places, so none are mentioned.
+      expect(wide('postgres', 'NUMERIC(40,0)', 'snowflake')).toEqual({
+        sql: 'NUMBER(38,0)',
+        rating: 'precision-check',
+        note: 'Snowflake allows 38 digits; the source allows 40. Digits before the point go from 40 to 38: check the largest value.',
+      });
+    });
+
+    it('shortens the fraction only to leave 29 digits before the point, and says so', () => {
+      const both = (name: string, p: number, s: string, whole: string) =>
+        `${name} allows 38 digits; the source allows ${p}. Decimal places go from ${s} and digits before the point from ${whole}: check the longest fraction and the largest value.`;
+      expect(wide('postgres', 'NUMERIC(45,10)', 'duckdb')).toEqual({ sql: 'DECIMAL(38,9)', rating: 'precision-check', note: both('DuckDB', 45, '10 to 9', '35 to 29') });
+      expect(wide('bigquery', 'BIGNUMERIC(50,20)', 'snowflake')).toEqual({ sql: 'NUMBER(38,9)', rating: 'precision-check', note: both('Snowflake', 50, '20 to 9', '30 to 29') });
+      for (const [target, sql, name] of [['snowflake', 'NUMBER(38,9)', 'Snowflake'], ['delta', 'DECIMAL(38,9)', 'Databricks Delta']] as const) {
+        for (const type of ['BIGNUMERIC', 'BIGNUMERIC(76,38)']) expect(wide('bigquery', type, target)).toEqual({ sql, rating: 'precision-check', note: both(name, 76, '38 to 9', '38 to 29') });
+      }
+      // Fewer than 29 digits before the point: all of them are kept.
+      expect(wide('postgres', 'NUMERIC(40,20)', 'snowflake')).toEqual({
+        sql: 'NUMBER(38,18)',
+        rating: 'precision-check',
+        note: 'Snowflake allows 38 digits; the source allows 40. Decimal places go from 20 to 18: check the longest fraction. The 20 digits before the point are kept.',
+      });
+    });
+
+    it('says the same for BigQuery, whose limits are 38 digits on each side of the point', () => {
+      const limit = 'BigQuery BIGNUMERIC allows 38 digits before the point and 38 decimal places.';
+      expect(wide('postgres', 'NUMERIC(100,2)', 'bigquery')).toEqual({
+        sql: 'BIGNUMERIC(40,2)',
+        rating: 'precision-check',
+        note: `${limit} The 2 decimal places are kept. Digits before the point go from 98 to 38: check the largest value.`,
+      });
+      expect(wide('postgres', 'NUMERIC(60,50)', 'bigquery')).toEqual({
+        sql: 'BIGNUMERIC(48,38)',
+        rating: 'precision-check',
+        note: `${limit} Decimal places go from 50 to 38: check the longest fraction. The 10 digits before the point are kept.`,
+      });
+    });
+
+    it('never gives up a digit without naming it, at any precision and scale', () => {
+      for (const target of ['snowflake', 'delta', 'teradata', 'duckdb', 'bigquery'] as const) {
+        for (let p = 1; p <= 90; p++) {
+          for (let s = 0; s <= p; s++) {
+            const { sql, note = '' } = wide('postgres', `NUMERIC(${p},${s})`, target);
+            const [, toP, toS] = /\((\d+),(\d+)\)/.exec(sql)!.map(Number) as [number, number, number];
+            const [whole, toWhole] = [p - s, toP - toS];
+            const what = `NUMERIC(${p},${s}) to ${target}: ${sql}: ${note}`;
+            expect(/decimal places go from (\d+) to (\d+)/i.exec(note)?.slice(1).map(Number), what).toEqual(toS < s ? [s, toS] : undefined);
+            expect(/digits before the point (?:go )?from (\d+) to (\d+)/i.exec(note)?.slice(1).map(Number), what).toEqual(toWhole < whole ? [whole, toWhole] : undefined);
+            expect(toWhole, what).toBeGreaterThanOrEqual(Math.min(whole, 29));
+            expect(toS, what).toBeGreaterThanOrEqual(Math.min(s, 9));
+          }
+        }
+      }
+    });
+  });
+
   it('BigQuery picks NUMERIC or BIGNUMERIC by its parameter rules', () => {
     expect(map('snowflake', 'NUMBER(12,2)', 'bigquery').sql).toBe('NUMERIC(12,2)');
     expect(map('snowflake', 'NUMBER(38,0)', 'bigquery').sql).toBe('BIGNUMERIC(38,0)');

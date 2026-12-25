@@ -87,8 +87,10 @@ export interface CompareListsOutput {
   sqlResult: SqlListResult;
 }
 
+/** True when both lists together are small enough to compare as you type (at most LIVE_BYTES of UTF-8). */
 export function liveSized(listA: string, listB: string): boolean {
-  return listA.length + listB.length <= LIVE_BYTES;
+  // UTF-8 never has fewer bytes than the string has UTF-16 units, so most large lists skip the encoder.
+  return listA.length + listB.length <= LIVE_BYTES && byteLength(listA) + byteLength(listB) <= LIVE_BYTES;
 }
 
 function byteLength(text: string): number {

@@ -11,6 +11,8 @@ Map column types between Snowflake, Databricks Delta, BigQuery, PostgreSQL, Tera
    In the column list, a name is quoted for the target (`"…"`, or backticks for BigQuery and Databricks) when it is not a plain identifier, is a common reserved word (`order`, `date`, `user`…; not every platform's full list), or was quoted in the source with mixed case. An unquoted reserved word takes the target's fold (upper case in Snowflake, lower in PostgreSQL), so it names the same column as before; unquoted mixed-case names stay unquoted because both sides fold them alike.
 5. The **reference matrix** renders 30 fixed concepts on all six platforms with the same `render()`.
 
+**Wide decimals.** A decimal wider than the target's 38 digits keeps its scale while at least 29 digits (or all of them, if the source has fewer) are left before the point; only then is the scale shortened, never below 9. `DECIMAL_TOO_WIDE` names every digit given up, on either side of the point. The same note covers BigQuery, whose BIGNUMERIC allows 38 on each side.
+
 ## Agreement with SQL-07
 
 For the DuckDB types SQL-07 maps, SQL-13 writes the same text for Snowflake, Databricks, Teradata and PostgreSQL (tested in `logic.test.ts`): `NUMBER(19,0)` for BIGINT, `TIMESTAMP_NTZ(6)`/`TIMESTAMP_NTZ`/`TIMESTAMP(6)`/`TIMESTAMP(6) WITHOUT TIME ZONE` for TIMESTAMP, `TIMESTAMP_TZ(6)` for TIMESTAMPTZ, `VARCHAR(256) CHARACTER SET UNICODE` for Teradata text, and BYTEINT for TINYINT. Where SQL-07 refuses (HUGEINT over 38 digits, Teradata BOOLEAN, nanosecond timestamps), SQL-13 maps with a `precision-check` or `unsupported` rating instead, because it never sees the data.

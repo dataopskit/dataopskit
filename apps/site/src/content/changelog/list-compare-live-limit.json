@@ -1,0 +1,9 @@
+{
+  "id": "list-compare-live-limit",
+  "published": "2026-12-25T00:25:00Z",
+  "title": "Compare Two Lists pauses at its stated size in every language",
+  "detail": "Comparing as you type pauses above 128 KiB, but the check counted characters, so long lists in Japanese, Greek or emoji kept comparing past it. It now counts bytes, as the Limits box says. Results were always correct.",
+  "tools": [
+    "DAT-21"
+  ]
+}
