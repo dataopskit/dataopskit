@@ -14,7 +14,7 @@ export const dat05Tool: ToolDef<{ text: string }, Options, Table> = {
   outputs: ['Table', 'Text'],
   network: 'assets-only',
   shareInput: 'opt-in',
-  status: 'beta',
+  status: 'stable',
   inputSchema: z.object({ text: z.string() }),
   optionsSchema: z.object({
     separator: z.enum(['.', '_', '/']),

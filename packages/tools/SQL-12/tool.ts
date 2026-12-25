@@ -23,7 +23,7 @@ export const sql12Tool: ToolDef<TranslateInput, TranslateOptions, TranslateOutpu
   outputs: ['Text'],
   network: 'assets-only',
   shareInput: 'opt-in',
-  status: 'beta',
+  status: 'stable',
   inputSchema: z.object({ pattern: z.string() }),
   optionsSchema: z.object({
     from: z.enum(SOURCES as unknown as [Source, ...Source[]]),

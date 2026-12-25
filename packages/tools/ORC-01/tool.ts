@@ -20,7 +20,7 @@ export const orc01Tool: ToolDef<CronInput, CronOptions, CronReport> = {
   outputs: ['JSON'],
   network: 'assets-only',
   shareInput: 'opt-in',
-  status: 'beta',
+  status: 'stable',
   inputSchema: z.object({ expression: z.string().max(1024) }),
   optionsSchema: z.object({
     profile: z.enum(['unix', 'quartz', 'airflow', 'snowflake']),
