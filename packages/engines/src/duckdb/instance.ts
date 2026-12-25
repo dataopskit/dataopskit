@@ -3,6 +3,7 @@
  * instance away on cancel, timeout or crash, and boots a new one.
  * Browser only (Web Worker + AsyncDuckDB); loaded lazily by engine.ts.
  */
+import type { RecordBatch, Schema } from 'apache-arrow';
 import {
   AsyncDuckDB,
   DuckDBDataProtocol,
@@ -71,6 +72,81 @@ export interface EngineInstance {
 }
 
 export type InstanceFactory = (config: BootConfig) => Promise<EngineInstance>;
+
+export interface StreamableReader extends AsyncIterable<RecordBatch> {
+  readonly schema: Schema;
+  open(): Promise<unknown>;
+}
+
+export interface StreamableConnection {
+  send(sql: string, allowStreamResult?: boolean): Promise<StreamableReader>;
+  query(sql: string): Promise<{ toArray(): Array<{ toJSON(): unknown }> }>;
+  cancelSent(): Promise<unknown>;
+}
+
+/**
+ * Streams a query up to `maxRows` rows, cancelling the pending stream in DuckDB whenever the
+ * reader is not drained to completion — including when `reader.open()` or batch reading throws.
+ */
+export async function runStreamedQuery(conn: StreamableConnection, sql: string, maxRows: number): Promise<QueryResult> {
+  try {
+    // Streamed, so a preview never materialises the whole result in the worker.
+    const reader = await conn.send(sql, true);
+    let schema: Schema;
+    const rows: Record<string, unknown>[] = [];
+    const buffered: Array<{ batch: RecordBatch; take: number }> = [];
+    let columns: QueryResult['columns'] | null = null;
+    let taken = 0;
+    let truncated = false;
+    let drained = false;
+    let failed = false;
+    try {
+      // The schema is read with the first message, so open the reader before using it.
+      await reader.open();
+      schema = reader.schema;
+      columns = schemaHasMap(schema) ? null : schemaColumns(schema);
+      for await (const batch of reader) {
+        if (batch.numRows === 0) continue;
+        const room = maxRows - taken;
+        if (room <= 0 || batch.numRows > room) {
+          if (room > 0) {
+            if (columns) rows.push(...batchRows(batch, columns, room));
+            else buffered.push({ batch, take: room });
+            taken += room;
+          }
+          truncated = true;
+          break;
+        }
+        if (columns) rows.push(...batchRows(batch, columns, batch.numRows));
+        else buffered.push({ batch, take: batch.numRows });
+        taken += batch.numRows;
+      }
+      drained = !truncated;
+    } catch (error) {
+      failed = true;
+      throw error;
+    } finally {
+      if (!drained) {
+        if (failed) await conn.cancelSent().catch(() => undefined);
+        else await conn.cancelSent();
+      }
+    }
+    if (columns) return { columns, rows, rowCount: rows.length, truncated };
+    let describedTypes: string[] | undefined;
+    try {
+      const desc = await conn.query(`DESCRIBE ${sql.trim().replace(/;+\s*$/, '')}`);
+      const types = desc.toArray().map((r) => String((r.toJSON() as { column_type?: unknown }).column_type ?? ''));
+      if (types.length === schema.fields.length) describedTypes = types;
+    } catch {
+      // Non-describable statement: fall back to Arrow schema metadata alone.
+    }
+    const mapColumns = schemaColumns(schema, describedTypes);
+    for (const { batch, take } of buffered) rows.push(...batchRows(batch, mapColumns, take, describedTypes));
+    return { columns: mapColumns, rows, rowCount: rows.length, truncated };
+  } catch (error) {
+    throw toEngineError(error);
+  }
+}
 
 export const bootDuckDB: InstanceFactory = async (config) => {
   const t0 = performance.now();
@@ -182,52 +258,8 @@ export const bootDuckDB: InstanceFactory = async (config) => {
     timings,
     dispose,
 
-    async run(sql, maxRows) {
-      try {
-        // Streamed, so a preview never materialises the whole result in the worker.
-        const reader = await conn.send(sql, true);
-        // The schema is read with the first message, so open the reader before using it.
-        await reader.open();
-        const needsDescribe = schemaHasMap(reader.schema);
-        const columns = needsDescribe ? null : schemaColumns(reader.schema);
-        const rows: Record<string, unknown>[] = [];
-        const buffered: Array<{ batch: import('apache-arrow').RecordBatch; take: number }> = [];
-        let taken = 0;
-        let truncated = false;
-        let drained = true;
-        for await (const batch of reader) {
-          if (batch.numRows === 0) continue;
-          const room = maxRows - taken;
-          if (room <= 0 || batch.numRows > room) {
-            if (room > 0) {
-              if (columns) rows.push(...batchRows(batch, columns, room));
-              else buffered.push({ batch, take: room });
-              taken += room;
-            }
-            truncated = true;
-            drained = false;
-            break;
-          }
-          if (columns) rows.push(...batchRows(batch, columns, batch.numRows));
-          else buffered.push({ batch, take: batch.numRows });
-          taken += batch.numRows;
-        }
-        if (!drained) await conn.cancelSent();
-        if (columns) return { columns, rows, rowCount: rows.length, truncated };
-        let describedTypes: string[] | undefined;
-        try {
-          const desc = await conn.query(`DESCRIBE ${sql.trim().replace(/;+\s*$/, '')}`);
-          const types = desc.toArray().map((r) => String((r.toJSON() as { column_type?: unknown }).column_type ?? ''));
-          if (types.length === reader.schema.fields.length) describedTypes = types;
-        } catch {
-          // Non-describable statement: fall back to Arrow schema metadata alone.
-        }
-        const mapColumns = schemaColumns(reader.schema, describedTypes);
-        for (const { batch, take } of buffered) rows.push(...batchRows(batch, mapColumns, take, describedTypes));
-        return { columns: mapColumns, rows, rowCount: rows.length, truncated };
-      } catch (error) {
-        throw toEngineError(error);
-      }
+    run(sql, maxRows) {
+      return runStreamedQuery(conn, sql, maxRows);
     },
 
     async copyOut(statement, path) {
