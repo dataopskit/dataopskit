@@ -1,5 +1,5 @@
 import type { Diagnostic, ToolResult } from '@dataopskit/core';
-import { buildSqlList, quoteSqlString, type SqlListDialect, type SqlValueType } from '@dataopskit/sql-list';
+import { buildSqlList, nulWarning, quoteSqlString, type SqlListDialect, type SqlValueType } from '@dataopskit/sql-list';
 import { parseTable, type Source } from './parse.ts';
 
 export const formats = ['csv', 'markdown', 'insert', 'in', 'values'] as const;
@@ -79,6 +79,8 @@ export function run(input: Input, o: Options): ToolResult<Output> {
         ')\nVALUES\n' +
         tuples(rows, o.dialect) +
         ';';
+      const nul = nulWarning(rows.flat());
+      if (nul) diagnostics.push(nul);
     } else {
       if (columns[o.column] === undefined) throw Error('Choose an existing column.');
       const values = rows.map((r) => r[o.column]!);

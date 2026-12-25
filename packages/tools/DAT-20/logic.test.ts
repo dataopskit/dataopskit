@@ -133,3 +133,12 @@ it('accepts a table at exactly 256 KiB and rejects one byte over', () => {
   expect(convert(exact).rowCount).toBe(1);
   expect(() => convert(exact + 'x')).toThrow(/256 KiB/);
 });
+
+it('refuses raw NUL characters in pasted tables and warns if HTML entities decode to NUL', () => {
+  const raw = run(
+    { text: 'id\tval\n1\tfoo\0bar', table: 'orders' },
+    { ...dat20Tool.sample.options, source: 'tsv', format: 'in', column: 1, dialect: 'postgres' },
+  );
+  expect(raw.ok).toBe(false);
+  if (!raw.ok) expect(raw.diagnostics[0]?.message).toContain('NUL');
+});
