@@ -625,6 +625,28 @@ function decimalSql(target: Platform, p: number, s: number): string {
   }
 }
 
+/**
+ * Digits kept before the point, before any decimal place is given up. With 38 digits in all it leaves
+ * 9 decimal places: BigQuery NUMERIC's shape, and the (38,9) suggested for a decimal with no precision.
+ */
+const WHOLE_DIGITS_KEPT = 29;
+
+/** What a decimal gives up on a narrower target. Every digit lost is named, on either side of the point. */
+function tooWide(limit: string, from: { p: number; s: number }, to: { p: number; s: number }): Note {
+  const whole = from.p - from.s;
+  const wholeKept = to.p - to.s;
+  const kept = (n: number, one: string, many: string) => (n === 0 ? [] : [`The ${n} ${n === 1 ? `${one} is` : `${many} are`} kept.`]);
+  const said: string[] = [];
+  if (to.s < from.s && wholeKept < whole) {
+    said.push(`Decimal places go from ${from.s} to ${to.s} and digits before the point from ${whole} to ${wholeKept}: check the longest fraction and the largest value.`);
+  } else if (to.s < from.s) {
+    said.push(`Decimal places go from ${from.s} to ${to.s}: check the longest fraction.`, ...kept(whole, 'digit before the point', 'digits before the point'));
+  } else {
+    said.push(...kept(from.s, 'decimal place', 'decimal places'), `Digits before the point go from ${whole} to ${wholeKept}: check the largest value.`);
+  }
+  return note('precision-check', 'DECIMAL_TOO_WIDE', [limit, ...said].join(' '));
+}
+
 function mapDecimal(spec: Extract<TypeSpec, { kind: 'decimal' }>, target: Platform, notes: Note[]): string {
   const max = DECIMAL_MAX[target];
   if (spec.precision === null) {
@@ -634,22 +656,22 @@ function mapDecimal(spec: Extract<TypeSpec, { kind: 'decimal' }>, target: Platfo
     notes.push(note('precision-check', 'UNCONSTRAINED_DECIMAL', `The source decimal has no fixed precision or scale, so ${PLATFORM_NAMES[target]} needs one. ${p} digits with scale ${s} is a starting point: measure the largest value and the longest fraction first.`));
     return decimalSql(target, p, s);
   }
-  const scale = spec.scale ?? 0;
-  let p = spec.precision;
-  let s = scale;
+  const from = { p: spec.precision, s: spec.scale ?? 0 };
+  const whole = from.p - from.s;
+  let { p, s } = from;
   if (target === 'bigquery') {
-    if (s > 38 || p - s > 38) {
-      notes.push(note('precision-check', 'DECIMAL_TOO_WIDE', `DECIMAL(${p},${s}) does not fit BIGNUMERIC, which allows scale 38 and 38 digits before the point.`));
+    if (s > 38 || whole > 38) {
       s = Math.min(s, 38);
-      p = Math.min(p - scale, 38) + s;
+      p = Math.min(whole, 38) + s;
+      notes.push(tooWide('BigQuery BIGNUMERIC allows 38 digits before the point and 38 decimal places.', from, { p, s }));
     }
   } else if (p > max) {
-    notes.push(note('precision-check', 'DECIMAL_TOO_WIDE', `${PLATFORM_NAMES[target]} allows ${max} digits; the source allows ${p}. Values with more digits fail or round. Check the largest value.`));
-    // Keep the integer digits when they fit, and as much of the fraction as is left; otherwise keep
-    // up to 9 fractional digits, as BigQuery NUMERIC does.
-    const intDigits = p - s;
-    s = intDigits <= max ? Math.min(s, max - intDigits) : Math.min(s, 9);
+    // The decimal places come first: a shorter fraction changes ordinary values such as 12.34, while
+    // fewer digits before the point affect only numbers that long. The fraction is shortened only as
+    // far as it takes to keep WHOLE_DIGITS_KEPT digits before the point, or all of them if there are fewer.
+    s = Math.min(s, max - Math.min(whole, WHOLE_DIGITS_KEPT));
     p = max;
+    notes.push(tooWide(`${PLATFORM_NAMES[target]} allows ${max} digits; the source allows ${from.p}.`, from, { p, s }));
   }
   if (spec.intAlias && target !== 'snowflake') {
     notes.push(note('info', 'NUMBER_38_0', `If every value fits in 19 digits, ${target === 'bigquery' ? 'INT64' : 'BIGINT'} is smaller and faster; check MAX(ABS(column)) first.`));

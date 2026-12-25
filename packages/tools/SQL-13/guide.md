@@ -20,6 +20,7 @@ Only types are read: the tool never sees your data, so it says what to check, no
 ## Type mapping Gotchas
 
 - **Bare DECIMAL means something different everywhere.** Snowflake `NUMBER` is `(38,0)`, Databricks `DECIMAL` is `(10,0)`, BigQuery `NUMERIC` is `(38,9)`, DuckDB `DECIMAL` is `(18,3)`, Teradata `DECIMAL` is `(5,0)` (unverified), and PostgreSQL `numeric` has no limit at all.
+- **Decimals wider than 38 digits.** PostgreSQL allows 1,000 digits and BigQuery `BIGNUMERIC` about 76; the others stop at 38. The tool keeps the decimal places first, since a shorter fraction changes ordinary values such as 12.34: PostgreSQL `NUMERIC(40,2)` becomes `NUMBER(38,2)` in Snowflake, with 36 digits before the point instead of 38. It shortens the fraction only when fewer than 29 digits would be left before the point: `BIGNUMERIC(76,38)` becomes `NUMBER(38,9)`. The note under the type names every digit given up.
 - **Three kinds of timestamp.** A wall-clock time (`TIMESTAMP_NTZ`, `DATETIME`, PostgreSQL `timestamp`), a point in time (`TIMESTAMP_LTZ`, Databricks `TIMESTAMP`, BigQuery `TIMESTAMP`, `timestamptz`), and a point in time with its offset (`TIMESTAMP_TZ`, Teradata `WITH TIME ZONE`). PostgreSQL `timestamptz` does not keep the offset, despite its name.
 - **Bare Snowflake TIMESTAMP** follows the `TIMESTAMP_TYPE_MAPPING` parameter: `TIMESTAMP_NTZ` unless someone changed it.
 - **Float widths.** Snowflake and Teradata `FLOAT` are 8 bytes, Databricks `FLOAT` is 4 bytes, and BigQuery has only `FLOAT64`.

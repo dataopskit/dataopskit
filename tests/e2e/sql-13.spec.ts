@@ -113,3 +113,21 @@ test('a one-line CREATE TABLE keeps every column (#128)', async ({ page }) => {
   await expect(page.locator('tr[data-line="1"]').nth(1)).toContainText('name');
   await expect(page.locator('tr[data-line="1"]').nth(2)).toContainText('TYPEX');
 });
+
+test('a decimal too wide for the target keeps its decimal places, and the note names what is given up', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 800 });
+  await page.goto(PATH, { waitUntil: 'networkidle' });
+  await page.getByLabel('From', { exact: true }).selectOption('postgres');
+  await page.getByLabel('To', { exact: true }).selectOption('duckdb');
+  await page.getByLabel('Types or a column list').fill('amount NUMERIC(40,2)\nrate NUMERIC(60,30)');
+  await page.getByRole('button', { name: 'Map types', exact: true }).click();
+
+  const row = (name: string) => mapped(page).locator('tr', { has: page.getByRole('rowheader', { name }) });
+  await expect(row('amount')).toHaveAttribute('data-rating', 'precision-check');
+  await expect(row('amount')).toContainText('DECIMAL(38,2)');
+  await expect(row('amount').locator('[data-code="DECIMAL_TOO_WIDE"]')).toContainText('The 2 decimal places are kept. Digits before the point go from 38 to 36');
+  await expect(row('rate')).toContainText('DECIMAL(38,9)');
+  await expect(row('rate').locator('[data-code="DECIMAL_TOO_WIDE"]')).toContainText('Decimal places go from 30 to 9 and digits before the point from 30 to 29');
+  await expect(result(page).locator('[data-field="columnList"]')).toContainText('amount DECIMAL(38,2)');
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+});
