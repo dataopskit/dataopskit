@@ -1,6 +1,6 @@
 {
   "id": "snowflake-daily-chart",
-  "published": "2026-12-25T01:30:00Z",
+  "published": "2026-12-25T02:15:00Z",
   "title": "Snowflake Idle Credits has less to download",
   "detail": "The daily idle-credits chart now uses the site's own chart code instead of a separate chart library, so the page downloads about 40% less script before its buttons work. Complete and partial days keep their own colours, and the newest date is always labelled. You can now read each day's exact idle credits with the arrow keys, as well as by pointing at a bar.",
   "tools": ["SNF-01"]

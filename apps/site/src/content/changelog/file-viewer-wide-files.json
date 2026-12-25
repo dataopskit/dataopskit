@@ -1,6 +1,6 @@
 {
   "id": "file-viewer-wide-files",
-  "published": "2026-12-24T23:30:00Z",
+  "published": "2026-12-25T02:19:00Z",
   "title": "Files with hundreds of columns open without freezing the page",
   "detail": "Opening a file with 600 columns used to put about 127,000 items on the page, which paused it while they were drawn and kept it slow afterwards. The Viewer's preview now shows fewer records for a file with more than 100 columns, and SQL Studio's table shows fewer rows for a result with more than 25 columns. Each says so, and profiles, queries and downloads still use every record. While a file opens, every tab now says so instead of \"No file yet\".",
   "tools": [
