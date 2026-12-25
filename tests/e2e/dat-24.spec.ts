@@ -72,3 +72,31 @@ test('DAT-24 advances closed timestamps by exactly the selected tick', async ({ 
   await page.getByRole('button', { name: 'Check history' }).click();
   await expect(page.locator('.dat24-results')).toContainText('Gap: 4');
 });
+test("DAT-24 reads PostgreSQL's infinity dates as open ends", async ({ page }) => {
+  await page.goto('/tools/scd-type-2-debugger/', { waitUntil: 'networkidle' });
+  const result = page.locator('.dat24-results');
+  await page.locator('input[type=file]').setInputFiles({
+    name: 'postgres.csv',
+    mimeType: 'text/csv',
+    buffer: Buffer.from(
+      'id,valid_from,valid_to,is_current\n1,2024-01-01,2024-06-01,false\n1,2024-06-01,infinity,true\n2,2024-01-01,infinity,true\n',
+    ),
+  });
+  await page.getByRole('button', { name: 'Check history' }).click({ timeout: 25000 });
+  await expect(result).toContainText('0 flagged rows · 0 of 2 keys affected');
+  await expect(result).not.toContainText('Invalid date');
+  // A -infinity start draws from the left edge and an infinity end to the right edge.
+  await page.locator('input[type=file]').setInputFiles({
+    name: 'overlap.csv',
+    mimeType: 'text/csv',
+    buffer: Buffer.from('id,valid_from,valid_to\n3,-infinity,2024-03-01\n3,2024-02-01,infinity\n'),
+  });
+  await page.getByRole('button', { name: 'Check history' }).click({ timeout: 25000 });
+  await expect(result).toContainText('Overlap: 1');
+  const bars = result.locator('article svg rect');
+  await expect(bars).toHaveCount(2);
+  await expect(bars.first()).toHaveAttribute('x', '0');
+  const second = await bars.nth(1).evaluate((r) => Number(r.getAttribute('x')) + Number(r.getAttribute('width')));
+  expect(second).toBe(300);
+  await expect(result.getByRole('cell', { name: 'infinity (open)' })).toBeVisible();
+});
