@@ -40,7 +40,7 @@ function downloadText(filename: string, text: string, mime: string) {
   document.body.appendChild(a);
   a.click();
   a.remove();
-  setTimeout(() => URL.revokeObjectURL(url), 1000);
+  setTimeout(() => URL.revokeObjectURL(url), 60_000);
 }
 
 export interface Swe07ToolUiProps {
