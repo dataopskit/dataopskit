@@ -1,0 +1,9 @@
+{
+  "id": "type-mapper-limits",
+  "published": "2026-12-25T02:10:00Z",
+  "title": "Data Type Mapper checks PostgreSQL VARCHAR lengths and deep type nesting",
+  "detail": "PostgreSQL VARCHAR(n) and CHAR(n) lengths above PostgreSQL's 10,485,760-character limit are now flagged instead of mapped as exact. Deeply nested arrays, lists and structs above 64 levels now show a clear nesting-limit message.",
+  "tools": [
+    "SQL-13"
+  ]
+}

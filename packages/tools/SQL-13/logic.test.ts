@@ -3,6 +3,8 @@ import {
   CONCEPTS,
   MAX_INPUT_BYTES,
   MAX_LINES,
+  MAX_NESTING_DEPTH,
+  POSTGRES_TEXT_MAX,
   mapSpec,
   mapTypes,
   quoteColumn,
@@ -572,6 +574,32 @@ COMMENT ON COLUMN orders.id IS 'key';`;
     if (!many.ok) throw new Error('failed');
     expect(many.output.lines).toHaveLength(MAX_LINES);
     expect(many.diagnostics.map((d) => d.code)).toEqual(['TOO_MANY_LINES']);
+  });
+
+  it('rejects deeply nested arrays and complex types without overflowing the stack', () => {
+    const okBrackets = `INT${'[]'.repeat(MAX_NESTING_DEPTH)}`;
+    expect(parseType('postgres', okBrackets).ok).toBe(true);
+
+    const deepBrackets = `INT${'[]'.repeat(2000)}`;
+    const bracketRes = mapTypes({ types: deepBrackets }, { source: 'postgres', target: 'bigquery' });
+    if (!bracketRes.ok) throw new Error('expected result with line error');
+    expect(bracketRes.output.lines[0]).toMatchObject({ ok: false, error: expect.stringContaining(`${MAX_NESTING_DEPTH} levels`) });
+
+    const deepArray = `${'ARRAY<'.repeat(1000)}INT${'>'.repeat(1000)}`;
+    expect(parseType('delta', deepArray)).toMatchObject({ ok: false, message: expect.stringContaining(`${MAX_NESTING_DEPTH} levels`) });
+
+    const deepList = `${'LIST('.repeat(1000)}INT${')'.repeat(1000)}`;
+    expect(parseType('duckdb', deepList)).toMatchObject({ ok: false, message: expect.stringContaining(`${MAX_NESTING_DEPTH} levels`) });
+  });
+
+  it('refuses PostgreSQL VARCHAR and CHAR lengths outside 1 to 10,485,760', () => {
+    expect(map('postgres', `VARCHAR(${POSTGRES_TEXT_MAX})`, 'snowflake')).toMatchObject({ sql: `VARCHAR(${POSTGRES_TEXT_MAX})`, rating: 'exact' });
+    expect(parseType('postgres', 'VARCHAR(20000000)')).toMatchObject({ ok: false, message: expect.stringContaining('10,485,760') });
+    expect(parseType('postgres', 'CHAR(20000000)')).toMatchObject({ ok: false, message: expect.stringContaining('10,485,760') });
+    expect(parseType('postgres', 'VARCHAR(0)')).toMatchObject({ ok: false, message: expect.stringContaining('10,485,760') });
+    const mapped = mapTypes({ types: 'VARCHAR(20000000)' }, { source: 'postgres', target: 'snowflake' });
+    if (!mapped.ok) throw new Error('expected result with line error');
+    expect(mapped.output.lines[0]).toMatchObject({ ok: false, error: expect.stringContaining('10,485,760') });
   });
 });
 
