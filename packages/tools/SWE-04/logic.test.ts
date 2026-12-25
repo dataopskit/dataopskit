@@ -462,7 +462,7 @@ describe('the tool', () => {
 
   it('never shares input, and is honest about status', () => {
     expect(swe04Tool.shareInput).toBe('never');
-    expect(swe04Tool.status).toBe('beta');
+    expect(swe04Tool.status).toBe('stable');
     expect(swe04Tool.category).toBe('software');
     expect(swe04Tool.limits.notes.join(' ')).toContain('No MD5');
   });

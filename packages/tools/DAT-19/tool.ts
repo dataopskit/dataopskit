@@ -67,7 +67,7 @@ export const dat19Tool: ToolDef<Dat19Input, Dat19Options, Dat19Output> = {
   network: 'assets-only',
   // The file is the user's data.
   shareInput: 'never',
-  status: 'beta',
+  status: 'stable',
   inputSchema: z.object({ name: z.string(), bytes: z.instanceof(Uint8Array) }),
   optionsSchema: z
     .object({

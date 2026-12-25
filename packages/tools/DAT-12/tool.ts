@@ -56,7 +56,7 @@ export const dat12Tool: ToolDef<FileInput, RuleOptions, RuleOutput> = {
   detects: DATA_FILE_DETECTS,
   network: 'assets-only',
   shareInput: 'never',
-  status: 'beta',
+  status: 'stable',
   inputSchema: z.object({ name: z.string(), bytes: z.instanceof(Uint8Array) }),
   optionsSchema: z
     .object({

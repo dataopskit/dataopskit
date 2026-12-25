@@ -79,7 +79,7 @@ export const swe04Tool: ToolDef<WorkbenchInput, WorkbenchOptions, WorkbenchOutpu
   outputs: ['Text'],
   network: 'assets-only',
   shareInput: 'never',
-  status: 'beta',
+  status: 'stable',
   inputSchema: z.object({ text: z.string(), expected: z.string(), id: z.string() }),
   optionsSchema: z.object({
     mode: z.enum(['hash', 'generate', 'inspect']),
