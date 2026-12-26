@@ -108,8 +108,17 @@ function TypeCell({ column, retype }: { column: Column; retype: StudioPanelProps
   );
 }
 
-/** Remembers an Undo press across the brief unmount/remount while `retype` re-reads the file. */
-let pendingUndoFocus: { fileKey: string; column: string } | null = null;
+/**
+ * Preserves filter, page, and (for Undo) focus across the brief unmount/remount while `retype`
+ * re-reads the same file. Consumed once by the `SchemaTable` in the visible panel.
+ */
+interface PendingRetypeState {
+  fileKey: string;
+  query: string;
+  page: number;
+  undoneColumn: string | null;
+}
+let pendingRetype: PendingRetypeState | null = null;
 
 /** The schema with its type pickers. The Convert tab (DAT-04) shows the same one before a download. */
 export function SchemaTable({ table, retype }: { table: ImportedTable; retype: StudioPanelProps['retype'] }) {
@@ -117,30 +126,45 @@ export function SchemaTable({ table, retype }: { table: ImportedTable; retype: S
   const [page, setPage] = useState(0);
   const afterId = useId();
   const afterRef = useRef<HTMLDivElement>(null);
+  const sectionRef = useRef<HTMLDivElement>(null);
   const searchRef = useRef<HTMLInputElement>(null);
   const changedListRef = useRef<HTMLUListElement>(null);
   const fileKey = `${table.file.name}:${table.file.size}:${table.columns.length}`;
-
-  useEffect(() => {
-    setQuery('');
-    setPage(0);
-  }, [fileKey]);
 
   const view = buildSchemaPage(table.columns, query, page);
   const changedKey = view.changed.map((c) => c.column.name).join('\0');
 
   useEffect(() => {
-    if (!pendingUndoFocus) return;
-    if (pendingUndoFocus.fileKey !== fileKey) {
-      pendingUndoFocus = null;
+    const saved = pendingRetype;
+    if (!saved) {
+      setQuery('');
+      setPage(0);
       return;
     }
-    if (view.changed.some((c) => c.column.name === pendingUndoFocus!.column)) return;
-    pendingUndoFocus = null;
-    const nextUndo = changedListRef.current?.querySelector<HTMLButtonElement>('.studio-schema-undo');
-    if (nextUndo) nextUndo.focus();
-    else searchRef.current?.focus();
-  }, [changedKey, fileKey]);
+    if (saved.fileKey !== fileKey) {
+      pendingRetype = null;
+      setQuery('');
+      setPage(0);
+      return;
+    }
+    // Only the visible panel's SchemaTable consumes the saved state (Preview may be mounted but hidden).
+    if (!sectionRef.current || sectionRef.current.closest('[hidden]')) return;
+    pendingRetype = null;
+    setQuery(saved.query);
+    setPage(saved.page);
+    if (saved.undoneColumn && !view.changed.some((c) => c.column.name === saved.undoneColumn)) {
+      const nextUndo = changedListRef.current?.querySelector<HTMLButtonElement>('.studio-schema-undo');
+      if (nextUndo) nextUndo.focus();
+      else searchRef.current?.focus();
+    }
+  }, [table, fileKey, changedKey]);
+
+  const handleRetype: StudioPanelProps['retype'] = retype
+    ? (column, type) => {
+        pendingRetype = { fileKey, query, page, undoneColumn: null };
+        retype(column, type);
+      }
+    : undefined;
   const caption = `Schema${table.declared ? ' (declared by the file)' : ' (inferred from every record)'}`;
 
   if (!view.wide) {
@@ -163,7 +187,7 @@ export function SchemaTable({ table, retype }: { table: ImportedTable; retype: S
               <tr key={item.index}>
                 <td className="studio-rownum">{item.index}</td>
                 <td className="dv-text">{item.column.name}</td>
-                <TypeCell column={item.column} retype={retype} />
+                <TypeCell column={item.column} retype={handleRetype} />
                 {table.declared ? <td>{item.column.required ? 'Yes' : 'No'}</td> : null}
               </tr>
             ))}
@@ -174,7 +198,7 @@ export function SchemaTable({ table, retype }: { table: ImportedTable; retype: S
   }
 
   return (
-    <div className="studio-schema-section">
+    <div ref={sectionRef} className="studio-schema-section">
       <div className="studio-schema-skip-row">
         <a
           className="studio-schema-skip"
@@ -206,7 +230,7 @@ export function SchemaTable({ table, retype }: { table: ImportedTable; retype: S
                   aria-disabled={!retype || undefined}
                   onClick={() => {
                     if (!retype) return;
-                    pendingUndoFocus = { fileKey, column: item.column.name };
+                    pendingRetype = { fileKey, query, page, undoneColumn: item.column.name };
                     retype(item.column.name, item.column.inferred!);
                   }}
                 >
@@ -261,7 +285,7 @@ export function SchemaTable({ table, retype }: { table: ImportedTable; retype: S
                 <tr key={item.index}>
                   <td className="studio-rownum">{item.index}</td>
                   <td className="dv-text">{item.column.name}</td>
-                  <TypeCell column={item.column} retype={retype} />
+                  <TypeCell column={item.column} retype={handleRetype} />
                   {table.declared ? <td>{item.column.required ? 'Yes' : 'No'}</td> : null}
                 </tr>
               ))}

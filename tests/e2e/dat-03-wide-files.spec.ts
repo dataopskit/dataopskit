@@ -253,13 +253,14 @@ test.describe('Messages while a file opens', () => {
     const insideSchema = await page.evaluate(() => !!document.activeElement?.closest('.studio-schema-section'));
     expect(insideSchema).toBe(false);
 
-    // Find a column by name (col_387), change its type, then hide it via filter & page 1: Undo stays visible.
+    // Find a column by name (col_387), change its type: search stays in place after re-import.
     const search = page.getByLabel('Find column');
-    await search.fill('col_387');
-    await expect(page.locator('.studio-schema tbody tr')).toHaveCount(1);
-    await expect(page.locator('.studio-schema tbody tr td.studio-rownum')).toHaveText('387');
+    await search.fill('col_38');
+    await expect(page.locator('.studio-schema tbody tr')).toHaveCount(11);
     await page.getByLabel('Type of col_387').selectOption('VARCHAR');
     await expect(page.getByRole('region', { name: 'Changed column types' })).toContainText('col_387: DECIMAL(2,1) → VARCHAR', { timeout: 25_000 });
+    await expect(search).toHaveValue('col_38');
+    await expect(page.locator('.studio-schema tbody tr')).toHaveCount(11);
 
     // Clear filter (page 1 shows col_1..col_25, so col_387 is off-page) and filter to col_10: changed type stays visible.
     await search.fill('');
@@ -268,12 +269,21 @@ test.describe('Messages while a file opens', () => {
     await search.fill('col_10');
     await expect(page.getByRole('region', { name: 'Changed column types' })).toContainText('col_387: DECIMAL(2,1) → VARCHAR');
 
-    // Undo via keyboard restores the inferred type and moves focus to Find column (never to body).
+    // Undo via keyboard restores the inferred type, keeps the filter, and moves focus to Find column (never to body).
     const undoBtn = page.getByRole('button', { name: 'Undo type change for col_387' });
     await undoBtn.focus();
     await page.keyboard.press('Enter');
     await expect(page.getByRole('region', { name: 'Changed column types' })).toHaveCount(0, { timeout: 25_000 });
     await expect(search).toBeFocused();
+    await expect(search).toHaveValue('col_10');
+
+    // Changing a type on page 2 keeps the user on page 2 after re-import.
+    await search.fill('');
+    await page.getByRole('button', { name: 'Next', exact: true }).click();
+    await expect(page.locator('.studio-schema-pager')).toContainText('Page 2 of 16');
+    await page.getByLabel('Type of col_27').selectOption('VARCHAR');
+    await expect(page.getByRole('region', { name: 'Changed column types' })).toContainText('col_27:', { timeout: 25_000 });
+    await expect(page.locator('.studio-schema-pager')).toContainText('Page 2 of 16');
 
     // Paging via keyboard keeps focus on Next/Previous at the last/first page (never drops to body).
     await open(page, 'wide-60.csv', wideCsv(60, 3));
@@ -293,10 +303,18 @@ test.describe('Messages while a file opens', () => {
     await expect(prevBtn).toHaveAttribute('aria-disabled', 'true');
     await expect(prevBtn).toBeFocused();
 
-    // Convert tab (DAT-04) shares the same bounded wide-schema controls.
+    // Convert tab (DAT-04) shares the same bounded controls and keeps Undo keyboard focus even after Preview was open.
     await page.getByRole('tab', { name: 'Convert', exact: true }).click();
     await expect(panel(page).locator('.studio-schema tbody tr')).toHaveCount(25);
-    await expect(panel(page).getByLabel('Find column')).toBeVisible();
+    const convertSearch = panel(page).getByLabel('Find column');
+    await expect(convertSearch).toBeVisible();
+    await panel(page).getByLabel('Type of col_3').selectOption('VARCHAR');
+    const convertUndo = panel(page).getByRole('button', { name: 'Undo type change for col_3' });
+    await expect(convertUndo).toBeVisible({ timeout: 25_000 });
+    await convertUndo.focus();
+    await page.keyboard.press('Enter');
+    await expect(panel(page).getByRole('region', { name: 'Changed column types' })).toHaveCount(0, { timeout: 25_000 });
+    await expect(convertSearch).toBeFocused();
 
     // 1,500 columns: tab stop count does NOT grow beyond 400 columns.
     await page.getByRole('tab', { name: 'Preview', exact: true }).click();
