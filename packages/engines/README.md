@@ -1,6 +1,6 @@
 # @dataopskit/engines
 
-The browser `QueryEngine` (D-016) powers Data Studio, Data diff, Join checker, Duplicate finder and the SCD Type 2 debugger. It runs DuckDB-WASM 1.32.0 (`eh` bundle, DuckDB v1.4.3) in a Web Worker, with DuckDB's `parquet` and `json` extensions served from our own site (D-024, D-025). Every engine and extension file is hash-pinned: the build checks its SHA-256 against `duckdb.pins.json`. The extensions also carry DuckDB's own signature, which DuckDB checks on `LOAD` because `allow_unsigned_extensions` stays `false`.
+The browser `QueryEngine` (D-016) powers SQL Studio, the file viewer, Data diff and other file tools. It runs DuckDB-WASM 1.32.0 (`eh` bundle, DuckDB v1.4.3) in a Web Worker, with DuckDB's `parquet` and `json` extensions served from our own site (D-024, D-025). Every engine and extension file is hash-pinned: the build checks its SHA-256 against `duckdb.pins.json`. The extensions also carry DuckDB's own signature, which DuckDB checks on `LOAD` because `allow_unsigned_extensions` stays `false`.
 
 ```ts
 import { DuckDBEngine, EngineError } from '@dataopskit/engines';

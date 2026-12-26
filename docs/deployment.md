@@ -1,6 +1,10 @@
 # Deployment (owner only)
 
-The site is one Cloudflare Worker with static assets (`apps/site/wrangler.jsonc`). It is served only at the `dataopskit.com` Custom Domain: `workers_dev` and `preview_urls` are off, so there is no `*.workers.dev` copy. There is no deploy workflow yet; the owner deploys from a clean checkout of `main`:
+The site is one Cloudflare Worker with static assets (`apps/site/wrangler.jsonc`). It is served only at the `dataopskit.com` Custom Domain: `workers_dev` and `preview_urls` are off, so there is no `*.workers.dev` copy. There is no deploy workflow yet; the owner deploys from a clean checkout of `main`.
+
+If the release's ["What's new" entries](../apps/site/src/content/changelog/) were written days earlier, first set their `published` times to the release time in the release PR. The changelog, the RSS feed and the New badges use that time.
+
+Then, from that checkout:
 
 ```bash
 npm ci && npm run check
