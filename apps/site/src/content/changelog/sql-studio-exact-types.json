@@ -1,7 +1,0 @@
-{
-  "id": "sql-studio-exact-types",
-  "published": "2026-12-26T22:45:00Z",
-  "title": "SQL Studio explains how to keep every digit of BIGNUM and TIME_NS values",
-  "detail": "SQL Studio now asks you to cast these values to VARCHAR so you can read, copy and download them as text. Previously, large integers could appear as raw bytes and nanosecond times could trigger an engine error.",
-  "tools": ["SQL-04"]
-}

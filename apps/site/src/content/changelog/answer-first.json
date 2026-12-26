@@ -1,7 +1,0 @@
-{
-  "id": "answer-first",
-  "published": "2026-12-26T22:50:00Z",
-  "title": "JSON Formatter shows your JSON first, with quieter notes everywhere",
-  "detail": "The formatted JSON now comes before its statistics, and warnings about repeated names or rounded numbers stay above it. JWT Inspector says once in the result that nothing was verified, not three times. In every tool, notes on a good result no longer end in an internal code such as FORMATTING. Errors keep their codes, so you can search for them.",
-  "tools": ["DAT-02", "IDN-01"]
-}
