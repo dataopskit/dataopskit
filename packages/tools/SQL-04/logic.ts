@@ -174,6 +174,38 @@ const FILE_LIKE_TABLE = /[/\\:.]/;
  * a plain name, and never one that looks like a file.
  */
 export const TABLE_NAME_FUNCTIONS: ReadonlySet<string> = new Set(['histogram', 'histogram_values']);
+/**
+ * TABLE_NAME_FUNCTIONS names that DuckDB also has as an ordinary aggregate or scalar function:
+ * histogram(amount) is an aggregate that counts values and reads no table (duckdb_functions()
+ * lists histogram as both an aggregate and a table macro; histogram_values is a table macro only).
+ * A call to one of these skips the table-name check only where it certainly sits in an expression
+ * (expressionPosition): DuckDB looks a table macro up only in a FROM clause, so there it binds the
+ * aggregate. function-audit.test.ts fails if a name here stops being an aggregate or scalar, or if
+ * another name becomes both.
+ */
+export const EXPRESSION_TWINS: ReadonlySet<string> = new Set(['histogram']);
+/** The SELECT_NODE fields that hold expressions: the select list, WHERE, GROUP BY, HAVING and QUALIFY. */
+const SELECT_EXPRESSIONS = new Set(['select_list', 'where_clause', 'group_expressions', 'having', 'qualify']);
+
+/**
+ * Whether a value found under `parent[key]` in a json_serialize_sql tree is certainly an expression.
+ * Only expression nodes carry a `class` field (table references and query nodes have only `type`),
+ * so anything held by an expression is one (a subquery's statement is not, and nothing inside it
+ * inherits this); so is what a SELECT_NODE holds in SELECT_EXPRESSIONS. Every other place, a FROM
+ * clause's TABLE_FUNCTION above all, answers false, and keeps the full check.
+ */
+function expressionPosition(parent: Record<string, unknown>, key: string): boolean {
+  if (typeof parent.class === 'string') return true;
+  return parent.type === 'SELECT_NODE' && SELECT_EXPRESSIONS.has(key);
+}
+
+/** A call to an EXPRESSION_TWINS name that is certainly an expression, with no named argument. */
+function isExpressionCall(record: Record<string, unknown>, name: string, inExpression: boolean): boolean {
+  if (!inExpression || !EXPRESSION_TWINS.has(name)) return false;
+  if (record.class !== 'FUNCTION' && record.class !== 'WINDOW') return false;
+  // The aggregate takes no named arguments; source := … is how the table macro is called.
+  return Array.isArray(record.children) && record.children.every((child) => !(child as { alias?: unknown } | null)?.alias);
+}
 
 /** The table-name argument of a TABLE_NAME_FUNCTIONS call: the one named `source`, else the first. */
 function tableNameArgument(children: unknown): unknown {
@@ -208,12 +240,13 @@ export type BlockedReference = { kind: 'function' | 'table' | 'table-argument'; 
 /**
  * The first blocked function, file-like table or unreadable table-name argument in a
  * json_serialize_sql tree, or null. Only FUNCTION nodes (function_name) and BASE_TABLE nodes
- * count, so a string constant such as LIKE '%/../%' is never mistaken for a path.
+ * count, so a string constant such as LIKE '%/../%' is never mistaken for a path. `inExpression`
+ * says whether `node` itself is certainly an expression (expressionPosition); a top-level call is not.
  */
-export function blockedReference(node: unknown): BlockedReference | null {
+export function blockedReference(node: unknown, inExpression = false): BlockedReference | null {
   if (Array.isArray(node)) {
     for (const item of node) {
-      const found = blockedReference(item);
+      const found = blockedReference(item, inExpression);
       if (found) return found;
     }
     return null;
@@ -223,7 +256,7 @@ export function blockedReference(node: unknown): BlockedReference | null {
   if (typeof record.function_name === 'string') {
     const name = record.function_name.toLowerCase();
     if (BLOCKED_FUNCTIONS.has(name) || BLOCKED_FUNCTION.test(name)) return { kind: 'function', name };
-    if (TABLE_NAME_FUNCTIONS.has(name)) {
+    if (TABLE_NAME_FUNCTIONS.has(name) && !isExpressionCall(record, name, inExpression)) {
       const table = writtenTableName(tableNameArgument(record.children));
       if (table === null) return { kind: 'table-argument', name };
       if (FILE_LIKE_TABLE.test(table)) return { kind: 'table', name: table };
@@ -232,8 +265,8 @@ export function blockedReference(node: unknown): BlockedReference | null {
   if (record.type === 'BASE_TABLE' && typeof record.table_name === 'string' && FILE_LIKE_TABLE.test(record.table_name)) {
     return { kind: 'table', name: record.table_name };
   }
-  for (const value of Object.values(record)) {
-    const found = blockedReference(value);
+  for (const [key, value] of Object.entries(record)) {
+    const found = blockedReference(value, expressionPosition(record, key));
     if (found) return found;
   }
   return null;

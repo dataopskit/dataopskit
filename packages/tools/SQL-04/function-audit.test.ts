@@ -11,7 +11,7 @@
  */
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { NodeDuckDBEngine } from '@dataopskit/engines/node';
-import { blockedReference, checkStatement, TABLE_NAME_FUNCTIONS } from './logic.ts';
+import { blockedReference, checkStatement, EXPRESSION_TWINS, TABLE_NAME_FUNCTIONS } from './logic.ts';
 
 /**
  * Table functions and table macros reviewed against DuckDB 1.4.3 (the pinned engine) and allowed in
@@ -70,6 +70,19 @@ const REVIEWED_SAFE: Record<string, string> = {
   pragma_user_agent: 'introspection',
   pragma_version: 'introspection',
 };
+
+/**
+ * Table macros that share their name with an aggregate, scalar function or scalar macro, reviewed
+ * against DuckDB 1.4.3. In a FROM clause the name is the table macro; in an expression, the other.
+ */
+const SHARED_NAMES: Record<string, string> = {
+  histogram: 'a guarded table macro (TABLE_NAME_FUNCTIONS) and an aggregate, which runs in expressions (EXPRESSION_TWINS)',
+};
+
+const SHARED_HELP =
+  'A table macro now shares its name with an aggregate or scalar function. If the macro reads a table or file named in an argument, ' +
+  'guard it in TABLE_NAME_FUNCTIONS in logic.ts. Add it to EXPRESSION_TWINS only after checking, as histogram.test.ts does, that the call ' +
+  'in an expression runs the ordinary function and opens no file, and that the macro stays refused in every FROM position. Then list it in SHARED_NAMES with the reason.';
 
 /** Names grouped under the reason they are safe, space-separated; a name may appear only once. */
 function reviewed(groups: Record<string, string>): ReadonlyMap<string, string> {
@@ -168,8 +181,8 @@ const REVIEWED_AGGREGATE = reviewed({
     approx_count_distinct approx_quantile approx_top_k corr covar_pop covar_samp entropy kurtosis kurtosis_pop mad median
     mode quantile quantile_cont quantile_disc regr_avgx regr_avgy regr_count regr_intercept regr_r2 regr_slope regr_sxx
     regr_sxy regr_syy reservoir_quantile sem skewness stddev stddev_pop stddev_samp var_pop var_samp variance`,
-  // The histogram table macro shares the name, so TABLE_NAME_FUNCTIONS checks this call's first
-  // argument as a table name too: histogram(amount) runs, histogram(t.amount) is refused.
+  // The histogram table macro shares the name. In an expression the call is this aggregate and
+  // skips the table-name check (EXPRESSION_TWINS); in FROM it is the macro and keeps it.
   'counts of values; shares its name with the guarded histogram table macro': 'histogram histogram_exact',
 });
 
@@ -334,6 +347,31 @@ describe('SQL-04 function audit: what the name check cannot see', () => {
   it('would notice a new function of any kind', () => {
     // The kinds audited here and above are every kind the pinned engine has.
     expect([...byType.keys()].sort()).toEqual(['aggregate', 'macro', 'pragma', 'scalar', 'table', 'table_macro']);
+  });
+});
+
+describe('SQL-04 function audit: table macros that share a name', () => {
+  const ordinary = () => new Set(['aggregate', 'scalar', 'macro'].flatMap((kind) => byType.get(kind) ?? []));
+  const shared = () => (byType.get('table_macro') ?? []).filter((name) => ordinary().has(name)).sort();
+
+  it('has reviewed every table macro that shares its name with an aggregate or scalar function', () => {
+    expect(shared(), `${SHARED_HELP} Shared now`).toEqual(Object.keys(SHARED_NAMES).sort());
+  });
+
+  it('lets a call skip the table-name check only for a guarded table macro that is also an ordinary function', () => {
+    for (const name of EXPRESSION_TWINS) {
+      expect(TABLE_NAME_FUNCTIONS.has(name), `${name} is in EXPRESSION_TWINS but not guarded: remove it from EXPRESSION_TWINS`).toBe(true);
+      expect(shared(), `${name} is not both a table macro and an aggregate or scalar function in the pinned engine: remove it from EXPRESSION_TWINS`).toContain(name);
+    }
+  });
+
+  it('checks a guarded name in an expression only when it is an expression twin', () => {
+    const call = (name: string) => ({ class: 'FUNCTION', function_name: name, children: [{ class: 'COLUMN_REF', column_names: ['t', 'amount'] }] });
+    for (const name of TABLE_NAME_FUNCTIONS) {
+      const inExpression = blockedReference(call(name), true);
+      expect(inExpression, name).toEqual(EXPRESSION_TWINS.has(name) ? null : { kind: 'table', name: 't.amount' });
+      expect(blockedReference(call(name)), name).toEqual({ kind: 'table', name: 't.amount' });
+    }
   });
 });
 
