@@ -1,6 +1,6 @@
 {
   "id": "sql-studio-share-links",
-  "published": "2026-12-25T02:11:00Z",
+  "published": "2026-12-26T07:09:00Z",
   "title": "SQL Studio share links open the query editor from any page",
   "detail": "Links copied after opening SQL Studio on Home or in another file tool now lead to SQL Studio. Queries are included only when you opt in and never run automatically. Histogram queries also accept uppercase and mixed-case spellings of the source argument.",
   "tools": ["SQL-04"]

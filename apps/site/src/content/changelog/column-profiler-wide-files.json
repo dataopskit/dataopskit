@@ -1,6 +1,6 @@
 {
   "id": "column-profiler-wide-files",
-  "published": "2026-12-25T02:23:00Z",
+  "published": "2026-12-26T07:21:00Z",
   "title": "Column Profiler opens files with thousands of columns",
   "detail": "A file with about 500 columns used to run out of memory, even with a few rows. The profile now works through the columns in small batches, with the same exact numbers, and is tested up to 5,000 columns. For wide files, Column Profiler shows a progress bar and a Cancel button, and Profile again starts over without choosing the file again. Data Quality Rule Generator uses the same profile, so it handles them too.",
   "tools": [

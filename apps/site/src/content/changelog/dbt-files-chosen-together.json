@@ -1,6 +1,6 @@
 {
   "id": "dbt-files-chosen-together",
-  "published": "2026-12-25T02:17:00Z",
+  "published": "2026-12-26T07:15:00Z",
   "title": "dbt Artifact Analyzer says which files it used",
   "detail": "Choose everything in your target folder at once. The analyzer finds the manifest and run results, and names each file it left out, with the reason. Before, a second run_results.json or an empty file could replace the right one without a word. API Response and Pagination Inspector now measures its 64 KiB limit for results as you type in bytes, so text with accents or emoji no longer runs past it.",
   "tools": [

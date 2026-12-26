@@ -1,6 +1,6 @@
 {
   "id": "sql-studio-layout",
-  "published": "2026-12-25T02:24:00Z",
+  "published": "2026-12-26T07:22:00Z",
   "title": "SQL Studio shows results right under your query",
   "detail": "After Run, the result now appears directly below the query, with your tables, columns and history beside both. On a phone, those fold away behind one button. There is one place to choose a file and one sample.",
   "tools": [

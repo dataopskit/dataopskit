@@ -1,6 +1,6 @@
 {
   "id": "data-diff-comparisons",
-  "published": "2026-12-25T02:21:00Z",
+  "published": "2026-12-26T07:19:00Z",
   "title": "Data Diff keeps differences involving NaN and infinity visible",
   "detail": "Numeric tolerances now apply only to finite values. Downloads preserve key columns named __dok_l or __dok_r, and a file that failed to open no longer counts toward the combined size limit.",
   "tools": ["DAT-07"]

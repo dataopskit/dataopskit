@@ -1,6 +1,6 @@
 {
   "id": "eleven-tools-stable",
-  "published": "2026-12-25T02:25:00Z",
+  "published": "2026-12-26T07:23:00Z",
   "title": "Eleven more tools are now stable",
   "detail": "These tools move from beta to stable: CSV File Load Doctor; CSV, JSON and Parquet Converter; JSON Flattener; Data Quality Rule Generator; Schema to DDL; Date Format String Translator; dim_date & Fiscal Calendar Generator; Scheduler-aware Cron Lab; Airflow logical_date Explainer; Incremental Load Simulator; and Hash & UUID Workbench. Each was checked again against the release checklist: empty, broken and unusual input, the keyboard, a phone-sized screen in light and dark, and use offline. Their results were checked too: against an independent calculation for four of them, and against known answers or published rules for the rest. Stable means that checklist is done, not that a tool covers every case: each page's Limits box still says what it doesn't do. 19 of the 38 tools are now stable.",
   "tools": [

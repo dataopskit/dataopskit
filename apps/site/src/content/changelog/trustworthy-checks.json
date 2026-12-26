@@ -1,6 +1,6 @@
 {
   "id": "trustworthy-checks",
-  "published": "2026-12-25T02:20:00Z",
+  "published": "2026-12-26T07:18:00Z",
   "title": "Stricter answers in three checking tools",
   "detail": "Hash & UUID Workbench no longer matches a hash whose label names another algorithm, such as a SHA-1 hash marked sha256:. Delta Lake Transaction Log Explorer reports every missing version, leaves out files with impossible sizes and keeps very large totals exact. File Manifest Checker names the line with a misplaced quote instead of reporting a false duplicate.",
   "tools": [
