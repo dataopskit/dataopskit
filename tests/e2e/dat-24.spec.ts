@@ -106,8 +106,10 @@ test('DAT-24 keeps keyboard focus on FilePicker button while loading a chosen fi
   await page.goto('/tools/scd-type-2-debugger/', { waitUntil: 'networkidle' });
   const pick = page.getByRole('button', { name: /Choose a file for History file/ });
   await pick.focus();
+  // Pressed on the button, not with page.keyboard: a bare key can overtake Chrome's interception of
+  // file choosers, and then no event comes (see home-drop.spec.ts).
   const waiting = page.waitForEvent('filechooser');
-  await page.keyboard.press('Enter');
+  await pick.press('Enter');
   await (await waiting).setFiles({
     name: 'focus-check.csv',
     mimeType: 'text/csv',
