@@ -194,6 +194,214 @@ test.describe('Quick-open loads its list on first use', () => {
     expect(w.consoleErrors).toEqual([]);
   });
 
+  test('paste + Enter while loading opens the best match for the pasted text', async ({ page }) => {
+    await page.goto('/tools/jwt-inspector/', { waitUntil: 'networkidle' });
+    const slow = await holdCatalog(page);
+    await page.locator('body').press('/');
+    await expect(search(page)).toBeFocused();
+    expect(await paste(page, 'yaml')).toBe(true);
+    await page.keyboard.press('Enter');
+    await slow.requested;
+    slow.release();
+    await expect(page).toHaveURL(/\/tools\/yaml-json-toml-converter\/$/);
+  });
+
+  test('paste + ArrowDown + Enter while loading opens the second match for the pasted text', async ({ page }) => {
+    await page.goto('/tools/jwt-inspector/', { waitUntil: 'networkidle' });
+    await page.locator('body').press('/');
+    await expect(options(page).first()).toBeVisible();
+    await page.keyboard.type('yaml');
+    const secondYamlHref = await options(page).nth(1).getAttribute('href');
+    expect(secondYamlHref).toBeTruthy();
+    await page.keyboard.press('Escape');
+
+    await page.reload({ waitUntil: 'networkidle' });
+    const slow = await holdCatalog(page);
+    await page.locator('body').press('/');
+    await expect(search(page)).toBeFocused();
+    expect(await paste(page, 'yaml')).toBe(true);
+    await page.keyboard.press('ArrowDown');
+    await page.keyboard.press('Enter');
+    await slow.requested;
+    slow.release();
+    await page.waitForURL((url) => url.pathname === secondYamlHref);
+  });
+
+  test('typing, paste, then Enter while loading uses the combined search', async ({ page }) => {
+    await page.goto('/tools/jwt-inspector/', { waitUntil: 'networkidle' });
+    const slow = await holdCatalog(page);
+    await page.locator('body').press('/');
+    await expect(search(page)).toBeFocused();
+    await page.keyboard.type('sql ');
+    expect(await paste(page, 'studio')).toBe(true);
+    await page.keyboard.press('Enter');
+    await slow.requested;
+    slow.release();
+    await expect(page).toHaveURL(/\/tools\/sql-studio\/$/);
+  });
+
+  test('typing after Enter while loading does not change what Enter opens', async ({ page }) => {
+    await page.goto('/tools/jwt-inspector/', { waitUntil: 'networkidle' });
+    const first = await holdCatalog(page);
+    await page.locator('body').press('/');
+    await expect(search(page)).toBeFocused();
+    await page.keyboard.type('cron');
+    await page.keyboard.press('Enter');
+    await page.keyboard.type('zzzz');
+    await first.requested;
+    first.release();
+    await expect(page).toHaveURL(/\/tools\/scheduler-cron-lab\/$/);
+
+    await page.unroute(CATALOG);
+    await page.goto('/tools/jwt-inspector/', { waitUntil: 'networkidle' });
+    const second = await holdCatalog(page);
+    await page.locator('body').press('/');
+    await expect(search(page)).toBeFocused();
+    expect(await paste(page, 'yaml')).toBe(true);
+    await page.keyboard.press('Enter');
+    await page.keyboard.type('zzzz');
+    await second.requested;
+    second.release();
+    await expect(page).toHaveURL(/\/tools\/yaml-json-toml-converter\/$/);
+  });
+
+  test('a paste with offers + Enter while loading takes the first offer and hands off the snippet', async ({ page }) => {
+    await page.goto('/tools/jwt-inspector/', { waitUntil: 'networkidle' });
+    const slow = await holdCatalog(page);
+    await page.locator('body').press('/');
+    await expect(search(page)).toBeFocused();
+    expect(await paste(page, '17 9 * * MON-FRI')).toBe(true);
+    await page.keyboard.press('Enter');
+    await slow.requested;
+    slow.release();
+    await expect(page).toHaveURL(/\/tools\/scheduler-cron-lab\/$/);
+    expect(new URL(page.url()).search + new URL(page.url()).hash).toBe('');
+    await expect(page.getByLabel('Cron expression', { exact: true })).toHaveValue('17 9 * * MON-FRI');
+  });
+
+  test('delayed and ready Quick-Open match on offer arrows, Backspace, and selection-replace typing', async ({ page }) => {
+    const cron = '17 9 * * MON-FRI';
+    // Like a real browser paste: if the page didn't preventDefault(), insert the text at the selection.
+    async function browserPaste(text: string) {
+      const taken = await paste(page, text);
+      if (!taken) await page.keyboard.insertText(text);
+      return taken;
+    }
+
+    // 1. Paste cron -> ArrowDown twice -> Enter opens the second offer (Airflow Explainer) in both ready and delayed modes.
+    for (const delayed of [false, true]) {
+      await page.unroute(CATALOG);
+      await page.goto('/tools/jwt-inspector/', { waitUntil: 'networkidle' });
+      const slow = delayed ? await holdCatalog(page) : null;
+      await page.locator('body').press('/');
+      await expect(search(page)).toBeFocused();
+      if (!delayed) await expect(options(page).first()).toBeVisible();
+      expect(await browserPaste(cron)).toBe(true);
+      await page.keyboard.press('ArrowDown');
+      await page.keyboard.press('ArrowDown');
+      await page.keyboard.press('Enter');
+      if (slow) {
+        await slow.requested;
+        slow.release();
+      }
+      await expect(page).toHaveURL(/\/tools\/airflow-logical-date-explainer\/$/);
+      expect(new URL(page.url()).search + new URL(page.url()).hash).toBe('');
+    }
+
+    // 2. Paste cron -> Backspace dismisses offers in both ready and delayed modes (and plain paste -> Backspace trims one char).
+    for (const delayed of [false, true]) {
+      await page.unroute(CATALOG);
+      await page.goto('/tools/jwt-inspector/', { waitUntil: 'networkidle' });
+      const slow = delayed ? await holdCatalog(page) : null;
+      await page.locator('body').press('/');
+      await expect(search(page)).toBeFocused();
+      if (!delayed) await expect(options(page).first()).toBeVisible();
+      expect(await browserPaste(cron)).toBe(true);
+      await page.keyboard.press('Backspace');
+      if (slow) {
+        await slow.requested;
+        slow.release();
+      }
+      await expect(dialog(page).locator('#quick-open-paste-offers')).toBeHidden();
+      await expect(options(page).first()).toBeVisible();
+      await expect(search(page)).toBeFocused();
+      await expect(search(page)).toHaveValue('');
+
+      await page.keyboard.press('Escape');
+      await page.unroute(CATALOG);
+      await page.reload({ waitUntil: 'networkidle' });
+      const slowPlain = delayed ? await holdCatalog(page) : null;
+      await page.locator('body').press('/');
+      await expect(search(page)).toBeFocused();
+      if (!delayed) await expect(options(page).first()).toBeVisible();
+      await browserPaste('yaml');
+      await page.keyboard.press('Backspace');
+      if (slowPlain) {
+        await slowPlain.requested;
+        slowPlain.release();
+      }
+      await expect(search(page)).toHaveValue('yam');
+      await expect(selected(page)).toContainText('YAML, JSON & TOML Converter');
+    }
+
+    // 3. Type sql -> Select all -> Paste yam -> Type l -> Enter opens YAML Converter in both ready and delayed modes.
+    for (const delayed of [false, true]) {
+      await page.unroute(CATALOG);
+      await page.goto('/tools/jwt-inspector/', { waitUntil: 'networkidle' });
+      const slow = delayed ? await holdCatalog(page) : null;
+      await page.locator('body').press('/');
+      await expect(search(page)).toBeFocused();
+      if (!delayed) await expect(options(page).first()).toBeVisible();
+      await page.keyboard.type('sql');
+      await page.keyboard.press('ControlOrMeta+a');
+      await browserPaste('yam');
+      await page.keyboard.type('l');
+      await page.keyboard.press('Enter');
+      if (slow) {
+        await slow.requested;
+        slow.release();
+      }
+      await expect(page).toHaveURL(/\/tools\/yaml-json-toml-converter\/$/);
+    }
+
+    // 4. Backspace at the start of the field deletes only text pasted at the caret, and does nothing at position 0.
+    for (const delayed of [false, true]) {
+      await page.unroute(CATALOG);
+      await page.goto('/tools/jwt-inspector/', { waitUntil: 'networkidle' });
+      const slow = delayed ? await holdCatalog(page) : null;
+      await page.locator('body').press('/');
+      await expect(search(page)).toBeFocused();
+      if (!delayed) await expect(options(page).first()).toBeVisible();
+      await page.keyboard.type('yaml');
+      await search(page).evaluate((el: HTMLInputElement) => el.setSelectionRange(0, 0));
+      await browserPaste('x');
+      await page.keyboard.press('Backspace');
+      await page.keyboard.press('Enter');
+      if (slow) {
+        await slow.requested;
+        slow.release();
+      }
+      await expect(page).toHaveURL(/\/tools\/yaml-json-toml-converter\/$/);
+
+      // Without a paste: Backspace at position 0 leaves "yaml" untouched.
+      await page.unroute(CATALOG);
+      await page.goto('/tools/jwt-inspector/', { waitUntil: 'networkidle' });
+      const slowNoPaste = delayed ? await holdCatalog(page) : null;
+      await page.locator('body').press('/');
+      await expect(search(page)).toBeFocused();
+      if (!delayed) await expect(options(page).first()).toBeVisible();
+      await page.keyboard.type('yaml');
+      await search(page).evaluate((el: HTMLInputElement) => el.setSelectionRange(0, 0));
+      await page.keyboard.press('Backspace');
+      if (slowNoPaste) {
+        await slowNoPaste.requested;
+        slowNoPaste.release();
+      }
+      await expect(search(page)).toHaveValue('yaml');
+      await expect(selected(page)).toContainText('YAML, JSON & TOML Converter');
+    }
+  });
+
   test('a failed load says so in plain words, and Try again loads it', { tag: '@smoke' }, async ({ page, context }) => {
     await page.goto('/tools/json-formatter/', { waitUntil: 'networkidle' });
     // No connection and no saved copy: neither the code nor the list can load.
