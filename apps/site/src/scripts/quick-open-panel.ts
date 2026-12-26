@@ -183,31 +183,37 @@ export function mountQuickOpen(shell: QuickOpenShell, catalog: QuickOpenCatalog)
 
   return {
     update,
-    replayKey(key: QueuedKey, value: string) {
+    replayEdit(deleted: number, fromEnd: number, insert: string) {
+      const end = Math.max(0, input.value.length - fromEnd);
+      const start = Math.max(0, end - deleted);
+      input.setRangeText(insert, start, end, 'end');
+      update();
+    },
+    replayKey(key: QueuedKey): boolean {
       const pasted = pasteControls();
       if (key === 'Enter') {
         if (pasted.length > 0) {
-          pasted[0]!.click();
-          return;
+          const target = pasted.includes(document.activeElement as HTMLElement)
+            ? (document.activeElement as HTMLElement)
+            : pasted[0]!;
+          target.click();
+          return true;
         }
-        // The selected option, after any arrow keys pressed before Enter; or, if typing went on
-        // after Enter, the best match for what the field held when Enter was pressed.
-        if (input.value === value) {
-          openOption(shown[active]);
-          return;
-        }
-        const best = quickOpenResults(tools, value).shown[0];
-        openOption(best === undefined ? undefined : options[best]);
-      } else if (pasted.length > 0) {
+        return openOption(shown[active]);
+      }
+      if (pasted.length > 0) {
         pasted[key === 'ArrowDown' ? 0 : pasted.length - 1]!.focus();
       } else {
         select(active + (key === 'ArrowDown' ? 1 : -1));
       }
+      return false;
     },
-    replayPaste(text: string) {
+    replayPaste(text: string, fromEndStart: number, fromEndEnd: number) {
       if (offerPaste(text)) return;
       // A search: the text goes where the caret was, as the paste would have put it.
-      input.setRangeText(text, input.selectionStart ?? input.value.length, input.selectionEnd ?? input.value.length, 'end');
+      const start = Math.max(0, input.value.length - fromEndStart);
+      const end = Math.max(start, input.value.length - fromEndEnd);
+      input.setRangeText(text, start, end, 'end');
       update();
     },
     tabStops() {

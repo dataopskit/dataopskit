@@ -58,15 +58,20 @@ export type QueuedKey = 'Enter' | 'ArrowDown' | 'ArrowUp';
 export interface QuickOpenPanel {
   /** Ranks the list for the field's text. */
   update(): void;
-  /** A key pressed while the list loaded; `value` is the field's text at the time. */
-  replayKey(key: QueuedKey, value: string): void;
-  /** A paste made while the list loaded, with the text read from its event. */
-  replayPaste(text: string): void;
+  /** An edit made while the list loaded, measured from the end of the field so earlier pastes stay put. */
+  replayEdit(deleted: number, fromEnd: number, insert: string): void;
+  /** A key pressed while the list loaded. Returns true when Enter opened a tool. */
+  replayKey(key: QueuedKey): boolean;
+  /** A paste made while the list loaded, with the text read from its event and selection measured from the end. */
+  replayPaste(text: string, fromEndStart: number, fromEndEnd: number): void;
   /** The Tab stops it adds: paste offers after the field, suggestion links after Close. */
   tabStops(): { afterInput: HTMLElement[]; afterClose: HTMLElement[] };
 }
 
-type Queued = { kind: 'key'; key: QueuedKey; value: string } | { kind: 'paste'; text: string };
+type Queued =
+  | { kind: 'edit'; deleted: number; fromEnd: number; insert: string }
+  | { kind: 'key'; key: QueuedKey }
+  | { kind: 'paste'; text: string; fromEndStart: number; fromEndEnd: number };
 
 interface Catalog {
   tools: unknown[];
@@ -125,8 +130,10 @@ export function initQuickOpen() {
   let loading: Promise<void> | null = null;
   let failedOnce = false;
   let returnTo: HTMLElement | null = null;
-  /** Keys and pastes made while the list loads, applied in order when it arrives. */
+  /** Edits, keys and pastes made while the list loads, applied in order when it arrives. */
   const queue: Queued[] = [];
+  /** What the field held after the last queued edit, so later edits record only what changed. */
+  let field = '';
 
   function showLoading() {
     if (failed) failed.hidden = true;
@@ -142,11 +149,15 @@ export function initQuickOpen() {
     panel = loaded;
     if (failed) failed.hidden = true;
     if (!dialog.open) return;
-    // What was typed meanwhile is already in the field: rank it, then apply the rest in order.
+    // Replay edits, pastes and keys in order from an empty field, stopping as soon as Enter opens a tool.
+    const items = queue.splice(0);
+    field = '';
+    if (items.length > 0) input.value = '';
     loaded.update();
-    for (const item of queue.splice(0)) {
-      if (item.kind === 'paste') loaded.replayPaste(item.text);
-      else loaded.replayKey(item.key, item.value);
+    for (const item of items) {
+      if (item.kind === 'edit') loaded.replayEdit(item.deleted, item.fromEnd, item.insert);
+      else if (item.kind === 'paste') loaded.replayPaste(item.text, item.fromEndStart, item.fromEndEnd);
+      else if (loaded.replayKey(item.key)) break;
     }
   }
 
@@ -168,6 +179,7 @@ export function initQuickOpen() {
     if (dialog.open) return;
     returnTo = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     input.value = '';
+    field = '';
     queue.length = 0;
     if (panel) panel.update();
     else showLoading();
@@ -177,6 +189,7 @@ export function initQuickOpen() {
   }
 
   dialog.addEventListener('close', () => {
+    field = '';
     queue.length = 0;
     returnTo?.focus();
     returnTo = null;
@@ -217,12 +230,26 @@ export function initQuickOpen() {
     );
   }
 
-  // While the list loads: the field already takes typing; Enter and the arrow keys wait for it.
+  // While the list loads: record edits, Enter, arrow keys and pastes in order so replay matches what was done.
+  input.addEventListener('input', () => {
+    if (panel) return;
+    const next = input.value;
+    let start = 0;
+    while (start < field.length && start < next.length && field[start] === next[start]) start++;
+    let endOld = field.length;
+    let endNew = next.length;
+    while (endOld > start && endNew > start && field[endOld - 1] === next[endNew - 1]) {
+      endOld--;
+      endNew--;
+    }
+    queue.push({ kind: 'edit', deleted: endOld - start, fromEnd: field.length - endOld, insert: next.slice(start, endNew) });
+    field = next;
+  });
   input.addEventListener('keydown', (e) => {
     if (panel || e.isComposing) return;
     if (e.key === 'Enter' || e.key === 'ArrowDown' || e.key === 'ArrowUp') {
       e.preventDefault();
-      queue.push({ kind: 'key', key: e.key, value: input.value });
+      queue.push({ kind: 'key', key: e.key });
     }
   });
   // A paste while the list loads is read now, from this event, and offered or searched once it arrives.
@@ -231,7 +258,10 @@ export function initQuickOpen() {
     const text = e.clipboardData?.getData('text/plain') ?? '';
     if (!text) return;
     e.preventDefault();
-    queue.push({ kind: 'paste', text });
+    const len = input.value.length;
+    const start = input.selectionStart ?? len;
+    const end = input.selectionEnd ?? len;
+    queue.push({ kind: 'paste', text, fromEndStart: len - start, fromEndEnd: len - end });
   });
 
   const pageFilter = byId(PAGE_FILTER_ID);
