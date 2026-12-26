@@ -18,6 +18,15 @@ const status = (page: Page) => page.locator('#home-drop-status');
 const homeOffers = (page: Page) => page.getByRole('list', { name: 'Tools that can open this paste' });
 const pending = (page: Page) => page.evaluate((key) => sessionStorage.getItem(key), KEY);
 
+/**
+ * Opens Quick-Open and waits for its list, which loads on first use: these tests check what a paste
+ * does once it has loaded (quick-open-on-demand.spec.ts covers a paste made while it loads).
+ */
+async function openQuickOpen(page: Page) {
+  await page.locator('#quick-open-toggle').click();
+  await expect(page.locator('#quick-open-list [role="option"]').first()).toBeAttached();
+}
+
 /** After a click opens the tool's page: no request so far carried the paste in its URL or a body. */
 function expectNoPasteInRequests(requests: Array<{ url: string; hasBody: boolean }>, markers: string[]) {
   for (const { url, hasBody } of requests) {
@@ -128,7 +137,7 @@ test('Quick-Open offers the tools for a pasted instant and Enter opens the best 
 }) => {
   const w = await watch(page, context);
   await page.goto('/about/', { waitUntil: 'networkidle' });
-  await page.locator('#quick-open-toggle').click();
+  await openQuickOpen(page);
   const input = page.locator('#quick-open-input');
   await expect(input).toBeFocused();
   w.inputStarted();
@@ -159,7 +168,7 @@ test('Quick-Open offers the tools for a pasted instant and Enter opens the best 
 
 test('Quick-Open searches for pasted text no tool reads, and editing the field brings the list back', async ({ page }) => {
   await page.goto('/about/');
-  await page.locator('#quick-open-toggle').click();
+  await openQuickOpen(page);
   const input = page.locator('#quick-open-input');
   expect(await paste(page, 'epoch', '#quick-open-input')).toBe(false);
 
@@ -174,7 +183,7 @@ test('Quick-Open searches for pasted text no tool reads, and editing the field b
 
 test('Quick-Open links to the JWT Inspector without the token, which never goes into storage', async ({ page }) => {
   await page.goto('/about/');
-  await page.locator('#quick-open-toggle').click();
+  await openQuickOpen(page);
   await paste(page, JWT, '#quick-open-input');
   const offer = page.getByRole('list', { name: 'Tools that can open this paste' }).getByRole('listitem');
   await expect(offer).toContainText('Paste it there: tokens are never passed between pages.');
@@ -187,7 +196,7 @@ test('Quick-Open links to the JWT Inspector without the token, which never goes 
 
 test('Quick-Open explains where to open pasted CSV instead of showing No tools match (#217)', async ({ page }) => {
   await page.goto('/about/');
-  await page.locator('#quick-open-toggle').click();
+  await openQuickOpen(page);
   expect(await paste(page, 'id,name,amount\n1,Alice,12.5\n2,Bob,9.0', '#quick-open-input')).toBe(true);
   await expect(page.locator('#quick-open-empty')).toBeHidden();
   await expect(page.locator('#quick-open-status')).toContainText('Paste CSV on the home page, or save it as a file');
@@ -294,7 +303,7 @@ test('an IPv4 address pasted on Home opens the classifier filled in, not run', a
 test('JSON pasted into Quick-Open opens the formatter filled in, not run', async ({ page }) => {
   const json = '{"PRIVATE_PASTE_JSON":[1,2,3]}';
   await page.goto('/about/');
-  await page.locator('#quick-open-toggle').click();
+  await openQuickOpen(page);
   expect(await paste(page, json, '#quick-open-input')).toBe(true);
   await page.keyboard.press('Enter');
   await page.waitForURL('**/tools/json-formatter/');
@@ -415,7 +424,7 @@ test('large spreadsheet TSV (> 16 KiB) opens in Paste to Table in place with exa
 
   // Quick-Open tells the user where a > 16 KiB TSV paste can be opened.
   await page.goto('/about/', { waitUntil: 'networkidle' });
-  await page.locator('#quick-open-toggle').click();
+  await openQuickOpen(page);
   expect(await paste(page, bigTsv, '#quick-open-input')).toBe(true);
   await expect(page.locator('#quick-open-status')).toContainText('paste it on the home page');
   await expect(page.getByRole('list', { name: 'Tools that can open this paste' }).getByRole('link', { name: 'Open Paste to Table' })).toHaveAttribute(
@@ -434,7 +443,7 @@ test('large spreadsheet TSV (> 16 KiB) opens in Paste to Table in place with exa
   // Quick-Open also transfers a small TSV whose first cell has a quoted line break (fallback scanner path).
   const multilineFirstCell = '"a\nb"\tc\n1\t2\n';
   await page.goto('/about/', { waitUntil: 'networkidle' });
-  await page.locator('#quick-open-toggle').click();
+  await openQuickOpen(page);
   expect(await paste(page, multilineFirstCell, '#quick-open-input')).toBe(true);
   await page.getByRole('list', { name: 'Tools that can open this paste' }).getByRole('button', { name: 'Open in Paste to Table' }).click();
   await page.waitForURL('**/tools/paste-to-table/');
