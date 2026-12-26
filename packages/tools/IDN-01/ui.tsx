@@ -149,6 +149,7 @@ export function Idn01ToolUi({ initialToken, pasted = false }: { initialToken?: s
   const [copyMessage, setCopyMessage] = useState<string>(
     pasted ? 'Filled in with the pasted JWT. Select Decode locally to inspect it.' : '',
   );
+  const [resultStatus, setResultStatus] = useState<string>('');
   /** Segment lengths and the decode time, kept with the result. The token text is not copied. */
   const [shape, setShape] = useState<{ lengths: SegmentLengths | null; now: number }>({ lengths: null, now: 0 });
 
@@ -180,6 +181,12 @@ export function Idn01ToolUi({ initialToken, pasted = false }: { initialToken?: s
     setFieldErrors([]);
     setShape({ lengths: segmentLengths(nextToken), now: Date.now() / 1000 });
     setResult(res);
+    if (res.ok) {
+      const count = Object.keys(res.output.claims).length;
+      setResultStatus(`Decoded JWT: ${count} ${count === 1 ? 'claim' : 'claims'}, signature not verified.`);
+    } else {
+      setResultStatus('');
+    }
   }
 
   useEffect(() => {
@@ -211,6 +218,7 @@ export function Idn01ToolUi({ initialToken, pasted = false }: { initialToken?: s
     setFieldErrors([]);
     setToken('');
     setResult(null);
+    setResultStatus('');
     setCopyMessage('');
   }
 
@@ -329,7 +337,7 @@ export function Idn01ToolUi({ initialToken, pasted = false }: { initialToken?: s
 
         <StaleNotice stale={stale} />
         {result && result.ok && (
-          <div className="result-content" role="status" aria-live="polite">
+          <div className="result-content">
             <div className="diagnostic-list">
               {result.diagnostics.map((d, idx) => (
                 <div key={`${d.code}-${idx}`} className={`diagnostic diagnostic-${d.level}`}>
@@ -388,6 +396,10 @@ export function Idn01ToolUi({ initialToken, pasted = false }: { initialToken?: s
             </div>
           </div>
         )}
+
+        <p className="visually-hidden" role="status" data-field="resultStatus">
+          {resultStatus}
+        </p>
 
         <p className="toast-status" role="status" aria-live="polite">
           {copyMessage}

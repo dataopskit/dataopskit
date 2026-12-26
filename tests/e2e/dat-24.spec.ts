@@ -100,3 +100,20 @@ test("DAT-24 reads PostgreSQL's infinity dates as open ends", async ({ page }) =
   expect(second).toBe(300);
   await expect(result.getByRole('cell', { name: 'infinity (open)' })).toBeVisible();
 });
+
+test('DAT-24 keeps keyboard focus on FilePicker button while loading a chosen file', async ({ page }) => {
+  await page.goto('/tools/scd-type-2-debugger/', { waitUntil: 'networkidle' });
+  const pick = page.getByRole('button', { name: /Choose a file for History file/ });
+  await pick.focus();
+  const waiting = page.waitForEvent('filechooser');
+  await page.keyboard.press('Enter');
+  await (await waiting).setFiles({
+    name: 'focus-check.csv',
+    mimeType: 'text/csv',
+    buffer: Buffer.from('id,valid_from,valid_to\n1,2025-01-01,2025-02-01\n1,2025-02-01,\n'),
+  });
+  await expect(pick).not.toHaveAttribute('disabled');
+  await expect(pick).toBeFocused();
+  await expect(page.locator('.dat24')).toContainText('focus-check.csv', { timeout: 25000 });
+  await expect(pick).toBeFocused();
+});

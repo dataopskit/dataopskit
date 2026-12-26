@@ -1,4 +1,4 @@
-import { useEffect, useId, useMemo, useRef, useState, type FormEvent } from 'react';
+import { useEffect, useId, useMemo, useRef, useState, type FormEvent, type KeyboardEvent } from 'react';
 import type { Diagnostic, ToolResult } from '@dataopskit/core';
 import { useLiveRun } from '@dataopskit/core/live';
 import { DiagnosticText, FieldError, type FileDropOptions, FilePicker, LiveStatus, ResultCue, StaleNotice, useFileDrop, useResultCue } from '@dataopskit/ui';
@@ -225,6 +225,15 @@ export function Swe07ToolUi({ initialFile, initialPaste }: Swe07ToolUiProps) {
             autoComplete="off"
             value={text}
             onChange={(e) => { resetFile(); handleTextChange(e.target.value); }}
+            onKeyDown={(e: KeyboardEvent<HTMLTextAreaElement>) => {
+              if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
+                e.preventDefault();
+                if (!reading) {
+                  requestResult();
+                  runNow(text, options);
+                }
+              }
+            }}
             aria-invalid={fieldErrors.length > 0 || undefined}
             aria-describedby={fieldErrors.length > 0 ? errorId : undefined}
           />

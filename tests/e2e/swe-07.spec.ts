@@ -137,3 +137,13 @@ test('SWE-07 announces Result ready when a valid file is chosen (#220)', async (
   await cue.getByRole('button', { name: 'View result', exact: true }).click();
   await expect(page.getByLabel('Converted JSON', { exact: true })).toHaveValue(/"name": "chosen"/);
 });
+
+test('SWE-07 runs immediately on Ctrl/Cmd+Enter in the config text box', async ({ page }) => {
+  await page.clock.install();
+  await page.goto(PAGE, { waitUntil: 'networkidle' });
+  await page.clock.pauseAt(new Date(Date.now() + 60_000));
+  const input = page.getByLabel('Config document (YAML, JSON, or TOML)', { exact: true });
+  await input.fill('shortcut: true\n');
+  await input.press('ControlOrMeta+Enter');
+  await expect(page.getByLabel('Converted JSON', { exact: true })).toHaveValue(/"shortcut": true/);
+});

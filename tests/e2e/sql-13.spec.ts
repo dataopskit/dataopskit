@@ -131,3 +131,14 @@ test('a decimal too wide for the target keeps its decimal places, and the note n
   await expect(result(page).locator('[data-field="columnList"]')).toContainText('amount DECIMAL(38,2)');
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
 });
+
+test('SQL-13 runs immediately on Ctrl/Cmd+Enter in the types text box', async ({ page }) => {
+  await page.clock.install();
+  await page.goto(PATH, { waitUntil: 'networkidle' });
+  await page.clock.pauseAt(new Date(Date.now() + 60_000));
+  const input = page.getByLabel('Types or a column list', { exact: true });
+  await input.fill('BIGINT');
+  await input.press('ControlOrMeta+Enter');
+  await expect(result(page).locator('[data-field="count-exact"]')).toHaveText('1');
+  await expect(mapped(page).locator('tbody tr')).toHaveCount(1);
+});
