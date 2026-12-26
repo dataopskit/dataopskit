@@ -621,6 +621,10 @@
   display: none;
 }
 
+.home-category-list {
+  display: contents;
+}
+
 .home-filters-toggle[aria-expanded='true'],
 .home-categories-toggle[aria-expanded='true'] {
   border-color: var(--ink);

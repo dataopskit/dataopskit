@@ -257,6 +257,15 @@ function init() {
       // Clicking the active chip again returns to "All".
       state[kind] = (state[kind] ?? '') === value ? '' : value;
       apply();
+      // On phones with Categories collapsed, clearing the retained active chip hides it:
+      // keep focus on a visible control instead of letting it drop to document.body.
+      if (kind === 'category' && state.category === '' && chip.getClientRects().length === 0) {
+        const target =
+          categoriesToggle && categoriesToggle.getClientRects().length > 0
+            ? categoriesToggle
+            : panel.querySelector<HTMLButtonElement>('button[data-chip="category"][data-value=""]');
+        target?.focus();
+      }
     });
   }
 

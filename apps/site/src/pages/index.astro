@@ -299,16 +299,18 @@ const studioPath = `${toolPath('SQL-04')}#sample`;
     <div class="tool-filters" id="tool-filters" hidden>
       <div class="chip-row home-category-row" id="tool-category-filters" role="group" aria-label="Filter by category">
         <button type="button" class="chip" data-chip="category" data-value="" aria-pressed="true">All</button>
-        {categories.map((c) => (
-          <button type="button" class="chip chip-category-item" data-chip="category" data-value={c.key} aria-pressed="false">
-            <CategoryIcon category={c.key} size={14} />
-            {c.label}
-            <span class="chip-count mono" aria-hidden="true">{c.count}</span>
-          </button>
-        ))}
-        <button type="button" class="chip home-categories-toggle" id="tool-categories-toggle" aria-expanded="false" aria-controls="tool-category-filters">
+        <button type="button" class="chip home-categories-toggle" id="tool-categories-toggle" aria-expanded="false" aria-controls="tool-category-list">
           Categories<span class="chip-count mono" aria-hidden="true">{categories.length}</span>
         </button>
+        <span class="home-category-list" id="tool-category-list">
+          {categories.map((c) => (
+            <button type="button" class="chip chip-category-item" data-chip="category" data-value={c.key} aria-pressed="false">
+              <CategoryIcon category={c.key} size={14} />
+              {c.label}
+              <span class="chip-count mono" aria-hidden="true">{c.count}</span>
+            </button>
+          ))}
+        </span>
         <button type="button" class="chip home-filters-toggle" id="tool-filters-toggle" aria-expanded="false" aria-controls="tool-extra-filters">
           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true" focusable="false">
             <path d="M4 6h16M7 12h10M10 18h4"></path>

@@ -276,3 +276,62 @@ for (const width of [375, 320] as const) {
     });
   }
 }
+
+test('phone Categories disclosure supports forward keyboard navigation and restores focus when clearing a retained chip', async ({
+  page,
+  browserName,
+}) => {
+  const tab = browserName === 'webkit' ? 'Alt+Tab' : 'Tab';
+  const rect = (locator: ReturnType<Page['locator']>) =>
+    locator.evaluate((el) => {
+      const r = el.getBoundingClientRect();
+      return { top: r.top, bottom: r.bottom, vh: window.innerHeight };
+    });
+
+  await page.setViewportSize({ width: 320, height: 640 });
+  await page.goto('/', { waitUntil: 'networkidle' });
+
+  const catToggle = page.getByRole('button', { name: /Categories/ });
+  const catList = page.locator('#tool-category-list');
+  await expect(catToggle).toHaveAttribute('aria-controls', 'tool-category-list');
+
+  // Scroll Categories into view, focus it, and press Enter: toggle stays in viewport and next Tab enters the options.
+  await catToggle.scrollIntoViewIfNeeded();
+  await catToggle.focus();
+  await page.keyboard.press('Enter');
+  await expect(catToggle).toHaveAttribute('aria-expanded', 'true');
+  const toggleRect = await rect(catToggle);
+  expect(toggleRect.top).toBeGreaterThanOrEqual(0);
+  expect(toggleRect.bottom).toBeLessThanOrEqual(toggleRect.vh);
+
+  await page.keyboard.press(tab);
+  const firstCategory = catList.locator('button[data-chip="category"]').first();
+  await expect(firstCategory).toBeFocused();
+
+  // Select Databricks via keyboard, collapse Categories, then clear the retained Databricks chip via keyboard.
+  const databricks = catList.getByRole('button', { name: /Databricks/ });
+  await databricks.scrollIntoViewIfNeeded();
+  await databricks.focus();
+  await page.keyboard.press('Enter');
+  await expect(databricks).toHaveAttribute('aria-pressed', 'true');
+
+  await catToggle.scrollIntoViewIfNeeded();
+  await catToggle.focus();
+  await page.keyboard.press('Enter');
+  await expect(catToggle).toHaveAttribute('aria-expanded', 'false');
+  await expect(databricks).toBeVisible();
+
+  // Tab from Categories reaches the retained Databricks chip; pressing Enter clears it and restores focus to Categories.
+  await page.keyboard.press(tab);
+  await expect(databricks).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(databricks).toBeHidden();
+  await expect(catToggle).toBeFocused();
+  const restoredRect = await rect(catToggle);
+  expect(restoredRect.top).toBeGreaterThanOrEqual(0);
+  expect(restoredRect.bottom).toBeLessThanOrEqual(restoredRect.vh);
+  await expect(page.getByRole('group', { name: 'Filter by category' }).getByRole('button', { name: 'All' })).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  );
+});
