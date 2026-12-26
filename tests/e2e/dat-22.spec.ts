@@ -26,9 +26,9 @@ test('DAT-22 finds repeated keys, highlights conflicts, exports deduplicated CSV
   expect(dedup.text).not.toContain('1002,CUST-10,pending,18.00,2026-12-01');
 
   // Switch NULL handling to distinct: stale NULL_KEYS warning and status clear immediately before rerun.
-  await expect(page.locator('.result-panel')).toContainText('NULL_KEYS');
+  await expect(page.locator('.result-panel [data-note="NULL_KEYS"]')).toBeVisible();
   await page.getByLabel('NULL key values', { exact: true }).selectOption('distinct');
-  await expect(page.locator('.result-panel')).not.toContainText('NULL_KEYS');
+  await expect(page.locator('.result-panel [data-note="NULL_KEYS"]')).toHaveCount(0);
   await expect(page.locator('.toast-status')).toHaveText('');
   await page.getByRole('button', { name: 'Find duplicates', exact: true }).click();
   await expect(page.locator('[data-field="duplicateGroups"]')).toHaveText('2');
@@ -41,13 +41,13 @@ test('DAT-22 finds repeated keys, highlights conflicts, exports deduplicated CSV
     buffer: Buffer.from(roundedJson),
   });
   await expect(page.locator('[data-field="totalRows"]')).toHaveText('3', { timeout: 15_000 });
-  await expect(page.locator('.result-panel')).toContainText('PRECISION_LOSS');
-  await expect(page.locator('.result-panel')).toContainText('PRECISION_LOSS_KEY');
+  await expect(page.locator('.result-panel [data-note="PRECISION_LOSS"]')).toBeVisible();
+  await expect(page.locator('.result-panel [data-note="PRECISION_LOSS_KEY"]')).toBeVisible();
   await expect(page.getByRole('button', { name: 'Download deduplicated CSV', exact: true })).toBeDisabled();
   // Changing a setting clears analysis warnings while retaining the file-level PRECISION_LOSS warning.
   await page.getByLabel('NULL key values', { exact: true }).selectOption('distinct');
-  await expect(page.locator('.result-panel')).toContainText('PRECISION_LOSS');
-  await expect(page.locator('.result-panel')).not.toContainText('PRECISION_LOSS_KEY');
+  await expect(page.locator('.result-panel [data-note="PRECISION_LOSS"]')).toBeVisible();
+  await expect(page.locator('.result-panel [data-note="PRECISION_LOSS_KEY"]')).toHaveCount(0);
 
   // Upload a custom CSV with private token & case/space near-matches; verify near-match warning and clean network.
   const privateCsv = 'code,amount\nPRIVATE_KEY,10\nprivate_key,20\nPRIVATE_KEY ,30\n';
@@ -244,17 +244,17 @@ test('DAT-22 keeps tie count and report warnings when a rerun is cancelled, and 
   const findBtn = page.getByRole('button', { name: 'Find duplicates', exact: true });
   await findBtn.click();
   const tieWarning = '1 duplicate group ties on "amount" for largest value.';
-  await expect(page.locator('.result-panel')).toContainText('KEEP_RULE_TIES', { timeout: 45_000 });
+  await expect(page.locator('.result-panel [data-note="KEEP_RULE_TIES"]')).toBeVisible({ timeout: 45_000 });
   await expect(page.locator('.result-panel')).toContainText(tieWarning);
-  await expect(page.locator('.result-panel')).toContainText('CONFLICTING_DUPLICATES');
+  await expect(page.locator('.result-panel [data-note="CONFLICTING_DUPLICATES"]')).toBeVisible();
 
   // Rerun with unchanged settings and cancel mid-run: retained warnings and tie count must stay visible.
   await interrupt(findBtn);
 
   await expect(page.locator('.result-panel .diagnostic', { hasText: 'CANCELLED' })).toHaveCount(1);
-  await expect(page.locator('.result-panel')).toContainText('KEEP_RULE_TIES');
+  await expect(page.locator('.result-panel [data-note="KEEP_RULE_TIES"]')).toBeVisible();
   await expect(page.locator('.result-panel')).toContainText(tieWarning);
-  await expect(page.locator('.result-panel')).toContainText('CONFLICTING_DUPLICATES');
+  await expect(page.locator('.result-panel [data-note="CONFLICTING_DUPLICATES"]')).toBeVisible();
   await expect(findBtn).toBeFocused();
 
   // Download deduplicated CSV still works without re-running or re-choosing the file, keeping first row on tie.

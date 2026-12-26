@@ -106,7 +106,7 @@ test.describe('Home drop zone (issue #62)', () => {
     await expect(status(page)).toHaveText(/^PRIVATE_TOKEN_FILE\.txt \(JWT, \d+ bytes\): 1 tool can open it here\.$/);
     await offers(page).getByRole('button', { name: 'Open in JWT Inspector' }).click();
     await expect(page.locator('#home-tool-root [data-field="claims"]')).toContainText('PRIVATE_JWT_SUBJECT');
-    await expect(page.locator('#home-tool-root [data-field="signatureVerified"]')).toContainText('NOT VERIFIED');
+    await expect(page.locator('#home-tool-root [data-note="SIGNATURE_NOT_VERIFIED"]')).toContainText('NOT verified');
     await expect(page.locator('#home-tool-root .data-studio')).toHaveCount(0);
     // Its own stylesheet is loaded too, as on its page (#180).
     await expect(page.locator('#home-tool-root .idn01-strip').first()).toHaveCSS('display', 'grid');

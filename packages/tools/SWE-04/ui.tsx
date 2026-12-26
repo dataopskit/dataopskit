@@ -616,7 +616,7 @@ export function Swe04ToolUi({ initialPaste }: Swe04ToolUiProps) {
           <div className="diagnostic-list" role="alert">
             {result.diagnostics.map((d) => (
               <p className="diagnostic diagnostic-error" key={d.code}>
-                <DiagnosticText code={d.code} message={d.message} />
+                <DiagnosticText code={d.code} message={d.message} level={d.level} />
               </p>
             ))}
           </div>

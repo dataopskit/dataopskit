@@ -37,7 +37,7 @@ test('SQL-12 translates, explains each token and stays local', async ({ page, co
   await page.getByLabel('Source dialect').selectOption('java');
   await input.fill('YYYY-MM-dd');
   await run.click();
-  await expect(page.locator('[data-field="sourceDiagnostics"]')).toContainText('WEEK_YEAR');
+  await expect(page.locator('[data-field="sourceDiagnostics"] [data-note="WEEK_YEAR"]')).toBeVisible();
   await expect(page.locator('[data-target="spark"] [data-field="status"]')).toHaveText('Incomplete');
 
   // Invalid input is refused and rendered as text.
@@ -106,7 +106,7 @@ test('SQL-12 works out the format of an example date, shows every reading and st
   await run.click();
   await expect(pattern(page, 'java')).toHaveText("yyyy-MM-dd'T'HH:mm:ssXXX");
   await expect(page.locator('[data-target="python"] [data-field="status"]')).toHaveText('Check notes');
-  await expect(page.locator('[data-target="python"]')).toContainText('ROUND_TRIP');
+  await expect(page.locator('[data-target="python"] [data-note="ROUND_TRIP"]')).toBeVisible();
 
   // An epoch number links to the epoch converter; unreadable text names the part.
   await input.fill('1765535400');

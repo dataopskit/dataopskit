@@ -43,7 +43,7 @@ test.describe('Data Studio lite gate', () => {
     });
     await tab(page, 'Preview').click();
     await page.getByLabel('Type of amount').selectOption('VARCHAR');
-    await expect(page.getByRole('status').filter({ hasText: 'TYPE_OVERRIDE' })).toContainText('"amount" VARCHAR (inferred DECIMAL(6,2))');
+    await expect(page.getByRole('status').filter({ has: page.locator('[data-note="TYPE_OVERRIDE"]') })).toContainText('"amount" VARCHAR (inferred DECIMAL(6,2))');
     await profileThenDdl(page, 'amount', { distinct: '5', ddl: /"amount" TEXT,\n {2}"quantity" BIGINT,/ });
 
     // Every Data Studio page opens and runs offline. SQL Studio's one sample action loads the

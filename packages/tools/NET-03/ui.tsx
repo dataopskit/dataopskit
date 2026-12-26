@@ -89,7 +89,7 @@ function Diagnostics({ items }: { items: Diagnostic[] }) {
     <div className="diagnostic-list" data-field="diagnostics">
       {items.map((d, i) => (
         <p key={`${d.code}-${i}`} className={`diagnostic diagnostic-${d.level}`}>
-          <DiagnosticText code={d.code} message={d.message} />
+          <DiagnosticText code={d.code} message={d.message} level={d.level} />
         </p>
       ))}
     </div>
@@ -902,7 +902,7 @@ export function Net03ToolUi() {
           <div className="diagnostic-list" role="alert">
             {result.diagnostics.map((d, i) => (
               <p key={`${d.code}-${i}`} className={`diagnostic diagnostic-${d.level === 'error' ? 'error' : d.level}`}>
-                <DiagnosticText code={d.code} message={d.message} />
+                <DiagnosticText code={d.code} message={d.message} level={d.level} />
               </p>
             ))}
           </div>

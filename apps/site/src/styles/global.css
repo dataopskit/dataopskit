@@ -1465,6 +1465,27 @@ main {
   font-weight: inherit;
 }
 
+/* Facts about a result that nobody came for, as one small wrapping line below it (DAT-02). */
+.kv-line {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+  margin: 0;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.kv-line > div {
+  display: flex;
+  gap: 5px;
+}
+
+.kv-line dd {
+  margin: 0;
+  color: var(--ink);
+  font-weight: 600;
+}
+
 /* Secondary key-value fields as one list with hairline dividers, not a box per field (#30).
    Opt-in: .kv-grid and .kv-item keep their look in every tool that uses them. Each row is a <div>
    holding one <dt> and its <dd>. An action <dd> (.kv-action) keeps its own styles. */

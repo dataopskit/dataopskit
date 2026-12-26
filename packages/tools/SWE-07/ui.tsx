@@ -397,7 +397,7 @@ export function Swe07ToolUi({ initialFile, initialPaste }: Swe07ToolUiProps) {
           <div role="alert" className="diagnostic-list">
             {result.diagnostics.map((d) => (
               <p className="diagnostic diagnostic-error" key={d.code}>
-                <DiagnosticText code={d.code} message={d.message} />
+                <DiagnosticText code={d.code} message={d.message} level={d.level} />
               </p>
             ))}
           </div>
@@ -448,7 +448,7 @@ export function Swe07ToolUi({ initialFile, initialPaste }: Swe07ToolUiProps) {
               <div className="diagnostic-list swe07-warnings">
                 {result.diagnostics.map((d) => (
                   <p className="diagnostic diagnostic-warning" key={d.code} data-warning-code={d.code}>
-                    <DiagnosticText code={d.code} message={d.message} />
+                    <DiagnosticText code={d.code} message={d.message} level={d.level} />
                   </p>
                 ))}
               </div>

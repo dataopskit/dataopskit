@@ -330,7 +330,7 @@ export function Dat21ToolUi({ initialListA }: Dat21ToolUiProps) {
           <div className="diagnostic-list" role="alert">
             {manualErrors.map((d) => (
               <p key={d.code} className="diagnostic diagnostic-error">
-                <DiagnosticText code={d.code} message={d.message} />
+                <DiagnosticText code={d.code} message={d.message} level={d.level} />
               </p>
             ))}
           </div>
@@ -391,7 +391,7 @@ export function Dat21ToolUi({ initialListA }: Dat21ToolUiProps) {
 
             {warnings.map((w, i) => (
               <p key={`${w.code}-${i}`} className="diagnostic diagnostic-warning" data-code={w.code}>
-                <DiagnosticText code={w.code} message={w.message} />
+                <DiagnosticText code={w.code} message={w.message} level={w.level} />
               </p>
             ))}
             {infos.map((n, i) => (

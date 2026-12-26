@@ -338,7 +338,7 @@ export function Sql12ToolUi() {
           <div role="alert" className="diagnostic-list">
             {result.diagnostics.map((d) => (
               <p key={d.code} className="diagnostic diagnostic-error">
-                <DiagnosticText code={d.code} message={d.message} />
+                <DiagnosticText code={d.code} message={d.message} level={d.level} />
               </p>
             ))}
             <ErrorActions problems={result.diagnostics} onSwitch={switchToExample} />
@@ -398,7 +398,7 @@ export function Sql12ToolUi() {
               <div className="diagnostic-list" data-field="sourceDiagnostics">
                 {view.diagnostics.map((d, i) => (
                   <p key={i} className={`diagnostic diagnostic-${d.level}`}>
-                    <DiagnosticText code={d.code} message={d.message} />
+                    <DiagnosticText code={d.code} message={d.message} level={d.level} />
                   </p>
                 ))}
               </div>
@@ -433,7 +433,7 @@ export function Sql12ToolUi() {
                     <ul className="sql12-notes">
                       {t.diagnostics.map((d, i) => (
                         <li key={i} className={`diagnostic diagnostic-${d.level}`}>
-                          <DiagnosticText code={d.code} message={d.message} />
+                          <DiagnosticText code={d.code} message={d.message} level={d.level} />
                         </li>
                       ))}
                     </ul>

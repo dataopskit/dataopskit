@@ -31,14 +31,14 @@ test.describe('DAT-03 Parquet, CSV and JSON viewer', () => {
     await expect(page.getByLabel('Type of ordered_at')).toHaveValue('TIMESTAMPTZ');
     await expect(records.getByRole('cell', { name: '2026-11-02T09:15:00Z' })).toBeVisible();
     await page.getByLabel('Type of amount').selectOption('VARCHAR');
-    await expect(page.getByRole('status').filter({ hasText: 'TYPE_OVERRIDE' })).toBeVisible();
+    await expect(page.getByRole('status').filter({ has: page.locator('[data-note="TYPE_OVERRIDE"]') })).toBeVisible();
     await expect(page.getByLabel('Type of amount')).toHaveValue('VARCHAR');
     await expect(page.getByLabel('Type of amount')).toContainText('DECIMAL(6,2) (inferred)');
     const overridden = JSON.parse((await downloadFrom(page, 'JSON')).text) as Array<{ amount: unknown }>;
     expect(overridden[0]?.amount).toBe('129.90');
     await page.getByLabel('Type of amount').selectOption('DECIMAL(6,2)');
     await expect(page.getByLabel('Type of amount')).toHaveValue('DECIMAL(6,2)');
-    await expect(page.getByRole('status').filter({ hasText: 'TYPE_OVERRIDE' })).toHaveCount(0);
+    await expect(page.getByRole('status').filter({ has: page.locator('[data-note="TYPE_OVERRIDE"]') })).toHaveCount(0);
 
     // Every CSV type, and the fallbacks to text.
     await chooseFile(page, 'types.csv', fixture('types.csv'), 'text/csv');

@@ -214,7 +214,7 @@ export function DiagnosticList({ diagnostics }: { diagnostics: readonly DataDiag
     <ul className="diagnostic-list" role={errors ? 'alert' : 'status'}>
       {diagnostics.map((d, i) => (
         <li key={`${d.code}-${i}`} className={`diagnostic diagnostic-${d.level}`}>
-          <DiagnosticText code={d.code} message={d.message} />
+          <DiagnosticText code={d.code} message={d.message} level={d.level} />
           {d.doctor ? (
             <>
               {' '}

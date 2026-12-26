@@ -307,7 +307,7 @@ export function Idn01ToolUi({ initialToken, pasted = false }: { initialToken?: s
         data-live={live.pending ? 'updating' : stale ? 'stale' : undefined}
       >
         <div className="result-header">
-          <h2 className="panel-title">Decoded claims (unverified)</h2>
+          <h2 className="panel-title">Decoded claims</h2>
           <LiveStatus updating={live.pending} stale={stale} />
           <button
             type="button"
@@ -329,7 +329,7 @@ export function Idn01ToolUi({ initialToken, pasted = false }: { initialToken?: s
           <div className="diagnostic-list" role="alert">
             {result.diagnostics.map((d, idx) => (
               <div key={`${d.code}-${idx}`} className="diagnostic diagnostic-error">
-                <DiagnosticText code={d.code} message={d.message} />
+                <DiagnosticText code={d.code} message={d.message} level={d.level} />
               </div>
             ))}
           </div>
@@ -341,7 +341,7 @@ export function Idn01ToolUi({ initialToken, pasted = false }: { initialToken?: s
             <div className="diagnostic-list">
               {result.diagnostics.map((d, idx) => (
                 <div key={`${d.code}-${idx}`} className={`diagnostic diagnostic-${d.level}`}>
-                  <DiagnosticText code={d.code} message={d.message} />
+                  <DiagnosticText code={d.code} message={d.message} level={d.level} />
                 </div>
               ))}
             </div>
@@ -354,10 +354,8 @@ export function Idn01ToolUi({ initialToken, pasted = false }: { initialToken?: s
 
             <dl className="kv-grid">
               <div className="kv-item" id="idn01-signature" tabIndex={-1}>
-                <dt>Signature verification</dt>
-                <dd className="mono" data-field="signatureVerified">
-                  NOT VERIFIED ({result.output.signaturePresent ? 'signature bytes present' : 'empty signature'})
-                </dd>
+                <dt>Signature segment</dt>
+                <dd data-field="signatureSegment">{result.output.signaturePresent ? 'Present' : 'Empty'}</dd>
               </div>
               <div className="kv-item">
                 <dt>Expiry observation</dt>

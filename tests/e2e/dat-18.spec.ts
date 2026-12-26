@@ -86,7 +86,7 @@ test.describe('DAT-18 join checker', () => {
     const hygiene = page.getByRole('region', { name: 'Key hygiene' });
     await expect(hygiene).toContainText('Leading or trailing whitespace');
     await expect(hygiene).toContainText('"c003" (left) would match "C003"');
-    await expect(page.getByRole('status').filter({ hasText: 'NULL_KEYS' })).toBeVisible();
+    await expect(page.getByRole('status').filter({ has: page.locator('[data-note="NULL_KEYS"]') })).toBeVisible();
 
     await page.getByRole('radio', { name: /NULL matches NULL/ }).check();
     // Editing an option clears the old result.
@@ -154,7 +154,7 @@ test.describe('DAT-18 join checker', () => {
     await choose(page, 'left', 'mixed_types_left.csv', fixture('mixed_types_left.csv'));
     await choose(page, 'right', 'mixed_types_right.csv', fixture('mixed_types_right.csv'));
     await check(page);
-    await expect(page.getByRole('status').filter({ hasText: 'KEY_TYPE_MISMATCH' })).toContainText('such as 1 and 1.00');
+    await expect(page.getByRole('status').filter({ has: page.locator('[data-note="KEY_TYPE_MISMATCH"]') })).toContainText('such as 1 and 1.00');
     await expect(kpi(page, 'inner')).toHaveText('0');
   });
 
