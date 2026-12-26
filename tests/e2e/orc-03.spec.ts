@@ -81,7 +81,7 @@ test.describe('ORC-03 UTC & Timezone Converter — privacy, DST, and offline che
     await zoneInput.fill('UTC');
     await convertBtn.click();
     await expect(page.locator('[data-field="utc"]')).toHaveText('2026-11-01T05:30:00.000Z');
-    await expect(page.getByText('AMBIGUOUS_WALL_TIME')).toBeVisible();
+    await expect(page.locator('[data-note="AMBIGUOUS_WALL_TIME"]')).toBeVisible();
     await page.getByLabel(/If the time happens twice/i).selectOption('later');
     await convertBtn.click();
     await expect(page.locator('[data-field="utc"]')).toHaveText('2026-11-01T06:30:00.000Z');

@@ -39,7 +39,7 @@ test('SQL-24 shows the NRF 4-5-4 sample on load, exports CSV and SQL, handles er
   const replaceBox = page.getByLabel('Replace existing table in generated SQL (destructive)');
   await replaceBox.check();
   await expect(page.locator('[data-field="sql"]')).toContainText('CREATE OR REPLACE TABLE "PRIVATE_SCHEMA"."dim_uk_tax"');
-  await expect(page.locator('.result-panel')).toContainText('REPLACE_EXISTING_TABLE');
+  await expect(page.locator('.result-panel [data-note="REPLACE_EXISTING_TABLE"]')).toBeVisible();
   await replaceBox.uncheck();
   await expect(page.locator('[data-field="sql"]')).not.toContainText('CREATE OR REPLACE');
 

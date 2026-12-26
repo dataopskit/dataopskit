@@ -39,6 +39,14 @@ async function markupProblems(page: Page): Promise<string[]> {
   });
 }
 
+/** Codes such as FORMATTING on notes and warnings. A code belongs on an error, to search for or quote. */
+const noteCodes = (page: Page) =>
+  page.evaluate(() =>
+    [...document.querySelectorAll('main .diagnostic-code')]
+      .filter((el) => !el.closest('.diagnostic-error, .field-error, [role="alert"]'))
+      .map((el) => el.textContent),
+  );
+
 test('the home page passes the checks, with its search results and preview showing', async ({ page }) => {
   await page.goto('/');
   await expect(page.locator('#home-title')).toHaveText('Browser tools for data analysts, data engineers and platform engineers');
@@ -58,5 +66,6 @@ for (const [slug, tool] of Object.entries(tools)) {
     for (const name of sampleActions(tool)) await page.getByRole('button', { name, exact: true }).click();
     await expect(page.locator(output).first()).toBeVisible({ timeout: 30_000 });
     expect(await markupProblems(page)).toEqual([]);
+    expect(await noteCodes(page)).toEqual([]);
   });
 }

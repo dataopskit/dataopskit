@@ -500,7 +500,7 @@ export function Orc01ToolUi() {
           <div role="alert" className="diagnostic-list">
             {result.diagnostics.map((d) => (
               <p key={d.code} className="diagnostic diagnostic-error">
-                <DiagnosticText code={d.code} message={d.message} />
+                <DiagnosticText code={d.code} message={d.message} level={d.level} />
               </p>
             ))}
           </div>
@@ -510,7 +510,7 @@ export function Orc01ToolUi() {
           <>
             {result.diagnostics.map((d) => (
               <p key={d.code} className="result-note">
-                <DiagnosticText code={d.code} message={d.message} />
+                <DiagnosticText code={d.code} message={d.message} level={d.level} />
               </p>
             ))}
             <div className="orc01-section">

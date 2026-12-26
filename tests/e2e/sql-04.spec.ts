@@ -63,7 +63,7 @@ test.describe('SQL-04 SQL Studio', () => {
     await expect(page.getByRole('alert')).toContainText('STATEMENT_BLOCKED');
 
     await runSql(page, 'SELECT i FROM range(1001) AS t(i) ORDER BY i');
-    await expect(page.getByRole('status').filter({ hasText: 'ROW_LIMIT' })).toBeVisible();
+    await expect(page.getByRole('status').filter({ has: page.locator('[data-note="ROW_LIMIT"]') })).toBeVisible();
     await expect(results(page)).toContainText('1,000 rows shown (more were returned)');
 
     // An empty valid table is queryable.
