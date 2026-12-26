@@ -215,8 +215,9 @@ describe('package rules', () => {
   });
 
   // 8 KiB originally, 8.5 KiB after #163, 9 KiB after thinned labels, stale highlights and standalone
-  // SVGs. Gzip on Linux gives about 60 bytes more than on macOS, so leave some room.
-  it('stays within 9 KiB gzipped, minified, React excluded', async () => {
+  // SVGs, 9.5 KiB after reading line charts by touch. Gzip on Linux gives about 60 bytes more than on
+  // macOS, so leave some room.
+  it('stays within 9.5 KiB gzipped, minified, React excluded', async () => {
     const out = await build({
       entryPoints: [join(dir, 'index.ts')],
       bundle: true,
@@ -228,6 +229,6 @@ describe('package rules', () => {
       jsx: 'automatic',
     });
     const size = gzipSync(out.outputFiles[0]!.contents).length;
-    expect(size).toBeLessThanOrEqual(9 * 1024);
+    expect(size).toBeLessThanOrEqual(9.5 * 1024);
   });
 });
