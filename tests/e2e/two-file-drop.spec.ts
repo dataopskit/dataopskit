@@ -1,9 +1,11 @@
 import { expect, test, type Page } from '@playwright/test';
+import { NodeDuckDBEngine } from '@dataopskit/engines/node';
 import { cspViolations, expectCleanNetwork, watch } from './data-studio.ts';
 
 interface DropSpec {
   name: string;
-  text: string;
+  text?: string;
+  bytes?: number[];
   mime?: string;
 }
 
@@ -19,7 +21,8 @@ async function dispatchDropEvent(
       if (!target) throw new Error(`Missing target: ${selector}`);
       const dt = new DataTransfer();
       for (const f of files) {
-        dt.items.add(new File([f.text], f.name, { type: f.mime ?? 'text/csv' }));
+        const body = f.bytes ? new Uint8Array(f.bytes) : (f.text ?? '');
+        dt.items.add(new File([body], f.name, { type: f.mime ?? 'text/csv' }));
       }
       const ev = new DragEvent(eventType, { bubbles: true, cancelable: true, dataTransfer: dt });
       if (!ev.dataTransfer || ev.dataTransfer.files.length !== files.length) {
@@ -138,4 +141,77 @@ for (const tool of TOOLS) {
     expect(await cspViolations(page)).toEqual([]);
     expect(w.consoleErrors).toEqual([]);
   });
+
+  test(`${tool.id}: announces removal on failed replacement and ignores failed names in partial pairs`, async ({ page }) => {
+    await page.goto(tool.path, { waitUntil: 'networkidle' });
+    const status = page.locator('.studio-status');
+
+    // Load Left, then drop an empty file on Left: must explicitly announce removing the old file.
+    await dispatchDropEvent(page, '[data-drop-target="left"]', 'drop', [{ name: 'good-left.csv', text: 'id,v\n1,a\n' }]);
+    await expect(page.locator(tool.sideFileSelector('left'))).toContainText('good-left.csv · 1 record', { timeout: 25_000 });
+
+    await dispatchDropEvent(page, '[data-drop-target="left"]', 'drop', [{ name: 'empty.csv', text: '' }]);
+    await expect(page.getByRole('alert')).toContainText('INVALID_FORMAT');
+    await expect(page.locator('[data-note="PREVIOUS_REMOVED"]')).toContainText('Removed previous Left file (good-left.csv).');
+    await expect(status).toContainText('Could not open empty.csv. Removed previous Left file (good-left.csv).');
+
+    // Load Left, fail Right, then drop a partial pair [empty-pair.csv, fresh-right.csv]:
+    // must report removing loaded-left.csv, must NOT claim it replaced bad-right.csv.
+    await dispatchDropEvent(page, '[data-drop-target="left"]', 'drop', [{ name: 'loaded-left.csv', text: 'id,v\n1,a\n' }]);
+    await expect(page.locator(tool.sideFileSelector('left'))).toContainText('loaded-left.csv · 1 record', { timeout: 25_000 });
+    await dispatchDropEvent(page, '[data-drop-target="right"]', 'drop', [{ name: 'bad-right.csv', text: '' }]);
+    await expect(page.getByRole('alert')).toContainText('INVALID_FORMAT');
+
+    await dispatchDropEvent(page, '.studio-dropzone', 'drop', [
+      { name: 'empty-pair.csv', text: '' },
+      { name: 'fresh-right.csv', text: 'id,v\n1,b\n' },
+    ]);
+    await expect(page.locator(tool.sideFileSelector('right'))).toContainText('fresh-right.csv · 1 record', { timeout: 25_000 });
+    await expect(status).toContainText('Could not open empty-pair.csv (removed previous Left file loaded-left.csv). Loaded Right: fresh-right.csv.');
+    await expect(status).not.toContainText('bad-right.csv');
+    await expect(page.locator('[data-note="PREVIOUS_REMOVED"]')).toContainText('Removed previous Left file (loaded-left.csv).');
+
+    // Outer-zone single drop fills the open Left side without claiming it replaced the failed empty-pair.csv.
+    await dispatchDropEvent(page, '.studio-dropzone', 'drop', [{ name: 'fill-open-left.csv', text: 'id,v\n1,c\n' }]);
+    await expect(page.locator(tool.sideFileSelector('left'))).toContainText('fill-open-left.csv · 1 record', { timeout: 25_000 });
+    await expect(status).not.toContainText('empty-pair.csv');
+  });
 }
+
+test.describe('paired drop combined size limit', () => {
+  let heavyParquetBytes: number[] = [];
+
+  test.beforeAll(async () => {
+    // Small compressed Parquet whose footer reports ~136 MiB uncompressed: one fits, two exceed 256 MiB.
+    const engine = new NodeDuckDBEngine();
+    try {
+      await engine.ready();
+      const file = await engine.exportQuery(
+        "SELECT i AS id, repeat('a', 1000) || i AS v FROM range(140000) t(i)",
+        'parquet',
+      );
+      heavyParquetBytes = Array.from(file.bytes);
+    } finally {
+      await engine.close();
+    }
+  });
+
+  for (const tool of TOOLS) {
+    test(`${tool.id}: paired Parquet drop enforces the combined 256 MiB uncompressed limit`, async ({ page }) => {
+      test.setTimeout(60_000);
+      await page.goto(tool.path, { waitUntil: 'networkidle' });
+      await dispatchDropEvent(page, '.studio-dropzone', 'drop', [
+        { name: 'a.parquet', bytes: heavyParquetBytes, mime: 'application/octet-stream' },
+        { name: 'b.parquet', bytes: heavyParquetBytes, mime: 'application/octet-stream' },
+      ]);
+      await expect(page.getByRole('alert')).toContainText('FILE_LIMIT', { timeout: 45_000 });
+      await expect(page.getByRole('alert')).toContainText('The two files together hold');
+      // Exactly one side loaded; the second was refused.
+      const loaded = await page
+        .locator(`${tool.sideFileSelector('left')}, ${tool.sideFileSelector('right')}`)
+        .filter({ hasText: 'records' })
+        .count();
+      expect(loaded).toBe(1);
+    });
+  }
+});
