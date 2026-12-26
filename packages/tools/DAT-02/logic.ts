@@ -87,10 +87,16 @@ class DocumentLimit extends Error {
   }
 }
 
+/** Where a container sits: its own key or index, and the container around it (null for the root). */
+interface Place {
+  parent: Place | null;
+  key: string | number;
+}
+
 interface JsonDocument {
   value: JsonValue;
   /** Keys written again in the same object, in document order. `offset` is the later one's. */
-  repeated: { key: string; offset: number }[];
+  repeated: { key: string; offset: number; object: Place }[];
   /** The first number whose value JavaScript changes when it reads and rewrites it, or null. */
   changed: { text: string; offset: number } | null;
 }
@@ -135,7 +141,7 @@ function changesInJavaScript(text: string): boolean {
 function readDocument(text: string): JsonDocument {
   const repeated: JsonDocument['repeated'] = [];
   let changed: JsonDocument['changed'] = null;
-  const open: Array<{ container: JsonValue[] | Map<string, JsonValue>; key: string }> = [];
+  const open: Array<{ container: JsonValue[] | Map<string, JsonValue>; key: string; at: Place }> = [];
   let root: JsonValue = null;
   let nodes = 0;
   let expectKey = false;
@@ -154,7 +160,9 @@ function readDocument(text: string): JsonDocument {
   };
   const enter = (container: JsonValue[] | Map<string, JsonValue>) => {
     place(container);
-    open.push({ container, key: '' });
+    const parent = open.at(-1);
+    const key = !parent ? '' : Array.isArray(parent.container) ? parent.container.length - 1 : parent.key;
+    open.push({ container, key: '', at: { parent: parent?.at ?? null, key } });
     if (open.length > MAX_DEPTH)
       throw new DocumentLimit(
         'NESTING_LIMIT',
@@ -184,7 +192,7 @@ function readDocument(text: string): JsonDocument {
       if (expectKey) {
         const parent = open.at(-1)!;
         if ((parent.container as Map<string, JsonValue>).has(value))
-          repeated.push({ key: value, offset: start });
+          repeated.push({ key: value, offset: start, object: parent.at });
         parent.key = value;
         expectKey = false;
       } else place(value);
@@ -205,6 +213,26 @@ function readDocument(text: string): JsonDocument {
     } else i++; // Whitespace, or the colon after a key.
   }
   return { value: root, repeated, changed };
+}
+
+/**
+ * The keys that repeat an earlier key in the same object, each counted once per object, and the full
+ * path of the first `limit` of them. For text that formatJson has already accepted.
+ */
+export function repeatedKeys(text: string, limit: number): { count: number; first: (string | number)[][] } {
+  const seen = new Map<Place, Set<string>>();
+  const first: (string | number)[][] = [];
+  let count = 0;
+  for (const { key, object } of readDocument(text).repeated) {
+    const keys = seen.get(object) ?? new Set();
+    if (keys.has(key)) continue;
+    seen.set(object, keys.add(key));
+    if (++count > limit) continue;
+    const path: (string | number)[] = [key];
+    for (let at = object; at.parent; at = at.parent) path.unshift(at.key);
+    first.push(path);
+  }
+  return { count, first };
 }
 
 const lineAt = (text: string, offset: number): number =>

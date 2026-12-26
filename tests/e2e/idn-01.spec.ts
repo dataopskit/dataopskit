@@ -166,4 +166,23 @@ test.describe('IDN-01 JWT Inspector — privacy, headers, and offline checks', (
     await expect(page.getByRole('alert')).toContainText('nested more than 128 levels deep');
     await expect(page.getByRole('alert')).toContainText('NESTING_LIMIT');
   });
+
+  test('a name used twice gives a warning with its path, above the decoded token', async ({ page }) => {
+    const part = (json: string) => Buffer.from(json).toString('base64url');
+    await page.goto('/tools/jwt-inspector/', { waitUntil: 'networkidle' });
+    const panel = page.getByRole('region', { name: 'Decoded JWT result' });
+    const repeats = panel.locator('[data-note="REPEATED_NAME"]');
+    // The sample is decoded, and repeats nothing.
+    await expect(panel.locator('[data-field="claims"]')).toContainText('synthetic-user-001');
+    await expect(repeats).toHaveCount(0);
+
+    await page
+      .getByLabel(/JWT \/ JWS token/i)
+      .fill(`${part('{"alg":"none","alg":"HS256"}')}.${part('{"admin":false,"\\u0061dmin":true,"x":{"sub":"A","sub":"B"}}')}.c2ln`);
+    await expect(repeats).toHaveCount(2);
+    await expect(repeats.nth(0)).toContainText('header.alg');
+    await expect(repeats.nth(1)).toContainText('claims.admin, claims.x.sub');
+    const last = (await repeats.nth(1).boundingBox())!;
+    expect(last.y + last.height).toBeLessThan((await panel.locator('[data-field="header"]').boundingBox())!.y);
+  });
 });
