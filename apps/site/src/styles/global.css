@@ -2426,6 +2426,20 @@ html:has(.result-cue) {
   opacity: 0.7;
 }
 
+/* Forced colors replace the fill above, so a selected chip would look like the others. Keep a fill,
+   in system colours. :root twice, to outrank the dark theme's rules. */
+@media (forced-colors: active) {
+  :root:root .chip[aria-pressed='true'] {
+    forced-color-adjust: none;
+    background: Highlight;
+    border-color: Highlight;
+    color: HighlightText;
+  }
+  .chip-count {
+    opacity: 1;
+  }
+}
+
 .filter-empty {
   display: flex;
   flex-wrap: wrap;

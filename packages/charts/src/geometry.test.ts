@@ -8,6 +8,7 @@ import {
   layoutSegments,
   layoutSeries,
   linearScale,
+  nearestPoint,
   niceTicks,
   toNumber,
   truncateLabel,
@@ -415,5 +416,33 @@ describe('layoutDag', () => {
     );
     const order = Object.fromEntries(l.nodes.map((n) => [n.id, n.order]));
     expect(order.y! < order.x!).toBe(order.a! < order.b!);
+  });
+});
+
+describe('nearestPoint', () => {
+  const at = (...xy: [number, number][]) => xy.map(([px, py]) => ({ px, py }));
+
+  it('gives the nearest point within reach, and none beyond it', () => {
+    const points = at([0, 0], [10, 0], [10, 30]);
+    expect(nearestPoint(points, 6, 3, 22)).toBe(1);
+    expect(nearestPoint(points, 4, 3, 22)).toBe(0);
+    expect(nearestPoint(points, 32, 0, 22)).toBe(1);
+    expect(nearestPoint(points, 32.1, 0, 22)).toBeNull();
+    expect(nearestPoint([], 0, 0, 22)).toBeNull();
+  });
+
+  it('reaches each of 1,500 close points', () => {
+    const points = Array.from({ length: 1500 }, (_, i) => ({ px: i, py: 100 + 40 * Math.sin(i / 20) }));
+    points.forEach((p, i) => expect(nearestPoint(points, p.px, p.py, 22, i ? i - 1 : null, true)).toBe(i));
+  });
+
+  it('steps through points in the same place, and keeps the current one otherwise', () => {
+    const points = at([5, 5], [50, 5], [5, 5], [5, 5]);
+    expect(nearestPoint(points, 6, 6, 22)).toBe(3);
+    expect(nearestPoint(points, 6, 6, 22, 0)).toBe(0);
+    expect(nearestPoint(points, 6, 6, 22, 3, true)).toBe(2);
+    expect(nearestPoint(points, 6, 6, 22, 2, true)).toBe(0);
+    expect(nearestPoint(points, 6, 6, 22, 0, true)).toBe(3);
+    expect(nearestPoint(points, 6, 6, 22, 1, true)).toBe(3);
   });
 });

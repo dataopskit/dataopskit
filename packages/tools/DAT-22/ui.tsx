@@ -491,7 +491,7 @@ export function Dat22ToolUi({ createEngine = defaultEngine, initialFile }: { cre
         aria-label="File and duplicate key settings"
         {...dropProps}
       >
-        <FilePicker {...picker} label="Open a CSV, Parquet or JSON file"
+        <FilePicker {...picker} label="Open a CSV, Parquet or JSON file" primary={!table}
           accept=".csv,.tsv,.parquet,.json,.ndjson,.jsonl,text/csv,application/json"
           hint="Runs locally in DuckDB-WASM. Files never leave this tab."
           selection={table && !loading ? [{ name: fileName, size: fileBytes }] : []}
@@ -608,7 +608,7 @@ export function Dat22ToolUi({ createEngine = defaultEngine, initialFile }: { cre
           <button
             ref={runBtnRef}
             type="button"
-            className="btn btn-primary"
+            className={table ? 'btn btn-primary' : 'btn'}
             disabled={!table}
             aria-disabled={busy || exporting || undefined}
             onClick={() => {

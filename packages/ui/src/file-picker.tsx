@@ -17,6 +17,8 @@ export type FilePickerProps = FileDropOptions & {
   hint?: string;
   /** Supply only accepted metadata. Clearing or replacing a file belongs to the tool. */
   selection?: readonly FileInfo[];
+  /** Make this the page's main button while a file is what the tool needs next. Off by default: the run button is. */
+  primary?: boolean;
 };
 
 function isFileDrag(data: DataTransfer) {
@@ -92,12 +94,13 @@ function size(bytes: number) {
 }
 
 export function FilePicker(props: FilePickerProps) {
-  const { label, accept, hint, selection = [], mode = 'single', disabled, onFiles } = props;
+  const { label, accept, hint, selection = [], mode = 'single', disabled, primary, onFiles } = props;
   const id = useId();
   const files = useRef<HTMLInputElement>(null);
   const folder = useRef<HTMLInputElement>(null);
   const { dragging, dropProps } = useFileDrop(props);
   const choose = mode === 'single' ? 'Choose a file' : 'Choose files';
+  const main = primary ? 'btn btn-primary' : 'btn';
   const drop = mode === 'folder' ? 'a folder' : mode === 'single' ? 'a file' : 'files';
 
   function picked(input: HTMLInputElement) {
@@ -112,7 +115,7 @@ export function FilePicker(props: FilePickerProps) {
       <div className="button-row">
         {mode !== 'folder' && (
           <>
-            <button type="button" className="btn btn-primary" aria-disabled={disabled || undefined} aria-label={choose + ' for ' + label}
+            <button type="button" className={main} aria-disabled={disabled || undefined} aria-label={choose + ' for ' + label}
               aria-describedby={id + '-hint'} onClick={() => { if (!disabled) files.current?.click(); }}>{choose}</button>
             <input hidden type="file" ref={files} aria-label={label} accept={accept} multiple={mode !== 'single'}
               disabled={disabled} onChange={e => picked(e.currentTarget)} />
@@ -120,7 +123,7 @@ export function FilePicker(props: FilePickerProps) {
         )}
         {(mode === 'folder' || mode === 'files-and-folder') && (
           <>
-            <button type="button" className={mode === 'folder' ? 'btn btn-primary' : 'btn'} aria-disabled={disabled || undefined}
+            <button type="button" className={mode === 'folder' ? main : 'btn'} aria-disabled={disabled || undefined}
               aria-label={'Choose folder for ' + label} aria-describedby={id + '-hint'}
               onClick={() => { if (!disabled) folder.current?.click(); }}>Choose folder</button>
             <input hidden type="file" ref={folder} aria-label={label + ' folder'} multiple {...{ webkitdirectory: '' }}

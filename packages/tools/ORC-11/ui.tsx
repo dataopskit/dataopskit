@@ -844,7 +844,7 @@ export function Orc11ToolUi({ initialFile }: { initialFile?: File }) {
     const f = files[kind];
     return (
       <div className="field-group" data-field={`${kind}-file`}>
-        <FilePicker {...picker} label={label} hint={hint} accept=".json,application/json"
+        <FilePicker {...picker} label={label} hint={hint} accept=".json,application/json" primary={kind === 'manifest' && !f}
           onFiles={(list) => {
             requestResult();
             void open(list, kind);

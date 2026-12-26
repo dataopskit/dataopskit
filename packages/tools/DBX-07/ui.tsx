@@ -563,7 +563,7 @@ export function Dbx07ToolUi({ initialFile }: { initialFile?: File }) {
           Commit files in a Delta table’s <span className="mono">_delta_log</span> folder are .json files
           named by version, such as <span className="mono">00000000000000000000.json</span>.
         </p>
-        <FilePicker {...picker} label="Commit files" accept=".json,application/json"
+        <FilePicker {...picker} label="Commit files" primary={!files.length} accept=".json,application/json"
           hint="To open a whole _delta_log folder, use Choose folder."
           selection={files.flatMap((f) => f.size === undefined ? [] : [{ name: f.name, size: f.size }])}
         />
@@ -609,7 +609,7 @@ export function Dbx07ToolUi({ initialFile }: { initialFile?: File }) {
           </div>
         </div>
         <div className="button-row">
-          <button type="submit" className="btn btn-primary">
+          <button type="submit" className={files.length ? 'btn btn-primary' : 'btn'}>
             Explore log
           </button>
           <button type="button" className="btn" onClick={trySample}>

@@ -153,7 +153,7 @@ export function Dat24ToolUi() {
       }}
     >
       <section className="tool-panel">
-        <FilePicker label="History file (CSV, Parquet or JSON)" disabled={!!busy} selection={selection}
+        <FilePicker label="History file (CSV, Parquet or JSON)" disabled={!!busy} selection={selection} primary={!table}
           onFiles={files => { const file = files[0]!; void execute({ name: file.name, file }); }}
           onReject={message => { setReport(undefined); setError(message); }} />
         <p className="field-hint">
@@ -248,7 +248,7 @@ export function Dat24ToolUi() {
         )}
         {/* While busy, aria-disabled rather than disabled, which would drop focus from the button just used (#220). */}
         <div className="button-row">
-          <button type="submit" disabled={!table} aria-disabled={!!busy || undefined} className="btn btn-primary">
+          <button type="submit" disabled={!table} aria-disabled={!!busy || undefined} className={table ? 'btn btn-primary' : 'btn'}>
             Check history
           </button>
           <button
