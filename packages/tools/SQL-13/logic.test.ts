@@ -596,10 +596,28 @@ COMMENT ON COLUMN orders.id IS 'key';`;
     expect(map('postgres', `VARCHAR(${POSTGRES_TEXT_MAX})`, 'snowflake')).toMatchObject({ sql: `VARCHAR(${POSTGRES_TEXT_MAX})`, rating: 'exact' });
     expect(parseType('postgres', 'VARCHAR(20000000)')).toMatchObject({ ok: false, message: expect.stringContaining('10,485,760') });
     expect(parseType('postgres', 'CHAR(20000000)')).toMatchObject({ ok: false, message: expect.stringContaining('10,485,760') });
-    expect(parseType('postgres', 'VARCHAR(0)')).toMatchObject({ ok: false, message: expect.stringContaining('10,485,760') });
     const mapped = mapTypes({ types: 'VARCHAR(20000000)' }, { source: 'postgres', target: 'snowflake' });
     if (!mapped.ok) throw new Error('expected result with line error');
     expect(mapped.output.lines[0]).toMatchObject({ ok: false, error: expect.stringContaining('10,485,760') });
+  });
+
+  it('refuses a length of 0 and says why, without the advice for long text', () => {
+    const zero: [Platform, string[]][] = [
+      ['snowflake', ['VARCHAR(0)', 'CHAR(0)', 'STRING(0)', 'BINARY(0)', 'ARRAY(VARCHAR(0))']],
+      ['delta', ['VARCHAR(0)', 'CHAR(0)', 'STRUCT<a: VARCHAR(0)>']],
+      ['bigquery', ['STRING(0)', 'BYTES(0)']],
+      ['postgres', ['VARCHAR(0)', 'CHAR(0)', 'CHARACTER VARYING(0)']],
+      ['teradata', ['VARCHAR(0)', 'CHAR(0)', 'BYTE(0)', 'VARBYTE(0)']],
+    ];
+    for (const [platform, types] of zero)
+      for (const type of types)
+        expect(parseType(platform, type), `${platform} ${type}`).toEqual({
+          ok: false,
+          message: expect.stringMatching(/^[A-Z ]+\(0\) cannot hold any (text|bytes)\. Use a length of at least 1\.$/),
+        });
+    expect(parseType('postgres', 'VARCHAR(1)')).toMatchObject({ ok: true });
+    // DuckDB ignores the length, so 0 is no limit there and must not reach the other platforms.
+    expect(map('duckdb', 'VARCHAR(0)', 'bigquery').sql).toBe('STRING');
   });
 });
 
