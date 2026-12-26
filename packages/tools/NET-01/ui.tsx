@@ -180,7 +180,7 @@ export function CidrResultView({
         <div className="diagnostic-list">
           {others.map((d, idx) => (
             <div key={`${d.code}-${idx}`} className={`diagnostic diagnostic-${d.level}`}>
-              <DiagnosticText code={d.code} message={d.message} />
+              <DiagnosticText code={d.code} message={d.message} level={d.level} />
             </div>
           ))}
         </div>
@@ -576,7 +576,7 @@ export function Net01ToolUi() {
           <div className="diagnostic-list" role="alert">
             {result.diagnostics.map((d, idx) => (
               <div key={`${d.code}-${idx}`} className="diagnostic diagnostic-error">
-                <DiagnosticText code={d.code} message={d.message} />
+                <DiagnosticText code={d.code} message={d.message} level={d.level} />
               </div>
             ))}
           </div>

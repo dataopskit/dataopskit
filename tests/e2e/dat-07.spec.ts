@@ -217,11 +217,11 @@ test.describe('DAT-07 data diff', () => {
     await page.getByRole('checkbox', { name: 'id' }).check();
     await page.getByRole('button', { name: 'Compare', exact: true }).click();
     await expect(kpi(page, 'removed')).toHaveText('2');
-    await expect(page.getByRole('status').filter({ hasText: 'KEY_TYPE_MISMATCH' })).toContainText('such as 1 and 1.00');
+    await expect(page.getByRole('status').filter({ has: page.locator('[data-note="KEY_TYPE_MISMATCH"]') })).toContainText('such as 1 and 1.00');
   });
 
   test('keeps long JSON whole numbers exact, and warns where a number is rounded', async ({ page }) => {
-    const status = (text: string) => page.getByRole('status').filter({ hasText: text });
+    const status = (code: string) => page.getByRole('status').filter({ has: page.locator(`[data-note="${code}"]`) });
     const compare = async (left: string, right: string) => {
       await page.goto(PAGE, { waitUntil: 'networkidle' });
       await choose(page, 'left', 'l.json', Buffer.from(left));

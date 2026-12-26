@@ -92,7 +92,7 @@ test.describe('DAT-03 pre-import scan (issue #89)', () => {
     await expect(page.locator('.studio-status')).toContainText(`PRIVATE_SCAN_BIG.csv: ${records.toLocaleString('en-US')} records`);
     // And so does a type override.
     await page.getByLabel('Type of amount').selectOption('VARCHAR');
-    await expect(page.getByRole('status').filter({ hasText: 'TYPE_OVERRIDE' })).toBeVisible();
+    await expect(page.getByRole('status').filter({ has: page.locator('[data-note="TYPE_OVERRIDE"]') })).toBeVisible();
 
     const workers = scanWorkerRequests(w);
     expect(workers.length).toBeGreaterThan(0);

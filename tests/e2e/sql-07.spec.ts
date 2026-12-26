@@ -23,7 +23,7 @@ test.describe('SQL-07 schema to DDL', () => {
     await tableName.fill('PRIVATE_RENAMED');
     await unquoted.uncheck();
     await expect(editor).toHaveValue(/CREATE TABLE "PRIVATE_RENAMED"[\s\S]*"amount" NUMBER\(10,2\)/);
-    await expect(page.getByRole('status').filter({ hasText: 'QUOTED_CASE' })).toBeVisible();
+    await expect(page.getByRole('status').filter({ has: page.locator('[data-note="QUOTED_CASE"]') })).toBeVisible();
 
     await page.getByRole('radio', { name: 'Databricks Delta' }).check();
     await expect(page.getByLabel('Databricks Delta DDL (editable)')).toHaveValue(/`detail` STRUCT<`tag`: STRING>\n\) USING DELTA;/);
@@ -32,7 +32,7 @@ test.describe('SQL-07 schema to DDL', () => {
     await expect(unquoted).toBeChecked();
     const td = page.getByLabel('Teradata DDL (editable)');
     await expect(td).toHaveValue(/CREATE MULTISET TABLE PRIVATE_RENAMED/);
-    await expect(page.getByRole('status').filter({ hasText: 'SERIALIZE_JSON' })).toBeVisible();
+    await expect(page.getByRole('status').filter({ has: page.locator('[data-note="SERIALIZE_JSON"]') })).toBeVisible();
 
     // Editable, and resettable.
     await td.fill('CREATE TABLE edited;');
@@ -43,7 +43,7 @@ test.describe('SQL-07 schema to DDL', () => {
     await td.fill('CREATE TABLE kept_by_hand;');
     await tableName.fill('PRIVATE_AGAIN');
     await expect(td).toHaveValue('CREATE TABLE kept_by_hand;');
-    const kept = page.getByRole('status').filter({ hasText: 'DDL_EDITS_KEPT' });
+    const kept = page.getByRole('status').filter({ has: page.locator('[data-note="DDL_EDITS_KEPT"]') });
     await expect(kept).toContainText('your edits to the earlier DDL');
     await page.getByRole('radio', { name: 'PostgreSQL' }).check();
     await expect(page.getByLabel('Teradata DDL (editable)')).toHaveValue('CREATE TABLE kept_by_hand;');
@@ -69,7 +69,7 @@ test.describe('SQL-07 schema to DDL', () => {
     const tableName = page.getByLabel('Table name');
     const editor = page.getByLabel('Snowflake DDL (editable)');
     const status = page.locator('.studio-status');
-    const kept = page.getByRole('status').filter({ hasText: 'DDL_EDITS_KEPT' });
+    const kept = page.getByRole('status').filter({ has: page.locator('[data-note="DDL_EDITS_KEPT"]') });
     await page.goto(PAGE, { waitUntil: 'networkidle' });
     await chooseFile(page, 'orders.csv', Buffer.from('id,status\n1,open\n2,shut\n3,open\n'), 'text/csv');
     await expect(tableName).toHaveValue('orders');

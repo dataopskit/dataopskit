@@ -39,6 +39,14 @@ async function markupProblems(page: Page): Promise<string[]> {
   });
 }
 
+/** Codes such as FORMATTING on notes and warnings. A code belongs on an error, to search for or quote. */
+const noteCodes = (page: Page) =>
+  page.evaluate(() =>
+    [...document.querySelectorAll('main .diagnostic-code')]
+      .filter((el) => !el.closest('.diagnostic-error, .field-error, [role="alert"]'))
+      .map((el) => el.textContent),
+  );
+
 test('the home page passes the checks, with its search results and preview showing', async ({ page }) => {
   await page.goto('/');
   await expect(page.locator('#home-title')).toHaveText('Browser tools for data analysts, data engineers and platform engineers');
@@ -60,5 +68,6 @@ for (const [slug, tool] of Object.entries(tools)) {
     expect(await markupProblems(page)).toEqual([]);
     // A tool can have several interactive charts, but their instructions appear only once.
     expect(await page.locator('.dok-viz-hint:visible').count()).toBeLessThanOrEqual(1);
+    expect(await noteCodes(page)).toEqual([]);
   });
 }

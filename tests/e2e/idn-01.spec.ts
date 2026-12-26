@@ -64,7 +64,14 @@ test.describe('IDN-01 JWT Inspector — privacy, headers, and offline checks', (
     // 1. Sample run
     await page.getByRole('button', { name: 'Try a sample' }).click();
     await expect(page.locator('[data-field="claims"]')).toContainText('synthetic-user-001');
-    await expect(page.locator('[data-field="signatureVerified"]')).toContainText('NOT VERIFIED');
+    // The result says once that nothing was verified, above what it decoded.
+    const panel = page.getByRole('region', { name: 'Decoded JWT result' });
+    // The other mention is the announcement, which only screen readers get.
+    await expect(panel.locator('[data-field="resultStatus"]')).toContainText('signature not verified');
+    expect((await panel.innerText()).match(/not verified|unverified/gi)).toHaveLength(2);
+    const warning = (await panel.locator('[data-note="SIGNATURE_NOT_VERIFIED"]').boundingBox())!;
+    expect(warning.y).toBeLessThan((await panel.locator('[data-field="claims"]').boundingBox())!.y);
+    await expect(panel.locator('[data-field="signatureSegment"]')).toHaveText('Present');
 
     // 2. Sentinel synthetic JWT
     await textarea.fill(SYNTHETIC_SENTINEL_JWT);

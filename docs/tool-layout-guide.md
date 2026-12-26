@@ -177,7 +177,12 @@ checks this.
   `<p className="diagnostic diagnostic-error"><DiagnosticText code={code} message={message} /></p>`,
   from `@dataopskit/ui`: the plain sentence first, then the code from `logic.ts`, so users can
   search for it.
-- **Warnings and notes on a good result:** `.result-note`, without an alert role.
+- **Warnings and notes on a good result:** `.result-note` or `.diagnostic`, without an alert role.
+  Give `DiagnosticText` the `level`. Only an error shows its code: on a good result a code such as
+  `ROW_LIMIT` means nothing to a visitor, so it stays in `logic.ts` and in the `data-note`
+  attribute, which tests use. A warning that changes how to read the result goes above it.
+- **The answer first:** what people came for leads the result. Statistics about it go below, in
+  `<dl className="kv-line">` of plain `<div>`s (DAT-02).
 - **Headline numbers:** `<dl className="kpi-grid">` of `<div className="kpi-card">`, each holding
   only `<dt className="kpi-label">` and `<dd className="kpi-value">`. A second line goes in a
   second `<dd className="kpi-sub">`, never a `<p>` (OBS-03).

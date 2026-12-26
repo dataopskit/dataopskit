@@ -107,7 +107,7 @@ function Notes({ items }: { items: readonly Diagnostic[] }) {
     <div className="dat19-notes" data-field="diagnostics">
       {items.map((d, i) => (
         <p key={`${d.code}-${i}`} className={`result-note diagnostic-${d.level}`} data-code={d.code}>
-          <DiagnosticText code={d.code} message={d.message} />
+          <DiagnosticText code={d.code} message={d.message} level={d.level} />
         </p>
       ))}
     </div>
@@ -565,7 +565,7 @@ export function Dat19ToolUi({ initialFile }: { initialFile?: File }) {
           <div role="alert" className="diagnostic-list">
             {result.diagnostics.map((d, i) => (
               <p key={`${d.code}-${i}`} className={`diagnostic diagnostic-${d.level}`}>
-                <DiagnosticText code={d.code} message={d.message} />
+                <DiagnosticText code={d.code} message={d.message} level={d.level} />
               </p>
             ))}
           </div>

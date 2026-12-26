@@ -258,13 +258,13 @@ test.describe('ORC-11 dbt artifact analyzer', () => {
     // A run_results.json chosen as the manifest is routed by its content.
     await manifestInput(page).setInputFiles(json('run_results.json', run));
     await expect(field(page, 'run-results-file')).toContainText('run_results.json ·');
-    await expect(field(page, 'diagnostics')).toContainText('NO_MANIFEST');
+    await expect(field(page, 'diagnostics').locator('[data-note="NO_MANIFEST"]')).toBeVisible();
     await page.getByRole('button', { name: 'Remove run_results.json' }).click();
     await expect(page.getByRole('region', { name: 'dbt analysis' })).toHaveCount(0);
     await manifestInput(page).setInputFiles(new URL('edge/empty-nodes.json', FIXTURES).pathname);
-    await expect(field(page, 'diagnostics')).toContainText('NO_NODES');
+    await expect(field(page, 'diagnostics').locator('[data-note="NO_NODES"]')).toBeVisible();
     await manifestInput(page).setInputFiles(new URL('edge/cycle.json', FIXTURES).pathname);
-    await expect(field(page, 'diagnostics')).toContainText('CYCLE');
+    await expect(field(page, 'diagnostics').locator('[data-note="CYCLE"]')).toBeVisible();
     await page.getByLabel('Resource', { exact: true }).fill('model.edge_case.a');
     await page.getByLabel('Direction').selectOption('down');
     await showTree(page);

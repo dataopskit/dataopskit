@@ -244,3 +244,17 @@ test('DAT-02 runs immediately on Ctrl/Cmd+Enter in the JSON text box', async ({ 
   await expect(page.getByLabel('Formatted JSON', { exact: true })).toHaveValue(/"shortcut": true/);
   await expect(input).toBeFocused();
 });
+
+test('DAT-02 puts the formatted JSON before its statistics, and warnings before both', async ({ page }) => {
+  await page.goto(PATH, { waitUntil: 'networkidle' });
+  await page.getByLabel('JSON document').fill('{"id":1,"id":2,"big":9007199254740993}');
+  const panel = page.getByRole('region', { name: 'JSON formatting result' });
+  const top = async (selector: string) => (await panel.locator(selector).boundingBox())!.y;
+  await expect(panel.locator('[data-warning-code="DUPLICATE_KEY"]')).toBeVisible();
+  await expect(panel.locator('[data-warning-code="NUMBER_ROUND_TRIP"]')).toBeVisible();
+  const output = await top('textarea');
+  expect(await top('[data-warning-code="DUPLICATE_KEY"]')).toBeLessThan(output);
+  expect(await top('[data-warning-code="NUMBER_ROUND_TRIP"]')).toBeLessThan(output);
+  expect(await top('[data-field="Root type"]')).toBeGreaterThan(output);
+  await expect(panel.locator('[data-field="Parsed keys"]')).toHaveText('2');
+});

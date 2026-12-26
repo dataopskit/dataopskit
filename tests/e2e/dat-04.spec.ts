@@ -53,7 +53,7 @@ test.describe('DAT-04 file converter', () => {
     await expect(saved).toHaveCount(1);
 
     await page.getByLabel('Type of code').selectOption('VARCHAR');
-    await expect(page.getByRole('status').filter({ hasText: 'TYPE_OVERRIDE' })).toBeVisible();
+    await expect(page.getByRole('status').filter({ has: page.locator('[data-note="TYPE_OVERRIDE"]') })).toBeVisible();
     await expect(saved).toHaveCount(0);
     // The chosen format survives the re-read.
     expect((await save(page, 'NDJSON')).text).toBe('{"code":"7","n":1}\n{"code":"8","n":2}\n');
