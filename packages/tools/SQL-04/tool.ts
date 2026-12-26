@@ -17,8 +17,8 @@ export interface QueryInput {
 
 /** Spec "Limits" text (packages/tools/SQL-04/spec.md), verbatim. */
 export const SQL04_LIMITS = [
-  'One read-only query per Run, 1,000 displayed rows, 30 seconds. A result with more than 25 columns displays fewer rows, at most 25,000 values, but always at least one. Files stay in this browser. Network reads, extensions and exports through SQL are disabled.',
-  'Downloads hold the full result, not only the rows shown, up to 1,000,000 rows; a larger result is refused. JSON and NDJSON downloads refuse NaN and Infinity, which JSON cannot hold; CSV and Parquet keep them. Files are built in this browser and never uploaded.',
+  'One read-only query per Run, 1,000 displayed rows, 30 seconds. A result with more than 25 columns displays fewer rows, at most 25,000 values, but always at least one. Network reads, extensions and exports through SQL are disabled.',
+  'Downloads hold the full result, not only the rows shown, up to 1,000,000 rows; a larger result is refused. JSON and NDJSON downloads refuse NaN and Infinity, which JSON cannot hold; CSV and Parquet keep them.',
   STUDIO_SIZE_LIMITS,
   STUDIO_TABLES_LIMITS,
 ] as const;
@@ -27,7 +27,7 @@ export const sql04Tool: ToolDef<QueryInput, ViewerOptions, QueryOutput> = {
   id: 'SQL-04',
   slug: 'sql-studio',
   name: 'SQL Studio',
-  summary: 'Run read-only SQL on up to 4 local Parquet, CSV or JSON files together, one query at a time, with DuckDB in your browser.',
+  summary: 'Run read-only SQL on up to 4 local Parquet, CSV or JSON files together, one query at a time, with DuckDB.',
   keywords: ['duckdb', 'sql query', 'query csv', 'query parquet', 'sql editor', 'sql playground', 'select', 'merge', 'combine', 'union'],
   category: 'sql',
   roles: ['D', 'A', 'P'],

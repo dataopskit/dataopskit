@@ -14,6 +14,9 @@ guide covers layout and markup.
 1. Breadcrumb, then the `<h1>` with the tool name, its status badge, the "Local only" pill and the star.
 2. The tool itself (your `ui.tsx`), inside a section named "<tool name> workbench".
 3. The privacy strip with "How to verify".
+   The pill and the strip make the promise for every tool, so don't repeat "stays in this browser" or
+   "never uploaded" in drop areas, hints, summaries, messages or Limits. Do say what a share link
+   contains and what is kept in memory or stored.
 4. **Limits**, from `limits.notes` in `tool.ts`. Don't repeat them in the UI.
 5. Your `guide.md`, then Related tools (the tool's own `related` list of one to four live tools, checked by `tool-contract.test.ts`, with a link to the full catalog), then the feedback links.
 
@@ -167,7 +170,7 @@ checks this.
 
 ```tsx
 <section className="tool-panel result-panel" aria-label="Epoch conversion result">
-  <h2 className="panel-title">Local result</h2>
+  <h2 className="panel-title">Result</h2>
   …
 </section>
 ```

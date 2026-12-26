@@ -256,7 +256,7 @@ export function TablesBox({ input, extras, reading, diagnostics, status, add, re
       <p className="field-hint">
         {full
           ? `Up to ${MAX_EXTRA_TABLES} tables beside "input". Remove one to add another.`
-          : 'Open another CSV, Parquet or JSON file to JOIN or UNION with "input". It stays in this browser.'}
+          : 'Open another CSV, Parquet or JSON file to JOIN or UNION with "input".'}
       </p>
       <p className="muted-copy" role="status" aria-live="polite">{reading || status}</p>
       <DiagnosticList diagnostics={diagnostics} />

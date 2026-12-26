@@ -476,7 +476,7 @@ export function CompareUi({ analyzed, pair, onLoaded }: {
       <section className="tool-panel" aria-label="Manifests to compare">
         <h2 className="panel-title">Compare with an earlier manifest</h2>
         <p>
-          See what a change does to your dbt project: models, columns, tests and descriptions that went or came, changed dependencies, and the models downstream. Check that Baseline is the earlier file. Use Swap if the order is reversed. Both files stay in this tab.
+          See what a change does to your dbt project: models, columns, tests and descriptions that went or came, changed dependencies, and the models downstream. Check that Baseline is the earlier file. Use Swap if the order is reversed.
         </p>
         <div className="orc11-files">
           {SLOTS.map((slot) => {

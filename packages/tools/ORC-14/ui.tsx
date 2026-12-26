@@ -514,7 +514,7 @@ export function Orc14ToolUi() {
 
       <section ref={cue.resultRef} className="tool-panel result-panel" aria-label="Simulated runs" data-live={live.pending ? 'updating' : stale ? 'stale' : undefined}>
         <div className="result-header">
-          <h2 className="panel-title">Local result</h2>
+          <h2 className="panel-title">Result</h2>
           <LiveStatus updating={live.pending} stale={stale} />
         </div>
         {linkError && (

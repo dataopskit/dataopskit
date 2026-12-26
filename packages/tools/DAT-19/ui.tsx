@@ -291,7 +291,7 @@ function Report({ out, onSave }: { out: Dat19Output; onSave: () => void }) {
             </button>
           </div>
           <p className="field-hint" data-field="cleaned">
-            UTF-8, {n(out.cleaned.records)} {out.cleaned.records === 1 ? 'record' : 'records'}, {size(out.cleaned.bytes.length)}. Built in this tab.
+            UTF-8, {n(out.cleaned.records)} {out.cleaned.records === 1 ? 'record' : 'records'}, {size(out.cleaned.bytes.length)}.
           </p>
           <p className="field-hint">Import untrusted CSV as text. Spreadsheet apps can interpret values as formulas.</p>
         </>
@@ -458,7 +458,7 @@ export function Dat19ToolUi({ initialFile }: { initialFile?: File }) {
   function save(out: Dat19Output) {
     if (!out.cleaned) return;
     saveBytes(out.cleaned.bytes, out.cleaned.name);
-    setStatus(`Saved ${out.cleaned.name}: ${n(out.cleaned.records)} ${out.cleaned.records === 1 ? 'record' : 'records'}. Built in this tab; nothing was uploaded.`);
+    setStatus(`Saved ${out.cleaned.name}: ${n(out.cleaned.records)} ${out.cleaned.records === 1 ? 'record' : 'records'}.`);
   }
 
   useEffect(() => {
@@ -488,7 +488,7 @@ export function Dat19ToolUi({ initialFile }: { initialFile?: File }) {
         <div data-field="file">
           <FilePicker {...picker} label="CSV or text file" primary={!file}
             accept=".csv,.tsv,.txt,.psv,.dat,.tab,text/csv,text/plain,text/tab-separated-values"
-            hint={`Up to ${MAX_INPUT_BYTES / MiB} MiB. Files stay in this tab.`}
+            hint={`Up to ${MAX_INPUT_BYTES / MiB} MiB.`}
             selection={file ? [{ name: file.name, size: file.bytes.length }] : []}
           />
         </div>
@@ -558,9 +558,9 @@ export function Dat19ToolUi({ initialFile }: { initialFile?: File }) {
       </section>
 
       <section ref={cue.resultRef} className="tool-panel result-panel dat19-result" aria-label="File diagnosis" aria-busy={busy}>
-        <h2 className="panel-title">Local result</h2>
-        {busy && <p className="muted-copy">Reading {file?.name ?? 'the file'} in this tab…</p>}
-        {!busy && !result && <p className="muted-copy">Choose a file or try the sample. Nothing is uploaded or stored.</p>}
+        <h2 className="panel-title">Result</h2>
+        {busy && <p className="muted-copy">Reading {file?.name ?? 'the file'}…</p>}
+        {!busy && !result && <p className="muted-copy">Choose a file or try the sample. Files are not stored.</p>}
         {result && !result.ok && (
           <div role="alert" className="diagnostic-list">
             {result.diagnostics.map((d, i) => (

@@ -405,7 +405,7 @@ export function Swe08ToolUi() {
         data-live={pendingRun ? 'updating' : stale ? 'stale' : undefined}
       >
         <div className="result-header">
-          <h2 className="panel-title">Local result</h2>
+          <h2 className="panel-title">Result</h2>
           <LiveStatus updating={pendingRun} stale={stale} />
         </div>
         {!result && <p className="muted-copy">{busy ? 'Reading the responses…' : 'Paste one or more API responses to see where their records are and how they page.'}</p>}

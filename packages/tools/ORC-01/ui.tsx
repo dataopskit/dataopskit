@@ -480,7 +480,7 @@ export function Orc01ToolUi() {
         data-live={pendingRun ? 'updating' : stale ? 'stale' : undefined}
       >
         <div className="result-header">
-          <h2 className="panel-title">Local result</h2>
+          <h2 className="panel-title">Result</h2>
           <LiveStatus updating={pendingRun} stale={stale} />
         </div>
         {linkError && (
@@ -492,8 +492,7 @@ export function Orc01ToolUi() {
         )}
         {!result && !busy && (
           <p className="muted-copy">
-            Enter a cron expression to explain it as you type, or select Explain and preview. The next runs are
-            worked out in this tab.
+            Enter a cron expression to explain it as you type, or select Explain and preview.
           </p>
         )}
         {result && !result.ok && (

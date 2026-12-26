@@ -283,7 +283,7 @@ export function Dat18ToolUi({ createEngine = defaultEngine }: { createEngine?: E
         }
         setReport(outcome.report);
         setDiagnostics(outcome.report.diagnostics);
-        setStatus('Join checked. See Local result.');
+        setStatus('Join checked. See Result.');
       }).catch((failure: unknown) => {
         if (id !== runSeq.current) return;
         setRunning(false);
@@ -390,7 +390,7 @@ export function Dat18ToolUi({ createEngine = defaultEngine }: { createEngine?: E
     <div className="data-studio join-tool" data-phase={running ? 'checking' : report ? 'ready' : 'idle'}>
       <div className={`studio-dropzone${dragTarget === 'zone' ? ' studio-dropzone-active' : ''}`} {...zoneProps}>
         <p className="studio-drop-title">
-          <strong>Drop Parquet, CSV or JSON files onto Left or Right</strong> (two files fill Left, then Right), or choose them. They stay in this browser.
+          <strong>Drop Parquet, CSV or JSON files onto Left or Right</strong> (two files fill Left, then Right), or choose them.
         </p>
         {/* While busy, aria-disabled rather than disabled, which would drop focus from the button just used (#220). */}
         <div className="button-row">
@@ -550,7 +550,7 @@ export function Dat18ToolUi({ createEngine = defaultEngine }: { createEngine?: E
       ) : null}
 
       <section ref={resultRef} className="tool-panel result-panel join-result" aria-label="Join check result">
-        <h2 className="panel-title">Local result</h2>
+        <h2 className="panel-title">Result</h2>
         {report && <LeftJoinExplanation report={report} left={sides.left.name} right={sides.right.name} />}
         <DiagnosticList diagnostics={diagnostics} />
         {report ? <JoinReportView report={report} /> : <p className="muted-copy">Choose two files and the keys, then select Check join. The join itself never runs.</p>}

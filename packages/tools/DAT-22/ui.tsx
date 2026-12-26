@@ -33,6 +33,8 @@ import {
   type EngineFactory as StudioEngineFactory,
 } from '@dataopskit/tool-dat-03/studio';
 import {
+  FILE_LIMITS,
+  formatLimit,
   analyzeDuplicates,
   columnDisplayType,
   DEFAULT_OPTIONS,
@@ -493,7 +495,7 @@ export function Dat22ToolUi({ createEngine = defaultEngine, initialFile }: { cre
       >
         <FilePicker {...picker} label="Open a CSV, Parquet or JSON file" primary={!table}
           accept=".csv,.tsv,.parquet,.json,.ndjson,.jsonl,text/csv,application/json"
-          hint="Runs locally in DuckDB-WASM. Files never leave this tab."
+          hint={`Parquet up to ${formatLimit(FILE_LIMITS.Parquet)}, CSV and JSON up to ${formatLimit(FILE_LIMITS.CSV)}.`}
           selection={table && !loading ? [{ name: fileName, size: fileBytes }] : []}
         />
 
@@ -643,7 +645,7 @@ export function Dat22ToolUi({ createEngine = defaultEngine, initialFile }: { cre
 
       <section ref={cue.resultRef} className="tool-panel result-panel" aria-label="Duplicate finder result" aria-busy={busy}>
         <div className="result-header">
-          <h2 className="panel-title">Local result</h2>
+          <h2 className="panel-title">Result</h2>
         </div>
 
         {diagnostics.length > 0 && <DiagnosticList diagnostics={diagnostics} />}

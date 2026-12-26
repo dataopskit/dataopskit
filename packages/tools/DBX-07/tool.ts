@@ -69,7 +69,7 @@ export const dbx07Tool: ToolDef<Dbx07Input, Dbx07Options, Dbx07Output> = {
   limits: {
     maxInputBytes: MAX_TOTAL_BYTES,
     notes: [
-      `Reads commit files (a 20-digit version, then .json) from a _delta_log folder: up to ${MAX_FILES.toLocaleString('en-US')} files, ${MAX_FILE_BYTES / MIB} MiB each and ${MAX_TOTAL_BYTES / MIB} MiB in all. They are read in this tab and never uploaded.`,
+      `Reads commit files (a 20-digit version, then .json) from a _delta_log folder: up to ${MAX_FILES.toLocaleString('en-US')} files, ${MAX_FILE_BYTES / MIB} MiB each and ${MAX_TOTAL_BYTES / MIB} MiB in all.`,
       'Parquet checkpoints, .crc checksums and compacted log files are left out. Without version 0, active files and the schema count only what the commits you open wrote.',
       'Commit times come from commitInfo (inCommitTimestamp, else timestamp). Without them Delta uses the file\'s modification time, which a dropped file does not carry.',
       'A view of the log only: no data files are read and no storage cost is estimated.',

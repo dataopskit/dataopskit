@@ -321,7 +321,7 @@ export function Dat20ToolUi({ initialPaste }: Dat20ToolUiProps) {
         </div>
       </form>
       <section ref={cue.resultRef} className="tool-panel result-panel" aria-label="Converted table">
-        <h2 className="panel-title">Local result</h2>
+        <h2 className="panel-title">Result</h2>
         {!result && <p className="muted-copy">Choose an output format and select Convert table.</p>}
         {result && !result.ok && (
           <div role="alert" className="diagnostic-list">

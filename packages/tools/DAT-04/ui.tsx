@@ -67,7 +67,7 @@ export function ConvertPanel({ engine, table, importId, retype, phase }: StudioP
     }
     saveFile(outcome.file, fileName);
     const { rows, bytes } = outcome.file;
-    setMessage(`Saved ${fileName}: ${rows.toLocaleString('en-US')} ${rows === 1 ? 'row' : 'rows'}, ${formatBytes(bytes.byteLength)}. Built in this tab; nothing was uploaded.`);
+    setMessage(`Saved ${fileName}: ${rows.toLocaleString('en-US')} ${rows === 1 ? 'row' : 'rows'}, ${formatBytes(bytes.byteLength)}.`);
   }
 
   return (

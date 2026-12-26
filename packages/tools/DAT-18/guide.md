@@ -5,7 +5,7 @@ Open the <a href="/tools/join-checker/#sample" target="_blank" rel="noopener nor
 1. Click **Choose the left file** and pick the table before `JOIN`, such as orders. Then click **Choose the right file** and pick the table after it, such as customers. Each can be Parquet, CSV or JSON. To see how it works first, click **Try a sample**.
 2. Under **Join keys**, pick the **Left column** and the **Right column** it equals: `orders.customer_id = customers.customer_id`. The names don't have to match. For a composite key, click **Add a key column**.
 3. Choose how NULL keys match. **NULL never matches (SQL =)** is what an ordinary `JOIN … ON a = b` does. **NULL matches NULL** is `IS NOT DISTINCT FROM`.
-4. Click **Check join**. **Local result** first explains how many rows a LEFT JOIN would add. It also shows the cardinality and how many rows `INNER`, `LEFT`, `RIGHT` and `FULL OUTER` joins would return, then each side's keys, repeated matched keys ranked by extra LEFT JOIN rows, the keys with no match and the key hygiene checks.
+4. Click **Check join**. **Result** first explains how many rows a LEFT JOIN would add. It also shows the cardinality and how many rows `INNER`, `LEFT`, `RIGHT` and `FULL OUTER` joins would return, then each side's keys, repeated matched keys ranked by extra LEFT JOIN rows, the keys with no match and the key hygiene checks.
 
 The join itself never runs. Each file's keys are grouped and counted, and every row count is the sum of left records × right records per key, plus the unmatched records. So a join that would return billions of rows is counted in about the time it takes to group the keys.
 

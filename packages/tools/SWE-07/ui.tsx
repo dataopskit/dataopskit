@@ -238,7 +238,7 @@ export function Swe07ToolUi({ initialFile, initialPaste }: Swe07ToolUiProps) {
             aria-describedby={fieldErrors.length > 0 ? errorId : undefined}
           />
           <p className="field-hint">
-            Up to 1 MiB of UTF-8 text. Parsed locally with YAML 1.2 Core Schema, strict RFC 8259 JSON, or TOML 1.0.
+            Up to 1 MiB of UTF-8 text. Parsed with YAML 1.2 Core Schema, strict RFC 8259 JSON, or TOML 1.0.
           </p>
           <FieldError id={errorId} problems={fieldErrors} />
         </div>
@@ -358,7 +358,7 @@ export function Swe07ToolUi({ initialFile, initialPaste }: Swe07ToolUiProps) {
         data-live={pendingRun ? 'updating' : stale ? 'stale' : undefined}
       >
         <div className="result-header">
-          <h2 className="panel-title">Local result</h2>
+          <h2 className="panel-title">Result</h2>
           <LiveStatus updating={pendingRun} stale={stale} />
           <div className="swe07-actions">
             <button

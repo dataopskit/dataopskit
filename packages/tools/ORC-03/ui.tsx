@@ -385,7 +385,7 @@ export function Orc03ToolUi() {
         data-live={live.pending ? 'updating' : kept ? 'stale' : undefined}
       >
         <div className="result-header">
-          <h2 className="panel-title">Local result</h2>
+          <h2 className="panel-title">Result</h2>
           <LiveStatus updating={live.pending} stale={kept && !live.pending} />
           <button
             type="button"
