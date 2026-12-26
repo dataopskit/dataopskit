@@ -10,11 +10,13 @@ Open a local file. Confirm the business key, validity columns and optional boole
 
 ## Reading the results
 
-With `[from, to)`, touching windows are adjacent. With `[from, to]`, they overlap. For DATE columns (including text columns whose readable values are dates without times), the day after an inclusive end is adjacent. Rows with invalid or reversed dates do not extend coverage. A gap or overlap marks the later row.
+With `[from, to)`, touching windows are adjacent. With `[from, to]`, they overlap. For DATE columns (including text columns whose readable values are dates without times, apart from open ends on the sentinel day such as `9999-12-31 00:00:00`), the day after an inclusive end is adjacent. Rows with invalid or reversed dates do not extend coverage. A gap or overlap marks the later row.
 
-NULL ends and the selected sentinel day count as open. Clear the date to use NULL alone. Mixed markers are checked across the file. Without a flag, open rows count as current. With a flag, check mismatches against the open ends. Current counts apply to whole keys, so review all versions for those keys. NULL key values group together.
+NULL ends, the selected sentinel day and `infinity` count as open. Clear the date to use NULL and `infinity` alone. Mixed markers are checked across the file. Without a flag, open rows count as current. With a flag, check mismatches against the open ends. Current counts apply to whole keys, so review all versions for those keys. NULL key values group together.
 
-The CSV includes the source row number, findings and imported values as text. NULL exports as an empty field. Formula-like text gets a leading apostrophe. The warehouse draft requires review before use.
+PostgreSQL defines `infinity` as later than all other dates and times, and `-infinity` as earlier than all of them ([PostgreSQL documentation, 8.5.1.4](https://www.postgresql.org/docs/current/datatype-datetime.html#DATATYPE-DATETIME-SPECIAL-VALUES)). So an end of `infinity` is open, and a start of `-infinity` means valid since the beginning: its bar starts at the left edge. A version that starts at `infinity` never begins, and one that ends at `-infinity` is over before it starts. Both are **Inverted or empty**. Text columns read the word as DuckDB does: in any case, with spaces around it, and also `inf`. `+infinity` is an invalid date.
+
+The CSV includes the source row number, findings and imported values as text. NULL exports as an empty field. Formula-like text gets a leading apostrophe. The warehouse draft requires review before use. It compares ends with `TIMESTAMP 'infinity'` and `TIMESTAMP '-infinity'`, which PostgreSQL and DuckDB accept. On a warehouse without infinite timestamps, remove those comparisons. It also uses DuckDB's `TRY_CAST`, so adapt the casts and time zones for your warehouse.
 
 ## Gotchas
 
@@ -22,6 +24,6 @@ For inclusive timestamps, select the smallest unit the source records. Seconds a
 
 ## FAQ
 
-**Does a mix of open markers mean a broken key?** No. The file warning tells you both conventions occur. Only row or key problems contribute to the counts and download.
+**Does a mix of open markers mean a broken key?** No. The file warning tells you which of NULL, the sentinel day and `infinity` occur. Only row or key problems contribute to the counts and download.
 
 **Why did my check fail?** For HISTORY_CHECK, verify that the key, validity and flag columns are distinct and the sentinel date is valid.
