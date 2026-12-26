@@ -12,6 +12,7 @@ import {
   progressFraction,
   progressText,
   sizeSummary,
+  updateSummary,
   storageShortfall,
   type CacheProgress,
   type ReleaseSizes,
@@ -428,7 +429,7 @@ export function initOfflineControl(): void {
     if ((state === 'ready' || state === 'removing' || (state === 'error' && hasExistingCopy)) && release) {
       size = sizeSummary(release);
     } else if (state === 'update' && live) {
-      size = `Update: ${sizeSummary(live, true).replace(/^About/, 'about')}`;
+      size = updateSummary(live);
     } else if ((state === 'idle' || state === 'error') && live) {
       size = sizeSummary(live, true);
     } else if ((state === 'idle' || state === 'error') && liveRequest) {
