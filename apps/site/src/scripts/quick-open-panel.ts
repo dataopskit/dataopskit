@@ -201,8 +201,25 @@ export function mountQuickOpen(shell: QuickOpenShell, catalog: QuickOpenCatalog)
         }
         return openOption(shown[active]);
       }
+      if (key === 'Backspace') {
+        if (pasted.length > 0) {
+          update();
+          input.focus();
+        } else if (input.value.length > 0) {
+          input.setRangeText('', input.value.length - 1, input.value.length, 'end');
+          update();
+        }
+        return false;
+      }
       if (pasted.length > 0) {
-        pasted[key === 'ArrowDown' ? 0 : pasted.length - 1]!.focus();
+        const at = pasted.indexOf(document.activeElement as HTMLElement);
+        const next =
+          at === -1
+            ? key === 'ArrowDown'
+              ? 0
+              : pasted.length - 1
+            : (at + (key === 'ArrowDown' ? 1 : pasted.length - 1)) % pasted.length;
+        pasted[next]!.focus();
       } else {
         select(active + (key === 'ArrowDown' ? 1 : -1));
       }

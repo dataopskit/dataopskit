@@ -52,7 +52,7 @@ export interface QuickOpenShell {
   pasteList: HTMLElement | null;
 }
 
-export type QueuedKey = 'Enter' | 'ArrowDown' | 'ArrowUp';
+export type QueuedKey = 'Enter' | 'ArrowDown' | 'ArrowUp' | 'Backspace';
 
 /** What the loaded list does for the dialog. */
 export interface QuickOpenPanel {
@@ -250,6 +250,18 @@ export function initQuickOpen() {
     if (e.key === 'Enter' || e.key === 'ArrowDown' || e.key === 'ArrowUp') {
       e.preventDefault();
       queue.push({ kind: 'key', key: e.key });
+    } else if (
+      e.key === 'Backspace' &&
+      !e.metaKey &&
+      !e.ctrlKey &&
+      !e.altKey &&
+      (input.selectionStart ?? 0) === 0 &&
+      (input.selectionEnd ?? 0) === 0
+    ) {
+      // When the native field has nothing before the caret, Backspace emits no input event,
+      // even though a queued paste may have populated offers or text ahead of it.
+      e.preventDefault();
+      queue.push({ kind: 'key', key: 'Backspace' });
     }
   });
   // A paste while the list loads is read now, from this event, and offered or searched once it arrives.
@@ -262,6 +274,12 @@ export function initQuickOpen() {
     const start = input.selectionStart ?? len;
     const end = input.selectionEnd ?? len;
     queue.push({ kind: 'paste', text, fromEndStart: len - start, fromEndEnd: len - end });
+    // Remove any selected text the paste replaces (without inserting the pasted text) so later
+    // typing diffs from the collapsed caret rather than replacing the old selection a second time.
+    if (start !== end) {
+      input.setRangeText('', start, end, 'end');
+      field = input.value;
+    }
   });
 
   const pageFilter = byId(PAGE_FILTER_ID);
