@@ -218,4 +218,79 @@ test.describe('Messages while a file opens', () => {
       if (name !== 'SQL') await expect(panel(page).locator('[data-field="studio-no-file"]')).toHaveText(/^No file is open\. Choose another file or try a sample to .+\.$/);
     }
   });
+
+  test('wide schema can be filtered, skipped in one step, keeps tab stops bounded, and keeps changed types undoable', async ({ page }) => {
+    test.setTimeout(60_000);
+    await page.goto(VIEWER, { waitUntil: 'networkidle' });
+
+    // Ordinary file (<= 25 columns) renders directly without filter, skip link, or pager.
+    await open(page, 'ordinary.csv', wideCsv(10, 3));
+    await expect(status(page)).toContainText('ordinary.csv: 3 records, 10 columns.', { timeout: 20_000 });
+    await expect(page.locator('.studio-schema-section')).toHaveCount(0);
+    await expect(page.locator('.studio-schema tbody tr')).toHaveCount(10);
+
+    // Wide file (400 columns): bounded tab stops, skip link, filter, pager, and persistent Undo.
+    await open(page, 'wide-400.csv', wideCsv(400, 3));
+    await expect(status(page)).toContainText('wide-400.csv: 3 records, 400 columns.', { timeout: 25_000 });
+    await expect(page.locator('.studio-schema tbody tr')).toHaveCount(25);
+    const countTabStops = () =>
+      page.evaluate(() => {
+        const root = document.querySelector('.studio-schema-section');
+        if (!root) return 0;
+        const sel = 'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), [tabindex]:not([tabindex="-1"])';
+        return root.querySelectorAll(sel).length;
+      });
+    const stops400 = await countTabStops();
+    expect(stops400).toBeLessThanOrEqual(30);
+
+    // One step skips the entire schema by keyboard.
+    const skip = page.getByRole('link', { name: 'Skip schema (400 columns)' });
+    await skip.focus();
+    await page.keyboard.press('Enter');
+    const focusedAfterSkip = await page.evaluate(() => document.activeElement?.className ?? '');
+    expect(focusedAfterSkip).toContain('studio-schema-end');
+    await page.keyboard.press('Tab');
+    const insideSchema = await page.evaluate(() => !!document.activeElement?.closest('.studio-schema-section'));
+    expect(insideSchema).toBe(false);
+
+    // Find a column by name (col_387), change its type, then hide it via filter & page 1: Undo stays visible.
+    const search = page.getByLabel('Find column');
+    await search.fill('col_387');
+    await expect(page.locator('.studio-schema tbody tr')).toHaveCount(1);
+    await expect(page.locator('.studio-schema tbody tr td.studio-rownum')).toHaveText('387');
+    await page.getByLabel('Type of col_387').selectOption('VARCHAR');
+    await expect(page.getByRole('region', { name: 'Changed column types' })).toContainText('col_387: DECIMAL(2,1) → VARCHAR', { timeout: 25_000 });
+
+    // Clear filter (page 1 shows col_1..col_25, so col_387 is off-page) and filter to col_10: changed type stays visible.
+    await search.fill('');
+    await expect(page.locator('.studio-schema tbody tr')).toHaveCount(25);
+    await expect(page.getByRole('region', { name: 'Changed column types' })).toContainText('col_387: DECIMAL(2,1) → VARCHAR');
+    await search.fill('col_10');
+    await expect(page.getByRole('region', { name: 'Changed column types' })).toContainText('col_387: DECIMAL(2,1) → VARCHAR');
+
+    // Undo restores the inferred type and removes the changed-types bar.
+    await page.getByRole('button', { name: 'Undo type change for col_387' }).click();
+    await expect(page.getByRole('region', { name: 'Changed column types' })).toHaveCount(0, { timeout: 25_000 });
+
+    // Paging works on the wide schema.
+    await search.fill('');
+    await page.getByRole('button', { name: 'Next', exact: true }).click();
+    await expect(page.locator('.studio-schema tbody tr').first().locator('td.studio-rownum')).toHaveText('26');
+
+    // Convert tab (DAT-04) shares the same bounded wide-schema controls.
+    await page.getByRole('tab', { name: 'Convert', exact: true }).click();
+    await expect(panel(page).locator('.studio-schema tbody tr')).toHaveCount(25);
+    await expect(panel(page).getByLabel('Find column')).toBeVisible();
+
+    // 1,500 columns: tab stop count does NOT grow beyond 400 columns.
+    await page.getByRole('tab', { name: 'Preview', exact: true }).click();
+    await open(page, 'wide-1500.csv', wideCsv(1500, 3));
+    await expect(status(page)).toContainText('wide-1500.csv: 3 records, 1,500 columns.', { timeout: 30_000 });
+    expect(await countTabStops()).toBe(stops400);
+
+    // Fits at 320 px without horizontal overflow.
+    await page.setViewportSize({ width: 320, height: 800 });
+    const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+    expect(overflow).toBe(0);
+  });
 });

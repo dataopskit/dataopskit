@@ -1,7 +1,8 @@
 /** DAT-03 · the Preview panel of Data Studio: format, schema and the first records (100, fewer for a wide file). */
-import type { ReactNode } from 'react';
+import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { displayType } from './types.ts';
 import { engineDiagnostic, previewLimit, previewRows, PREVIEW_ROWS, type Column, type FileFormat, type ImportedTable } from './logic.ts';
+import { buildSchemaPage } from './schema-view.ts';
 import { DiagnosticList, NoFile, ResultTable, useOncePerImport, type DownloadSource, type StudioPanel, type StudioPanelProps } from './studio.tsx';
 import { downloadName, ENGINE_FORMATS, EXPORT_ROW_CAP, exportInput } from './export.ts';
 import { DELIMITER_NAMES } from './csv.ts';
@@ -109,31 +110,167 @@ function TypeCell({ column, retype }: { column: Column; retype: StudioPanelProps
 
 /** The schema with its type pickers. The Convert tab (DAT-04) shows the same one before a download. */
 export function SchemaTable({ table, retype }: { table: ImportedTable; retype: StudioPanelProps['retype'] }) {
-  return (
-    <div className="studio-table-wrap" tabIndex={0} role="region" aria-label="Schema">
-      <table className="studio-table studio-schema">
-        <caption>Schema{table.declared ? ' (declared by the file)' : ' (inferred from every record)'}</caption>
-        <thead>
-          <tr>
-            <th scope="col" className="studio-rownum">
-              #
-            </th>
-            <th scope="col">Column</th>
-            <th scope="col">Type</th>
-            {table.declared ? <th scope="col">Required</th> : null}
-          </tr>
-        </thead>
-        <tbody>
-          {table.columns.map((c, i) => (
-            <tr key={i}>
-              <td className="studio-rownum">{i + 1}</td>
-              <td className="dv-text">{c.name}</td>
-              <TypeCell column={c} retype={retype} />
-              {table.declared ? <td>{c.required ? 'Yes' : 'No'}</td> : null}
+  const [query, setQuery] = useState('');
+  const [page, setPage] = useState(0);
+  const afterId = useId();
+  const afterRef = useRef<HTMLDivElement>(null);
+  const fileKey = `${table.file.name}:${table.file.size}:${table.columns.length}`;
+
+  useEffect(() => {
+    setQuery('');
+    setPage(0);
+  }, [fileKey]);
+
+  const view = buildSchemaPage(table.columns, query, page);
+  const caption = `Schema${table.declared ? ' (declared by the file)' : ' (inferred from every record)'}`;
+
+  if (!view.wide) {
+    return (
+      <div className="studio-table-wrap" tabIndex={0} role="region" aria-label="Schema">
+        <table className="studio-table studio-schema">
+          <caption>{caption}</caption>
+          <thead>
+            <tr>
+              <th scope="col" className="studio-rownum">
+                #
+              </th>
+              <th scope="col">Column</th>
+              <th scope="col">Type</th>
+              {table.declared ? <th scope="col">Required</th> : null}
             </tr>
-          ))}
-        </tbody>
-      </table>
+          </thead>
+          <tbody>
+            {view.rows.map((item) => (
+              <tr key={item.index}>
+                <td className="studio-rownum">{item.index}</td>
+                <td className="dv-text">{item.column.name}</td>
+                <TypeCell column={item.column} retype={retype} />
+                {table.declared ? <td>{item.column.required ? 'Yes' : 'No'}</td> : null}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    );
+  }
+
+  return (
+    <div className="studio-schema-section">
+      <div className="studio-schema-skip-row">
+        <a
+          className="studio-schema-skip"
+          href={`#${afterId}`}
+          onClick={(e) => {
+            e.preventDefault();
+            afterRef.current?.focus();
+          }}
+        >
+          Skip schema ({view.totalColumns.toLocaleString('en-US')} columns)
+        </a>
+      </div>
+
+      {view.changed.length > 0 ? (
+        <div className="studio-schema-changed" role="region" aria-label="Changed column types">
+          <p className="studio-schema-changed-title">
+            Changed types ({view.changed.length.toLocaleString('en-US')})
+          </p>
+          <ul className="studio-schema-changed-list">
+            {view.changed.map((item) => (
+              <li key={item.column.name} className="studio-schema-changed-item">
+                <span className="mono">
+                  {item.column.name}: {item.column.inferred} → {item.currentType}
+                </span>
+                <button
+                  type="button"
+                  className="btn btn-subtle studio-schema-undo"
+                  aria-label={`Undo type change for ${item.column.name}`}
+                  disabled={!retype}
+                  onClick={() => retype?.(item.column.name, item.column.inferred!)}
+                >
+                  Undo
+                </button>
+              </li>
+            ))}
+          </ul>
+        </div>
+      ) : null}
+
+      <div className="studio-schema-toolbar">
+        <label className="studio-schema-filter">
+          <span className="field-label">Find column</span>
+          <input
+            type="search"
+            className="text-input studio-schema-search"
+            placeholder="Filter by column name…"
+            value={query}
+            onChange={(e) => {
+              setQuery(e.target.value);
+              setPage(0);
+            }}
+          />
+        </label>
+        <p className="field-hint studio-schema-summary" aria-live="polite">
+          {view.matchCount === 0
+            ? `No columns match “${query.trim()}”.`
+            : query.trim()
+              ? `Showing ${view.start.toLocaleString('en-US')}–${view.end.toLocaleString('en-US')} of ${view.matchCount.toLocaleString('en-US')} matching ${view.matchCount === 1 ? 'column' : 'columns'} (${view.totalColumns.toLocaleString('en-US')} total).`
+              : `Showing ${view.start.toLocaleString('en-US')}–${view.end.toLocaleString('en-US')} of ${view.totalColumns.toLocaleString('en-US')} columns.`}
+        </p>
+      </div>
+
+      {view.rows.length > 0 ? (
+        <div className="studio-table-wrap" tabIndex={0} role="region" aria-label="Schema">
+          <table className="studio-table studio-schema">
+            <caption>{caption}</caption>
+            <thead>
+              <tr>
+                <th scope="col" className="studio-rownum">
+                  #
+                </th>
+                <th scope="col">Column</th>
+                <th scope="col">Type</th>
+                {table.declared ? <th scope="col">Required</th> : null}
+              </tr>
+            </thead>
+            <tbody>
+              {view.rows.map((item) => (
+                <tr key={item.index}>
+                  <td className="studio-rownum">{item.index}</td>
+                  <td className="dv-text">{item.column.name}</td>
+                  <TypeCell column={item.column} retype={retype} />
+                  {table.declared ? <td>{item.column.required ? 'Yes' : 'No'}</td> : null}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      ) : null}
+
+      {view.pageCount > 1 ? (
+        <div className="studio-schema-pager">
+          <button
+            type="button"
+            className="btn btn-subtle"
+            disabled={view.page === 0}
+            onClick={() => setPage((p) => Math.max(0, p - 1))}
+          >
+            Previous
+          </button>
+          <span className="field-hint">
+            Page {(view.page + 1).toLocaleString('en-US')} of {view.pageCount.toLocaleString('en-US')}
+          </span>
+          <button
+            type="button"
+            className="btn btn-subtle"
+            disabled={view.page >= view.pageCount - 1}
+            onClick={() => setPage((p) => Math.min(view.pageCount - 1, p + 1))}
+          >
+            Next
+          </button>
+        </div>
+      ) : null}
+
+      <div id={afterId} ref={afterRef} tabIndex={-1} className="studio-schema-end" />
     </div>
   );
 }
