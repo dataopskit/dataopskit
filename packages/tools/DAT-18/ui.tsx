@@ -23,7 +23,7 @@ import {
   type InputFile,
 } from '@dataopskit/tool-dat-03/logic';
 import { workerScanner } from '@dataopskit/tool-dat-03/scan-client';
-import { DiagnosticList, EngineDownload, ResultTable, useEngineOwner, useEngineProgress, type EngineFactory as StudioEngineFactory } from '@dataopskit/tool-dat-03/studio';
+import { DiagnosticList, EngineDownload, ResultTable, useEngineOwner, useEngineProgress, useTwoFileDrop, type EngineFactory as StudioEngineFactory } from '@dataopskit/tool-dat-03/studio';
 import {
   CARDINALITY_TEXT,
   checkJoin,
@@ -153,7 +153,7 @@ export function Dat18ToolUi({ createEngine = defaultEngine }: { createEngine?: E
 
   /** Reads one file into its side. Returns the table, or null when it failed or was superseded. */
   const loadSide = useCallback(
-    async (side: Side, input: InputFile, otherBytesHint?: number): Promise<ImportedTable | null> => {
+    async (side: Side, input: InputFile, otherBytesHint?: number, replaced = ''): Promise<ImportedTable | null> => {
       const id = ++sideSeq.current[side];
       sideAbort.current[side]?.abort();
       const controller = new AbortController();
@@ -162,8 +162,15 @@ export function Dat18ToolUi({ createEngine = defaultEngine }: { createEngine?: E
       setDiagnostics([]);
       const previous = sidesRef.current[side].table;
       const size = inputSize(input);
+      const sideLabel = side === 'left' ? 'Left' : 'Right';
       patchSide(side, { name: input.name, bytes: size, table: null, busy: true, diagnostics: [] });
-      setStatus(size >= LARGE_FILE_BYTES ? `Reading ${input.name} (${formatSize(size)}). A file this large takes a while.` : `Reading ${input.name}…`);
+      setStatus(
+        replaced
+          ? `Replaced ${sideLabel} (${replaced}) with ${input.name}. Reading…`
+          : size >= LARGE_FILE_BYTES
+            ? `Reading ${input.name} (${formatSize(size)}). A file this large takes a while.`
+            : `Reading ${input.name}…`,
+      );
       const started = engineRef.current;
       if (previous && started) void serial(async () => releaseTable(await started, previous));
 
@@ -207,7 +214,11 @@ export function Dat18ToolUi({ createEngine = defaultEngine }: { createEngine?: E
         if (!outcome.ok) return fail(outcome.diagnostics);
         const table = outcome.table;
         patchSide(side, { busy: false, table, bytes: table.dataBytes ?? size, diagnostics: tag(table.diagnostics, side) });
-        setStatus(`${input.name}: ${plural(table.rowCount, 'record')}, ${plural(table.columns.length, 'column')}.`);
+        setStatus(
+          replaced
+            ? `Replaced ${sideLabel} (${replaced}) with ${input.name}: ${plural(table.rowCount, 'record')}, ${plural(table.columns.length, 'column')}.`
+            : `${input.name}: ${plural(table.rowCount, 'record')}, ${plural(table.columns.length, 'column')}.`,
+        );
         return table;
       }).catch((failure: unknown) => fail([readingDiagnostic(failure)]));
     },
@@ -312,12 +323,36 @@ export function Dat18ToolUi({ createEngine = defaultEngine }: { createEngine?: E
 
   const anyBusy = sides.left.busy || sides.right.busy || running;
   const nullsName = `${ids}-nulls`;
+  const { dragTarget, zoneProps, sideProps } = useTwoFileDrop({
+    currentNames: () => ({ left: sidesRef.current.left.name, right: sidesRef.current.right.name }),
+    onLoad: (assignments, notice) => {
+      if (assignments.length === 2) {
+        const [a, b] = assignments as [typeof assignments[0], typeof assignments[0]];
+        void Promise.all([
+          loadSide(a.side, { name: a.file.name, file: a.file }, a.otherBytesHint, a.replaced),
+          loadSide(b.side, { name: b.file.name, file: b.file }, b.otherBytesHint, b.replaced),
+        ]).then(([lt, rt]) => {
+          if (lt && rt && notice) setStatus(notice);
+        });
+      } else {
+        const [a] = assignments as [typeof assignments[0]];
+        void loadSide(a.side, { name: a.file.name, file: a.file }, a.otherBytesHint, a.replaced);
+      }
+    },
+    onReject: (code, message) => {
+      setDiagnostics([{ level: 'error', code, message }]);
+      setStatus(message);
+    },
+    onOutsideDrop: () => {
+      setStatus('Drop files onto Left or Right to open them.');
+    },
+  });
 
   return (
     <div className="data-studio join-tool" data-phase={running ? 'checking' : report ? 'ready' : 'idle'}>
-      <div className="studio-dropzone">
+      <div className={`studio-dropzone${dragTarget === 'zone' ? ' studio-dropzone-active' : ''}`} {...zoneProps}>
         <p className="studio-drop-title">
-          <strong>Choose two Parquet, CSV or JSON files</strong> and the keys you would join them on. They stay in this browser.
+          <strong>Drop Parquet, CSV or JSON files onto Left or Right</strong> (two files fill Left, then Right), or choose them. They stay in this browser.
         </p>
         {/* While busy, aria-disabled rather than disabled, which would drop focus from the button just used (#220). */}
         <div className="button-row">
@@ -336,11 +371,11 @@ export function Dat18ToolUi({ createEngine = defaultEngine }: { createEngine?: E
             const labelId = `${ids}-${side}-label`;
             const nextSide = !left ? 'left' : !right ? 'right' : null;
             return (
-              <section key={side} className="join-side" aria-labelledby={labelId} data-side={side}>
+              <section key={side} className="join-side" aria-labelledby={labelId} data-side={side} {...sideProps(side)}>
                 <h2 id={labelId} className="join-side-title">
                   {SIDE_LABELS[side].title}
                 </h2>
-                <p className="field-hint">{SIDE_LABELS[side].hint}</p>
+                <p className="field-hint">{SIDE_LABELS[side].hint} Drop a file here or choose one.</p>
                 <button type="button" className={nextSide === side ? 'btn btn-primary' : 'btn'} onClick={() => fileInputs.current[side]?.click()}>
                   {state.name ? `Choose another ${side} file` : `Choose the ${side} file`}
                 </button>
