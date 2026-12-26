@@ -26,6 +26,7 @@ import {
   copiedRows,
   copyOptions,
   copyStatement,
+  csvSelect,
   describeStatement,
   exportPath,
   exportSpec,
@@ -221,13 +222,11 @@ export class NodeDuckDBEngine implements QueryEngine {
     this.exportSequence += 1;
     const path = exportPath(this.exportSequence, format);
     let written = select;
-    if (format === 'parquet') {
+    if (format === 'parquet' || format === 'csv') {
       const described = await this.query(describeStatement(select), { maxRows: 100_000 });
+      const columns = described.rows.map((r) => ({ name: String(r.column_name), type: String(r.column_type) }));
       try {
-        written = parquetSelect(
-          select,
-          described.rows.map((r) => ({ name: String(r.column_name), type: String(r.column_type) })),
-        );
+        written = format === 'parquet' ? parquetSelect(select, columns) : csvSelect(select, columns);
       } catch (error) {
         throw new EngineError('INVALID_ARGUMENT', firstLine(error), { cause: error });
       }

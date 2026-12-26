@@ -14,6 +14,7 @@ import {
   EXPORT_FORMATS,
   assertFiniteJson,
   copyStatement,
+  csvSelect,
   describeStatement,
   exportPath,
   exportSpec,
@@ -248,13 +249,11 @@ export class DuckDBEngine implements QueryEngine {
     return this.enqueue(async () => {
       const { bytes, rows } = await this.interruptible(async (instance) => {
         let written = select;
-        if (format === 'parquet') {
+        if (format === 'parquet' || format === 'csv') {
           const described = await instance.run(describeStatement(select), 100_000);
+          const columns = described.rows.map((r) => ({ name: String(r.column_name), type: String(r.column_type) }));
           try {
-            written = parquetSelect(
-              select,
-              described.rows.map((r) => ({ name: String(r.column_name), type: String(r.column_type) })),
-            );
+            written = format === 'parquet' ? parquetSelect(select, columns) : csvSelect(select, columns);
           } catch (error) {
             throw new EngineError('INVALID_ARGUMENT', firstLine(error), { cause: error });
           }

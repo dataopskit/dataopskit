@@ -45,6 +45,30 @@ it('reports a file-wide marker warning without tagging healthy keys', () => {
 
 import { NodeDuckDBEngine } from '@dataopskit/engines/node';
 import { dat24Tool } from './tool.ts';
+it('shows decimal keys and values between -1 and 1 with their zero', async () => {
+  // DuckDB casts DECIMAL(2,2) 0.25 to the text ".25".
+  const engine = new NodeDuckDBEngine();
+  const bytes = new TextEncoder().encode(
+    [
+      'id,rate,valid_from,valid_to,is_current',
+      '0.25,0.10,2025-01-01 00:00:00,2025-01-30 00:00:00,N',
+      '0.25,-0.05,2025-02-01 00:00:00,,Y',
+    ].join('\n'),
+  );
+  try {
+    const r = await dat24Tool.run({ name: 'history.csv', bytes }, defaults, { engine, signal: new AbortController().signal });
+    if (!r.ok) throw Error(JSON.stringify(r.diagnostics));
+    const versions = r.output.ranked[0]!.versions;
+    expect(versions.map((v) => v.key)).toEqual(['["0.25"]', '["0.25"]']);
+    expect(versions.map((v) => v.values.slice(0, 2))).toEqual([
+      ['0.25', '0.10'],
+      ['0.25', '-0.05'],
+    ]);
+  } finally {
+    await engine.close();
+  }
+});
+
 it('runs closed windows against DuckDB without hiding a real gap or flagging healthy open rows', async () => {
   const engine = new NodeDuckDBEngine();
   const bytes = new TextEncoder().encode(

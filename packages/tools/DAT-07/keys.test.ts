@@ -3,7 +3,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { NodeDuckDBEngine } from '@dataopskit/engines/node';
 import { importFile, releaseTable, type ImportedTable } from '@dataopskit/tool-dat-03/logic';
 import * as logic from './logic.ts';
-import { compareSchemas, findDuplicateKeys, joinCondition, keyExpr, keyMatch, keyText, nullKeyRows, pairColumns, suggestKeys, type KeyPlan, type NullMode } from './keys.ts';
+import { compareSchemas, findDuplicateKeys, joinCondition, keyExpr, keyMatch, keyText, keyTypeDiagnostics, nullKeyRows, pairColumns, suggestKeys, textMatchesNumbers, type KeyPlan, type NullMode } from './keys.ts';
 import { scalar, parseDuckType } from '@dataopskit/tool-dat-03/types';
 
 const enc = new TextEncoder();
@@ -70,5 +70,26 @@ describe('shared key logic (#11)', () => {
     expect(keyMatch(decimal)).toBe('text');
     expect(keyExpr(decimal, 'l')).toBe('CAST(l."id" AS VARCHAR)');
     expect(joinCondition([pair], 'equal')).toBe('TRY_CAST(l."customer_id" AS HUGEINT) IS NOT DISTINCT FROM TRY_CAST(r."id" AS HUGEINT)');
+  });
+
+  it('writes decimals between -1 and 1 with their zero, and warns only when text can miss a number', () => {
+    const t = (name: string) => ({ name: 'k', type: parseDuckType(name) });
+    const fraction = pairColumns(t('DECIMAL(2,2)'), t('DECIMAL(3,2)'));
+    expect(keyMatch(fraction)).toBe('text');
+    expect(keyExpr(fraction, 'l')).toBe('CAST(CAST(l."k" AS DECIMAL(3,2)) AS VARCHAR)');
+    expect(keyExpr(fraction, 'r')).toBe('CAST(r."k" AS VARCHAR)');
+    expect(keyExpr(pairColumns(t('DECIMAL(2,2)'), t('VARCHAR')), 'r')).toBe('CAST(r."k" AS VARCHAR)');
+    const cases: Array<[string, string, boolean]> = [
+      ['DECIMAL(2,2)', 'DECIMAL(3,2)', true],
+      ['BIGINT', 'DECIMAL(10,0)', true],
+      ['DECIMAL(2,2)', 'DECIMAL(4,3)', false],
+      ['BIGINT', 'DECIMAL(3,2)', false],
+      ['DECIMAL(2,2)', 'VARCHAR', false],
+      ['DECIMAL(2,2)', 'DOUBLE', false],
+    ];
+    for (const [l, r, same] of cases) {
+      const p = pairColumns(t(l), t(r));
+      expect([l, r, textMatchesNumbers(p), keyTypeDiagnostics([p]).length]).toEqual([l, r, same, same ? 0 : 1]);
+    }
   });
 });

@@ -37,12 +37,15 @@ import {
 import { cappedSelect, exportChecked, EXPORT_ROW_CAP, type ExportEngine, type ExportFormat, type ExportOutcome } from '@dataopskit/tool-dat-03/export';
 import { quoteIdent, sqlString, type TypeNode } from '@dataopskit/tool-dat-03/types';
 import { scanInProcess, type Scanner } from '@dataopskit/tool-dat-03/scan';
+import { textSql } from '@dataopskit/engines/decimal-text';
 import {
   compareSchemas,
   findDuplicateKeys,
   joinCondition,
   keyExpr,
+  keyMatch,
   keyText,
+  keyTextSql,
   keyTypeDiagnostics,
   nullKeyRows,
   rightName,
@@ -178,8 +181,12 @@ function toleranceOf(options: DiffOptions): Tolerance {
 export function sameExpr(pair: ColumnPair, nulls: NullMode, tolerance: Tolerance): string {
   const l = `l.${quoteIdent(pair.name)}`;
   const r = `r.${quoteIdent(rightName(pair))}`;
-  const exactScale = Math.min(38, Math.max(pair.scale, tolerance.abs?.scale ?? 0));
-  const asDecimal = (x: string) => `CAST(${x} AS DECIMAL(38, ${exactScale}))`;
+  // As text, a decimal between -1 and 1 keeps its zero (0.25, never .25), and text stays as written.
+  const lText = textSql(l, pair.sql.left);
+  const rText = textSql(r, pair.sql.right);
+  // The columns' own scale, never the tolerance's: a tolerance with more decimal places would
+  // leave less room for integer digits, and an equal value too large for it would differ.
+  const asDecimal = (x: string) => `CAST(${x} AS DECIMAL(38, ${Math.min(38, pair.scale)}))`;
   let equal: string;
   switch (pair.comparison) {
     case 'same':
@@ -188,13 +195,13 @@ export function sameExpr(pair: ColumnPair, nulls: NullMode, tolerance: Tolerance
     case 'exact':
       // A value too large for DECIMAL(38, s) can't equal one that fits; two that don't fit are
       // integers and compare exactly as text.
-      equal = `(CASE WHEN ${l} IS NULL OR ${r} IS NULL THEN ${l} IS NULL AND ${r} IS NULL ELSE coalesce(TRY(${asDecimal(l)} = ${asDecimal(r)}), CAST(${l} AS VARCHAR) = CAST(${r} AS VARCHAR)) END)`;
+      equal = `(CASE WHEN ${l} IS NULL OR ${r} IS NULL THEN ${l} IS NULL AND ${r} IS NULL ELSE coalesce(TRY(${asDecimal(l)} = ${asDecimal(r)}), ${lText} = ${rText}) END)`;
       break;
     case 'double':
       equal = `(CAST(${l} AS DOUBLE) IS NOT DISTINCT FROM CAST(${r} AS DOUBLE))`;
       break;
     case 'text':
-      equal = `(CAST(${l} AS VARCHAR) IS NOT DISTINCT FROM CAST(${r} AS VARCHAR))`;
+      equal = `(${lText} IS NOT DISTINCT FROM ${rText})`;
       break;
   }
   // NULL distinct: a top-level NULL never matches, not even another NULL.
@@ -208,8 +215,9 @@ export function sameExpr(pair: ColumnPair, nulls: NullMode, tolerance: Tolerance
     within.push(
       isFloat
         ? `abs(${dbl(l)} - ${dbl(r)}) <= CAST(${sqlString(tolerance.abs.value)} AS DOUBLE)`
-        : // Exact: DECIMAL arithmetic. A difference too large for DECIMAL(38, s) is outside any tolerance.
-          `coalesce(TRY(abs(${asDecimal(l)} - ${asDecimal(r)}) <= CAST(${sqlString(tolerance.abs.value)} AS DECIMAL(38, ${exactScale}))), false)`,
+        : // Exact: DECIMAL arithmetic at the columns' scale, then compared with the tolerance at its own.
+          // A difference too large for either is larger than the tolerance, which fits DECIMAL(38, its scale).
+          `coalesce(TRY(abs(${asDecimal(l)} - ${asDecimal(r)}) <= CAST(${sqlString(tolerance.abs.value)} AS DECIMAL(38, ${tolerance.abs.scale}))), false)`,
     );
   }
   if (tolerance.rel) {
@@ -673,11 +681,13 @@ export async function reconcileMeasure(
       ${group ? 'GROUP BY GROUPING SETS ((), (k))' : ''}`;
   }
 
+  // A stored group keeps its type in k; written as text, a DECIMAL(2,2) group is 0.25, never .25.
+  const label = group && keyMatch(group) === 'stored' ? keyTextSql(group, 'left', 'coalesce(b.k, a.k)') : 'CAST(coalesce(b.k, a.k) AS VARCHAR)';
   // An absent group or empty file contributes zero. An existing all-NULL group has an unknown delta.
   const sql = `WITH before_totals AS (${aggregate(left, 'l', measure.name)}),
       after_totals AS (${aggregate(right, 'r', rightName(measure))}),
       differences AS (
-        SELECT coalesce(b.overall, a.overall) AS overall, CAST(coalesce(b.k, a.k) AS VARCHAR) AS label,
+        SELECT coalesce(b.overall, a.overall) AS overall, ${label} AS label,
           b.n AS bn, b.filled AS bf, b.amount AS bv,
           a.n AS an, a.filled AS af, a.amount AS av,
           (CASE WHEN coalesce(a.n, 0) = 0 THEN CAST(0 AS ${type}) ELSE a.amount END) -
@@ -685,8 +695,8 @@ export async function reconcileMeasure(
         FROM before_totals b FULL OUTER JOIN after_totals a
           ON b.overall = a.overall AND b.k IS NOT DISTINCT FROM a.k
       )
-    SELECT label, bn, bf, CAST(bv AS VARCHAR) AS before_sum, an, af, CAST(av AS VARCHAR) AS after_sum,
-      CAST(delta AS VARCHAR) AS change_text
+    SELECT label, bn, bf, ${textSql('bv', type)} AS before_sum, an, af, ${textSql('av', type)} AS after_sum,
+      ${textSql('delta', type)} AS change_text
     FROM differences
     ORDER BY overall DESC, abs(delta) DESC NULLS LAST, label NULLS LAST
     LIMIT ${DIFF_PREVIEW_ROWS + 2}`;

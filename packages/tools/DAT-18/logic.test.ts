@@ -319,6 +319,43 @@ describe('key types and hygiene', () => {
   });
 });
 
+describe('decimals between -1 and 1', () => {
+  // DuckDB writes DECIMAL(2,2) 0.25 as ".25" when it casts it to text.
+  it('joins DECIMAL(2,2) keys to DECIMAL(3,2) keys holding the same number, with no type note', async () => {
+    const report = await check(csv('l.csv', 'rate,label\n0.25,a\n0.50,b\n'), csv('r.csv', 'rate,name\n0.25,x\n1.50,y\n'), { keys: one('rate') });
+    expect(report.keys[0]).toMatchObject({ left: 'DECIMAL(2,2)', right: 'DECIMAL(3,2)' });
+    expect(report.counts.inner).toBe(1n);
+    expect(report.matchedKeys).toBe(1);
+    expect(report.diagnostics).toEqual([]);
+    expect(report.sides.left.orphans).toEqual([{ key: ['0.50'], count: 1 }]);
+    expect(report.sides.right.orphans).toEqual([{ key: ['1.50'], count: 1 }]);
+  });
+
+  it('still warns, and does not match, when the scales differ', async () => {
+    const report = await check(csv('l.csv', 'rate\n0.50\n0.25\n'), csv('r.csv', 'rate\n0.5\n1.5\n'), { keys: one('rate') });
+    expect(report.keys[0]).toMatchObject({ left: 'DECIMAL(2,2)', right: 'DECIMAL(2,1)' });
+    expect(report.counts.inner).toBe(0n);
+    expect(report.diagnostics.map((d) => d.code)).toEqual(['KEY_TYPE_MISMATCH']);
+    expect(report.sides.left.orphans.map((o) => o.key)).toEqual([['0.50'], ['0.25']]);
+  });
+
+  it('writes stored DECIMAL(2,2) keys with their zero in orphans, fan-out and repeats', async () => {
+    const report = await check(csv('l.csv', 'rate\n0.50\n0.50\n-0.05\n'), csv('r.csv', 'rate\n0.50\n0.75\n'), { keys: one('rate') });
+    expect(report.keys[0]).toMatchObject({ left: 'DECIMAL(2,2)', right: 'DECIMAL(2,2)' });
+    expect(report.fanout.map((f) => f.key)).toEqual([['0.50']]);
+    expect(report.sides.left.orphans.map((o) => o.key)).toEqual([['-0.05']]);
+    expect(report.sides.right.orphans.map((o) => o.key)).toEqual([['0.75']]);
+    expect(report.sides.left.duplicates.examples.map((e) => e.key)).toEqual([['0.50']]);
+  });
+
+  it('finds a decimal key that only whitespace keeps from text', async () => {
+    const report = await check(csv('l.csv', 'k\n0.50\n0.25\n'), csv('r.csv', 'k\n" 0.50"\n0.25\nx\n'), { keys: one('k') });
+    expect(report.counts.inner).toBe(1n);
+    const found = Object.fromEntries(report.hygiene.map((h) => [`${h.check}/${h.side}`, h.examples]));
+    expect(found['whitespace/left']).toEqual([{ key: ['0.50'], other: [' 0.50'] }]);
+  });
+});
+
 describe('options and limits', () => {
   it('refuses no key, a missing column and a key chosen twice', async () => {
     const t = await load(SAMPLE_PAIR.left(), SAMPLE_PAIR.right());

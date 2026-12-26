@@ -3,6 +3,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { executeTool } from '@dataopskit/core';
 import { NodeDuckDBEngine } from '@dataopskit/engines/node';
 import { cellText, importFile, releaseTable, type ImportedTable } from '@dataopskit/tool-dat-03/logic';
+import { displayType } from '@dataopskit/tool-dat-03/types';
 import { DAT07_LIMITS, dat07Tool, SAMPLE_OPTIONS, SAMPLE_PAIR, type DiffInput } from './tool.ts';
 import {
   checkOptions,
@@ -332,6 +333,27 @@ describe('DAT-07 exact numbers', () => {
     ]);
   });
 
+  it('never lets a tolerance with more decimal places than the columns make equal values differ', async () => {
+    // 23 integer digits fit DECIMAL(38, 2) but not DECIMAL(38, 18), the tolerance's scale.
+    const left = csv('l.csv', 'id,v\n1,12345678901234567890123.5\n2,12345678901234567890123.5\n3,12345678901234567890123.5\n');
+    const right = csv('r.csv', 'id,v\n1,12345678901234567890123.50\n2,12345678901234567890123.51\n3,12345678901234567890123.53\n');
+    const none = await diff(left, right, { keys: ['id'] });
+    expect(none.ok && none.result.summary).toMatchObject({ changed: 2, unchanged: 1 });
+    const tiny = await diff(left, right, { keys: ['id'], absTolerance: '0.000000000000000001' });
+    expect(tiny.ok && tiny.result.summary).toMatchObject({ changed: 2, unchanged: 1 });
+    // A difference of 0.01 is within 0.010000000000000001 and outside 0.009999999999999999, at any size.
+    const within = await diff(left, right, { keys: ['id'], absTolerance: '0.010000000000000001' });
+    expect(within.ok && within.result.changed.rows.map((r) => cellText(r[0]))).toEqual(['3']);
+    const outside = await diff(left, right, { keys: ['id'], absTolerance: '0.009999999999999999' });
+    expect(outside.ok && outside.result.changed.rows.map((r) => cellText(r[0]))).toEqual(['2', '3']);
+    // A difference too large for any tolerance is still outside it.
+    const huge = await diff(csv('a.csv', 'id,v\n1,-99999999999999999999999999999999999999\n'), csv('b.csv', 'id,v\n1,9999999999999999999999999999999999999.5\n'), {
+      keys: ['id'],
+      absTolerance: '99999999999999999999.000000000000000001',
+    });
+    expect(huge.ok && huge.result.summary).toMatchObject({ changed: 1 });
+  });
+
   it('only tolerates finite differences in the summary, preview and CSV export', async () => {
     const cases = [
       ['NaN', '2.5'], ['2.5', 'NaN'], ['inf', '2.5'], ['2.5', 'inf'],
@@ -457,6 +479,68 @@ describe('DAT-07 exact numbers', () => {
   });
 });
 
+describe('DAT-07 decimals between -1 and 1', () => {
+  // DuckDB writes DECIMAL(2,2) 0.25 as ".25" when it casts it to text; these compared as text.
+  const typesOf = (t: ImportedTable) => t.columns.map((c) => displayType(c.type));
+
+  it('compares a DECIMAL(2,2) column with a text column by the text in both files', async () => {
+    const left = csv('l.csv', 'id,discount\n1,0.10\n2,0.25\n3,0.50\n');
+    const right = csv('r.csv', 'id,discount\n1,0.10\n2,0.25\n3,n/a\n');
+    const files = await load(left, right);
+    expect([typesOf(files.left)[1], typesOf(files.right)[1]]).toEqual(['DECIMAL(2,2)', 'VARCHAR']);
+    const outcome = await runDiff(engine, files.left, files.right, { ...DEFAULT_OPTIONS, keys: ['id'] });
+    if (!outcome.ok) throw new Error('diff failed');
+    expect(outcome.result.summary).toMatchObject({ changed: 1, unchanged: 2 });
+    expect(outcome.result.changed.before!.map((r) => r.map((v) => cellText(v)))).toEqual([['3', '0.50']]);
+    expect(outcome.result.diagnostics.map((d) => d.code)).toEqual(['COMPARED_AS_TEXT']);
+    const file = await exportDiff(engine, outcome.plan, 'csv');
+    if (!file.ok) throw new Error('export failed');
+    expect(dec.decode(file.file.bytes)).toBe('diff_status,id,changed_columns,discount (left),discount (right)\nchanged,3,discount,0.50,n/a\n');
+  });
+
+  it('keeps the text a person wrote: .25 in a text column is not 0.25', async () => {
+    const outcome = await diff(csv('l.csv', 'id,r\n1,0.25\n2,-0.05\n'), csv('r.csv', 'id,r\n1,.25\n2,-0.05\n3,n/a\n'), { keys: ['id'] });
+    if (!outcome.ok) throw new Error('diff failed');
+    expect(outcome.result.summary).toMatchObject({ changed: 1, unchanged: 1, added: 1 });
+    expect(outcome.result.changed.rows.map((r) => r.map((v) => cellText(v)))).toEqual([['1', '.25']]);
+    expect(outcome.result.changed.before!.map((r) => r.map((v) => cellText(v)))).toEqual([['1', '0.25']]);
+  });
+
+  it('matches DECIMAL(2,2) keys with DECIMAL(3,2) keys, with no key note', async () => {
+    const outcome = await diff(csv('l.csv', 'rate,v\n0.25,a\n0.50,b\n-0.05,c\n0.00,d\n'), csv('r.csv', 'rate,v\n0.25,a\n1.50,b\n-0.05,x\n0,d\n'), { keys: ['rate'] });
+    if (!outcome.ok) throw new Error('diff failed');
+    // The right file's 0 is DECIMAL(3,2) 0.00, the same number at the same scale as the left's 0.00.
+    expect(outcome.result.summary).toMatchObject({ unchanged: 2, changed: 1, removed: 1, added: 1 });
+    expect(outcome.result.diagnostics).toEqual([]);
+    expect(outcome.result.removed.rows.map((r) => r.map((v) => cellText(v)))).toEqual([['0.50', 'b']]);
+    expect(outcome.result.added.rows.map((r) => r.map((v) => cellText(v)))).toEqual([['1.50', 'b']]);
+  });
+
+  it('matches DECIMAL(2,2) keys with text keys written the same way', async () => {
+    const outcome = await diff(csv('l.csv', 'k,v\n0.25,a\n0.50,b\n'), csv('r.csv', 'k,v\n0.25,a\n.50,b\nx,c\n'), { keys: ['k'] });
+    if (!outcome.ok) throw new Error('diff failed');
+    expect(outcome.result.summary).toMatchObject({ unchanged: 1, removed: 1, added: 2 });
+    // 0.25 is written the same way in both files; the text .50 is not 0.50.
+    expect(outcome.result.removed.rows.map((r) => r.map((v) => cellText(v)))).toEqual([['0.50', 'b']]);
+    expect(outcome.result.added.rows.map((r) => r.map((v) => cellText(v)))).toEqual([['.50', 'b'], ['x', 'c']]);
+    expect(outcome.result.diagnostics.map((d) => d.code)).toEqual(['KEY_TYPE_MISMATCH']);
+  });
+
+  it('names repeated decimal keys with their zero', async () => {
+    const outcome = await diff(csv('l.csv', 'rate,v\n0.50,a\n0.50,b\n-0.05,c\n-0.05,d\n'), csv('r.csv', 'rate,v\n0.50,a\n'), { keys: ['rate'] });
+    expect(!outcome.ok && outcome.diagnostics[0]!.message).toContain('"0.50" ×2; "-0.05" ×2');
+  });
+
+  it('labels and groups decimal measure groups by their value', async () => {
+    const files = await load(csv('a.csv', 'g,amount\n0.25,5\n0.00,1\n'), csv('b.csv', 'g,amount\n0.25,7\n0.00,1\n'));
+    const same = await reconcileMeasure(engine, files.left, files.right, { measure: 'amount', group: 'g' });
+    expect(same.groups.map((g) => [g.group, g.delta])).toEqual([['0.25', '2'], ['0.00', '0']]);
+    const mixed = await load(csv('c.csv', 'g,amount\n0.25,5\n0.00,1\n'), csv('d.csv', 'g,amount\n0.25,7\n0.00,4\n1.50,1\n'));
+    const exact = await reconcileMeasure(engine, mixed.left, mixed.right, { measure: 'amount', group: 'g' });
+    expect(exact.groups.map((g) => [g.group, g.delta])).toEqual([['0', '3'], ['0.25', '2'], ['1.5', '1']]);
+  });
+});
+
 describe('DAT-07 empty files', () => {
   it('refuses an empty file with DAT-03 diagnostic', async () => {
     const result = await run({ left: fixture('empty.csv'), right: SAMPLE_PAIR.right() });
@@ -560,17 +644,17 @@ describe('DAT-07 downloads', () => {
     expect(file.ok).toBe(true);
     if (!file.ok) return;
     const lines = dec.decode(file.file.bytes).trimEnd().split('\n');
-    // discount is DECIMAL(2,2): DuckDB 1.4.3 writes it without a leading zero (".05"), as in every Data Studio download.
+    // discount is DECIMAL(2,2), which DuckDB alone would write as ".05"; the download keeps the zero.
     expect(lines[0]).toBe(
       'diff_status,order_id,changed_columns,customer (left),customer (right),status (left),status (right),amount (left),amount (right),discount (left),discount (right),shipped_on (left),shipped_on (right),currency (right)',
     );
     expect(lines.slice(1)).toEqual([
       'changed,9007199254740994,"status, shipped_on",SYNTH_C002,SYNTH_C002,pending,shipped,89.90,89.90,,,,2026-11-06,USD',
       'removed,9007199254740996,,SYNTH_C004,,cancelled,,0.00,,,,,,',
-      'changed,9007199254740997,amount,SYNTH_C005,SYNTH_C005,shipped,shipped,2210.45,2210.46,.00,.00,2026-11-04,2026-11-04,USD',
-      'changed,9007199254740998,discount,SYNTH_C006,SYNTH_C006,pending,pending,77.00,77.00,,.00,,,USD',
+      'changed,9007199254740997,amount,SYNTH_C005,SYNTH_C005,shipped,shipped,2210.45,2210.46,0.00,0.00,2026-11-04,2026-11-04,USD',
+      'changed,9007199254740998,discount,SYNTH_C006,SYNTH_C006,pending,pending,77.00,77.00,,0.00,,,USD',
       'added,9007199254741001,,,SYNTH_C009,,pending,,42.00,,,,,USD',
-      'added,9007199254741002,,,SYNTH_C010,,shipped,,99.99,,.05,,2026-11-06,USD',
+      'added,9007199254741002,,,SYNTH_C010,,shipped,,99.99,,0.05,,2026-11-06,USD',
     ]);
     expect(file.file.rows).toBe(6);
   });

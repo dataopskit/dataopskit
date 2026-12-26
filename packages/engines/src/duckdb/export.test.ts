@@ -249,6 +249,37 @@ describe('NodeDuckDBEngine.exportQuery: the locked engine writes under /user/ on
     ]);
   });
 
+  it('CSV and TSV write decimals between -1 and 1 with their zero, exactly, at any depth', async () => {
+    // DuckDB's own CSV writer prints a DECIMAL(p,p) as .25, which reads back as text.
+    const select = `SELECT * FROM (VALUES
+      (0.25::DECIMAL(2,2), -0.05::DECIMAL(2,2), 0::DECIMAL(2,2), 0.5::DECIMAL(1,1), 1.25::DECIMAL(3,2)),
+      (NULL, NULL, -0.99::DECIMAL(2,2), -0.5::DECIMAL(1,1), -0.05::DECIMAL(3,2))) v(a, b, c, d, e)`;
+    expect(text((await engine.exportQuery(select, 'csv')).bytes)).toBe('a,b,c,d,e\n0.25,-0.05,0.00,0.5,1.25\n,,-0.99,-0.5,-0.05\n');
+    expect(text((await engine.exportQuery(select, 'csv', { file: { delimiter: '\t', header: false } })).bytes)).toBe(
+      '0.25\t-0.05\t0.00\t0.5\t1.25\n\t\t-0.99\t-0.5\t-0.05\n',
+    );
+
+    const wide = `SELECT '0.12345678901234567890123456789012345678'::DECIMAL(38,38) AS f38,
+      '-0.00000000000000000000000000000000000001'::DECIMAL(38,38) AS n38,
+      '-12345678901234567890123456789012345678'::DECIMAL(38,0) AS i38,
+      '0.123456789012345678'::DECIMAL(18,18) AS f18,
+      170141183460469231731687303715884105727::HUGEINT AS h,
+      NULL::DECIMAL(38,38) AS null38`;
+    expect(text((await engine.exportQuery(wide, 'csv')).bytes)).toBe(
+      'f38,n38,i38,f18,h,null38\n0.12345678901234567890123456789012345678,-0.00000000000000000000000000000000000001,-12345678901234567890123456789012345678,0.123456789012345678,170141183460469231731687303715884105727,\n',
+    );
+
+    const nested = `SELECT [0.5::DECIMAL(1,1), -0.3::DECIMAL(1,1), NULL] AS l,
+      {'x': 0.05::DECIMAL(2,2), 'y': [0.5::DECIMAL(1,1)], 'DECIMAL(2,2)': 'z'} AS s,
+      MAP {0.5::DECIMAL(1,1): 0.25::DECIMAL(2,2)} AS m,
+      union_value(k := 0.75::DECIMAL(2,2)) AS u,
+      [0.5::DECIMAL(1,1), 0.3::DECIMAL(1,1)]::DECIMAL(1,1)[2] AS a,
+      'DECIMAL(1,1)'::ENUM('DECIMAL(1,1)') AS e`;
+    expect(text((await engine.exportQuery(nested, 'csv')).bytes)).toBe(
+      `l,s,m,u,a,e\n"[0.5, -0.3, NULL]","{'x': 0.05, 'y': [0.5], 'DECIMAL(2,2)': z}",{0.5=0.25},0.75,"[0.5, 0.3]","DECIMAL(1,1)"\n`,
+    );
+  });
+
   it('drops the buffer afterwards, and a COPY elsewhere still fails', async () => {
     await engine.exportQuery('SELECT 1 AS x', 'csv');
     await expect(engine.query("SELECT * FROM read_csv('/user/export-1.csv')")).rejects.toThrow();
