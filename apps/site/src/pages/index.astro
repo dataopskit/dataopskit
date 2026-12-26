@@ -13,6 +13,7 @@ import { pasteCatalog } from '../lib/paste-offers.ts';
 import { HOME_TASKS, NO_MATCHING_TOOLS, SQL_CRACK_URL } from '../lib/home-search.ts';
 import { previewRecords, previewResult } from '../lib/home-preview.ts';
 import { FEATURED, HOME_DESCRIPTION, HOME_TITLE, websiteJsonLd } from '../lib/seo.ts';
+import { STATUS_NOTES, statusTitle } from '../lib/tool-status.ts';
 import { SAMPLE_FILES } from '@dataopskit/tool-dat-03';
 
 type CategoryKey = keyof typeof CATEGORY_LABELS;
@@ -296,30 +297,44 @@ const studioPath = `${toolPath('SQL-04')}#sample`;
     </div>
 
     <div class="tool-filters" id="tool-filters" hidden>
-      <div class="chip-row" role="group" aria-label="Filter by category">
+      <div class="chip-row home-category-row" id="tool-category-filters" role="group" aria-label="Filter by category">
         <button type="button" class="chip" data-chip="category" data-value="" aria-pressed="true">All</button>
         {categories.map((c) => (
-          <button type="button" class="chip" data-chip="category" data-value={c.key} aria-pressed="false">
+          <button type="button" class="chip chip-category-item" data-chip="category" data-value={c.key} aria-pressed="false">
             <CategoryIcon category={c.key} size={14} />
             {c.label}
             <span class="chip-count mono" aria-hidden="true">{c.count}</span>
           </button>
         ))}
-        <button type="button" class="chip home-filters-toggle" id="tool-filters-toggle" aria-expanded="false" aria-controls="tool-role-filters">
+        <button type="button" class="chip home-categories-toggle" id="tool-categories-toggle" aria-expanded="false" aria-controls="tool-category-filters">
+          Categories<span class="chip-count mono" aria-hidden="true">{categories.length}</span>
+        </button>
+        <button type="button" class="chip home-filters-toggle" id="tool-filters-toggle" aria-expanded="false" aria-controls="tool-extra-filters">
           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true" focusable="false">
             <path d="M4 6h16M7 12h10M10 18h4"></path>
           </svg>
           Filters<span class="home-filters-count" id="tool-filters-count"></span>
         </button>
       </div>
-      <div class="chip-row" id="tool-role-filters" role="group" aria-label="Filter by role" hidden>
-        <span class="chip-row-label mono" aria-hidden="true">Role</span>
-        <button type="button" class="chip" data-chip="role" data-value="" aria-pressed="true">Any role</button>
-        {roles.map((r) => (
-          <button type="button" class="chip" data-chip="role" data-value={r.key} aria-pressed="false">
-            {r.label}
-          </button>
-        ))}
+      <div class="home-extra-filters" id="tool-extra-filters" hidden>
+        <div class="chip-row" id="tool-role-filters" role="group" aria-label="Filter by role">
+          <span class="chip-row-label mono" aria-hidden="true">Role</span>
+          <button type="button" class="chip" data-chip="role" data-value="" aria-pressed="true">Any role</button>
+          {roles.map((r) => (
+            <button type="button" class="chip" data-chip="role" data-value={r.key} aria-pressed="false">
+              {r.label}
+            </button>
+          ))}
+        </div>
+        <div class="chip-row" id="tool-status-filters" role="group" aria-label="Filter by status">
+          <span class="chip-row-label mono" aria-hidden="true">Status</span>
+          <button type="button" class="chip" data-chip="status" data-value="" aria-pressed="true">Any status</button>
+          <button type="button" class="chip" data-chip="status" data-value="stable" aria-pressed="false" title={statusTitle('stable')}>Stable</button>
+          <button type="button" class="chip" data-chip="status" data-value="beta" aria-pressed="false" title={statusTitle('beta')}>Beta</button>
+        </div>
+        <p class="field-hint home-status-note">
+          <strong>Stable:</strong> {STATUS_NOTES.stable}. <strong>Beta:</strong> {STATUS_NOTES.beta}.
+        </p>
       </div>
     </div>
 
@@ -333,6 +348,7 @@ const studioPath = `${toolPath('SQL-04')}#sample`;
           data-keywords={keywordText(tool.keywords)}
           data-search={searchText({ ...tool, categoryLabel: categoryLabel(tool.category) })}
           data-category={tool.category}
+          data-tool-status={tool.status}
           data-roles={tool.roles.join(' ')}
         />
       ))}

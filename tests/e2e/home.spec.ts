@@ -189,3 +189,90 @@ test('Enter opens the first "Did you mean" suggestion when no catalog cards matc
   await filter.press('Enter');
   await expect(page).toHaveURL(/\/tools\/scheduler-cron-lab\/$/);
 });
+
+test('cards show status badges only for beta, while status filtering and tool pages keep both', async ({ page }) => {
+  await page.goto('/', { waitUntil: 'networkidle' });
+  const cards = page.locator('#tool-grid [data-tool-card]');
+  const stableCards = page.locator('#tool-grid [data-tool-card][data-tool-status="stable"]');
+  const betaCards = page.locator('#tool-grid [data-tool-card][data-tool-status="beta"]');
+  const stableCount = await stableCards.count();
+  const betaCount = await betaCards.count();
+  expect(stableCount).toBeGreaterThan(0);
+  expect(betaCount).toBeGreaterThan(0);
+
+  // Cards show a status badge only for beta; stable cards omit it.
+  await expect(stableCards.locator('[data-status]')).toHaveCount(0);
+  await expect(betaCards.locator('[data-status="beta"]')).toHaveCount(betaCount);
+
+  // Status filter inside Filters narrows the grid and explains what stable and beta mean.
+  const toggle = page.getByRole('button', { name: 'Filters' });
+  await toggle.click();
+  const statusGroup = page.getByRole('group', { name: 'Filter by status' });
+  await expect(statusGroup).toBeVisible();
+  await expect(page.locator('.home-status-note')).toContainText('Stable:');
+  await expect(page.locator('.home-status-note')).toContainText('Beta:');
+
+  await statusGroup.getByRole('button', { name: 'Stable', exact: true }).click();
+  await expect(toggle).toHaveText('Filters · 1');
+  await expect(visibleCards(page)).toHaveCount(stableCount);
+
+  await statusGroup.getByRole('button', { name: 'Beta', exact: true }).click();
+  await expect(toggle).toHaveText('Filters · 1');
+  await expect(visibleCards(page)).toHaveCount(betaCount);
+
+  await statusGroup.getByRole('button', { name: 'Any status', exact: true }).click();
+  await expect(toggle).toHaveText('Filters');
+  await expect(visibleCards(page)).toHaveCount(await cards.count());
+
+  // Tool pages still show either status in their header; related cards show only beta.
+  await page.goto('/tools/ipv4-cidr-calculator/', { waitUntil: 'networkidle' });
+  await expect(page.locator('.tool-header [data-status="stable"]')).toBeVisible();
+  await expect(page.locator('.related-box [data-status="stable"]')).toHaveCount(0);
+
+  await page.goto('/tools/parquet-csv-json-viewer/', { waitUntil: 'networkidle' });
+  await expect(page.locator('.tool-header [data-status="beta"]')).toBeVisible();
+});
+
+for (const width of [375, 320] as const) {
+  for (const mode of ['light', 'dark', 'forced-colors'] as const) {
+    test(`phone filters stay within 2 rows until opened at ${width}px (${mode})`, async ({ page }) => {
+      if (mode === 'dark') {
+        await page.addInitScript(() => window.localStorage.setItem('dataopskit:theme', 'dark'));
+      } else if (mode === 'forced-colors') {
+        await page.emulateMedia({ forcedColors: 'active' });
+      }
+      await page.setViewportSize({ width, height: 812 });
+      await page.goto('/', { waitUntil: 'networkidle' });
+
+      const catToggle = page.getByRole('button', { name: /Categories/ });
+      await expect(catToggle).toBeVisible();
+      await expect(catToggle).toHaveAttribute('aria-expanded', 'false');
+
+      const visibleChipRows = () =>
+        page.locator('#tool-filters button:visible').evaluateAll((els) => {
+          const tops = new Set(els.map((el) => Math.round(el.getBoundingClientRect().top)));
+          return tops.size;
+        });
+
+      expect(await visibleChipRows()).toBeLessThanOrEqual(2);
+      const overflowBefore = await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth);
+      expect(overflowBefore).toBe(true);
+
+      // Opening Categories via keyboard reveals all 10 categories; picking one keeps it visible when collapsed.
+      await catToggle.focus();
+      await page.keyboard.press('Enter');
+      await expect(catToggle).toHaveAttribute('aria-expanded', 'true');
+      const networking = page.getByRole('group', { name: 'Filter by category' }).getByRole('button', { name: /Networking/ });
+      await expect(networking).toBeVisible();
+      await networking.click();
+      await expect(networking).toHaveAttribute('aria-pressed', 'true');
+
+      await catToggle.click();
+      await expect(catToggle).toHaveAttribute('aria-expanded', 'false');
+      await expect(networking).toBeVisible();
+      expect(await visibleChipRows()).toBeLessThanOrEqual(2);
+      const overflowAfter = await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth);
+      expect(overflowAfter).toBe(true);
+    });
+  }
+}

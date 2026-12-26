@@ -95,7 +95,9 @@ test.describe('Category hubs (#117)', () => {
     ].entries()) {
       await expect(links.nth(i)).toHaveAccessibleName('Open ' + name);
     }
-    await expect(cards.locator('.badge-live')).toHaveCount(3);
+    // Cards show a status badge only for beta tools (NET-03 here); stable cards omit it.
+    await expect(cards.locator('.badge-live')).toHaveCount(1);
+    await expect(cards.locator('.badge-live')).toHaveAttribute('data-status', 'beta');
 
     const blocks = await page.locator('script[type="application/ld+json"]').allTextContents();
     expect(blocks).toHaveLength(1);

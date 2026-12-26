@@ -612,13 +612,41 @@
   display: none;
 }
 
-.home-filters-toggle {
+.home-filters-toggle,
+.home-categories-toggle {
   color: var(--muted);
 }
 
-.home-filters-toggle[aria-expanded='true'] {
+.home-categories-toggle {
+  display: none;
+}
+
+.home-filters-toggle[aria-expanded='true'],
+.home-categories-toggle[aria-expanded='true'] {
   border-color: var(--ink);
   color: var(--ink);
+}
+
+.home-extra-filters {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.home-extra-filters[hidden] {
+  display: none;
+}
+
+.home-status-note {
+  margin: 0;
+}
+
+@media (forced-colors: active) {
+  .home-filters-toggle[aria-expanded='true'],
+  .home-categories-toggle[aria-expanded='true'] {
+    outline: 2px solid Highlight;
+    outline-offset: 1px;
+  }
 }
 
 .home-catalog .card-grid {
@@ -685,6 +713,15 @@
 }
 
 @media (max-width: 560px) {
+  /* Fold the 10 category chips behind "Categories" until opened, keeping the active chip visible. */
+  .home-categories-toggle {
+    display: inline-flex;
+  }
+
+  .home-category-row:not(.home-categories-expanded) .chip-category-item:not([aria-pressed='true']) {
+    display: none;
+  }
+
   .home-hero h1 {
     font-size: 25px;
   }
