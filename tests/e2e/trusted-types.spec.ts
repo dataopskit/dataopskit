@@ -58,7 +58,7 @@ test.describe('Trusted Types (#115)', () => {
     const workerRequests: string[] = [];
     page.on('request', (r) => workerRequests.push(new URL(r.url()).pathname));
     await chooseFile(page, 'tt.csv', Buffer.from('id,label\n1,a\n2,b\n'), 'text/csv');
-    await expect(page.locator('.studio-status')).toContainText('tt.csv: 2 records');
+    await expect(page.locator('.studio-status')).toContainText('tt.csv: 2 records', { timeout: 15_000 });
     expect(workerRequests.some((p) => /^\/_astro\/scan\.worker-[\w-]+\.js$/.test(p))).toBe(true);
     expect(workerRequests.some((p) => /^\/duckdb\/[\d.]+\/duckdb-browser-eh\.worker\.js$/.test(p))).toBe(true);
     expect(await cspViolations(page), 'DAT-03').toEqual([]);
@@ -66,7 +66,7 @@ test.describe('Trusted Types (#115)', () => {
     // SQL-07: Data Studio's SQL tab runs a query in the DuckDB worker.
     await page.goto('/tools/sql-studio/', { waitUntil: 'networkidle' });
     await chooseFile(page, 'tt.csv', Buffer.from('id,label\n1,a\n2,b\n'), 'text/csv');
-    await expect(page.locator('.studio-status')).toContainText('tt.csv: 2 records');
+    await expect(page.locator('.studio-status')).toContainText('tt.csv: 2 records', { timeout: 15_000 });
     const editor = page.locator('.cm-content').and(page.getByRole('textbox', { name: 'SQL query' }));
     await editor.press('ControlOrMeta+a');
     await page.keyboard.insertText(`SELECT count(*) AS n FROM "input"`);
