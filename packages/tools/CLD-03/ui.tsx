@@ -1,7 +1,7 @@
 import { useState, useEffect, useId } from 'react';
 import { decodeToolHash, encodeToolHash, sessionStore, takeHandoff, watchSharedLinks, type Diagnostic } from '@dataopskit/core';
 import { useLiveRun } from '@dataopskit/core/live';
-import { FieldError, CodeBlock, LiveStatus, StaleNotice } from '@dataopskit/ui';
+import { CodeBlock, DiagnosticText, FieldError, LiveStatus, StaleNotice } from '@dataopskit/ui';
 import { blank, run, parts, partitions, type Input, type Options } from './logic.ts';
 import { cld03Tool } from './tool.ts';
 const tool = cld03Tool;
@@ -211,7 +211,7 @@ export function Cld03ToolUi() {
           <div role="alert" className="diagnostic-list">
             {result.diagnostics.map((d) => (
               <p key={d.code} className="diagnostic diagnostic-error">
-                <strong>{d.code}</strong> {d.message}
+                <DiagnosticText code={d.code} message={d.message} />
               </p>
             ))}
           </div>

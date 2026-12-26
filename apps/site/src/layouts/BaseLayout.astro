@@ -33,6 +33,14 @@ const { title, description, canonicalPath = '/', noindex = false, jsonLd, wide =
 // page under /tools/ marks nothing.
 const currentPath = Astro.url.pathname.endsWith('/') ? Astro.url.pathname : `${Astro.url.pathname}/`;
 const current = (path: string) => (currentPath === path ? 'page' : undefined);
+const FOOTER_LINKS: ReadonlyArray<{ label: string; href: string; external?: boolean }> = [
+  { label: 'About', href: '/about/' },
+  { label: 'Privacy', href: '/privacy/' },
+  { label: 'What’s new', href: CHANGELOG_PATH },
+  { label: 'Third-party notices', href: '/notices/' },
+  { label: 'Source (MIT)', href: REPO_URL, external: true },
+  { label: 'SQL Crack', href: 'https://sqlcrack.com/', external: true },
+];
 const site = Astro.site ?? new URL('https://dataopskit.com');
 const canonicalUrl = new URL(canonicalPath, site).toString();
 // Regenerate static previews with scripts/render-og-image.mjs.
@@ -172,7 +180,6 @@ const quickOpenTools = LIVE_TOOLS.map((tool) => {
             type="button"
             id="theme-toggle"
             class="btn-header theme-toggle"
-            aria-pressed="false"
           >
             <!-- Both labels, so the button has its final width before chrome.ts runs; CSS shows the one
                  that matches data-theme. On narrow screens the label is visually hidden and an icon
@@ -198,21 +205,30 @@ const quickOpenTools = LIVE_TOOLS.map((tool) => {
 
     <footer class="site-footer">
       <div class="container footer-inner">
-        <div>
+        <div class="footer-about">
           <strong>DataOpsKit</strong> · Local-first engineering workbench. Your input never leaves your machine.{' '}
           {/* Explicit spaces: Astro's HTML compression drops a line break next to a tag. */}
           <a class="footer-byline" href="/about/">Built by {OWNER.name}</a>
           <span id="clear-local-status" role="status" aria-live="polite"></span>
         </div>
-        <div class="footer-links">
-          <button type="button" id="clear-local-data" class="btn btn-subtle">
-            Clear preferences and offline copy
-          </button>
-          <a href={CHANGELOG_PATH}>What’s new</a>
-          <a href="/notices/">Third-party notices</a>
-          <a href="https://sqlcrack.com/" target="_blank" rel="noopener noreferrer">SQL Crack<span class="nav-external" aria-hidden="true">↗</span></a>
-          <a href={REPO_URL} target="_blank" rel="noopener noreferrer">Source (MIT)<span class="nav-external" aria-hidden="true">↗</span></a>
-        </div>
+        <!-- Every link, at every width: the header drops some of its links on narrow screens (#94).
+             The page's own link is marked, as in the header. -->
+        <nav class="footer-nav" aria-label="Footer">
+          <ul class="footer-links">
+            {FOOTER_LINKS.map((link) => (
+              <li>
+                {link.external ? (
+                  <a href={link.href} target="_blank" rel="noopener noreferrer">{link.label}<span class="nav-external" aria-hidden="true">↗</span></a>
+                ) : (
+                  <a href={link.href} aria-current={current(link.href)}>{link.label}</a>
+                )}
+              </li>
+            ))}
+          </ul>
+        </nav>
+        <button type="button" id="clear-local-data" class="btn btn-subtle footer-clear">
+          Clear preferences and offline copy
+        </button>
       </div>
     </footer>
 
@@ -267,6 +283,10 @@ const quickOpenTools = LIVE_TOOLS.map((tool) => {
         <p id="quick-open-sql-crack" class="quick-open-sql-crack" hidden>
           <a id="quick-open-sql-crack-link" href={SQL_CRACK_URL} target="_blank" rel="noreferrer">Visualize query flow in SQL Crack<span class="nav-external" aria-hidden="true">↗</span></a>
           <span class="quick-open-sql-crack-note">External site. Draws SQL as a diagram; your search is not sent.</span>
+        </p>
+        <p id="quick-open-excel-hint" class="quick-open-sql-crack" hidden>
+          <a id="quick-open-excel-paste-link" href="/tools/paste-to-table/">Paste copied cells into Paste to Table</a>
+          <span class="quick-open-sql-crack-note">DataOpsKit does not open .xlsx files directly. Copy cells from Excel, or export as CSV to open in the File Viewer.</span>
         </p>
         <p id="quick-open-empty" class="quick-open-empty" hidden>
           <span id="quick-open-empty-text">No tools match.</span>

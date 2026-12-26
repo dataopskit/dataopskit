@@ -265,6 +265,16 @@ function ownValue(table: Readonly<Record<string, string>>, key: string): string 
   return Object.hasOwn(table, key) ? table[key] : undefined;
 }
 
+/**
+ * Counts values that came from a file. No prototype, for the same reason as ownValue: with one,
+ * "toString" would start from a function and "__proto__" would be lost.
+ */
+function tally(values: Iterable<string>): Record<string, number> {
+  const counts = Object.create(null) as Record<string, number>;
+  for (const value of values) counts[value] = (counts[value] ?? 0) + 1;
+  return counts;
+}
+
 const LABEL: Record<ArtifactKind, string> = { manifest: 'manifest.json', 'run-results': 'run_results.json' };
 const PATH: Record<ArtifactKind, string> = { manifest: 'manifest', 'run-results': 'runResults' };
 
@@ -715,8 +725,7 @@ function readRun(
     for (const e of entries) if (e.category === 'skipped') e.cause = causeOf(e.id);
   }
 
-  const statusCounts: Record<string, number> = {};
-  for (const e of entries) statusCounts[e.status] = (statusCounts[e.status] ?? 0) + 1;
+  const statusCounts = tally(entries.map((e) => e.status));
   const problems = entries
     .filter((e) => e.category !== 'ok')
     .sort((a, b) => CATEGORY_RANK[a.category] - CATEGORY_RANK[b.category] || byName(a, b));
@@ -912,8 +921,7 @@ export function analyzeArtifacts(input: Orc11Input, options: Orc11Options): Tool
 
   const meta = isObject(manifest?.metadata) ? manifest.metadata : isObject(runResults?.metadata) ? runResults.metadata : {};
   const projectName = str(meta.project_name);
-  const counts: Record<string, number> = {};
-  for (const r of resources?.values() ?? []) counts[r.type] = (counts[r.type] ?? 0) + 1;
+  const counts = tally([...(resources?.values() ?? [])].map((r) => r.type));
   if (resources && resources.size === 0) {
     diagnostics.push(warning('NO_NODES', 'The manifest has no models, tests, sources or other resources. Run dbt parse in a project with models, then choose target/manifest.json.', 'manifest'));
   }
@@ -966,12 +974,76 @@ export function analyzeArtifacts(input: Orc11Input, options: Orc11Options): Tool
   };
 }
 
-/** Which artifact a file holds, from its text, for routing a dropped file to the right input. */
+/** The dbt artifact a file's text names in its schema URL ("manifest", "catalog"), or null. */
+export function artifactNameOf(text: string): string | null {
+  const named = (part: string) => /"dbt_schema_version"\s*:\s*"[^"]*\/dbt\/([a-z][a-z_-]*)\/v\d+\.json"/.exec(part)?.[1] ?? null;
+  // dbt writes metadata first, so the head is enough for its own files. One reformatted with sorted
+  // keys has it further on. Only in JSON: a static docs page holds a whole manifest too.
+  return named(text.slice(0, 4096)) ?? (/^\s*\{/.test(text) ? named(text) : null);
+}
+
+/** Whether a name from artifactNameOf is one this tool reads. */
+export const isArtifactKind = (name: string | null): name is ArtifactKind => name === 'manifest' || name === 'run-results';
+
+/** Which artifact this tool reads a file holds, from its text, for routing it to the right input. */
 export function artifactKindOf(text: string): ArtifactKind | null {
-  // dbt writes metadata first, so the head is enough.
-  const head = text.slice(0, 4096);
-  const m = /"dbt_schema_version"\s*:\s*"[^"]*\/dbt\/(manifest|run-results)\/v\d+\.json"/.exec(head);
-  return m ? (m[1] as ArtifactKind) : null;
+  const name = artifactNameOf(text);
+  return isArtifactKind(name) ? name : null;
+}
+
+/** A file the user chose, before it gets a slot. */
+export interface PickedFile {
+  /** As shown to the user, so different for each file. */
+  name: string;
+  /** From artifactNameOf. */
+  artifact: string | null;
+  /** Nothing in it but white space. */
+  empty: boolean;
+  /** Why it can't be used: too large, or unreadable. */
+  problem?: Diagnostic;
+}
+
+export interface ArtifactRoute {
+  /** For each slot to fill, the index of its file. */
+  slots: Partial<Record<ArtifactKind, number>>;
+  /** The files are two manifests and nothing else: the first is the baseline. */
+  compare: boolean;
+  /** One entry for each file that was not used, saying why. */
+  left: Diagnostic[];
+}
+
+/**
+ * Gives files chosen together their slots (`slot` is the input they came from, if any). The first
+ * of a kind is used. A file never replaces another one without saying so, and an empty or unknown
+ * one never takes a slot from a file that can be read.
+ */
+export function routeArtifacts(files: readonly PickedFile[], slot: ArtifactKind | null): ArtifactRoute {
+  const usable = (f: PickedFile) => !f.problem && !f.empty;
+  if (files.length === 2 && files.every((f) => usable(f) && f.artifact === 'manifest')) return { slots: {}, compare: true, left: [] };
+  const slots: ArtifactRoute['slots'] = {};
+  const left: { file: PickedFile; code: string; why: string }[] = [];
+  files.forEach((file, i) => {
+    const leave = (code: string, why: string) => void left.push({ file, code, why });
+    if (!usable(file)) {
+      leave('EMPTY_FILE', 'it is empty. Run dbt again, then choose the new file.');
+    } else if (isArtifactKind(file.artifact)) {
+      const first = slots[file.artifact];
+      if (first === undefined) slots[file.artifact] = i;
+      else {
+        const hint = file.artifact === 'manifest' ? ' To compare two manifests, choose only those two.' : '';
+        leave('SECOND_FILE', `only one ${LABEL[file.artifact]} is read at a time, and ${files[first]!.name} came first.${hint}`);
+      }
+    } else if (files.length === 1) {
+      // The analysis says exactly what is wrong with it.
+      slots[slot ?? 'manifest'] = i;
+    } else if (file.artifact) {
+      leave('NOT_USED', `it is a dbt ${ownValue(ARTIFACT_NAMES, file.artifact) ?? `${file.artifact} artifact`}, which this tool does not read.`);
+    } else {
+      leave('NOT_USED', 'it is not a dbt manifest.json or run_results.json.');
+    }
+  });
+  const report = Object.keys(slots).length ? warning : error;
+  return { slots, compare: false, left: left.map(({ file, code, why }) => file.problem ?? report(code, `${file.name} was not used: ${why}`)) };
 }
 
 /** Seconds for people: "0.42 s", "4 min 08 s", "1 h 02 min". */
@@ -986,6 +1058,11 @@ export function formatSeconds(seconds: number): string {
 export function percent(part: number, whole: number): string {
   if (!whole) return '–';
   return `${Math.round((part / whole) * 100)}%`;
+}
+
+/** A resource's own result in the run. An ID such as "constructor" is not one unless the run has it. */
+export function resultOf(run: RunSummary | null, id: string): RunSummary['results'][string] | undefined {
+  return run && Object.hasOwn(run.results, id) ? run.results[id] : undefined;
 }
 
 // ---------------------------------------------------------------------------

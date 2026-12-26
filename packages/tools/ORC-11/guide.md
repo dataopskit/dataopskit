@@ -3,7 +3,7 @@
 Open the <a href="/tools/dbt-artifact-analyzer/#sample" target="_blank" rel="noopener noreferrer">built-in example</a> in a new tab to see the result without choosing a file.
 
 1. Run `dbt build` (or `run`, `test`, `seed`, `snapshot`). dbt writes `manifest.json` and `run_results.json` to `target/`.
-2. Drop both files on the page, or choose them. Each file is routed by its `dbt_schema_version`, so the order doesn't matter. `run_results.json` is optional.
+2. Drop both files on the page, or choose them. Each file is routed by its `dbt_schema_version`, so the order doesn't matter. `run_results.json` is optional. You can also choose everything in `target/`: the page reads the first manifest and the first run results, and names each file it didn't use, with the reason.
 3. Read the report top-down: failures and warnings, timing and the critical path, test and documentation coverage, then lineage. Select any resource name to see what it reads from and what reads from it.
 4. Lineage opens as a **Graph** on a wide screen: upstream to the left, downstream to the right. Borders show each resource's run status: red for an error or failure, amber for a warning, grey for a skip, green for success. Select a node, or focus the graph and press Enter on one, to center the lineage on it. Tick **Highlight the critical path** to trace it, and click **Download SVG** to save the picture. **Tree** lists every resource.
 

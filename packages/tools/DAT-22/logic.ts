@@ -7,6 +7,8 @@
  */
 import type { QueryEngine } from '@dataopskit/core';
 import {
+  engineDiagnostic,
+  ensureInput,
   FILE_LIMITS,
   formatLimit,
   importFile,
@@ -23,6 +25,7 @@ import {
 import {
   cappedSelect,
   exportChecked,
+  exportDiagnostic,
   type ExportEngine,
   type ExportFormat,
   type ExportOutcome,
@@ -108,6 +111,22 @@ const toNumber = (v: unknown): number => (typeof v === 'number' ? v : Number(v ?
 const warning = (code: string, message: string): DataDiagnostic => ({ level: 'warning', code, message });
 const info = (code: string, message: string): DataDiagnostic => ({ level: 'info', code, message });
 const error = (code: string, message: string): DataDiagnostic => ({ level: 'error', code, message });
+
+/** Defines an own property, so a column named "__proto__" stays an ordinary key. */
+function put<T>(target: Record<string, T>, key: string, value: T): void {
+  Object.defineProperty(target, key, { value, enumerable: true, writable: true, configurable: true });
+}
+
+/**
+ * Maps an engine failure during duplicate analysis to a diagnostic.
+ */
+export function duplicateEngineDiagnostic(failure: unknown, context: string): DataDiagnostic {
+  const code = (failure as { code?: unknown } | null)?.code;
+  if ((failure as { name?: unknown } | null)?.name === 'AbortError' && code !== 'CANCELLED') {
+    return error('CANCELLED', 'Cancelled.');
+  }
+  return engineDiagnostic(failure, context);
+}
 
 function isTextType(type: TypeNode): boolean {
   return type.kind === 'scalar' && /^(VARCHAR|TEXT|STRING|CHAR|BPCHAR)$/i.test(type.name);
@@ -303,6 +322,9 @@ export async function analyzeDuplicates(
 ): Promise<{ ok: true; report: DuplicateReport } | { ok: false; diagnostics: DataDiagnostic[] }> {
   const problems = validateDuplicateOptions(table, options);
   if (problems.length > 0) return { ok: false, diagnostics: problems };
+
+  // The browser engine restarts after a cancel or time limit, dropping tables while keeping the file.
+  await ensureInput(engine, table, signal);
 
   const activeKeys =
     options.keyMode === 'whole-row' ? table.columns.map((c) => c.name) : [...options.keys];
@@ -527,7 +549,7 @@ export async function analyzeDuplicates(
       const gid = toNumber(r[gidName]);
       const values: Record<string, unknown> = {};
       table.columns.forEach((col, i) => {
-        values[col.name] = r[cNames[i]!];
+        put(values, col.name, r[cNames[i]!]);
       });
       // DAT-03's table.ordinal (WITH ORDINALITY) is already 1-based across CSV, Parquet, and JSON.
       const entry: DuplicateGroupRow = { rowNumber: toNumber(r[ordName]), values };
@@ -539,7 +561,7 @@ export async function analyzeDuplicates(
     topRes.rows.forEach((r, idx) => {
       const keyValues: Record<string, unknown> = {};
       activeKeys.forEach((k, i) => {
-        keyValues[k] = r[kNames[i]!];
+        put(keyValues, k, r[kNames[i]!]);
       });
       const differingColumns: string[] = [];
       nonKeyColumns.forEach((col, i) => {
@@ -641,6 +663,11 @@ export async function exportDuplicateResult(
       ok: false,
       diagnostics: [error('PRECISION_LOSS_KEY', report.dedupBlockedReason)],
     };
+  }
+  try {
+    await ensureInput(engine, report.table, signal);
+  } catch (e) {
+    return { ok: false, diagnostics: [exportDiagnostic(e)] };
   }
   const rawSql =
     kind === 'repeated'

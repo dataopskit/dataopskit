@@ -51,7 +51,7 @@ export const dat04Tool: ToolDef<FileInput, ConvertOptions, ConvertOutput> = {
   detects: DATA_FILE_DETECTS,
   network: 'assets-only',
   shareInput: 'never',
-  status: 'beta',
+  status: 'stable',
   inputSchema: z.object({ name: z.string(), bytes: z.instanceof(Uint8Array) }),
   optionsSchema: z
     .object({

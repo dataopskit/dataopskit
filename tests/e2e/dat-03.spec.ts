@@ -15,7 +15,7 @@ test.describe('DAT-03 Parquet, CSV and JSON viewer', () => {
     await page.goto(PAGE, { waitUntil: 'networkidle' });
     // The engine starts on the first file, never on page load.
     expect(w.requests.some((r) => r.url.includes('/duckdb/'))).toBe(false);
-    await expect(page.locator('.limits-box')).toContainText('Avro is outside this release.');
+    await expect(page.locator('.limits-box')).toContainText('Avro files are not supported.');
     w.inputStarted();
 
     // Sample: exact BIGINT, NULL vs empty vs the text "NULL".
@@ -106,7 +106,7 @@ test.describe('DAT-03 Parquet, CSV and JSON viewer', () => {
     await chooseFile(page, 'no-header.csv', Buffer.from('1,PRIVATE_SENTINEL,10.5\n2,Bo,7.25\n'), 'text/csv');
     await expect(page.locator('.studio-status')).toContainText('no-header.csv: 1 record, 3 columns.');
     await expect(notice).toHaveCount(1);
-    await expect(notice).toContainText('DATA_IN_HEADER The first row looks like data, not column names: "1", "10.5".');
+    await expect(notice).toContainText('The first row looks like data, not column names: "1", "10.5".');
     for (const tab of ['Profile', 'DDL', 'SQL', 'Preview']) {
       await page.getByRole('tab', { name: tab, exact: true }).click();
       await expect(notice).toBeVisible();
@@ -120,7 +120,7 @@ test.describe('DAT-03 Parquet, CSV and JSON viewer', () => {
     await chooseFile(page, 'pipes.csv', Buffer.from('id|PRIVATE_SENTINEL\n1|Ana\n'), 'text/csv');
     await expect(page.locator('.studio-status')).toContainText('pipes.csv: 1 record, 1 column.');
     await expect(notice).toHaveCount(1);
-    await expect(notice).toContainText('PIPE_SEPARATED The file opened as one column, and its header holds pipes: "id|PRIVATE_SENTINEL".');
+    await expect(notice).toContainText('The file opened as one column, and its header holds pipes: "id|PRIVATE_SENTINEL".');
     await expect(notice).toContainText('Open the CSV File Load Doctor, which reads pipes and can save the file with commas.');
     await expect(notice.getByRole('link', { name: 'Open the CSV File Load Doctor' })).toHaveAttribute('href', '/tools/csv-file-load-doctor/');
     // A long header has no spaces to wrap at: the notice must not widen a phone's page.

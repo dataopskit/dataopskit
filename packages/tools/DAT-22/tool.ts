@@ -67,7 +67,7 @@ export const dat22Tool: ToolDef<{ fileName: string }, DuplicateOptions, { status
   limits: {
     maxRows: EXPORT_ROW_CAP,
     notes: [
-      `Follows Data Studio's per-format limits: Parquet up to ${formatLimit(FILE_LIMITS.Parquet)}, CSV and JSON up to ${formatLimit(FILE_LIMITS.CSV)}.`,
+      `Parquet up to ${formatLimit(FILE_LIMITS.Parquet)}, CSV and JSON up to ${formatLimit(FILE_LIMITS.CSV)}.`,
       `Shows the top ${MAX_GROUPS_PREVIEW} repeated key groups (up to ${MAX_ROWS_PER_GROUP} rows each) on screen. Downloads include every matching row up to ${EXPORT_ROW_CAP.toLocaleString('en-US')} rows.`,
       'Keys match exactly by default (letter case and surrounding spaces matter). Near-matches on text key columns are flagged as a warning.',
       'Deduplication never chooses a surviving row silently: you choose first in file, last in file, or largest/smallest value in a column, and ties are reported before download.',

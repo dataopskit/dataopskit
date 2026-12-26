@@ -32,7 +32,7 @@ export const swe03Tool: ToolDef<Input, Options, Output> = {
     notes: [
       '128 KiB per side. Text compares up to two million line pairs after trimming matching ends. Line endings are normalized.',
       'Lists compare by position. Inserting an item can change every subsequent position. Added and removed containers count once.',
-      'One YAML 1.2 document with string keys per side. Aliases are limited to 100 expansions. YAML floating-point comparisons use JavaScript precision.',
+      'One YAML 1.2 document with string keys per side. Aliases are limited to 100 expansions. YAML numbers are compared without rounding.',
       'Shows and copies the first 500 changes. Long paths and values are shortened after 500 characters.',
     ],
   },

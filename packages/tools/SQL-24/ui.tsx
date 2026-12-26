@@ -1,7 +1,7 @@
 import { useEffect, useId, useMemo, useRef, useState, type FormEvent } from 'react';
 import { decodeToolHash, encodeToolHash, executeTool, watchSharedLinks, type Diagnostic, type ToolResult } from '@dataopskit/core';
 import { useLiveRun } from '@dataopskit/core/live';
-import { CodeBlock, copyText, COPY_MESSAGES, FieldError, LiveStatus, ResultCue, StaleNotice, useResultCue } from '@dataopskit/ui';
+import { CodeBlock, COPY_MESSAGES, copyText, DiagnosticText, FieldError, LiveStatus, ResultCue, StaleNotice, useResultCue } from '@dataopskit/ui';
 import {
   buildCsv,
   DIALECT_LABELS,
@@ -528,7 +528,7 @@ export function Sql24ToolUi() {
         {linkError && (
           <div className="diagnostic-list" role="alert">
             <p className="diagnostic diagnostic-error">
-              <strong>INVALID_HASH</strong>: {linkError}
+              <DiagnosticText code="INVALID_HASH" message={linkError} />
             </p>
           </div>
         )}
@@ -537,7 +537,7 @@ export function Sql24ToolUi() {
           <div className="diagnostic-list" role="alert">
             {manualErrors.map((d) => (
               <p key={`${d.code}-${d.path ?? ''}`} className="diagnostic diagnostic-error">
-                <strong>{d.code}</strong>: {d.message}
+                <DiagnosticText code={d.code} message={d.message} />
               </p>
             ))}
           </div>
@@ -593,7 +593,7 @@ export function Sql24ToolUi() {
 
             {warningNotes.map((w) => (
               <p key={w.code} className="diagnostic diagnostic-warning">
-                <strong>{w.code}</strong>: {w.message}
+                <DiagnosticText code={w.code} message={w.message} />
               </p>
             ))}
 
@@ -612,7 +612,7 @@ export function Sql24ToolUi() {
             {out.fiscalYears.length > 0 && (
               <div className="sql24-section">
                 <h3>Fiscal year summary</h3>
-                <div className="studio-table-wrap" tabIndex={0} role="region" aria-label="Fiscal year summary table">
+                <div className="studio-table-wrap table-scroll-edges" tabIndex={0} role="region" aria-label="Fiscal year summary table">
                   <table className="studio-table">
                     <thead>
                       <tr>
@@ -655,7 +655,7 @@ export function Sql24ToolUi() {
               <h3>
                 Calendar preview (first {out.previewRows.length} of {out.totalDays.toLocaleString('en-US')} days)
               </h3>
-              <div className="studio-table-wrap" tabIndex={0} role="region" aria-label="Calendar preview table">
+              <div className="studio-table-wrap table-scroll-edges" tabIndex={0} role="region" aria-label="Calendar preview table">
                 <table className="studio-table">
                   <thead>
                     <tr>

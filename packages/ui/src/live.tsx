@@ -1,3 +1,5 @@
+import { DiagnosticText } from './diagnostic.tsx';
+
 /** One validation problem shown under a field: the code from the tool's logic.ts and its message. */
 export interface FieldProblem {
   code: string;
@@ -24,7 +26,7 @@ export function FieldError({ id, problems }: FieldErrorProps) {
     <div id={id} className="field-error" role="status" data-field="field-error">
       {problems.map((p, i) => (
         <p key={`${p.code}-${i}`}>
-          <strong className="mono">{p.code}</strong>: {p.message}
+          <DiagnosticText code={p.code} message={p.message} />
         </p>
       ))}
     </div>

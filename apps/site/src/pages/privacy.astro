@@ -1,0 +1,211 @@
+---
+// /privacy/: what stays in the browser, what the site stores there and how to remove it, what a
+// shared link holds, what Cloudflare sees and what the site doesn't do. Plain words, in step with
+// the privacy model in SECURITY.md. lib/privacy-page.test.ts fails when the site writes a storage
+// key this page doesn't name, or when a limit here differs from the code.
+import BaseLayout from '../layouts/BaseLayout.astro';
+import { REPO_URL } from '../lib/owner.ts';
+import { pageTitle } from '../lib/seo.ts';
+
+const security = `${REPO_URL}/blob/main/SECURITY.md#privacy-model`;
+---
+<BaseLayout
+  title={pageTitle('Privacy: what stays in your browser and what the site stores')}
+  description="What stays in your browser when you use DataOpsKit, exactly what the site stores and how to remove it, what a shared link holds and what Cloudflare sees."
+  canonicalPath="/privacy/"
+>
+  <section class="hero" aria-labelledby="privacy-title">
+    <p class="eyebrow mono">Privacy</p>
+    <h1 id="privacy-title">Privacy</h1>
+    <p class="hero-lead">
+      DataOpsKit has no accounts and no server that receives your data. This page says what stays in your
+      browser, what the site keeps there and what its host sees.
+    </p>
+  </section>
+
+  <div class="guide-article about-body privacy-body">
+    <section aria-labelledby="local-heading">
+      <h2 id="local-heading">What stays in your browser</h2>
+      <ul>
+        <li>
+          Files you open, text you paste, queries you write and every result are handled by code already
+          loaded in this tab, including DuckDB compiled to WebAssembly for SQL.
+        </li>
+        <li>
+          The site never builds a network request from what you enter or from its results. Pages load only
+          the site’s own files, the Content Security Policy blocks every other site, and the SQL engine has
+          remote reads and extension downloads turned off.
+        </li>
+        <li>
+          The site doesn’t save what you enter. The one exception is a single value passed from one tool to
+          another, described below.
+        </li>
+      </ul>
+    </section>
+
+    <section aria-labelledby="stored-heading">
+      <h2 id="stored-heading">What the site stores in your browser</h2>
+      <h3>In local storage, until you remove it</h3>
+      <dl class="privacy-store">
+        <div>
+          <dt><code>dataopskit:theme</code></dt>
+          <dd>Light or dark, once you choose one with the theme button.</dd>
+        </div>
+        <div>
+          <dt><code>dataopskit:tool-preferences</code></dt>
+          <dd>The IDs of tools you starred, and of up to 12 tools you opened recently.</dd>
+        </div>
+        <div>
+          <dt><code>dataopskit:full-width</code></dt>
+          <dd>Whether you turned on <strong>Full width</strong> on a tool page.</dd>
+        </div>
+        <div>
+          <dt><code>dataopskit:offline-release</code></dt>
+          <dd>The version and size of your offline copy, so the header shows its state at once.</dd>
+        </div>
+      </dl>
+      <h3>In session storage, for this tab only</h3>
+      <dl class="privacy-store">
+        <div>
+          <dt><code>dok:handoff</code></dt>
+          <dd>
+            One value passed on by a <strong>Send to</strong> button or a paste suggestion, up to 16 KiB. The
+            page it opens removes it as soon as it reads it, and won’t use a value older than 60 seconds. A
+            value that is never read stays until the tab closes, or until it is replaced or cleared.
+          </dd>
+        </div>
+      </dl>
+      <h3>An offline copy, only if you choose Make available offline</h3>
+      <p>
+        A service worker and a cache of the site’s own files, so every tool works with no network. Nothing you
+        enter goes into it. The site also asks your browser to keep the copy when space runs low, and some
+        browsers ask you first.
+      </p>
+      <p>The site sets no cookies.</p>
+    </section>
+
+    <section aria-labelledby="remove-heading">
+      <h2 id="remove-heading">How to remove it</h2>
+      <ul>
+        <li>
+          <strong>Clear preferences and offline copy</strong> at the bottom of every page removes all of it in
+          this browser: the local storage above, the offline copy, and a value still waiting in this tab. If
+          your browser refuses one part, the message under the footer’s text names what is left.
+        </li>
+        <li>
+          <strong>Offline → Remove offline copy</strong> in the header removes only the offline copy and keeps
+          your preferences.
+        </li>
+        <li>Your browser’s settings can also delete everything this site has stored.</li>
+      </ul>
+    </section>
+
+    <section aria-labelledby="links-heading">
+      <h2 id="links-heading">What a shared link holds</h2>
+      <ul>
+        <li>
+          <strong>Copy share link</strong> puts the tool’s settings in the link, after the <code>#</code>.
+          Browsers don’t send that part of a link to any server.
+        </li>
+        <li>
+          Your input goes in only if you tick <strong>Include input in link</strong>, where a tool offers it.
+          Files never go in a link, and identity and secret tools, such as the JWT Inspector, never put your
+          input in one.
+        </li>
+        <li>
+          The link is encoded, not encrypted: anyone who has it can read what it holds, and it stays in your
+          browser history.
+        </li>
+        <li>Opening a shared link fills in the tool, but nothing runs until you run it.</li>
+      </ul>
+    </section>
+
+    <section aria-labelledby="host-heading">
+      <h2 id="host-heading">What Cloudflare sees</h2>
+      <p>Cloudflare hosts the site.</p>
+      <ul>
+        <li>
+          Each time your browser asks for a page or file, Cloudflare receives the request, as any web host
+          does: your IP address, the address asked for (never the part after <code>#</code>), and headers your
+          browser sends, such as its name and version. These requests are for the site’s own files and never
+          carry what you enter.
+        </li>
+        <li>
+          Any count of visits comes from Cloudflare’s aggregate statistics, with no cookies, and never includes
+          what you enter or the results.
+        </li>
+        <li>
+          <strong>Network error reports.</strong> Cloudflare adds headers that ask your browser to report
+          failed requests only. If a request to the site fails, for example with a DNS, connection or TLS
+          error, your browser may send a report to <code>a.nel.cloudflare.com</code> with the address it asked
+          for, the type of error and the server’s address. Browsers leave out the part after <code>#</code>, so
+          a report never holds tool input. The browser sends these reports itself, outside the page’s Content
+          Security Policy. More from{' '}
+          <a href="https://developers.cloudflare.com/network-error-logging/" target="_blank" rel="noopener noreferrer">Cloudflare<span class="nav-external" aria-hidden="true">↗</span></a>{' '}
+          and the{' '}
+          <a href="https://w3c.github.io/network-error-logging/#deliver-a-network-report" target="_blank" rel="noopener noreferrer">W3C<span class="nav-external" aria-hidden="true">↗</span></a>.
+        </li>
+      </ul>
+    </section>
+
+    <section aria-labelledby="never-heading">
+      <h2 id="never-heading">What the site doesn’t do</h2>
+      <ul>
+        <li>It has no accounts and no sign-in.</li>
+        <li>It runs no analytics or tracking scripts, and shows no ads.</li>
+        <li>It loads nothing from other sites: every script, font and image comes from dataopskit.com.</li>
+        <li>When you follow a link to another site, your browser doesn’t tell it which page you came from.</li>
+        <li>
+          <strong>Report a problem</strong> opens a GitHub issue with only the tool’s name, ID and page address
+          filled in, never your input.
+        </li>
+      </ul>
+    </section>
+
+    <section aria-labelledby="check-heading">
+      <h2 id="check-heading">Check it yourself</h2>
+      <ul>
+        <li>
+          <a href="/about/#verify-heading">How to check it yourself</a>: watch the network while you use a tool,
+          or use the site offline.
+        </li>
+        <li>
+          The privacy model and the controls behind it are in{' '}
+          <a href={security} target="_blank" rel="noopener noreferrer">SECURITY.md<span class="nav-external" aria-hidden="true">↗</span></a>,
+          which also says how to report a privacy or security problem.
+        </li>
+        <li>Running in your browser doesn’t override your employer’s data policy. Check it before using work data.</li>
+      </ul>
+    </section>
+  </div>
+</BaseLayout>
+<style>
+  /* Each stored key on its own row: the key in code, what it holds beside it, stacked on phones. */
+  .privacy-store {
+    margin: 0 0 14px;
+    border: 1px solid var(--line);
+    border-radius: 8px;
+  }
+  .privacy-store > div {
+    display: grid;
+    grid-template-columns: minmax(0, 15rem) minmax(0, 1fr);
+    gap: 4px 16px;
+    padding: 10px 14px;
+  }
+  .privacy-store > div + div {
+    border-top: 1px solid var(--line);
+  }
+  .privacy-store dt,
+  .privacy-store dd {
+    margin: 0;
+    font-size: 15px;
+  }
+  .privacy-store dd {
+    color: var(--muted);
+  }
+  @media (max-width: 640px) {
+    .privacy-store > div {
+      grid-template-columns: minmax(0, 1fr);
+    }
+  }
+</style>

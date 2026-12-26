@@ -47,7 +47,7 @@ export const dat02Tool: ToolDef<JsonInput, JsonOptions, JsonOutput> = {
     },
     options: { mode: 'pretty', indent: '2', sortKeys: false },
   },
-  related: ['DAT-03', 'IDN-01'],
+  related: ['DAT-05', 'SWE-07', 'SWE-03', 'SWE-08'],
   async run(input, options) {
     return formatJson(input, options);
   },

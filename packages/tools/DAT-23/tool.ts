@@ -25,7 +25,7 @@ export const dat23Tool: ToolDef<string | Entry[], Options, ReturnType<typeof che
   network: 'assets-only',
   shareInput: 'never',
   status: 'beta',
-  related: ['DAT-03', 'DAT-07', 'DAT-18'],
+  related: ['DAT-03', 'DAT-07', 'DBX-07'],
   inputSchema: z.union([
     z.string(),
     z.array(z.object({ path: z.string(), size: z.number(), modified: z.number().optional() })),

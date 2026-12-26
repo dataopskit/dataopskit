@@ -225,7 +225,11 @@ body {
   flex-direction: column;
 }
 
-.mono {
+.mono,
+pre,
+code,
+kbd,
+samp {
   font-family: var(--font-mono);
 }
 
@@ -1375,6 +1379,8 @@ main {
 }
 
 .diagnostic-list {
+  list-style: none;
+  padding-inline-start: 0;
   display: flex;
   flex-direction: column;
   gap: 8px;
@@ -1385,6 +1391,12 @@ main {
   border-radius: 8px;
   font-size: 13px;
   border: 1px solid transparent;
+}
+
+.diagnostic-code {
+  font-family: var(--font-mono);
+  font-size: 0.85em;
+  overflow-wrap: anywhere;
 }
 
 .diagnostic-error {
@@ -1492,12 +1504,25 @@ main {
   color: var(--muted);
 }
 
+/* The solid covers travel with the table. At either end they hide that edge's
+   fixed shadow. When the table fits, both shadows stay hidden. */
+.table-scroll-edges[role='region'] {
+  --edge: color-mix(in srgb, var(--ink) 24%, transparent);
+  background:
+    linear-gradient(to right, var(--surface) 50%, transparent) left / 32px 100% no-repeat local,
+    linear-gradient(to left, var(--surface) 50%, transparent) right / 32px 100% no-repeat local,
+    linear-gradient(to right, var(--edge), transparent) left / 16px 100% no-repeat scroll,
+    linear-gradient(to left, var(--edge), transparent) right / 16px 100% no-repeat scroll,
+    var(--surface);
+}
+
 .code-block {
   margin: 8px 0 0;
   background: var(--code-bg);
   color: var(--code-ink);
   padding: 14px;
   border-radius: 8px;
+  font-family: var(--font-mono);
   font-size: 13px;
   line-height: 1.55;
   overflow-x: auto;
@@ -1874,6 +1899,61 @@ html:has(.result-cue) {
   overflow-wrap: anywhere;
 }
 
+.guide-table-wrap {
+  margin: 14px 0;
+  max-width: 100%;
+  overflow-x: auto;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+
+.guide-table-wrap:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
+.guide-article table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 14px;
+  line-height: 1.5;
+  overflow-wrap: break-word;
+}
+
+.guide-article th,
+.guide-article td {
+  padding: 10px 12px;
+  text-align: left;
+  vertical-align: top;
+  border-bottom: 1px solid var(--line);
+}
+
+.guide-article thead th {
+  background: var(--surface-alt);
+  color: var(--ink);
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.guide-article tbody td {
+  color: var(--muted);
+}
+
+.guide-article tbody tr:last-child td {
+  border-bottom: 0;
+}
+
+.guide-article .guide-table-num {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.tool-feedback {
+  margin-top: 16px;
+}
+
 .related-box {
   margin-top: 24px;
   padding: 20px;
@@ -1887,15 +1967,24 @@ html:has(.result-cue) {
   margin-top: 10px;
 }
 
+.related-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px 16px;
+  margin-bottom: 12px;
+}
+
 .related-box h2 {
-  margin: 0 0 8px;
+  margin: 0;
   font-size: 17px;
 }
 
-.related-box p {
-  margin: 0;
+.related-all {
   font-size: 14px;
-  color: var(--muted);
+  font-weight: 600;
+  white-space: nowrap;
 }
 
 /* Footer */
@@ -1907,19 +1996,48 @@ html:has(.result-cue) {
   color: var(--muted);
 }
 
+/* The site line and byline across the top; the links, then "Clear preferences and offline copy" at
+   the end of the row. Below 640px everything stacks and the links wrap. */
 .footer-inner {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: space-between;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
   align-items: center;
-  gap: 16px;
+  gap: 14px 24px;
+}
+
+.footer-about {
+  grid-column: 1 / -1;
 }
 
 .footer-links {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 14px;
+  gap: 4px 18px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.footer-links a[aria-current='page'] {
+  color: var(--ink);
+  font-weight: 650;
+}
+
+.footer-clear {
+  justify-self: end;
+  max-width: 100%;
+  white-space: normal;
+}
+
+@media (max-width: 640px) {
+  .footer-inner {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .footer-clear {
+    justify-self: start;
+  }
 }
 
 @media (max-width: 820px) {
@@ -2575,6 +2693,11 @@ html:has(.result-cue) {
   font-weight: 650;
 }
 
+/* What "Clear preferences and offline copy" did, on its own line under the footer's text. */
+#clear-local-status {
+  display: block;
+}
+
 .about-notices {
   margin-bottom: 0;
 }
@@ -2634,5 +2757,37 @@ html:has(.result-cue) {
   }
   .file-picker[data-dragging='true'] {
     outline-color: Highlight;
+  }
+}
+
+/* Touch targets (WCAG 2.5.8 asks for 24px): on a touch screen, a control that stands on its own is
+   at least 32px tall. Links inside a sentence keep the line's height. Padding rather than a height
+   where the element may be inline or a list item. */
+@media (pointer: coarse) {
+  .btn,
+  .chip,
+  .text-input,
+  .sql04-column {
+    min-height: 36px;
+  }
+  .tool-star {
+    min-width: 40px;
+  }
+  summary {
+    padding-block: 7px;
+  }
+  label:has(> input:is([type='checkbox'], [type='radio'])),
+  .home-preview-try {
+    padding-block: 6px;
+  }
+  .footer-links a,
+  .footer-byline,
+  .breadcrumb a,
+  .release-links a,
+  .related-all,
+  .guide-article li > a:only-child {
+    display: inline-flex;
+    align-items: center;
+    min-height: 32px;
   }
 }

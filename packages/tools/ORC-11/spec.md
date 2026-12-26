@@ -7,6 +7,8 @@ Issue #112.
 - `manifest.json` (up to 64 MiB, 50,000 resources) and optional `run_results.json` (up to 32 MiB, 100,000 results), as JSON text. Either alone works; without a manifest, results are listed by ID and coverage and lineage are off.
 - The kind and version come from `metadata.dbt_schema_version`, e.g. `https://schemas.getdbt.com/dbt/manifest/v12.json`.
 - Supported: manifest v12 and run_results v6 (dbt 1.8 to 2.0, per the dbt docs). Manifest v7–v11 and run_results v4–v5 are read with `OLDER_SCHEMA`; newer ones with `NEWER_SCHEMA`; older ones fail with `UNSUPPORTED_SCHEMA`. Malformed JSON, a non-dbt file and the wrong artifact fail with `MALFORMED_JSON`, `NOT_DBT_ARTIFACT` and `WRONG_ARTIFACT`.
+- **Files chosen together:** up to 20 are checked before any gets a slot, by the first 16 KiB, or by the whole file when that names no schema (a file reformatted with sorted keys). The first manifest and the first run results are used. Every other file is listed with its reason: `EMPTY_FILE`, `SECOND_FILE`, `NOT_USED`, `FILE_TOO_LARGE` or `FILE_ERROR`. An empty file never replaces one already open. A file chosen on its own that names no artifact goes to the input it was chosen for (a dropped one to the manifest), and the analysis says what is wrong with it.
+- Statuses, resource types and IDs come from the file, so they are counted and looked up without `Object.prototype`: a status called `toString` or `__proto__` is counted like any other.
 - SQL and Jinja are never executed: only declared fields are read.
 
 ## Analyses
@@ -19,7 +21,7 @@ Issue #112.
 
 ## Comparison (#70)
 
-**Compare two manifests** has its own page mode, with a Baseline and a Current slot. In Compare, a file replaces only its own slot. Two manifests opened together in Analyze replace both slots in selection order, with Swap available. Automatic pairing requires a manifest `dbt_schema_version` in the first 4,096 characters of each file. If either header is missing, choose the files separately in Compare to avoid replacing one with the other. The two together may be 64 MiB. The worker parses each into a compact summary before it reads the next.
+**Compare two manifests** has its own page mode, with a Baseline and a Current slot. In Compare, a file replaces only its own slot. Two manifests opened together in Analyze replace both slots in selection order, with Swap available. Automatic pairing needs exactly two files, each with a manifest `dbt_schema_version`. With more files, the first manifest is analyzed and the others are listed as not used. The two together may be 64 MiB, checked before either is read in full. The worker parses each into a compact summary before it reads the next.
 
 - **Matching:** resources and tests by `unique_id`; columns by exact name, then ignoring case and quotes.
 - **Resources:** added and removed, for everything but tests. One that the other manifest lists under `disabled` says so.

@@ -16,7 +16,7 @@ import {
   type ToolResult,
 } from '@dataopskit/core';
 import { useLiveRun } from '@dataopskit/core/live';
-import { FieldError, LiveStatus, ResultCue, StaleNotice, useResultCue } from '@dataopskit/ui';
+import { DiagnosticText, FieldError, LiveStatus, ResultCue, StaleNotice, useResultCue } from '@dataopskit/ui';
 import {
   findSecretHints,
   liveSized,
@@ -108,7 +108,7 @@ export function Dat02ToolUi() {
     const link = decodeToolHash(dat02Tool, location.hash);
     restoreLink(location.hash);
     if (link.ok && !link.input && !link.options) {
-      if (!handoff.ok) setMessage(`${handoff.code}: ${handoff.message} Nothing ran.`);
+      if (!handoff.ok) setMessage(`${handoff.message} Nothing ran. (${handoff.code})`);
       else if (handoff.handoff) {
         // Fill the form without a live run: a hand-off waits for one explicit run, as a link does (#6).
         live.pause();
@@ -480,7 +480,7 @@ export function Dat02ToolUi() {
           <div role="alert" className="diagnostic-list">
             {result.diagnostics.map((d) => (
               <p className="diagnostic diagnostic-error" key={d.code}>
-                <strong>{d.code}</strong>: {d.message}
+                <DiagnosticText code={d.code} message={d.message} />
               </p>
             ))}
           </div>
@@ -498,7 +498,7 @@ export function Dat02ToolUi() {
             )}
             {warnings.map((d) => (
               <p className="diagnostic diagnostic-warning" key={d.code} data-warning-code={d.code}>
-                <strong>{d.code}</strong>: {d.message}
+                <DiagnosticText code={d.code} message={d.message} />
               </p>
             ))}
             <dl className="kv-grid">
@@ -530,7 +530,7 @@ export function Dat02ToolUi() {
             />
             {result.diagnostics.filter((d) => d.level !== 'warning').map((d) => (
               <p className="result-note" key={d.code}>
-                <strong>{d.code}</strong>: {d.message}
+                <DiagnosticText code={d.code} message={d.message} />
               </p>
             ))}
           </>
@@ -538,7 +538,7 @@ export function Dat02ToolUi() {
         {linkError && (
           <div className="diagnostic-list" role="alert">
             <p className="diagnostic diagnostic-error">
-              <strong>INVALID_HASH</strong>: {linkError}
+              <DiagnosticText code="INVALID_HASH" message={linkError} />
             </p>
           </div>
         )}

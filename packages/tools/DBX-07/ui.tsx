@@ -1,4 +1,4 @@
-import { FilePicker, ResultCue, useFileDrop, useResultCue, type FileDropOptions } from '@dataopskit/ui';
+import { DiagnosticText, type FileDropOptions, FilePicker, ResultCue, useFileDrop, useResultCue } from '@dataopskit/ui';
 import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { useFrameWidth } from '@dataopskit/charts';
 import type { Diagnostic, ToolResult } from '@dataopskit/core';
@@ -11,9 +11,9 @@ import workerUrl from './worker.ts?worker&url';
 import { startExploreJob, type ExploreJob } from './worker-protocol.ts';
 
 const PAGE = 50;
-const count = (n: number) => n.toLocaleString('en-US');
+const count = (n: number | bigint) => n.toLocaleString('en-US');
 const percent = (share: number) => `${Math.round(share * 100)}%`;
-const plural = (n: number, one: string, many = `${one}s`) => `${count(n)} ${n === 1 ? one : many}`;
+const plural = (n: number | bigint, one: string, many = `${one}s`) => `${count(n)} ${Number(n) === 1 ? one : many}`;
 /** "2026-11-02 08:37:00 UTC" from an ISO time. */
 const utc = (iso: string | null) => (iso ? `${iso.slice(0, 10)} ${iso.slice(11, 19)} UTC` : 'Unknown');
 
@@ -23,7 +23,7 @@ function Diagnostics({ items, alert }: { items: Diagnostic[]; alert?: boolean })
     <div className="diagnostic-list" role={alert ? 'alert' : undefined} data-field="diagnostics">
       {items.map((d, i) => (
         <p key={`${d.code}-${i}`} className={`diagnostic diagnostic-${d.level}`} data-code={d.code}>
-          <strong className="mono">{d.code}</strong>: {d.message}
+          <DiagnosticText code={d.code} message={d.message} />
         </p>
       ))}
     </div>

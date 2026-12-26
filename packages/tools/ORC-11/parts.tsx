@@ -1,6 +1,7 @@
 /** Small pieces the analyzer and the manifest comparison (#70) share. */
 import { useState, type ReactNode } from 'react';
 import type { Diagnostic } from '@dataopskit/core';
+import { DiagnosticText } from '@dataopskit/ui';
 
 const MIB = 1024 * 1024;
 const PAGE = 50;
@@ -21,7 +22,7 @@ export function Diagnostics({ items, alert }: { items: Diagnostic[]; alert?: boo
     <div className="diagnostic-list" role={alert ? 'alert' : undefined} data-field="diagnostics">
       {items.map((d, i) => (
         <p key={`${d.code}-${i}`} className={`diagnostic diagnostic-${d.level}`} data-code={d.code}>
-          <strong className="mono">{d.code}</strong>: {d.message}
+          <DiagnosticText code={d.code} message={d.message} />
         </p>
       ))}
     </div>

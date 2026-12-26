@@ -42,6 +42,7 @@ export interface ProtocolInfo {
   writerFeatures: string[];
 }
 
+/** Sums of bytes and records are bigints: a large table's can pass 2^53, where numbers start to round. */
 export interface CommitRow {
   version: number;
   /** ISO time from commitInfo (inCommitTimestamp, else timestamp), or null. */
@@ -51,18 +52,18 @@ export interface CommitRow {
   user: string | null;
   addedFiles: number;
   removedFiles: number;
-  addedBytes: number;
-  /** Sum of remove.size; null when any remove left size out (it is optional). */
-  removedBytes: number | null;
+  addedBytes: bigint;
+  /** Sum of remove.size; null when any remove has no usable size (it is optional). */
+  removedBytes: bigint | null;
   /** Sum of numRecords (physical records) from add stats; null when any add has no usable numRecords. */
-  addedRecords: number | null;
+  addedRecords: bigint | null;
   /** Every file action had dataChange false: files were rearranged, data unchanged (OPTIMIZE). */
   rearrangeOnly: boolean;
   schemaChanged: boolean;
   protocolChanged: boolean;
   /** Active files and bytes after this version. */
   activeFiles: number;
-  activeBytes: number;
+  activeBytes: bigint;
 }
 
 export interface SchemaChange {
@@ -83,15 +84,15 @@ export interface SizeBin {
 
 export interface FileHealth {
   activeFiles: number;
-  totalBytes: number;
+  totalBytes: bigint;
   minBytes: number | null;
   medianBytes: number | null;
   p90Bytes: number | null;
   maxBytes: number | null;
   /** Physical records in active files (sum of numRecords), when every one has a usable count. Includes rows a deletion vector removes. */
-  totalRecords: number | null;
+  totalRecords: bigint | null;
   /** Physical records minus the rows deletion vectors remove; null when either part is unknown. */
-  liveRecords: number | null;
+  liveRecords: bigint | null;
   under: Array<{ mib: number; count: number; share: number }>;
   bins: SizeBin[];
 }
@@ -142,8 +143,8 @@ type Json = Record<string, unknown>;
 const isObject = (v: unknown): v is Json => typeof v === 'object' && v !== null && !Array.isArray(v);
 const str = (v: unknown): string | null => (typeof v === 'string' && v !== '' ? v : null);
 const num = (v: unknown): number | null => (typeof v === 'number' && Number.isFinite(v) ? v : null);
-/** A number of rows: a whole number from 0 up. Anything else is unknown, not a count. */
-const rowCount = (v: unknown): number | null => (typeof v === 'number' && Number.isSafeInteger(v) && v >= 0 ? v : null);
+/** A number of rows or bytes: a whole number from 0 up. Anything else is unknown, not a count. */
+const whole = (v: unknown): number | null => (typeof v === 'number' && Number.isSafeInteger(v) && v >= 0 ? v : null);
 const diag = (level: Diagnostic['level'], code: string, message: string, path?: string): Diagnostic =>
   path === undefined ? { level, code, message } : { level, code, message, path };
 
@@ -248,7 +249,7 @@ function dvId(dv: unknown): string {
  */
 function deletedRecords(dv: unknown, records: number | null): number | null {
   if (dv === undefined || dv === null) return 0;
-  const cardinality = isObject(dv) ? rowCount(dv.cardinality) : null;
+  const cardinality = isObject(dv) ? whole(dv.cardinality) : null;
   return cardinality !== null && records !== null && cardinality > records ? null : cardinality;
 }
 
@@ -258,21 +259,23 @@ function percentile(sorted: number[], p: number): number | null {
   return sorted[index]!;
 }
 
-function ranges(missing: number[]): string[] {
+/** The versions missing between the first and the last of a sorted list, such as "4" or "7–9". */
+function gaps(versions: readonly number[]): string[] {
   const out: string[] = [];
-  for (let i = 0; i < missing.length; ) {
-    let j = i;
-    while (j + 1 < missing.length && missing[j + 1] === missing[j]! + 1) j++;
-    out.push(i === j ? `${missing[i]}` : `${missing[i]}–${missing[j]}`);
-    i = j + 1;
+  for (let i = 1; i < versions.length; i++) {
+    const from = versions[i - 1]! + 1;
+    const to = versions[i]! - 1;
+    if (from <= to) out.push(from === to ? `${from}` : `${from}–${to}`);
   }
   return out;
 }
 
-export const formatBytes = (bytes: number): string => {
+const sum = (values: readonly number[]): bigint => values.reduce((total, value) => total + BigInt(value), 0n);
+
+export const formatBytes = (bytes: number | bigint): string => {
   if (bytes < 1024) return `${bytes} B`;
   const units = ['KiB', 'MiB', 'GiB', 'TiB', 'PiB'];
-  let value = bytes / 1024;
+  let value = Number(bytes) / 1024;
   let unit = 0;
   while (value >= 1024 && unit < units.length - 1) {
     value /= 1024;
@@ -294,7 +297,7 @@ export function exploreDeltaLog(input: Dbx07Input, options: Dbx07Options): ToolR
   if (input.files.length > MAX_FILES) {
     return { ok: false, diagnostics: [diag('error', 'TOO_MANY_FILES', `Choose at most ${MAX_FILES.toLocaleString('en-US')} files; ${input.files.length.toLocaleString('en-US')} were given.`)] };
   }
-  const total = input.files.reduce((sum, f) => sum + f.text.length, 0);
+  const total = input.files.reduce((length, f) => length + f.text.length, 0);
   if (total > MAX_TOTAL_BYTES) {
     return { ok: false, diagnostics: [diag('error', 'INPUT_TOO_LARGE', `The files hold ${formatBytes(total)}; this tool reads up to ${formatBytes(MAX_TOTAL_BYTES)} in all.`)] };
   }
@@ -341,14 +344,7 @@ export function exploreDeltaLog(input: Dbx07Input, options: Dbx07Options): ToolR
 
   const versions = [...commits.keys()].sort((a, b) => a - b);
   const firstVersion = versions[0]!;
-  const lastVersion = versions[versions.length - 1]!;
-  const missingVersions: number[] = [];
-  for (let v = firstVersion, i = 0; v <= lastVersion; v++) {
-    if (versions[i] === v) i++;
-    else missingVersions.push(v);
-    if (missingVersions.length > 10_000) break;
-  }
-  const missing = ranges(missingVersions);
+  const missing = gaps(versions);
   if (firstVersion > 0) {
     diagnostics.push(diag('warning', 'PARTIAL_HISTORY', `The log starts at version ${firstVersion}, without versions 0–${firstVersion - 1} or a checkpoint. Active files and the schema count only what these commits wrote.`));
   }
@@ -358,7 +354,7 @@ export function exploreDeltaLog(input: Dbx07Input, options: Dbx07Options): ToolR
 
   // 2. Replay.
   const active = new Map<string, ActiveFile>();
-  let activeBytes = 0;
+  let activeBytes = 0n;
   let protocol: ProtocolInfo | null = null;
   let metadata: Json | null = null;
   let columns: Column[] | null = null;
@@ -383,14 +379,14 @@ export function exploreDeltaLog(input: Dbx07Input, options: Dbx07Options): ToolR
       user: null,
       addedFiles: 0,
       removedFiles: 0,
-      addedBytes: 0,
-      removedBytes: 0,
-      addedRecords: 0,
+      addedBytes: 0n,
+      removedBytes: 0n,
+      addedRecords: 0n,
       rearrangeOnly: false,
       schemaChanged: false,
       protocolChanged: false,
       activeFiles: 0,
-      activeBytes: 0,
+      activeBytes: 0n,
     };
     // Metadata-only commits are valid too. Mark an action readable only after its validation succeeds.
     let hasAction = false;
@@ -428,10 +424,10 @@ export function exploreDeltaLog(input: Dbx07Input, options: Dbx07Options): ToolR
         }
         if (action === 'add') {
           const path = str(body.path);
-          const size = num(body.size);
+          const size = whole(body.size);
           if (path === null || size === null) {
             malformed++;
-            if (problems.length < MAX_LISTED_PROBLEMS) problems.push(`${name} line ${index + 1} (add without path or size)`);
+            if (problems.length < MAX_LISTED_PROBLEMS) problems.push(`${name} line ${index + 1} (add without a path or a valid size)`);
             continue;
           }
           fileActions++;
@@ -441,19 +437,19 @@ export function exploreDeltaLog(input: Dbx07Input, options: Dbx07Options): ToolR
           if (statsText) {
             try {
               const stats: unknown = JSON.parse(statsText);
-              records = isObject(stats) ? rowCount(stats.numRecords) : null;
+              records = isObject(stats) ? whole(stats.numRecords) : null;
             } catch {
               records = null;
             }
           }
           row.addedFiles++;
-          row.addedBytes += size;
-          row.addedRecords = row.addedRecords === null || records === null ? null : row.addedRecords + records;
+          row.addedBytes += BigInt(size);
+          row.addedRecords = row.addedRecords === null || records === null ? null : row.addedRecords + BigInt(records);
           const key = `${path}\u0000${dvId(body.deletionVector)}`;
           const prior = active.get(key);
-          if (prior) activeBytes -= prior.size;
+          if (prior) activeBytes -= BigInt(prior.size);
           active.set(key, { size, records, deleted: deletedRecords(body.deletionVector, records) });
-          activeBytes += size;
+          activeBytes += BigInt(size);
         } else if (action === 'remove') {
           const path = str(body.path);
           if (path === null) {
@@ -464,12 +460,12 @@ export function exploreDeltaLog(input: Dbx07Input, options: Dbx07Options): ToolR
           fileActions++;
           if (body.dataChange !== false) dataChanges++;
           row.removedFiles++;
-          const size = num(body.size);
-          row.removedBytes = row.removedBytes === null || size === null ? null : row.removedBytes + size;
+          const size = whole(body.size);
+          row.removedBytes = row.removedBytes === null || size === null ? null : row.removedBytes + BigInt(size);
           const key = `${path}\u0000${dvId(body.deletionVector)}`;
           const prior = active.get(key);
           if (prior) {
-            activeBytes -= prior.size;
+            activeBytes -= BigInt(prior.size);
             active.delete(key);
           } else unmatchedRemoves++;
         } else if (action === 'protocol') {
@@ -543,8 +539,8 @@ export function exploreDeltaLog(input: Dbx07Input, options: Dbx07Options): ToolR
   // 3. File health of the active files.
   const files = [...active.values()];
   const sizes = files.map((f) => f.size).sort((a, b) => a - b);
-  const totalRecords = files.length && files.every((f) => f.records !== null) ? files.reduce((sum, f) => sum + f.records!, 0) : null;
-  const liveRecords = totalRecords !== null && files.every((f) => f.deleted !== null) ? files.reduce((sum, f) => sum - f.deleted!, totalRecords) : null;
+  const totalRecords = files.length && files.every((f) => f.records !== null) ? sum(files.map((f) => f.records!)) : null;
+  const liveRecords = totalRecords !== null && files.every((f) => f.deleted !== null) ? totalRecords - sum(files.map((f) => f.deleted!)) : null;
   const under = [options.smallMiB, options.mediumMiB].map((mib) => {
     const count = sizes.filter((s) => s < mib * MIB).length;
     return { mib, count, share: sizes.length ? count / sizes.length : 0 };

@@ -82,10 +82,10 @@ export const swe07Tool: ToolDef<ConverterInput, ConverterOptions, ConverterOutpu
       'Accepts up to 1 MiB of UTF-8 text; live conversion as you type pauses above 64 KiB until you click Convert locally.',
       'YAML uses YAML 1.2 Core Schema only (no custom tags, no code execution); alias expansion is capped at 100 aliases and 200,000 values to guard against billion-laughs payloads.',
       'Comments are dropped on conversion, YAML anchors and aliases are expanded in place, TOML rejects nulls and non-table roots, integers above 2^53 and long decimals stay exact in JSON and YAML text but may be rounded by readers such as JSON.parse, and long decimals are rounded to 64-bit floats in TOML.',
-      'Config files often hold credentials: shared links are disabled (shareInput: "never") and nothing leaves this browser tab.',
+      'Config files often hold credentials: shared links are disabled and nothing leaves this browser tab.',
     ],
   },
-  related: ['DAT-02', 'DAT-05', 'SWE-08'],
+  related: ['DAT-02', 'DAT-05', 'SWE-03'],
   async run(input, options) {
     return convertConfig(input, options);
   },

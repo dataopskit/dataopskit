@@ -123,6 +123,6 @@ test('a hand-off meant for another tool is deleted unused, and a malformed one i
   );
   await page.reload();
   expect(await pending(page)).toBeNull();
-  await expect(page.locator('.toast-status')).toHaveText(/^INVALID_HANDOFF: /);
+  await expect(page.locator('.toast-status')).toHaveText(/\(INVALID_HANDOFF\)$/);
   await expect(page.getByLabel('Epoch integer or ISO instant')).toHaveValue('2147483647');
 });

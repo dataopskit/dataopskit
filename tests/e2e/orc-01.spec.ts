@@ -130,14 +130,13 @@ test('cron lab opens for the first time offline and handles repeated local times
 test.describe('Cron Lab live defaults', () => {
   test.use({ timezoneId: 'America/Los_Angeles' });
 
-  test('starts at browser time and previews a sample in one click', async ({ page }) => {
+  test('starts at browser time with its own example already explained', async ({ page }) => {
     await page.clock.setFixedTime(new Date('2026-12-04T16:00:00.000Z'));
     await page.goto(path, { waitUntil: 'networkidle' });
     await expect(page.getByLabel('IANA timezone')).toHaveValue('America/Los_Angeles');
     await expect(page.getByLabel('After (ISO instant with offset)')).toHaveValue('2026-12-04T16:00:00.000Z');
     const output = page.getByRole('region', { name: 'Cron explanation' });
-    await expect(output.locator('[data-field="fields"]')).toHaveCount(0);
-    await page.getByRole('button', { name: 'Try a sample' }).click();
+    await expect(output.locator('[data-field="fields"]')).toBeVisible();
     await expect(output).toContainText('2026-12-04T17:00:00Z');
     await expect(output).toContainText('2026-12-04T09:00:00-08:00');
   });

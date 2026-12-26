@@ -11,8 +11,15 @@ import { duckdbKeywords } from './keywords.ts';
 import { runScope, type RunScope } from './editor-depth.ts';
 import { MAX_SQL_CHARS } from './logic.ts';
 
+/**
+ * Keywords the editor reads as something else. CodeMirror colors the first four as values. "input"
+ * is the table every file opens as: read as a keyword, it could have no alias to complete.
+ */
+const NOT_KEYWORDS: ReadonlySet<string> = new Set(['true', 'false', 'null', 'unknown', 'input']);
+
 const dialect = SQLDialect.define({
-  keywords: duckdbKeywords,
+  // CodeMirror splits this on single spaces only.
+  keywords: duckdbKeywords.filter((word) => !NOT_KEYWORDS.has(word)).join(' '),
   caseInsensitiveIdentifiers: true,
   doubleDollarQuotedStrings: true,
   operatorChars: '*+-%<>!=&|~^/:',
@@ -25,7 +32,7 @@ const highlights = {
   'dok-sql-comment': 'var(--muted)',
 };
 
-const highlighter = tagHighlighter([
+export const highlighter = tagHighlighter([
   { tag: tags.keyword, class: 'dok-sql-keyword' },
   { tag: [tags.string, tags.special(tags.string)], class: 'dok-sql-string' },
   { tag: [tags.number, tags.bool, tags.null], class: 'dok-sql-literal' },
@@ -86,15 +93,23 @@ const theme = EditorView.theme({
     color: 'var(--ink)',
     border: '1px solid var(--field-border)', // 3:1 or more in both themes (#5)
     borderRadius: 'var(--radius)',
+    fontFamily: 'var(--font-mono)',
     // 16px on phones and touch screens (global.css), so iOS Safari does not zoom on focus (#180).
     fontSize: 'var(--editor-font-size, 13px)',
   },
   '&.cm-focused': { outline: '2px solid var(--focus)', outlineOffset: '2px' },
-  '.cm-scroller': { overflow: 'auto', minHeight: '8rem', maxHeight: '28rem', lineHeight: '1.5' },
+  '.cm-scroller': {
+    overflow: 'auto',
+    minHeight: '8rem',
+    maxHeight: '28rem',
+    fontFamily: 'var(--font-mono)',
+    lineHeight: '1.5',
+  },
   // The editable area fills the box (#53): a click anywhere in it puts the cursor in the query, so
   // Cmd/Ctrl + A then selects the query, not the page. The right padding keeps text clear of Copy.
   '.cm-content': { caretColor: 'var(--ink)', padding: '8px 52px 8px 8px', minHeight: '8rem' },
   '.cm-tooltip': { color: 'var(--ink)', backgroundColor: 'var(--surface)', borderColor: 'var(--line)' },
+  '.cm-tooltip.cm-tooltip-autocomplete > ul': { fontFamily: 'var(--font-mono)' },
   '.cm-tooltip-autocomplete > ul > li[aria-selected]': { color: 'var(--info-ink)', backgroundColor: 'var(--info-bg)' },
   '.cm-matchingBracket': { backgroundColor: 'var(--info-bg)', outline: '1px solid var(--focus)' },
   ...Object.fromEntries(Object.entries(highlights).map(([name, color]) => [`::highlight(${name})`, { color }])),
@@ -108,7 +123,7 @@ export interface SchemaTable {
   columns: readonly Column[];
 }
 
-function language(tables: readonly SchemaTable[] | undefined) {
+export function sqlLanguage(tables: readonly SchemaTable[] | undefined) {
   return sql({
     dialect,
     upperCaseKeywords: true,
@@ -148,7 +163,7 @@ export function mountSqlEditor(
     parent: root,
     doc: value,
     extensions: [
-      schema.of(language(columns)),
+      schema.of(sqlLanguage(columns)),
       theme,
       syntaxColors,
       bracketMatching(),
@@ -185,7 +200,7 @@ export function mountSqlEditor(
     update(nextValue: string, nextColumns: readonly SchemaTable[] | undefined) {
       if (columns !== nextColumns) {
         columns = nextColumns;
-        view.dispatch({ effects: schema.reconfigure(language(columns)) });
+        view.dispatch({ effects: schema.reconfigure(sqlLanguage(columns)) });
       }
       if (nextValue !== value) {
         value = nextValue;

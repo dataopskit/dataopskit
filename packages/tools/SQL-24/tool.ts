@@ -60,7 +60,7 @@ export const sql24Tool: ToolDef<Record<string, never>, DimDateOptions, DimDateOu
   network: 'assets-only',
   // Settings-only tool: all configuration lives in options, so shared links carry the calendar setup.
   shareInput: 'never',
-  status: 'beta',
+  status: 'stable',
   inputSchema: z.object({}).strict(),
   optionsSchema: z
     .object({

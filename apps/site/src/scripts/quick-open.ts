@@ -14,7 +14,7 @@
  * sessionStorage hand-off (scripts/paste-offers.ts), never in the URL. Other pastes search as usual.
  */
 import { quickOpenResults, resultLabel, suggestionLabel, type RankableTool } from '../lib/tool-filter.ts';
-import { homeResultLabel, wantsSqlVisualization } from '../lib/home-search.ts';
+import { homeResultLabel, wantsSpreadsheetWorkbook, wantsSqlVisualization } from '../lib/home-search.ts';
 import { offersFor, readPasteCatalog } from './paste-offers.ts';
 
 /**
@@ -59,6 +59,8 @@ export function initQuickOpen() {
   const suggestTool = document.getElementById('quick-open-suggest-tool');
   const sqlCrack = document.getElementById('quick-open-sql-crack');
   const sqlCrackLink = document.getElementById('quick-open-sql-crack-link');
+  const excelHint = document.getElementById('quick-open-excel-hint');
+  const excelLink = document.getElementById('quick-open-excel-paste-link');
   const pasteList = document.getElementById('quick-open-paste-offers');
   const pasteTools = readPasteCatalog(dialog.dataset.paste);
 
@@ -120,16 +122,19 @@ export function initQuickOpen() {
     active = -1;
     select(0);
     const crack = Boolean(sqlCrack) && wantsSqlVisualization(input.value);
+    const excel = Boolean(excelHint) && wantsSpreadsheetWorkbook(input.value);
+    const extraSuggestions = (crack ? 1 : 0) + (excel ? 1 : 0);
     if (sqlCrack) sqlCrack.hidden = !crack;
+    if (excelHint) excelHint.hidden = !excel;
     if (suggest) suggest.hidden = !result.suggested;
-    // When SQL Crack is the only result, the search hasn't failed: no "No tools match" (#33, #58).
-    empty.hidden = (shown.length > 0 && !result.suggested) || (crack && shown.length === 0);
+    // When a suggestion under the search is the only result, the search hasn't failed (#33, #58).
+    empty.hidden = (shown.length > 0 && !result.suggested) || (extraSuggestions > 0 && shown.length === 0);
     if (emptyText) emptyText.textContent = result.suggested ? 'Not these?' : 'No tools match.';
     input.setAttribute('aria-expanded', String(shown.length > 0));
     status.textContent = result.suggested
       ? suggestionLabel(result.shown.map((i) => tools[i]!.name))
-      : crack
-        ? homeResultLabel(shown.length, options.length, 1)
+      : extraSuggestions > 0
+        ? homeResultLabel(shown.length, options.length, extraSuggestions)
         : resultLabel(shown.length, options.length);
   }
 
@@ -153,13 +158,14 @@ export function initQuickOpen() {
   });
   const close = document.getElementById('quick-open-close');
   close?.addEventListener('click', () => dialog.close());
-  // Keep Tab inside the dialog (the APG dialog pattern): its tab stops are the field, Close, the
-  // SQL Crack link while it shows and, when nothing matches, the "Suggest a tool" link.
+  // Keep Tab inside the dialog (the APG dialog pattern): its tab stops are the field, any visible
+  // paste offers, Close, any suggestion links under the search and, when nothing matches, "Suggest a tool".
   dialog.addEventListener('keydown', (e) => {
     if (e.key !== 'Tab' || !close) return;
     e.preventDefault();
     const stops: HTMLElement[] = [input, ...pasteControls(), close];
     if (sqlCrackLink && sqlCrack && !sqlCrack.hidden) stops.push(sqlCrackLink);
+    if (excelLink && excelHint && !excelHint.hidden) stops.push(excelLink);
     if (suggestTool && !empty.hidden) stops.push(suggestTool);
     const at = stops.indexOf(document.activeElement as HTMLElement);
     stops[(Math.max(at, 0) + (e.shiftKey ? stops.length - 1 : 1)) % stops.length]!.focus();
@@ -179,22 +185,46 @@ export function initQuickOpen() {
     if (!view || view.items.length === 0) return;
     e.preventDefault();
     input.value = '';
-    update();
-    // The offers take the list's place until the field is edited again.
+    // The offers take the list's place until the field is edited or dismissed.
+    shown[active]?.setAttribute('aria-selected', 'false');
+    active = -1;
     list.hidden = true;
-    for (const el of [empty, suggest, sqlCrack]) el?.setAttribute('hidden', '');
+    for (const el of [empty, suggest, sqlCrack, excelHint]) el?.setAttribute('hidden', '');
     input.setAttribute('aria-expanded', 'false');
     input.removeAttribute('aria-activedescendant');
     pasteList.replaceChildren(...view.items);
     pasteList.hidden = false;
     status.textContent = view.status;
   });
+  pasteList?.addEventListener('keydown', (e) => {
+    const pasted = pasteControls();
+    if (pasted.length === 0) return;
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      e.preventDefault();
+      const at = pasted.indexOf(document.activeElement as HTMLElement);
+      const next = (Math.max(at, 0) + (e.key === 'ArrowDown' ? 1 : pasted.length - 1)) % pasted.length;
+      pasted[next]!.focus();
+    } else if (e.key === 'Backspace') {
+      e.preventDefault();
+      update();
+      input.focus();
+    }
+  });
   input.addEventListener('keydown', (e) => {
     const pasted = pasteControls();
-    if (pasted.length > 0 && e.key === 'Enter' && !e.isComposing) {
-      // Enter takes the best offer, as it opens the best match after a search.
-      e.preventDefault();
-      pasted[0]!.click();
+    if (pasted.length > 0) {
+      if (e.key === 'Enter' && !e.isComposing) {
+        // Enter takes the best offer, as it opens the best match after a search.
+        e.preventDefault();
+        pasted[0]!.click();
+      } else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+        e.preventDefault();
+        // Move real focus onto the visible paste offers instead of mutating the hidden tool listbox.
+        pasted[e.key === 'ArrowDown' ? 0 : pasted.length - 1]!.focus();
+      } else if (e.key === 'Backspace' && input.value === '') {
+        e.preventDefault();
+        update();
+      }
       return;
     }
     if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {

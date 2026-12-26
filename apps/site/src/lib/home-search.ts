@@ -3,7 +3,7 @@
  * when a suggestion shows, and the task links under the hero search. The header search uses the
  * SQL Crack boundary and result line too (#58). Pure functions, no DOM, so Vitest covers them.
  */
-import { resultLabel } from './tool-filter.ts';
+import { MAX_SEARCH_QUERY_CHARS, resultLabel } from './tool-filter.ts';
 
 /** SQL Crack's home page. A plain, fixed link: it never carries the query or any other input. */
 export const SQL_CRACK_URL = 'https://sqlcrack.com/';
@@ -36,16 +36,30 @@ const SQL_CRACK_PHRASES = [
 const SQL_WORD = /\b(sql|query|queries|select|join|joins|cte|ctes)\b/;
 const VISUAL_WORD = /\b(visuali[sz]\w*|visual|diagrams?|flow\w*|graphs?|lineage|draw|chart the)\b/;
 
+const SPREADSHEET_WORKBOOK_WORD = /\b(xlsx|xls|excel)\b/;
+
 function normalize(query: string): string {
   return query.trim().toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
 }
 
 /** True when the query asks to visualize SQL, so the homepage offers SQL Crack. */
 export function wantsSqlVisualization(query: string): boolean {
-  const q = normalize(query);
+  const trimmed = query.trim();
+  if (trimmed.length < 3 || trimmed.length > MAX_SEARCH_QUERY_CHARS) return false;
+  const q = normalize(trimmed);
   if (q.length < 3) return false;
   if (SQL_CRACK_PHRASES.some((phrase) => q.includes(phrase))) return true;
   return SQL_WORD.test(q) && VISUAL_WORD.test(q);
+}
+
+/**
+ * True when the query mentions Excel or .xlsx/.xls files. No tool opens .xlsx workbooks directly,
+ * so search explains how to paste copied cells into Paste to Table or export CSV instead.
+ */
+export function wantsSpreadsheetWorkbook(query: string): boolean {
+  const trimmed = query.trim();
+  if (trimmed.length < 3 || trimmed.length > MAX_SEARCH_QUERY_CHARS) return false;
+  return SPREADSHEET_WORKBOOK_WORD.test(normalize(trimmed));
 }
 
 /** Said where no DataOpsKit tool matches but a suggestion shows, instead of "No tools match" (#33). */

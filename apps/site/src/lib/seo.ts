@@ -292,7 +292,7 @@ export const FEATURED: readonly FeaturedTool[] = [
   {
     id: 'SQL-04',
     pitch:
-      'Data Studio: open a CSV, Parquet or JSON file once, then preview, profile, model and query it with DuckDB SQL.',
+      'Open a CSV, Parquet or JSON file once, then preview, profile, model and query it with DuckDB SQL.',
     screen: 'data-studio',
     alt: 'SQL Studio running a GROUP BY query on a sample orders file, with the result drawn as a bar chart of revenue by region.',
   },

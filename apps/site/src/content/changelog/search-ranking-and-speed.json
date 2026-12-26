@@ -1,0 +1,11 @@
+{
+  "id": "search-ranking-and-speed",
+  "published": "2026-12-26T07:14:00Z",
+  "title": "Search finds the right tool more often",
+  "detail": "Searches such as \"base 64\", \"excel to sql\" and \"compare csv\" now find the right tool, and a typo such as \"jsno\" puts JSON Formatter first. Searching for Excel explains how to paste copied cells or export a CSV, because .xlsx files can't be opened directly. Pasting long text no longer slows search down. After you paste into Quick-Open, the arrow keys move through the suggested tools and Backspace dismisses them.",
+  "tools": [
+    "SWE-01",
+    "DAT-20",
+    "DAT-07"
+  ]
+}

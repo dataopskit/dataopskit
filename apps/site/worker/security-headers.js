@@ -33,12 +33,11 @@ export const CSP = [
 // Not listed, on purpose: clipboard-write and clipboard-read (Copy buttons call
 // navigator.clipboard.writeText), fullscreen and web-share. File pickers (<input type=file>,
 // drag and drop) are not policy-controlled. Only names current Chrome recognizes: an unknown
-// name (for example the retired interest-cohort) logs a console error on every page.
+// name (for example the retired interest-cohort and browsing-topics) logs a console error on every page.
 /** @type {readonly string[]} */
 export const DENIED_FEATURES = [
   'accelerometer',
   'bluetooth',
-  'browsing-topics',
   'camera',
   'display-capture',
   'geolocation',

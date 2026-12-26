@@ -88,7 +88,7 @@ export const MAX_KEYS = 8;
 const DIFF_TIMEOUT_MS = 5 * 60_000;
 
 /** The Limits box line for the combined limit (spec.md quotes it verbatim). */
-export const DIFF_SIZE_LIMITS = `Each file follows Data Studio's limits (Parquet up to ${formatLimit(FILE_LIMITS.Parquet)}, CSV and JSON up to ${formatLimit(FILE_LIMITS.CSV)}), and the two together may hold up to ${formatLimit(DIFF_COMBINED_LIMIT)} of data: CSV and JSON by file size, Parquet by its data uncompressed. Both files and the comparison share the engine's 1 GB of memory, so a larger pair is refused before it is compared.`;
+export const DIFF_SIZE_LIMITS = `Each file has a size limit (Parquet up to ${formatLimit(FILE_LIMITS.Parquet)}, CSV and JSON up to ${formatLimit(FILE_LIMITS.CSV)}), and the two together may hold up to ${formatLimit(DIFF_COMBINED_LIMIT)} of data: CSV and JSON by file size, Parquet by its data uncompressed. Both files and the comparison share the engine's 1 GB of memory, so a larger pair is refused before it is compared.`;
 
 export interface DiffOptions {
   /** Key columns, present on both sides. */
@@ -215,7 +215,11 @@ export function sameExpr(pair: ColumnPair, nulls: NullMode, tolerance: Tolerance
   if (tolerance.rel) {
     within.push(`abs(${dbl(l)} - ${dbl(r)}) <= CAST(${sqlString(tolerance.rel)} AS DOUBLE) * greatest(abs(${dbl(l)}), abs(${dbl(r)}))`);
   }
-  return `(${base} OR (${l} IS NOT NULL AND ${r} IS NOT NULL AND coalesce(${within.join(' OR ')}, false)))`;
+  // Keep exact equality above, but never let an infinite or NaN bound hide a difference.
+  const eligible = isFloat
+    ? `isfinite(${dbl(l)}) AND isfinite(${dbl(r)})`
+    : `${l} IS NOT NULL AND ${r} IS NOT NULL`;
+  return `(${base} OR coalesce(${eligible} AND (${within.join(' OR ')}), false))`;
 }
 
 /** Everything a diff query needs, from the two tables, the schema and the options. */
@@ -473,11 +477,14 @@ export function diffSelect(plan: DiffPlan): string {
     names.push(`${c.name} (right)`);
     exprs.push(`r.${quoteIdent(c.name)}`);
   }
-  const unique = uniqueNames(names);
+  // Allocate the ordering aliases last so user keys always keep their names.
+  const unique = uniqueNames([...names, '__dok_l', '__dok_r']);
   const status = quoteIdent(unique[0]!);
   const projected = exprs.map((e, i) => `${e} AS ${quoteIdent(unique[i]!)}`).join(', ');
-  const ords = `${ordOf('l', plan.left)} AS "__dok_l", ${ordOf('r', plan.right)} AS "__dok_r"`;
-  return `SELECT * EXCLUDE ("__dok_l", "__dok_r") FROM (SELECT ${projected}, ${ords} FROM ${fromJoin(plan)}) WHERE ${status} <> 'unchanged' ORDER BY "__dok_l" NULLS LAST, "__dok_r"`;
+  const leftOrd = quoteIdent(unique[names.length]!);
+  const rightOrd = quoteIdent(unique[names.length + 1]!);
+  const ords = `${ordOf('l', plan.left)} AS ${leftOrd}, ${ordOf('r', plan.right)} AS ${rightOrd}`;
+  return `SELECT * EXCLUDE (${leftOrd}, ${rightOrd}) FROM (SELECT ${projected}, ${ords} FROM ${fromJoin(plan)}) WHERE ${status} <> 'unchanged' ORDER BY ${leftOrd} NULLS LAST, ${rightOrd}`;
 }
 
 /** Writes every differing row (up to EXPORT_ROW_CAP) through DAT-03's export path. JSON refuses NaN and Infinity. */

@@ -2,11 +2,11 @@ import {
   MAX_PREFERENCES_BYTES, TOOL_PREFERENCES_CHANGED, TOOL_PREFERENCES_KEY, parseToolPreferences,
   readToolPreferences, resetToolPreferencesSnapshot, saveToolPreferences, serializeToolPreferences, toggleFavorite,
 } from '../lib/tool-preferences.ts';
-import { LOCAL_DATA_CLEARED_EVENT } from './offline-control.ts';
+import { PREFERENCES_CLEARED_EVENT } from '../lib/local-data.ts';
 
 export function onPreferencesChanged(update: () => void): void {
   window.addEventListener(TOOL_PREFERENCES_CHANGED, update);
-  window.addEventListener(LOCAL_DATA_CLEARED_EVENT, () => {
+  window.addEventListener(PREFERENCES_CLEARED_EVENT, () => {
     resetToolPreferencesSnapshot();
     update();
   });

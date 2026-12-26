@@ -11,7 +11,7 @@
 import { detectPaste, PASTE_SOURCE, type PasteCandidate, type PasteKind } from '@dataopskit/core/detect-text';
 import { sendHandoff, sessionStore } from '@dataopskit/core/handoff';
 import { FLATTENER_ID } from '../lib/home-drop.ts';
-import { exceedsToolLimit, PASTE_AS_FILE, pasteStatus, tooLargeNote, withFlattener, withHomeJwt, type PasteTool } from '../lib/paste-offers.ts';
+import { exceedsToolLimit, PASTE_AS_FILE, pasteStatus, tooLargeNote, withFlattener, withHomeJwt, withLargeTable, type PasteTool } from '../lib/paste-offers.ts';
 
 export interface PasteOffers {
   /** For the status line: what the paste looks like and what to do next. */
@@ -36,6 +36,7 @@ function offerItem(
   candidate: PasteCandidate,
   actions: PasteActions,
   isTooLarge: boolean,
+  overToolLimit: boolean,
   rawText: string,
   snippet: PasteKind,
 ): HTMLLIElement {
@@ -45,8 +46,8 @@ function offerItem(
   const reason = document.createElement('span');
   reason.className = 'paste-offer-reason';
   let note = candidate.reason;
-  const handoff = !isTooLarge && !tool.inPlace;
   const inPlace = !isTooLarge && tool.inPlace && Boolean(actions.openInPlace);
+  const handoff = !isTooLarge && !inPlace && (!tool.inPlace || Boolean(tool.handoff));
   if (handoff || inPlace) {
     const button = document.createElement('button');
     button.type = 'button';
@@ -70,7 +71,7 @@ function offerItem(
     link.textContent = `Open ${tool.name}`;
     li.append(link);
     note += isTooLarge
-      ? tooLargeNote(tool)
+      ? tooLargeNote(tool, { overToolLimit, inQuickOpen: !actions.openInPlace })
       : tool.id === 'IDN-01'
         ? '. Paste it there: tokens are never passed between pages.'
         : '. Paste it there: private input is never passed between pages.';
@@ -101,6 +102,8 @@ function csvHomeOfferItem(): HTMLLIElement {
 export function offersFor(text: string, tools: ReadonlyMap<string, PasteTool>, actions: PasteActions): PasteOffers | null {
   let detection = detectPaste(text);
   if (detection.kind === 'empty') return null;
+  // Large TSV pastes (> 16 KiB) are recognised on both Home (in-place up to 256 KiB) and Quick-Open.
+  detection = withLargeTable(detection, text, tools.get('DAT-20'));
   // Only where it can open in place: the Flattener's and JWT Inspector's pastes are never passed between pages.
   if (actions.openInPlace) {
     detection = withHomeJwt(detection, text, tools.get('IDN-01'));
@@ -109,6 +112,8 @@ export function offersFor(text: string, tools: ReadonlyMap<string, PasteTool>, a
   const items: HTMLLIElement[] = [];
   let tooLarge = 0;
   let skippedFileOnly = false;
+  let overLimitTool: PasteTool | undefined;
+  let quickOpenHomeHint = false;
   if (detection.kind === 'match') {
     for (const candidate of detection.candidates) {
       const tool = tools.get(candidate.id);
@@ -118,20 +123,31 @@ export function offersFor(text: string, tools: ReadonlyMap<string, PasteTool>, a
         skippedFileOnly = true;
         continue;
       }
+      const overToolLimit = tool.inPlace ? exceedsToolLimit(text, tool.maxInputBytes) : false;
       // In-place tools on Home use their own input limit, not the 16 KiB cross-page hand-off cap (#217).
       const isTooLarge =
         tool.inPlace && actions.openInPlace
-          ? exceedsToolLimit(text, tool.maxInputBytes)
-          : candidate.tooLarge;
-      if (isTooLarge) tooLarge += 1;
-      items.push(offerItem(tool, candidate, actions, isTooLarge, text, detection.snippet));
+          ? overToolLimit
+          : candidate.tooLarge || overToolLimit;
+      if (isTooLarge) {
+        tooLarge += 1;
+        if (overToolLimit && tool.maxInputBytes !== undefined && !overLimitTool) overLimitTool = tool;
+        if (!actions.openInPlace && !overToolLimit && tool.id === 'DAT-20') quickOpenHomeHint = true;
+      }
+      items.push(offerItem(tool, candidate, actions, isTooLarge, overToolLimit, text, detection.snippet));
     }
     if (items.length === 0 && skippedFileOnly && detection.snippet === 'csv') {
       items.push(csvHomeOfferItem());
       return { status: pasteStatus(detection, 0, 0, { csvHomeOnly: true }), items };
     }
   }
-  return { status: pasteStatus(detection, items.length, tooLarge), items };
+  return {
+    status: pasteStatus(detection, items.length, tooLarge, {
+      ...(overLimitTool ? { overLimitBytes: overLimitTool.maxInputBytes, overLimitTool: overLimitTool.name } : {}),
+      ...(quickOpenHomeHint ? { quickOpenHomeHint: true } : {}),
+    }),
+    items,
+  };
 }
 
 /** The paste catalog a page carries in a data attribute, by tool ID. */

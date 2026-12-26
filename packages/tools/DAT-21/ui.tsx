@@ -1,7 +1,7 @@
 import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import { executeTool, type Diagnostic, type ToolResult } from '@dataopskit/core';
 import { useLiveRun } from '@dataopskit/core/live';
-import { CodeBlock, copyText, COPY_MESSAGES, FieldError, LiveStatus, ResultCue, StaleNotice, useResultCue } from '@dataopskit/ui';
+import { CodeBlock, COPY_MESSAGES, copyText, DiagnosticText, FieldError, LiveStatus, ResultCue, StaleNotice, useResultCue } from '@dataopskit/ui';
 import {
   groupValues,
   liveSized,
@@ -330,7 +330,7 @@ export function Dat21ToolUi({ initialListA }: Dat21ToolUiProps) {
           <div className="diagnostic-list" role="alert">
             {manualErrors.map((d) => (
               <p key={d.code} className="diagnostic diagnostic-error">
-                <strong>{d.code}</strong>: {d.message}
+                <DiagnosticText code={d.code} message={d.message} />
               </p>
             ))}
           </div>
@@ -391,7 +391,7 @@ export function Dat21ToolUi({ initialListA }: Dat21ToolUiProps) {
 
             {warnings.map((w, i) => (
               <p key={`${w.code}-${i}`} className="diagnostic diagnostic-warning" data-code={w.code}>
-                <strong>{w.code}</strong>: {w.message}
+                <DiagnosticText code={w.code} message={w.message} />
               </p>
             ))}
             {infos.map((n, i) => (

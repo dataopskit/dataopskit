@@ -14,6 +14,22 @@ async function choose(page: Page, side: 'left' | 'right', name: string, buffer: 
 }
 
 test.describe('DAT-07 data diff', () => {
+  test('a failed load releases the combined size budget for the other side', async ({ page }) => {
+    await page.goto(PAGE, { waitUntil: 'networkidle' });
+    // Fail the size check without allocating a 257 MiB buffer.
+    await page.locator('[data-side-input="left"]').evaluate((input: HTMLInputElement) => {
+      const file = new File([], 'oversized.parquet');
+      Object.defineProperty(file, 'size', { value: 257 * 1024 * 1024 });
+      const transfer = new DataTransfer();
+      transfer.items.add(file);
+      input.files = transfer.files;
+      input.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+    await expect(page.getByText('oversized.parquet was not opened.')).toBeVisible();
+    await choose(page, 'right', 'good.csv', Buffer.from('id,v\n1,2\n'));
+    await expect(page.locator('.diff-side-file').filter({ hasText: 'good.csv' })).toContainText('1 record');
+  });
+
   test('measure overflow still allows a row comparison', async ({ page }) => {
     await page.goto(PAGE, { waitUntil: 'networkidle' });
     const rows = [1, 2, 3].map((id) => id + ',' + '9'.repeat(36) + '.99\n');
@@ -146,16 +162,20 @@ test.describe('DAT-07 data diff', () => {
     await choose(page, 'right', 'after.csv', Buffer.from('id,amount\n1,10\n2,25\n'));
     // Reading the files isn't a result.
     const compare = page.getByRole('button', { name: 'Compare', exact: true });
-    await expect(compare).toBeEnabled();
+    // The first file starts the engine, which can take longer than the usual 5 s.
+    await expect(compare).toBeEnabled({ timeout: 30_000 });
     await expect(cue).toHaveCount(0);
     await page.getByLabel('Numeric measure', { exact: true }).selectOption('amount');
+    // Compare sits at the bottom of the screen, so the result always starts below it. Without this,
+    // focusing Compare scrolls the page smoothly and can stop with the result just in view: no cue.
+    await compare.evaluate((el) => el.scrollIntoView({ block: 'end', behavior: 'instant' }));
     await compare.press('Enter');
     await expect(kpi(page, 'changed')).toHaveText('1');
     await expect(compare).toBeFocused();
     // The totals come first, so that is where the cue leads.
     const totals = page.getByRole('region', { name: 'Measure results' });
-    if (await cue.count()) await cue.getByRole('button', { name: 'View result', exact: true }).press('Enter');
-    else expect(await totals.evaluate((el) => el.getBoundingClientRect().top)).toBeLessThanOrEqual(480);
+    await expect(cue).toBeVisible();
+    await cue.getByRole('button', { name: 'View result', exact: true }).press('Enter');
     await expect(cue).toHaveCount(0);
     await expect(totals).toBeInViewport();
     // A changed option clears the result, so nothing is left to view.

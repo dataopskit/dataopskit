@@ -1,6 +1,15 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { expect, it } from 'vitest';
-import { launchToolIds, newToolIds, releaseFeed, releaseNotes, sortReleaseNotes } from './release-notes.ts';
+import {
+  groupReleaseNotes,
+  launchToolIds,
+  monthAnchor,
+  newToolIds,
+  RECENT_SHOWN,
+  releaseFeed,
+  releaseNotes,
+  sortReleaseNotes,
+} from './release-notes.ts';
 import { LIVE_TOOLS } from './registry.ts';
 
 it('dates New badges from the first addition within the last 30 UTC calendar days', () => {
@@ -87,6 +96,8 @@ it('never collides with static element IDs in BaseLayout or changelog.astro (#54
     for (const match of src.matchAll(/\bid="([^"]+)"/g)) reserved.add(match[1]!);
   }
   expect(reserved.has('quick-open')).toBe(true);
+  // The month headings are element IDs too.
+  for (const month of groupReleaseNotes(releaseNotes)) reserved.add(monthAnchor(month.id));
   for (const entry of releaseNotes) {
     expect(reserved.has(entry.id), `changelog entry id "${entry.id}" collides with a layout element ID`).toBe(false);
   }
@@ -100,4 +111,65 @@ it('serializes titles and descriptions as XML and publishes absolute item links'
   expect(feed).toContain('<description>x &lt; y &amp; y &gt; &quot;z&quot;</description>');
   expect(feed).toContain('<guid>https://dataopskit.com/changelog/#example</guid>');
   expect(feed).toContain('<pubDate>Sat, 05 Dec 2026 00:00:00 GMT</pubDate>');
+});
+
+it('keeps the feed exactly as it was: the page’s months and folds never reach it', () => {
+  const feed = releaseFeed([
+    { id: 'second', published: '2027-01-02T09:30:00Z', title: 'Second', detail: 'Two', tools: ['NET-01'], pullRequests: [3] },
+    { id: 'first', published: '2026-12-31T23:59:59Z', title: 'First', detail: 'One', launch: true },
+  ], new URL('https://dataopskit.com'));
+  expect(feed).toBe(`<?xml version="1.0" encoding="UTF-8"?>
+<rss version="2.0" xmlns:atom="http://www.w3.org/2005/Atom">
+  <channel>
+    <title>DataOpsKit updates</title>
+    <link>https://dataopskit.com/changelog/</link>
+    <description>New tools and notable changes in DataOpsKit.</description>
+    <atom:link href="https://dataopskit.com/rss.xml" rel="self" type="application/rss+xml" />
+    <item>
+      <title>Second</title>
+      <description>Two</description>
+      <link>https://dataopskit.com/changelog/#second</link>
+      <guid>https://dataopskit.com/changelog/#second</guid>
+      <pubDate>Sat, 02 Jan 2027 09:30:00 GMT</pubDate>
+    </item>
+    <item>
+      <title>First</title>
+      <description>One</description>
+      <link>https://dataopskit.com/changelog/#first</link>
+      <guid>https://dataopskit.com/changelog/#first</guid>
+      <pubDate>Thu, 31 Dec 2026 23:59:59 GMT</pubDate>
+    </item>
+  </channel>
+</rss>
+`);
+});
+
+it('groups What’s new by UTC month: the newest few entries show, the rest of that month and every older month fold', () => {
+  const entry = (id: string, published: string) => ({ id, published, title: id, detail: '' });
+  const notes = sortReleaseNotes([
+    entry('jan-2', '2027-01-02T00:00:00Z'),
+    entry('jan-1', '2027-01-01T00:00:00Z'),
+    // The last second of December in UTC, though it is already January east of Greenwich.
+    entry('dec-31', '2026-12-31T23:59:59Z'),
+    entry('dec-1', '2026-12-01T00:00:00Z'),
+    entry('nov-30', '2026-11-30T23:00:00Z'),
+  ]);
+  const [jan2, jan1, dec31, dec1, nov30] = notes;
+  expect(groupReleaseNotes(notes, 1)).toEqual([
+    { id: '2027-01', label: 'January 2027', shown: [jan2], folded: [jan1] },
+    { id: '2026-12', label: 'December 2026', shown: [], folded: [dec31, dec1] },
+    { id: '2026-11', label: 'November 2026', shown: [], folded: [nov30] },
+  ]);
+  // A newest month within the limit folds nothing; older months still fold whole.
+  expect(groupReleaseNotes(notes, 2).map((month) => [month.shown.length, month.folded.length])).toEqual([[2, 0], [0, 2], [0, 1]]);
+  expect(groupReleaseNotes([], RECENT_SHOWN)).toEqual([]);
+  expect(monthAnchor('2026-12')).toBe('month-2026-12');
+});
+
+it('lists every real entry exactly once, in feed order, with the newest RECENT_SHOWN entries showing', () => {
+  const months = groupReleaseNotes(releaseNotes);
+  expect(months.flatMap((month) => [...month.shown, ...month.folded])).toEqual(releaseNotes);
+  expect(months[0]!.shown).toEqual(releaseNotes.slice(0, Math.min(RECENT_SHOWN, months[0]!.shown.length + months[0]!.folded.length)));
+  expect(months.slice(1).every((month) => month.shown.length === 0)).toBe(true);
+  expect(new Set(months.map((month) => month.id)).size).toBe(months.length);
 });

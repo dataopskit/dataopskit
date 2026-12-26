@@ -15,7 +15,7 @@ guide covers layout and markup.
 2. The tool itself (your `ui.tsx`), inside a section named "<tool name> workbench".
 3. The privacy strip with "How to verify".
 4. **Limits**, from `limits.notes` in `tool.ts`. Don't repeat them in the UI.
-5. Your `guide.md`, then Related tools (from `related` and the tool's category), then the feedback links.
+5. Your `guide.md`, then Related tools (the tool's own `related` list of one to four live tools, checked by `tool-contract.test.ts`, with a link to the full catalog), then the feedback links.
 
 Your UI starts below an `<h1>`, so its top headings are `<h2>`.
 
@@ -66,7 +66,7 @@ One `.button-row` under the inputs, in this order:
 | Button | Class | Notes |
 |---|---|---|
 | The run action, named for what it does ("Convert epoch", "Calculate locally") | `btn btn-primary`, `type="submit"` | Runs at once when selected. Heavy tools run only then; small tools also run as you type (see Live results). A page opened with no link or hand-off may show the sample already run, as a manual run so no live run follows. NET-01 and ORC-03 do, as do CLD-03, DAT-21, IDN-01, NET-02, NET-03, OBS-03, ORC-04, ORC-14, SQL-12, SQL-13, SQL-24, SWE-01, SWE-07, SWE-08 and DAT-02 (which waits for its worker). |
-| **Try a sample** | `btn` | Fills the inputs from `tool.sample` and runs it. The e2e harness clicks this exact label. SQL Studio (SQL-04) has none: its empty state's **Load sample data** loads the sample without running it, so only **Run** runs SQL there, and `tests/e2e/harness/tool-samples.ts` lists its buttons in `actions`. |
+| **Try a sample** | `btn` | Fills the inputs from `tool.sample` and runs it. The e2e harness clicks this exact label. SQL Studio (SQL-04) has none: its **Load sample data** loads the sample without running it, so only **Run** runs SQL there, and `tests/e2e/harness/tool-samples.ts` lists its buttons in `actions`. |
 | **Clear** | `btn` | Empties input and result, and unticks "Include input in link". |
 
 - Multi-line inputs also run on **Ctrl+Enter** or **⌘+Enter** (IDN-01, NET-03 and SWE-01 do this).
@@ -159,8 +159,9 @@ checks this.
 
 - **Before a run:** one `.muted-copy` line saying what to do.
 - **Errors:** `<div role="alert" className="diagnostic-list">`. Each is
-  `<p className="diagnostic diagnostic-error"><strong>{code}</strong>: {message}</p>`. The code is
-  the one from `logic.ts`, so users can search for it.
+  `<p className="diagnostic diagnostic-error"><DiagnosticText code={code} message={message} /></p>`,
+  from `@dataopskit/ui`: the plain sentence first, then the code from `logic.ts`, so users can
+  search for it.
 - **Warnings and notes on a good result:** `.result-note`, without an alert role.
 - **Headline numbers:** `<dl className="kpi-grid">` of `<div className="kpi-card">`, each holding
   only `<dt className="kpi-label">` and `<dd className="kpi-value">`. A second line goes in a
@@ -183,10 +184,11 @@ checks this.
   `CopyButton` in its corner, as SQL Studio's editor does.
 - **Test hooks:** put `data-field="…"` on values the tests read, rather than matching CSS classes.
 - **Charts:** colours from the `--viz-*` tokens, on a `.stage-grid` backdrop where it helps. Give the
-  chart one name (the `<svg>`'s label or a caption). A chart library's inline styles and unroled
-  `aria-label`s are stripped before it is attached, as SNF-01 does with Observable Plot. Size a
-  chart from its frame with `useFrameWidth` from `@dataopskit/charts`, so a phone draws it at its
-  own width instead of shrinking a 600-wide drawing and its text (#180).
+  chart one name (the `<svg>`'s label or a caption). Draw it with `@dataopskit/charts`, which
+  needs no inline styles; a bar chart with many dates thins its labels with `labelRoom`, as
+  SNF-01's daily chart does. Size a chart from its frame with `useFrameWidth` from
+  `@dataopskit/charts`, so a phone draws it at its own width instead of shrinking a 600-wide
+  drawing and its text (#180).
 
 ## 5. The guide (`guide.md`)
 
@@ -228,6 +230,9 @@ Accessibility (WCAG 2.1 AA):
   `role="group"`, `role="region"`), never on a bare `<div>`, `<span>` or `<g>`.
 - [ ] Every input has a visible label. Errors use `role="alert"`, and status messages use `role="status"`.
   The exception is live-run errors under a field (`FieldError`), which are polite (see Live results).
+- [ ] On a touch screen, a control that stands on its own is at least 32 px tall. `global.css` sets
+  this for shared controls under `(pointer: coarse)`; a control with its own style needs its own rule.
+- [ ] A drop zone's idle outline uses `--field-border`, not `--line`.
 - [ ] Everything works at 320 px wide without the page scrolling sideways, in light and dark.
 - [ ] On a small screen, a run whose result is off the screen says so (`ResultCue`), and keyboard focus
   stays on the button.

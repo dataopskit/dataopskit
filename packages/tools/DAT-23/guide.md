@@ -22,4 +22,4 @@ Use dates like YYYYMMDD, ordersYYYYMMDD.csv or yYYYY/mMM/dDD. For hourly partiti
 
 **What counts as a possible copy?** A sibling named like part-a (1).parquet or part-a-copy.parquet must match the original size in the same folder. Upload times can differ. This is a hint only. No file contents are read.
 
-**What if I see MANIFEST_CHECK?** Paste the manifest text or drop a folder. CSV paths lose their s3:// or gs:// bucket prefix, so check one bucket at a time. Use a pattern relative to that bucket.
+**What if I see MANIFEST_CHECK?** Paste the manifest text or drop a folder. For a CSV, the message names the line to fix. A value that contains a quote needs quotes around it and the inner quote doubled, as in `"part-a""b"".parquet"`. CSV paths lose their s3:// or gs:// bucket prefix, so check one bucket at a time. Use a pattern relative to that bucket.

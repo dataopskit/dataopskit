@@ -30,4 +30,4 @@
 Use Compare Two Lists for a fast paste of IDs, emails or table names with no file upload or query engine startup. Use [Data diff](/tools/data-diff/) when you have two CSV, Parquet or JSON files and want row-by-row column changes by key.
 
 **Are my lists sent anywhere or stored in URLs?**
-No. Everything runs locally in this tab, and this tool never creates share links (`shareInput: 'never'`).
+No. Everything runs locally in this tab, and this tool never creates share links.

@@ -37,7 +37,7 @@ export const orc14Tool: ToolDef<SimulatorInput, SimulatorOptions, Simulation> = 
   outputs: ['JSON', 'SQL'],
   network: 'assets-only',
   shareInput: 'opt-in',
-  status: 'beta',
+  status: 'stable',
   inputSchema: z.object({ rows: z.string() }).strict(),
   optionsSchema: z
     .object({

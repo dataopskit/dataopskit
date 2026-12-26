@@ -1,0 +1,7 @@
+{
+  "id": "code-font-and-guide-tables",
+  "published": "2026-12-26T07:02:00Z",
+  "title": "Code is easier to read, and so are tables in the guides",
+  "detail": "Code blocks and the SQL Studio editor now use JetBrains Mono on every device, instead of whichever code font your browser picks. Tables in the tool guides have borders and more room, line up their numbers, and scroll sideways on a phone.",
+  "tools": []
+}

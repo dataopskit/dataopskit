@@ -21,7 +21,7 @@ test.describe('Data Studio size limits (issue #57)', () => {
   test('refuses a file just over its format limit before the scan or the engine starts', async ({ page, context, request, baseURL }) => {
     const w = await watch(page, context);
     await page.goto(PAGE, { waitUntil: 'networkidle' });
-    await expect(page.locator('.limits-box')).toContainText('Data Studio opens Parquet files up to 512 MiB holding up to 448 MiB of data uncompressed');
+    await expect(page.locator('.limits-box')).toContainText('The file tools open Parquet files up to 512 MiB holding up to 448 MiB of data uncompressed');
     w.inputStarted();
     const status = page.locator('.studio-status');
     const alert = page.locator('.diagnostic-list[role="alert"]');
@@ -37,7 +37,7 @@ test.describe('Data Studio size limits (issue #57)', () => {
       await expect(status).toContainText(`Could not open ${name}. No file is active.`);
       await expect(alert).toContainText('FILE_LIMIT');
       await expect(alert).toContainText(message);
-      await expect(alert).toContainText('Data Studio reads Parquet up to 512 MiB, CSV up to 256 MiB and JSON or NDJSON up to 256 MiB.');
+      await expect(alert).toContainText('The file tools read Parquet up to 512 MiB, CSV up to 256 MiB and JSON or NDJSON up to 256 MiB.');
     }
 
     // Nothing was scanned and the engine never started.

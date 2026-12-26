@@ -21,6 +21,7 @@
 - **Every record is profiled**, not just the 100 the preview shows.
 - **Top values** are ordered by count, then by where each value first appears in the file. NULL is never a top value.
 - **Histograms** leave out NULL, NaN and Infinity, and have up to 16 equal bins. A whole-number column with 16 values or fewer gets one bin per value. Shapes cover the first 100 columns; the table covers them all.
+- **Files with hundreds of columns** show a progress bar and a **Cancel** button while they're profiled. Cancel keeps your file open, and **Profile again** starts over. 1,000 columns took about 2 seconds and 5,000 about 25 in a test on a laptop, with a few rows each.
 - **Min and max on text** use UTF-8 byte order: `Z` sorts before `a`, and `é` after both.
 - **Nested values** (lists, structs, maps) get counts and top values but no min, max or averages.
 - **CSV types come from the viewer.** Decimals, dates, timestamps and Booleans in a CSV are typed (see the Preview tab), so `amount` gets an exact mean and median and `ordered_at` a min and max in time order. A column with a value that doesn't fit stays text and is profiled as text; pick another type in the Preview tab to change that. Boolean columns get counts and top values, but no min or max.

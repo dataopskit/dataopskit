@@ -84,9 +84,9 @@ describe('DAT-12 with the synthetic sample', () => {
     expect(rules.every((r) => r.reason.length > 0)).toBe(true);
     // CSV decimals are DECIMAL now (#55): an exact range, trailing zeros kept.
     expect(rules.find((r) => r.kind === 'range' && r.column === 'amount')).toMatchObject({ min: '15.00', max: '2450.00' });
-    // ordered_at is TIMESTAMPTZ: date and time ranges are outside this release.
+    // ordered_at is TIMESTAMPTZ: date and time ranges are not suggested.
     expect(skipped).toEqual([
-      { column: 'ordered_at', message: 'Date and time ranges are outside this release: literal syntax differs by warehouse.' },
+      { column: 'ordered_at', message: 'Date and time ranges are not suggested: literal syntax differs by warehouse.' },
     ]);
   });
 
@@ -120,6 +120,17 @@ describe('DAT-12 inference edge cases', () => {
     expect(summary(rules)).toEqual(['not_null:id', 'unique:id', 'range:id (off)']);
     expect(skipped).toEqual([{ column: 'blank', message: 'Every record is NULL, so no rule is suggested.' }]);
   });
+
+  it('collects facts for every column of a file with 600 columns', async () => {
+    const row = (r: number) => Array.from({ length: 600 }, (_, c) => (c % 2 ? c + r : r % 2 ? 'open' : 'closed')).join(',');
+    const bytes = enc.encode(`${Array.from({ length: 600 }, (_, c) => `c${c}`).join(',')}\n${[0, 1, 2, 3].map(row).join('\n')}\n`);
+    const imported = await importFile(engine, { name: 'wide.csv', bytes });
+    if (!imported.ok) throw new Error('import failed');
+    const { facts } = await collectRuleFacts(engine, imported.table);
+    expect(facts.columns).toHaveLength(600);
+    expect(facts.columns[598]).toMatchObject({ name: 'c598', kind: 'text', values: ['closed', 'open'] });
+    expect(facts.columns[599]).toMatchObject({ name: 'c599', kind: 'integer', values: null, profile: { distinct: 4, min: '599', max: '602' } });
+  }, 60_000);
 
   it('needs two records for unique, and repetition for accepted values', async () => {
     const one = await factsOf('one.csv', enc.encode('code\nA\n'));

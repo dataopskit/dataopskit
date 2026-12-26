@@ -2,7 +2,7 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import { ENGINE_FORMATS, EXPORT_ROW_CAP, FORMAT_LABELS, overCapMessage } from '@dataopskit/tool-dat-03/export';
 import type { DataDiagnostic } from '@dataopskit/tool-dat-03/logic';
-import { DiagnosticList, formatBytes, saveFile, type StudioPanel, type StudioPanelProps } from '@dataopskit/tool-dat-03/studio';
+import { DiagnosticList, formatBytes, NoFile, saveFile, type StudioPanel, type StudioPanelProps } from '@dataopskit/tool-dat-03/studio';
 import { SchemaTable } from '@dataopskit/tool-dat-03/ui';
 import {
   COMPRESSION_CHOICES,
@@ -17,7 +17,7 @@ import {
   type ConvertSettings,
 } from './logic.ts';
 
-export function ConvertPanel({ engine, table, importId, retype }: StudioPanelProps) {
+export function ConvertPanel({ engine, table, importId, retype, phase }: StudioPanelProps) {
   // Null until the user picks a format: until then each file starts from the one suggested for it.
   const [picked, setPicked] = useState<ConvertSettings['format'] | null>(null);
   const [options, setOptions] = useState(DEFAULT_SETTINGS);
@@ -37,9 +37,7 @@ export function ConvertPanel({ engine, table, importId, retype }: StudioPanelPro
   // A new file, a changed type or leaving the page stops a conversion of the old one.
   useEffect(() => reset, [importId]);
 
-  if (!table) {
-    return <p className="muted-copy">No file yet. Drop a file, choose one or try a sample to convert it to CSV, JSON, NDJSON or Parquet.</p>;
-  }
+  if (!table) return <NoFile phase={phase} purpose="convert it to CSV, JSON, NDJSON or Parquet" />;
 
   const settings: ConvertSettings = { ...options, format: picked ?? suggestedFormat(table.format) };
   const change = (next: Partial<ConvertSettings>) => {

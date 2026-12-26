@@ -55,8 +55,29 @@ export const CSV_BUFFER_BYTES = 32 * MiB;
 export const PARQUET_DATA_LIMIT = 448 * MiB;
 /** Text files a panel claims instead of importing (SQL-04's .sql) are small; larger ones are refused. */
 export const MAX_CLAIMED_BYTES = 1024 * 1024;
-/** The preview shows the first 100 records. */
+/** The preview shows the first 100 records, or fewer for a file with more than 100 columns (PREVIEW_CELLS). */
 export const PREVIEW_ROWS = 100;
+/**
+ * The most values the preview draws. Each value is two page elements: 100 records of a 600-column
+ * file made about 127,000, which stopped the page for about 0.4 s as they were drawn and made every
+ * theme change after that take 0.13 s. 10,000 keeps 100 records up to 100 columns, drawn in under
+ * 70 ms on the same machine. A wider file shows fewer records, always at least one.
+ */
+export const PREVIEW_CELLS = 10_000;
+
+/**
+ * How many of `rows` rows a table of `columns` columns can draw within `cells` values: all of them
+ * if they fit, otherwise as many whole rows as fit, and always at least one.
+ */
+export function rowsWithinCells(columns: number, rows: number, cells: number): number {
+  if (rows <= 0) return 0;
+  return Math.max(1, Math.min(rows, Math.floor(cells / Math.max(1, columns))));
+}
+
+/** How many records the preview of a file with `columns` columns shows: PREVIEW_ROWS up to 100 columns. */
+export function previewLimit(columns: number): number {
+  return rowsWithinCells(columns, PREVIEW_ROWS, PREVIEW_CELLS);
+}
 /** Every Data Studio tool queries the imported file as this relation: a view of ROWS_SQL. */
 export const INPUT_RELATION = 'input';
 export const INPUT_SQL = quoteIdent(INPUT_RELATION);
@@ -266,7 +287,7 @@ export function describeLimits(): string {
  * The size limits as every Data Studio tool's Limits box states them (each spec.md quotes it verbatim;
  * limits.test.ts checks them).
  */
-export const STUDIO_SIZE_LIMITS = `Data Studio opens Parquet files up to ${formatLimit(FILE_LIMITS.Parquet)} holding up to ${formatLimit(PARQUET_DATA_LIMIT)} of data uncompressed, CSV files up to ${formatLimit(FILE_LIMITS.CSV)}, and JSON or NDJSON files up to ${formatLimit(FILE_LIMITS.JSON)}. A larger file is refused before it is read, rather than risk running the tab out of memory.`;
+export const STUDIO_SIZE_LIMITS = `The file tools open Parquet files up to ${formatLimit(FILE_LIMITS.Parquet)} holding up to ${formatLimit(PARQUET_DATA_LIMIT)} of data uncompressed, CSV files up to ${formatLimit(FILE_LIMITS.CSV)}, and JSON or NDJSON files up to ${formatLimit(FILE_LIMITS.JSON)}. A larger file is refused before it is read, rather than risk running the tab out of memory.`;
 
 /** The FILE_LIMIT diagnostic for a file of `size` bytes, by format when it is known. */
 export function fileLimitDiagnostic(size: number, kind?: FileKind): DataDiagnostic {
@@ -274,7 +295,7 @@ export function fileLimitDiagnostic(size: number, kind?: FileKind): DataDiagnost
   const limit = formatLimit(kind ? FILE_LIMITS[kind] : MAX_FILE_BYTES);
   return error(
     'FILE_LIMIT',
-    `The file is ${formatSize(size)}. ${what} over ${limit} are not read, rather than risk running this tab out of memory. Data Studio reads ${describeLimits()}.`,
+    `The file is ${formatSize(size)}. ${what} over ${limit} are not read, rather than risk running this tab out of memory. The file tools read ${describeLimits()}.`,
   );
 }
 
@@ -479,16 +500,16 @@ export function detectSample(name: string, sample: FileSample): Detected {
     return { ok: true, kind: 'Parquet' };
   }
   if (startsWith(bytes, [0x4f, 0x62, 0x6a, 0x01]) || ext === 'avro') {
-    return { ok: false, diagnostic: error('READER_UNAVAILABLE', 'Avro is outside this release. Convert the file to Parquet, CSV or JSON.') };
+    return { ok: false, diagnostic: error('READER_UNAVAILABLE', 'Avro files are not supported. Convert the file to Parquet, CSV or JSON.') };
   }
   if (startsWith(bytes, [0x1f, 0x8b]) || ['gz', 'zst', 'zip', 'bz2', 'xz'].includes(ext)) {
-    return { ok: false, diagnostic: error('INVALID_FORMAT', 'Compressed files are not read in this release. Decompress the file first.') };
+    return { ok: false, diagnostic: error('INVALID_FORMAT', 'Compressed files are not supported. Decompress the file first.') };
   }
   if (ext === 'parquet') {
     return { ok: false, diagnostic: error('INVALID_FORMAT', 'The file is named .parquet but is not a Parquet file (no PAR1 header).') };
   }
   if (['xlsx', 'xls', 'sqlite', 'db', 'orc', 'arrow', 'feather'].includes(ext)) {
-    return { ok: false, diagnostic: error('READER_UNAVAILABLE', `.${ext} files are outside this release. Export the data as Parquet, CSV or JSON.`) };
+    return { ok: false, diagnostic: error('READER_UNAVAILABLE', `.${ext} files are not supported. Export the data as Parquet, CSV or JSON.`) };
   }
   if (ext === 'json' || ext === 'ndjson' || ext === 'jsonl') return { ok: true, kind: 'JSON' };
   if (ext === 'csv' || ext === 'tsv' || ext === 'txt') return { ok: true, kind: 'CSV' };
@@ -545,8 +566,16 @@ export function engineDiagnostic(failure: unknown, context: string): DataDiagnos
         : `${context} ran out of memory in the browser engine: ${message}`,
     );
   }
-  if (code === 'QUERY_FAILED') return error('INVALID_FORMAT', `${context} failed: ${message}`);
+  // The file is already open here, so the query failed, not the file. readingDiagnostic is for opening one.
+  if (code === 'QUERY_FAILED') return error('ENGINE_ERROR', `${context} failed: ${message}`);
   return error('ENGINE_ERROR', `The local engine stopped: ${message}`);
+}
+
+/** engineDiagnostic for opening a file: a query that fails there means the file isn't valid. */
+export function readingDiagnostic(failure: unknown): DataDiagnostic {
+  const found = engineDiagnostic(failure, 'Reading the file');
+  const refused = (failure as { code?: unknown } | null)?.code === 'QUERY_FAILED' && found.code === 'ENGINE_ERROR';
+  return refused ? { ...found, code: 'INVALID_FORMAT' } : found;
 }
 
 /**
@@ -826,7 +855,7 @@ export async function prepareImport(input: InputFile, options: ImportOptions = {
       notes.push({
         level: 'warning',
         code: 'PIPE_SEPARATED',
-        message: `The file opened as one column, and its header holds pipes: ${quoteCell(found.columns[0]!)}. Data Studio splits a CSV file on commas, semicolons or tabs, not on pipes.`,
+        message: `The file opened as one column, and its header holds pipes: ${quoteCell(found.columns[0]!)}. The viewer splits a CSV file on commas, semicolons or tabs, not on pipes.`,
         doctor: true,
       });
     }
@@ -962,7 +991,7 @@ export async function importFile(
     if (!data) throw new TypeError('There is no file to read.');
     file = await engine.registerFile(input.name, data);
   } catch (failure) {
-    return { ok: false, diagnostics: [engineDiagnostic(failure, 'Reading the file')] };
+    return { ok: false, diagnostics: [readingDiagnostic(failure)] };
   }
 
   try {
@@ -979,7 +1008,7 @@ export async function importFile(
           diagnostics: [
             error(
               'FILE_LIMIT',
-              `The file holds ${formatSize(uncompressed)} of data once uncompressed. Data Studio reads Parquet files holding up to ${formatLimit(dataLimit)}, rather than risk running this tab out of memory. No records were read.`,
+              `The file holds ${formatSize(uncompressed)} of data once uncompressed. The file tools read Parquet files holding up to ${formatLimit(dataLimit)}, rather than risk running this tab out of memory. No records were read.`,
             ),
           ],
         };
@@ -1019,7 +1048,7 @@ export async function importFile(
     };
   } catch (failure) {
     await releaseTable(engine, { file, ...named } as ImportedTable);
-    return { ok: false, diagnostics: [engineDiagnostic(failure, 'Reading the file')] };
+    return { ok: false, diagnostics: [readingDiagnostic(failure)] };
   }
 }
 
@@ -1028,8 +1057,16 @@ export function rowArrays(result: QueryResult): unknown[][] {
   return result.rows.map((row) => result.columns.map((c) => row[c.name] ?? null));
 }
 
-/** The first `limit` records of the table ("input" unless it was imported under another name), in file order. */
-export async function previewRows(engine: QueryEngine, table: ImportedTable, limit = PREVIEW_ROWS, signal?: AbortSignal): Promise<unknown[][]> {
+/**
+ * The first `limit` records of the table ("input" unless it was imported under another name), in file
+ * order: by default as many as the preview shows for its width (previewLimit).
+ */
+export async function previewRows(
+  engine: QueryEngine,
+  table: ImportedTable,
+  limit = previewLimit(table.columns.length),
+  signal?: AbortSignal,
+): Promise<unknown[][]> {
   await ensureInput(engine, table, signal);
   const ord = quoteIdent(table.ordinal);
   const result = await engine.query(`SELECT * EXCLUDE (${ord}) FROM ${rowsSql(table)} ORDER BY ${ord} LIMIT ${limit}`, { maxRows: limit, signal });
@@ -1044,9 +1081,9 @@ export interface ViewerOutput {
   sample: unknown[][];
 }
 
-/** The DAT-03 result: format details, schema, row count and the first 100 records. */
+/** The DAT-03 result: format details, schema, row count and the first records (previewLimit). */
 export async function viewTable(engine: QueryEngine, table: ImportedTable, signal?: AbortSignal): Promise<ViewerOutput> {
-  const sample = await previewRows(engine, table, PREVIEW_ROWS, signal);
+  const sample = await previewRows(engine, table, previewLimit(table.columns.length), signal);
   return {
     format: table.format,
     schema: table.columns.map((c) => [c.name, displayType(c.type)]),

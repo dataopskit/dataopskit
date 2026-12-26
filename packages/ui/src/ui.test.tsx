@@ -110,7 +110,7 @@ describe('live results pieces (#6)', () => {
     // Not an alert: it can change at every pause while someone types.
     expect(html).toContain('role="status"');
     expect(html).not.toContain('role="alert"');
-    expect(html).toContain('<strong class="mono">INVALID_CIDR</strong>: Use a.b.c.d/n.');
+    expect(html).toContain('Use a.b.c.d/n. <code class="diagnostic-code">INVALID_CIDR</code>');
     expect(renderToStaticMarkup(createElement(FieldError, { id: 'x', problems: [] }))).toBe(
       '<div id="x" class="field-error" role="status" data-field="field-error"></div>',
     );

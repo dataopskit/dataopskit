@@ -254,6 +254,7 @@ export function BarChart({
   format = formatNumber,
   partLabels,
   readout,
+  labelRoom,
   onActivate,
   ...frame
 }: Common & {
@@ -266,12 +267,22 @@ export function BarChart({
   partLabels?: readonly string[];
   /** The readout line for a bar, in place of "label: value", such as an exact value from the source. */
   readout?: (bar: { key: string; label: string; value: number | null }) => string;
+  /**
+   * Thin the bar labels so each drawn one has this many px along the axis, such as 68 for a date
+   * at 11px: every n-th label is drawn, counted back from the last bar, which always keeps its
+   * label. Every bar keeps its value in the readout. A vertical chart whose labels are thinned
+   * also widens its right margin to half this, so the last label stays inside the drawing.
+   */
+  labelRoom?: number;
 }) {
   const vertical = orientation === 'vertical';
   const left = vertical ? M.left : 110;
-  const w = width - left - M.right;
+  const room = labelRoom !== undefined && Number.isFinite(labelRoom) && labelRoom > 0 ? labelRoom : 0;
+  const thinned = vertical && room > 0 && (width - left - M.right) / Math.max(1, data.length) < room;
+  const right = thinned ? Math.max(M.right, room / 2) : M.right;
+  const w = width - left - right;
   const h = height - M.top - M.bottom;
-  const l = layoutBars(data, { width: w, height: h, orientation, sort, labelMax: vertical ? 10 : 16 });
+  const l = layoutBars(data, { width: w, height: h, orientation, sort, labelMax: vertical ? 10 : 16, labelRoom: room });
   const items = l.bars.map((b) => (readout ? readout(b) : `${b.label}: ${b.value === null ? 'no value' : format(b.value)}`));
   const legend = partLabels?.map((label, color) => ({ label, color }));
   const act = by(l.bars.map((b) => b.key), onActivate);
@@ -286,15 +297,17 @@ export function BarChart({
                 {b.parts.length
                   ? b.parts.map((p) => <rect key={p.key} className={`dok-viz-mark ${colorClass(p.index)}`} x={p.x} y={p.y} width={p.width} height={p.height} />)
                   : !b.missing && <rect className={`dok-viz-mark ${colorClass(0)}${b.value! < 0 ? ' dok-viz-negative' : ''}`} x={b.x} y={b.y} width={b.width} height={b.height} />}
-                <text
-                  className="dok-viz-label"
-                  x={vertical ? b.x + b.width / 2 : -6}
-                  y={vertical ? h + 14 : b.y + b.height / 2}
-                  textAnchor={vertical ? 'middle' : 'end'}
-                  dominantBaseline={vertical ? undefined : 'middle'}
-                >
-                  {b.shortLabel}
-                </text>
+                {b.showLabel && (
+                  <text
+                    className="dok-viz-label"
+                    x={vertical ? b.x + b.width / 2 : -6}
+                    y={vertical ? h + 14 : b.y + b.height / 2}
+                    textAnchor={vertical ? 'middle' : 'end'}
+                    dominantBaseline={vertical ? undefined : 'middle'}
+                  >
+                    {b.shortLabel}
+                  </text>
+                )}
               </g>
             ))}
             <line className="dok-viz-baseline" x1={vertical ? 0 : l.baseline} x2={vertical ? w : l.baseline} y1={vertical ? l.baseline : 0} y2={vertical ? l.baseline : h} />

@@ -10,7 +10,7 @@
  * inferRules(facts, options) → rules; emitRules(format, …) → text.
  */
 import type { QueryEngine } from '@dataopskit/core';
-import { ensureInput, INPUT_SQL, type DataDiagnostic, type ImportedTable } from '@dataopskit/tool-dat-03/logic';
+import { ensureInput, ROWS_SQL, type DataDiagnostic, type ImportedTable } from '@dataopskit/tool-dat-03/logic';
 import { displayType, quoteIdent } from '@dataopskit/tool-dat-03/types';
 import { columnKind, profileTable, type ColumnKind, type ColumnProfile } from '@dataopskit/tool-dat-01/logic';
 import { tableNameFor, type CustomName } from '@dataopskit/tool-sql-07/logic';
@@ -114,7 +114,7 @@ export async function collectRuleFacts(
     let values: string[] | null = null;
     if (kind === 'text' && !output.approximate && profile.distinct !== null && profile.distinct <= MAX_ACCEPTED_VALUES) {
       const col = quoteIdent(c.name);
-      const r = await engine.query(`SELECT DISTINCT ${col} AS v FROM ${INPUT_SQL} WHERE ${col} IS NOT NULL ORDER BY v`, {
+      const r = await engine.query(`SELECT DISTINCT ${col} AS v FROM ${ROWS_SQL} WHERE ${col} IS NOT NULL ORDER BY v`, {
         maxRows: MAX_ACCEPTED_VALUES + 1,
         timeoutMs: QUERY_TIMEOUT_MS,
         signal,
@@ -234,7 +234,7 @@ export function inferRules(facts: RuleFacts, options: InferOptions): { rules: Ru
         skipped.push({ column: c.name, message: 'The minimum or maximum is not a finite number, so no range is suggested.' });
       }
     } else if (c.kind === 'temporal' && p.min !== null) {
-      skipped.push({ column: c.name, message: 'Date and time ranges are outside this release: literal syntax differs by warehouse.' });
+      skipped.push({ column: c.name, message: 'Date and time ranges are not suggested: literal syntax differs by warehouse.' });
     }
   });
   return { rules, skipped };

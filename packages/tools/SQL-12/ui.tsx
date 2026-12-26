@@ -8,7 +8,7 @@ import {
   type ToolResult,
 } from '@dataopskit/core';
 import { useLiveRun } from '@dataopskit/core/live';
-import { FieldError, LiveStatus, ResultCue, StaleNotice, useResultCue } from '@dataopskit/ui';
+import { DiagnosticText, FieldError, LiveStatus, ResultCue, StaleNotice, useResultCue } from '@dataopskit/ui';
 import {
   DIALECT_LABELS,
   EPOCH_TOOL_PATH,
@@ -338,7 +338,7 @@ export function Sql12ToolUi() {
           <div role="alert" className="diagnostic-list">
             {result.diagnostics.map((d) => (
               <p key={d.code} className="diagnostic diagnostic-error">
-                <strong>{d.code}</strong>: {d.message}
+                <DiagnosticText code={d.code} message={d.message} />
               </p>
             ))}
             <ErrorActions problems={result.diagnostics} onSwitch={switchToExample} />
@@ -398,7 +398,7 @@ export function Sql12ToolUi() {
               <div className="diagnostic-list" data-field="sourceDiagnostics">
                 {view.diagnostics.map((d, i) => (
                   <p key={i} className={`diagnostic diagnostic-${d.level}`}>
-                    <strong>{d.code}</strong>: {d.message}
+                    <DiagnosticText code={d.code} message={d.message} />
                   </p>
                 ))}
               </div>
@@ -433,7 +433,7 @@ export function Sql12ToolUi() {
                     <ul className="sql12-notes">
                       {t.diagnostics.map((d, i) => (
                         <li key={i} className={`diagnostic diagnostic-${d.level}`}>
-                          <strong>{d.code}</strong>: {d.message}
+                          <DiagnosticText code={d.code} message={d.message} />
                         </li>
                       ))}
                     </ul>
@@ -443,7 +443,7 @@ export function Sql12ToolUi() {
             </ul>
             <h3 className="kpi-label">Token by token</h3>
             <div
-              className="sql12-table-wrap"
+              className="sql12-table-wrap table-scroll-edges"
               role="region"
               aria-label="Token breakdown table"
               tabIndex={0}
@@ -502,7 +502,7 @@ export function Sql12ToolUi() {
         {linkError && (
           <div className="diagnostic-list" role="alert">
             <p className="diagnostic diagnostic-error">
-              <strong>INVALID_HASH</strong>: {linkError}
+              <DiagnosticText code="INVALID_HASH" message={linkError} />
             </p>
           </div>
         )}

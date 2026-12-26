@@ -11,13 +11,14 @@
 import { useCallback, useEffect, useId, useReducer, useRef, useState, type DragEvent, type KeyboardEvent, type ReactNode } from 'react';
 import type { QueryEngine } from '@dataopskit/core';
 import { downloadPercent, progressMessage, type EngineProgress } from '@dataopskit/engines';
+import { DiagnosticText } from '@dataopskit/ui';
 import {
   cellText,
   claimedFileText,
   DELIMITERS,
   DELIMITER_NAMES,
   describeFormat,
-  engineDiagnostic,
+  readingDiagnostic,
   engineOwner,
   FILE_LOAD_DOCTOR_PATH,
   formatSize,
@@ -67,14 +68,17 @@ export interface StudioPanelProps {
    * so every panel sees the new type. The inferred type clears the override.
    */
   retype?: (column: string, type: string) => void;
-  /** Opens the studio's file picker, as "Choose a file" does. Undefined while a file is being read. */
-  openFile?: () => void;
+  /** A file is being read; the studio's status line says so. */
+  reading?: boolean;
+  /** Where the studio is with its file (StudioPhase). Panels with no table show noFileText for it. */
+  phase?: StudioPhase;
   /**
    * Loads the CSV sample without running anything for this panel. Resolves true once the sample is the
-   * active file; false if it failed or another file replaced it first (issue #40). Undefined while a
-   * file is being read.
+   * active file; false if it failed or another file replaced it first (issue #40).
    */
   loadSample?: () => Promise<boolean>;
+  /** Goes up each time "Load sample data" is clicked in the drop bar (see StudioPanel.ownsSample). */
+  sampleClicks?: number;
   /** True for the panel the page opened at: the tool page's own panel (SQL-04 reads `#sample` only then). */
   startPanel?: boolean;
   /**
@@ -93,14 +97,40 @@ export interface StudioPanel {
   /** Files this panel takes itself instead of importing them as data, e.g. .sql. */
   claims?: (fileName: string) => boolean;
   /**
-   * The panel's empty state offers the CSV sample itself, loaded but not run (SQL-04, issue #34). On
-   * the page that opens at this panel the drop bar leaves out "Try a sample", which runs it, so the
-   * page has one sample action. Other pages keep "Try a sample".
+   * The panel loads the CSV sample itself, without running it (SQL-04, issue #34). On the page that
+   * opens at this panel the drop bar has one sample button, "Load sample data", which asks the panel
+   * to do that. Other pages keep "Try a sample", which runs it, and the Parquet sample.
    */
   ownsSample?: boolean;
 }
 
-type Phase = 'empty' | 'starting' | 'reading' | 'ready' | 'failed';
+/**
+ * Where the studio is with its file. The status line above the tabs says it, as the one live region
+ * for it: "Reading orders.csv…", "Starting the local engine…" (with the download bar the first time),
+ * "orders.csv: 6 records, 4 columns.", "Could not open orders.csv. No file is active." or, when Close
+ * stops a read, "Stopped opening orders.csv. No file is active." A tab with no table shows noFileText for
+ * the phase, never a live region; its own work ("Profiling all 6 records…") follows once a file is open.
+ */
+export type StudioPhase = 'empty' | 'starting' | 'reading' | 'ready' | 'failed';
+
+/**
+ * What a tab with no file says. `purpose` finishes "try a sample to …", such as "see its schema".
+ * Only "empty" says "No file yet": while a file opens the tab says so instead.
+ */
+export function noFileText(phase: StudioPhase | undefined, purpose: string): string {
+  if (phase === 'reading' || phase === 'starting' || phase === 'ready') return 'Opening the file…';
+  if (phase === 'failed') return `No file is open. Choose another file or try a sample to ${purpose}.`;
+  return `No file yet. Drop a file, choose one or try a sample to ${purpose}.`;
+}
+
+/** A tab's line while no file is open: noFileText, not announced (the status line does that). */
+export function NoFile({ phase, purpose }: { phase: StudioPhase | undefined; purpose: string }) {
+  return (
+    <p className="muted-copy" data-field="studio-no-file">
+      {noFileText(phase, purpose)}
+    </p>
+  );
+}
 
 /** Makes the engine. `onProgress` reports the first start's download (#188); it is called during ready() only. */
 export type EngineFactory = (
@@ -182,7 +212,7 @@ export function DiagnosticList({ diagnostics }: { diagnostics: readonly DataDiag
     <ul className="diagnostic-list" role={errors ? 'alert' : 'status'}>
       {diagnostics.map((d, i) => (
         <li key={`${d.code}-${i}`} className={`diagnostic diagnostic-${d.level}`}>
-          <strong className="mono">{d.code}</strong> {d.message}
+          <DiagnosticText code={d.code} message={d.message} />
           {d.doctor ? (
             <>
               {' '}
@@ -215,6 +245,8 @@ export function DataStudio({
   const engineRef = useRef<Promise<QueryEngine & { ready(): Promise<void> }> | null>(null);
   const activeFile = useRef<{ engine: QueryEngine; table: ImportedTable; controller: AbortController } | null>(null);
   const pendingImport = useRef<AbortController | null>(null);
+  // The name of the file being opened, for the message when Close or a .sql file stops it.
+  const pendingName = useRef('');
   const selection = useRef(0);
   const relationQueue = useRef(Promise.resolve());
   // Data bytes panels hold beside "input" (budget.ts); 0 keeps Data Studio's per-file limits only.
@@ -229,7 +261,10 @@ export function DataStudio({
   const [table, setTable] = useState<ImportedTable | null>(null);
   const [samplePanel, setSamplePanel] = useState<string>();
   const [importId, setImportId] = useState(0);
-  const [phase, setPhase] = useState<Phase>('empty');
+  // A file handed over by the home page opens as the studio mounts: say so from the first paint.
+  const [phase, setPhase] = useState<StudioPhase>(() =>
+    initialFile && !panels.some((p) => p.claims?.(initialFile.name)) ? 'reading' : 'empty',
+  );
   const [status, setStatus] = useState('');
   const { percent: enginePercent, onProgress: onEngineProgress, clear: clearEngineProgress } = useEngineProgress(setStatus);
   const [diagnostics, setDiagnostics] = useState<DataDiagnostic[]>([]);
@@ -315,6 +350,7 @@ export function DataStudio({
       const controller = new AbortController();
       pendingImport.current = controller;
       const { name } = source;
+      pendingName.current = name;
       setDelimiter(nextDelimiter);
       setColumnTypes(types);
       setDiagnostics([]);
@@ -412,11 +448,11 @@ export function DataStudio({
         opened = true;
         setPhase('ready');
         setStatus(
-          `${name}: ${loaded.rowCount.toLocaleString('en-US')} ${loaded.rowCount === 1 ? 'record' : 'records'}, ${loaded.columns.length} ${
+          `${name}: ${loaded.rowCount.toLocaleString('en-US')} ${loaded.rowCount === 1 ? 'record' : 'records'}, ${loaded.columns.length.toLocaleString('en-US')} ${
             loaded.columns.length === 1 ? 'column' : 'columns'
           }.`,
         );
-      }).catch((failure) => fail([engineDiagnostic(failure, 'Reading the file')]));
+      }).catch((failure) => fail([readingDiagnostic(failure)]));
       return opened && id === selection.current;
     },
     [clearDataset, mutateRelation, startEngine],
@@ -448,7 +484,7 @@ export function DataStudio({
         pendingImport.current.abort();
         pendingImport.current = null;
         setPhase('empty');
-        setStatus('');
+        setStatus(`Stopped opening ${pendingName.current}. No file is active.`);
       }
       if (file.size > MAX_CLAIMED_BYTES) {
         setDiagnostics([{ level: 'error', code: 'FILE_LIMIT', message: `${file.name} is larger than 1 MiB.` }]);
@@ -469,7 +505,7 @@ export function DataStudio({
         activate(claimant.id);
         setStatus(`Opened ${file.name} in ${claimant.label}.`);
       } catch (failure) {
-        if (id === selection.current) setDiagnostics([engineDiagnostic(failure, 'Reading the file')]);
+        if (id === selection.current) setDiagnostics([readingDiagnostic(failure)]);
       }
     },
     [activate, load, panels],
@@ -484,12 +520,14 @@ export function DataStudio({
   }, [initialFile, takeFile]);
 
   function closeFile() {
+    // Close while a file is still opening stops it; that file never became the active one.
+    const stopped = pendingImport.current ? pendingName.current : '';
     clearDataset(++selection.current);
     // Panels release what they opened beside the file (SQL-04's tables) when the session changes.
     reservedBytes.current = 0;
     setSession((n) => n + 1);
     setPhase('empty');
-    setStatus('File closed. Results cleared.');
+    setStatus(stopped ? `Stopped opening ${stopped}. No file is active.` : 'File closed. Results cleared.');
     setDiagnostics([]);
     setDelimiter('auto');
     setIncoming({});
@@ -527,8 +565,8 @@ export function DataStudio({
   };
 
   const busy = phase === 'starting' || phase === 'reading';
-  const openFile = useCallback(() => fileInput.current?.click(), []);
   const loadSample = useCallback(() => load(SAMPLE_FILES.csv(), 'auto'), [load]);
+  const [sampleClicks, setSampleClicks] = useState(0);
   const panelOwnsSample = panels.some((p) => p.id === initialPanel && p.ownsSample);
   const isCsv = table?.format.kind === 'CSV' || diagnostics.some((d) => d.code === 'AMBIGUOUS_DIALECT');
   const delimiterId = `${ids}-delimiter`;
@@ -551,14 +589,20 @@ export function DataStudio({
           <button ref={chooseButton} type="button" className="btn btn-primary" onClick={() => fileInput.current?.click()}>
             Choose a file
           </button>
-          {panelOwnsSample ? null : (
-            <button type="button" className="btn" onClick={() => void load(SAMPLE_FILES.csv(), 'auto', {}, activeId)}>
-              Try a sample
+          {panelOwnsSample ? (
+            <button type="button" className="btn" onClick={() => setSampleClicks((n) => n + 1)}>
+              Load sample data
             </button>
+          ) : (
+            <>
+              <button type="button" className="btn" onClick={() => void load(SAMPLE_FILES.csv(), 'auto', {}, activeId)}>
+                Try a sample
+              </button>
+              <button type="button" className="btn" onClick={() => void load(SAMPLE_FILES.parquet(), 'auto')}>
+                Try a Parquet sample
+              </button>
+            </>
           )}
-          <button type="button" className="btn" onClick={() => void load(SAMPLE_FILES.parquet(), 'auto')}>
-            Try a Parquet sample
-          </button>
           {phase !== 'empty' && (
             <button type="button" className="btn btn-subtle" onClick={closeFile}>
               Close file and clear results
@@ -611,7 +655,7 @@ export function DataStudio({
       {phase === 'starting' ? <EngineDownload percent={enginePercent} /> : null}
       <DiagnosticList diagnostics={diagnostics} />
 
-      <div className="studio-tabs" role="tablist" aria-label="Data Studio tools">
+      <div className="studio-tabs" role="tablist" aria-label="File tools">
         {panels.map((panel, index) => (
           <button
             key={panel.id}
@@ -653,8 +697,10 @@ export function DataStudio({
               active={panel.id === activeId}
               incoming={incoming[panel.id] ?? null}
               retype={busy ? undefined : retype}
-              openFile={busy ? undefined : openFile}
-              loadSample={busy ? undefined : loadSample}
+              reading={busy}
+              phase={phase}
+              loadSample={loadSample}
+              sampleClicks={panel.id === initialPanel ? sampleClicks : 0}
               startPanel={panel.id === initialPanel}
               reserveBytes={reserveBytes}
               session={session}

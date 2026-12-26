@@ -10,7 +10,7 @@
   min-width: 0;
 }
 .dat19-drop {
-  border-style: dashed;
+  border: 1px dashed var(--field-border);
   transition: border-color 120ms ease, background-color 120ms ease;
 }
 .dat19-drop-active {

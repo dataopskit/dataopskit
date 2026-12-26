@@ -1,6 +1,7 @@
 import { decodeHTML } from 'entities';
 import { detectTableFormat } from '@dataopskit/core/detect-text';
 
+export const MAX_INPUT_BYTES = 262_144;
 export const sources = ['auto', 'terminal', 'markdown', 'html', 'tsv', 'lines'] as const;
 export type Source = (typeof sources)[number];
 
@@ -171,19 +172,41 @@ function terminal(lines: string[]) {
   return rows;
 }
 
+function rectangularTsv(text: string): string[][] | null {
+  if (!text.includes('\t')) return null;
+  try {
+    const rows = tsv(text);
+    const width = rows[0]?.length ?? 0;
+    if (width < 2) return null;
+    return rows.every((r) => r.length === width) ? rows : null;
+  } catch {
+    return null;
+  }
+}
+
 export function parseTable(raw: string, source: Source, header: boolean) {
-  if (raw.length > 262144) throw Error('Paste up to 256 KiB at once.');
+  if (raw.length > MAX_INPUT_BYTES) throw Error('Paste up to 256 KiB at once.');
   if (!raw.trim()) throw Error('Paste a table or column first.');
-  if (new TextEncoder().encode(raw).length > 262144) throw Error('Paste up to 256 KiB at once.');
+  if (new TextEncoder().encode(raw).length > MAX_INPUT_BYTES) throw Error('Paste up to 256 KiB at once.');
   const text = raw
     .replace(/^\uFEFF/, '')
     .replace(/\r\n?/g, '\n')
     .replace(/\n$/, '');
   if (text.includes('\0')) throw Error('Remove NUL characters before converting.');
-  const detected = source === 'auto' ? (detectTableFormat(text) ?? 'lines') : source;
+  let detected = source === 'auto' ? (detectTableFormat(text) ?? 'lines') : source;
   const lines = text.split('\n');
   let matrix: string[][];
-  if (detected === 'html') matrix = htmlRows(text);
+  if (source === 'auto' && detected === 'lines') {
+    // Inside DAT-20, Auto keeps columns that explicit TSV keeps: single tab-separated rows,
+    // rows starting with an empty cell, and quoted multiline cells in row 1.
+    const fallback = rectangularTsv(text);
+    if (fallback) {
+      detected = 'tsv';
+      matrix = fallback;
+    } else {
+      matrix = lines.map((l) => [l]);
+    }
+  } else if (detected === 'html') matrix = htmlRows(text);
   else if (detected === 'tsv') matrix = tsv(text);
   else if (detected === 'terminal') matrix = terminal(lines);
   else if (detected === 'markdown') {

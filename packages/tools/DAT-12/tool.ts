@@ -39,7 +39,7 @@ export interface RuleOutput {
 /** Spec "Limits" text (packages/tools/DAT-12/spec.md), verbatim. */
 export const DAT12_LIMITS = [
   'Rules are drafts inferred from this file only. A rule that holds here can fail on new data; review each one before you commit it.',
-  'Suggests not_null, unique, accepted values for text, and optional numeric ranges. Date ranges, relationships and freshness are outside this release.',
+  'Suggests not_null, unique, accepted values for text, and optional numeric ranges. It does not suggest date ranges, relationships or freshness checks.',
   STUDIO_SIZE_LIMITS,
 ] as const;
 
@@ -56,7 +56,7 @@ export const dat12Tool: ToolDef<FileInput, RuleOptions, RuleOutput> = {
   detects: DATA_FILE_DETECTS,
   network: 'assets-only',
   shareInput: 'never',
-  status: 'beta',
+  status: 'stable',
   inputSchema: z.object({ name: z.string(), bytes: z.instanceof(Uint8Array) }),
   optionsSchema: z
     .object({
@@ -73,7 +73,7 @@ export const dat12Tool: ToolDef<FileInput, RuleOptions, RuleOutput> = {
     options: { delimiter: 'auto', format: 'dbt', name: 'orders', dbtSyntax: 'arguments', maxAcceptedValues: DEFAULT_ACCEPTED_VALUES },
     label: 'Synthetic orders (CSV)',
   },
-  related: ['DAT-01', 'DAT-03', 'SQL-07'],
+  related: ['DAT-01', 'DAT-03', 'SQL-07', 'ORC-11'],
   async run(input, options, ctx): Promise<ToolResult<RuleOutput>> {
     const name = options.name ?? ruleName(input.name);
     const problem = nameProblem(name);

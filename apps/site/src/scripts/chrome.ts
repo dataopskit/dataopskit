@@ -1,8 +1,9 @@
+import { clearedMessage, clearSiteStorage, PREFERENCES_CLEARED_EVENT, type LocalDataPart } from '../lib/local-data.ts';
 import {
   initOfflineControl,
-  LOCAL_DATA_CLEARED_EVENT,
-  LOCAL_DATA_CLEAR_FAILED_EVENT,
-  LOCAL_DATA_CLEARING_EVENT,
+  OFFLINE_CLEARED_EVENT,
+  OFFLINE_CLEAR_FAILED_EVENT,
+  OFFLINE_CLEARING_EVENT,
   removeOfflineCopy,
 } from './offline-control.ts';
 import { initQuickOpen } from './quick-open.ts';
@@ -13,7 +14,6 @@ const THEME_KEY = 'dataopskit:theme';
 // the button keeps its accessible name and its size with no text swap here.
 function applyTheme(theme: 'light' | 'dark') {
   document.documentElement.dataset.theme = theme;
-  document.getElementById('theme-toggle')?.setAttribute('aria-pressed', String(theme === 'dark'));
 }
 
 function initTheme() {
@@ -48,21 +48,19 @@ function initClearLocalData() {
   btn.addEventListener('click', async () => {
     btn.disabled = true;
     if (status) status.textContent = '';
-    window.dispatchEvent(new CustomEvent(LOCAL_DATA_CLEARING_EVENT));
+    window.dispatchEvent(new CustomEvent(OFFLINE_CLEARING_EVENT));
+    // The offline copy and the saved settings are cleared apart, so one that fails leaves the other cleared.
+    const failed: LocalDataPart[] = [];
     try {
       await removeOfflineCopy();
-      for (let i = window.localStorage.length - 1; i >= 0; i -= 1) {
-        const key = window.localStorage.key(i);
-        if (key?.startsWith('dataopskit:')) window.localStorage.removeItem(key);
-      }
-      window.dispatchEvent(new CustomEvent(LOCAL_DATA_CLEARED_EVENT));
-      if (status) status.textContent = 'Cleared local preferences and offline cache.';
     } catch {
-      window.dispatchEvent(new CustomEvent(LOCAL_DATA_CLEAR_FAILED_EVENT));
-      if (status) status.textContent = 'Could not clear preferences and offline copy.';
-    } finally {
-      btn.disabled = false;
+      failed.push('offline');
     }
+    const kept = clearSiteStorage(() => window.localStorage, () => window.sessionStorage);
+    window.dispatchEvent(new CustomEvent(failed.length === 0 ? OFFLINE_CLEARED_EVENT : OFFLINE_CLEAR_FAILED_EVENT));
+    if (!kept.includes('preferences')) window.dispatchEvent(new CustomEvent(PREFERENCES_CLEARED_EVENT));
+    if (status) status.textContent = clearedMessage([...failed, ...kept]);
+    btn.disabled = false;
   });
 }
 

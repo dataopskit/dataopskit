@@ -42,7 +42,7 @@ export const net02Tool: ToolDef<
     input: { address: '100.64.1.20' },
     options: {},
   },
-  related: ['NET-01'],
+  related: ['NET-01', 'NET-03'],
   async run(input) {
     return classifyIpv4(input);
   },

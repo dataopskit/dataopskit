@@ -8,6 +8,7 @@ import { profileTable, type ProfileOutput } from './logic.ts';
 /** Spec "Limits" text (packages/tools/DAT-01/spec.md), verbatim. */
 export const DAT01_LIMITS = [
   'NULL and empty text are counted separately. Above 100,000 rows, distinct values are estimated on scalar columns, and some statistics are unavailable.',
+  'Files with up to 5,000 columns are tested. Column shapes cover the first 100 columns, and the table covers them all.',
   'The profile downloads as CSV, JSON or NDJSON, and as a data dictionary in CSV or Markdown, built in this browser. JSON and NDJSON refuse NaN and Infinity, which JSON cannot hold; CSV keeps them.',
   STUDIO_SIZE_LIMITS,
 ] as const;
@@ -30,7 +31,7 @@ export const dat01Tool: ToolDef<FileInput, ViewerOptions, ProfileOutput> = {
   optionsSchema: z.object({ delimiter: z.enum(['auto', ',', ';', '\t']) }).strict(),
   limits: { maxInputBytes: MAX_FILE_BYTES, notes: DAT01_LIMITS },
   sample: { input: SAMPLE_FILES.csv(), options: { delimiter: 'auto' }, label: 'Synthetic orders (CSV)' },
-  related: ['DAT-03', 'SQL-07', 'SQL-04'],
+  related: ['DAT-03', 'DAT-12', 'SQL-07', 'SQL-04'],
   async run(input, options, ctx): Promise<ToolResult<ProfileOutput>> {
     if (!ctx.engine) {
       const diagnostic: DataDiagnostic = {

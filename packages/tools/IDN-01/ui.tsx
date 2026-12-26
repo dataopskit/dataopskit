@@ -6,7 +6,7 @@ import { layoutSegments } from '@dataopskit/charts/geometry';
 import { segmentLengths, tokenLifetime, type Lifetime, type SegmentLengths } from './logic.ts';
 import type { JwtOutput } from './logic.ts';
 import { idn01Tool } from './tool.ts';
-import { CodeBlock, FieldError, LiveStatus, ResultCue, StaleNotice, useResultCue } from '@dataopskit/ui';
+import { CodeBlock, DiagnosticText, FieldError, LiveStatus, ResultCue, StaleNotice, useResultCue } from '@dataopskit/ui';
 
 /** Where a numeric date claim can go (#128). Only the number is sent, never the token. */
 const EPOCH_CONVERTER = { id: 'ORC-04', slug: 'unix-epoch-converter' };
@@ -287,7 +287,7 @@ export function Idn01ToolUi({ initialToken, pasted = false }: { initialToken?: s
         <ResultCue cue={cue} />
 
         <p className="field-hint">
-          Link sharing with input is permanently disabled for this tool (<span className="mono">shareInput: &quot;never&quot;</span>).
+          Share links cannot include your token.
           Tokens are never written to the URL hash or browser storage.
         </p>
       </form>
@@ -321,7 +321,7 @@ export function Idn01ToolUi({ initialToken, pasted = false }: { initialToken?: s
           <div className="diagnostic-list" role="alert">
             {result.diagnostics.map((d, idx) => (
               <div key={`${d.code}-${idx}`} className="diagnostic diagnostic-error">
-                <strong className="mono">{d.code}</strong>: {d.message}
+                <DiagnosticText code={d.code} message={d.message} />
               </div>
             ))}
           </div>
@@ -333,7 +333,7 @@ export function Idn01ToolUi({ initialToken, pasted = false }: { initialToken?: s
             <div className="diagnostic-list">
               {result.diagnostics.map((d, idx) => (
                 <div key={`${d.code}-${idx}`} className={`diagnostic diagnostic-${d.level}`}>
-                  <strong className="mono">{d.code}</strong>: {d.message}
+                  <DiagnosticText code={d.code} message={d.message} />
                 </div>
               ))}
             </div>

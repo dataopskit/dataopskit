@@ -12,7 +12,7 @@ import {
 import { useLiveRun } from '@dataopskit/core/live';
 import { type ClassifierOutput } from './logic.ts';
 import { net02Tool } from './tool.ts';
-import { CodeBlock, FieldError, LiveStatus, ResultCue, StaleNotice, useResultCue } from '@dataopskit/ui';
+import { CodeBlock, DiagnosticText, FieldError, LiveStatus, ResultCue, StaleNotice, useResultCue } from '@dataopskit/ui';
 export function Net02ToolUi() {
   const inputId = useId(),
     shareId = useId(),
@@ -62,7 +62,7 @@ export function Net02ToolUi() {
     const link = decodeToolHash(net02Tool, location.hash);
     restoreLink(location.hash);
     if (link.ok && !link.input && !link.options) {
-      if (!handoff.ok) setMessage(`${handoff.code}: ${handoff.message} Nothing ran.`);
+      if (!handoff.ok) setMessage(`${handoff.message} Nothing ran. (${handoff.code})`);
       else if (handoff.handoff) {
         // Fill the form without a live run: a hand-off waits for one explicit run, as a link does (#6).
         live.pause();
@@ -265,7 +265,7 @@ export function Net02ToolUi() {
           <div className="diagnostic-list" role="alert">
             {result.diagnostics.map((d) => (
               <p className="diagnostic diagnostic-error" key={d.code}>
-                <strong>{d.code}</strong>: {d.message}
+                <DiagnosticText code={d.code} message={d.message} />
               </p>
             ))}
           </div>
@@ -355,7 +355,7 @@ export function Net02ToolUi() {
         {linkError && (
           <div className="diagnostic-list" role="alert">
             <p className="diagnostic diagnostic-error">
-              <strong>INVALID_HASH</strong>: {linkError}
+              <DiagnosticText code="INVALID_HASH" message={linkError} />
             </p>
           </div>
         )}

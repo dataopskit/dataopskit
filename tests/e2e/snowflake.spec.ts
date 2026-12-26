@@ -7,7 +7,7 @@ import {
 } from '../../packages/core/src/netcheck.ts';
 import { startOfflineCopy } from './harness/offline.ts';
 
-test('SNF-01 analyzes files locally, renders Observable Plot chart, copies SQL, and stays usable offline', async ({
+test('SNF-01 analyzes files locally, draws the daily chart, copies SQL, and stays usable offline', async ({
   page,
   context,
   browserName,
@@ -63,7 +63,7 @@ test('SNF-01 analyzes files locally, renders Observable Plot chart, copies SQL, 
   expect(copied).toContain('SNOWFLAKE.ACCOUNT_USAGE.WAREHOUSE_METERING_HISTORY');
   expect(copied).toContain('m.warehouse_id > 0');
 
-  // Sample run renders Observable Plot daily trend chart with zero CSP violations
+  // Sample run draws the daily idle-credits chart with zero CSP violations
   await page.getByRole('button', { name: 'Try a sample' }).click();
   await expect(page.getByText('Partial idle credits: 428.5')).toBeVisible();
   await expect(page.getByText('Coverage: 490 of 492 warehouse-hours.')).toBeVisible();
@@ -75,8 +75,14 @@ test('SNF-01 analyzes files locally, renders Observable Plot chart, copies SQL, 
   await rate.fill('2.50');
   await expect(page.getByText('Estimated idle cost: $1071.25')).toBeVisible();
   await expect(page.getByRole('row', { name: /SANDBOX_WH/ })).toContainText('$821.25');
-  await expect(page.locator('svg.snf-plot')).toBeVisible();
-  await expect(page.locator('svg.snf-plot rect')).toHaveCount(14);
+  // One bar per UTC day: 13 complete days and the last one partial, each in its own colour.
+  const daily = page.locator('[data-field="dailyTrend"]');
+  await expect(daily.getByRole('img', { name: 'Idle credits per UTC date, 14 days' })).toBeVisible();
+  await expect(daily.locator('.dok-viz-bargroup')).toHaveCount(14);
+  await expect(daily.locator('rect.dok-viz-mark')).toHaveCount(14);
+  await expect(daily.locator('rect.dok-viz-mark.dok-viz-c1')).toHaveCount(13);
+  await expect(daily.locator('.dok-viz-bargroup').last().locator('rect.dok-viz-mark')).toHaveClass(/dok-viz-c2/);
+  await expect(daily.getByRole('group', { name: 'Chart coverage legend' }).locator('.snf-legend-item')).toHaveText(['Complete coverage', 'Partial coverage']);
 
   const csv = readFileSync(new URL('../../packages/tools/SNF-01/fixtures/partial.csv', import.meta.url), 'utf8');
   await page.locator('input[type=file]').setInputFiles({
@@ -91,6 +97,9 @@ test('SNF-01 analyzes files locally, renders Observable Plot chart, copies SQL, 
     page.getByText('Coverage: 1 of 2 warehouse-hours.'),
   ).toBeVisible();
   await expect(rate).toHaveValue('');
+  // Its one day is partial, so the legend names only that.
+  await expect(daily.getByRole('group', { name: 'Chart coverage legend' }).locator('.snf-legend-item')).toHaveText(['Partial coverage']);
+  await expect(daily.locator('rect.dok-viz-mark.dok-viz-c2')).toHaveCount(1);
 
   // All-unavailable export omits days from the chart rather than plotting zero
   const unavailableCsv = [
@@ -102,7 +111,7 @@ test('SNF-01 analyzes files locally, renders Observable Plot chart, copies SQL, 
   await expect(
     page.getByText('No eligible daily idle-credit totals to chart.'),
   ).toBeVisible();
-  await expect(page.locator('svg.snf-plot')).toHaveCount(0);
+  await expect(daily.locator('svg')).toHaveCount(0);
 
   // Bad header lists all missing required columns
   await page.getByLabel('Paste CSV').fill('bad-header');
@@ -172,7 +181,7 @@ test('SNF-01 loads only listed assets and makes no requests from input', { tag: 
   await expect(
     page.getByRole('cell', { name: 'PRIVATE_SENTINEL' }),
   ).toBeVisible();
-  await expect(page.locator('svg.snf-plot')).toBeVisible();
+  await expect(page.locator('[data-field="dailyTrend"]').getByRole('img', { name: /^Idle credits per UTC date/ })).toBeVisible();
 
   await page.getByLabel('Your price per credit').fill('12345.67');
   await expect(page.getByText('Estimated idle cost: $5290119.60')).toBeVisible();

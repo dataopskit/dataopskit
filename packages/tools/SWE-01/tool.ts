@@ -13,7 +13,7 @@ export const swe01Tool: ToolDef<CodecInput, CodecOptions, CodecOutput> = {
   name: 'Base64 & URL Encoder / Decoder',
   summary:
     'Encode and strictly decode UTF-8 text as Base64, Base64URL, URL component or form data without uploading it.',
-  keywords: ['base64', 'url encode', 'percent encoding', 'url decode', 'base64url', 'encoding', 'decode'],
+  keywords: ['base64', 'base 64', 'url encode', 'percent encoding', 'url decode', 'base64url', 'encoding', 'decode'],
   category: 'software',
   roles: ['S', 'D', 'P'],
   inputs: ['Text'],
@@ -50,7 +50,7 @@ export const swe01Tool: ToolDef<CodecInput, CodecOptions, CodecOutput> = {
       rfc3986: true,
     },
   },
-  related: ['IDN-01', 'DAT-02'],
+  related: ['IDN-01', 'DAT-02', 'SWE-04'],
   async run(input, options) {
     return transformText(input, options);
   },

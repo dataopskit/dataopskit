@@ -25,7 +25,7 @@ export const orc02Tool: ToolDef<ScheduleInput, ScheduleOptions, ScheduleReport> 
   outputs: ['JSON'],
   network: 'assets-only',
   shareInput: 'opt-in',
-  status: 'beta',
+  status: 'stable',
   inputSchema: z.object({ schedule: z.string().max(256), startDate: z.string().max(80) }).strict(),
   optionsSchema: z
     .object({

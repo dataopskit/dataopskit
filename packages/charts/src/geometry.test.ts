@@ -150,6 +150,57 @@ describe('layoutBars', () => {
     const l = layoutBars([{ key: 'x', label: 'x', value: 1e308 }, { key: 'y', label: 'y', value: 10n ** 20n }], { width: 100, height: 100 });
     expect(finite(l.bars.map(({ x, y, width, height }) => [x, y, width, height]))).toBe(true);
   });
+
+  describe('labelRoom thins the labels', () => {
+    const days = (n: number) => Array.from({ length: n }, (_, i) => ({ key: `d${i}`, label: `day ${i}`, value: i % 7 }));
+    const labelled = (l: ReturnType<typeof layoutBars>) => l.bars.flatMap((b, i) => (b.showLabel ? [i] : []));
+    const centre = (b: { x: number; width: number }) => b.x + b.width / 2;
+
+    it('labels every bar without it, and lays the bars out the same with it', () => {
+      const plain = layoutBars(days(30), { width: 300, height: 100 });
+      expect(plain.bars.every((b) => b.showLabel)).toBe(true);
+      const thinned = layoutBars(days(30), { width: 300, height: 100, labelRoom: 68 });
+      const geometry = (l: ReturnType<typeof layoutBars>) => ({ ...l, bars: l.bars.map(({ showLabel: _, ...b }) => b) });
+      expect(geometry(thinned)).toEqual(geometry(plain));
+    });
+
+    it('keeps every n-th label counted back from the last bar, never closer than the room', () => {
+      // 30 bars of 10 px: a label every 7 bars, from the last one back.
+      const l = layoutBars(days(30), { width: 300, height: 100, labelRoom: 68 });
+      expect(labelled(l)).toEqual([1, 8, 15, 22, 29]);
+      const xs = labelled(l).map((i) => centre(l.bars[i]!));
+      for (let i = 1; i < xs.length; i++) expect(xs[i]! - xs[i - 1]!).toBeGreaterThanOrEqual(68);
+    });
+
+    it('always labels the last bar, whatever the count and width', () => {
+      for (const n of [1, 2, 7, 30, 31, 400, 4_200]) {
+        for (const width of [0, 1, 150, 300, 1_300]) {
+          const l = layoutBars(days(n), { width, height: 100, labelRoom: 68 });
+          expect(l.bars[n - 1]!.showLabel, `${n} bars across ${width} px`).toBe(true);
+          const xs = labelled(l).map((i) => centre(l.bars[i]!));
+          for (let i = 1; i < xs.length; i++) expect(xs[i]! - xs[i - 1]!, `${n} bars across ${width} px`).toBeGreaterThanOrEqual(68 - 0.05);
+        }
+      }
+    });
+
+    it('keeps every label where bars are wide enough, and only the last where they have no width', () => {
+      expect(labelled(layoutBars(days(4), { width: 300, height: 100, labelRoom: 68 }))).toEqual([0, 1, 2, 3]);
+      expect(labelled(layoutBars(days(5), { width: 0, height: 100, labelRoom: 68 }))).toEqual([4]);
+    });
+
+    it('ignores a room that is zero, negative or not finite', () => {
+      for (const labelRoom of [0, -10, Number.NaN, Number.POSITIVE_INFINITY]) {
+        expect(labelled(layoutBars(days(30), { width: 300, height: 100, labelRoom }))).toHaveLength(30);
+      }
+    });
+
+    it('counts from the last bar as drawn, after sorting, and works across horizontal rows too', () => {
+      const l = layoutBars(days(10), { width: 100, height: 300, orientation: 'horizontal', sort: 'asc', labelRoom: 60 });
+      // 10 rows of 30 px: a label every 2 rows, from the bottom row up.
+      expect(labelled(l)).toEqual([1, 3, 5, 7, 9]);
+      expect(l.bars[9]!.value).toBe(Math.max(...l.bars.map((b) => b.value!)));
+    });
+  });
 });
 
 describe('layoutBins', () => {

@@ -2,7 +2,7 @@
   "id": "nested-numbers",
   "published": "2026-12-12T23:58:34Z",
   "title": "Numbers inside lists and objects look like numbers",
-  "detail": "Data Studio showed {\"n\":1} as {\"n\":\"1\"} and [1,2] as [\"1\",\"2\"]. The Preview, Profile and SQL tabs now put only text in quotes, with every digit of large numbers kept. Copy as Markdown matches. JSON downloads were already correct.",
+  "detail": "The file viewer showed {\"n\":1} as {\"n\":\"1\"} and [1,2] as [\"1\",\"2\"]. The Preview, Profile and SQL tabs now put only text in quotes, with every digit of large numbers kept. Copy as Markdown matches. JSON downloads were already correct.",
   "tools": ["DAT-03", "DAT-01", "SQL-04"],
   "pullRequests": [143]
 }

@@ -1,7 +1,7 @@
 /** DAT-12 · the Rules panel of Data Studio: draft data-quality rules from the profile, one checkbox per rule. */
 import { useEffect, useId, useState } from 'react';
 import { engineDiagnostic } from '@dataopskit/tool-dat-03/logic';
-import { DiagnosticList, useOncePerImport, type StudioPanel, type StudioPanelProps } from '@dataopskit/tool-dat-03/studio';
+import { DiagnosticList, NoFile, useOncePerImport, type StudioPanel, type StudioPanelProps } from '@dataopskit/tool-dat-03/studio';
 import {
   collectRuleFacts,
   DBT_SYNTAXES,
@@ -55,9 +55,7 @@ export function RulesPanel(props: StudioPanelProps) {
     setCopyMessage('');
   }, [importId]);
 
-  if (!table) {
-    return <p className="muted-copy">No file yet. Drop a file, choose one or try a sample to draft dbt tests, SodaCL checks or a Great Expectations suite from its profile.</p>;
-  }
+  if (!table) return <NoFile phase={props.phase} purpose="draft dbt tests, SodaCL checks or a Great Expectations suite from its profile" />;
   if (collected.error) return <DiagnosticList diagnostics={[engineDiagnostic(collected.error, 'Profiling the file for rules')]} />;
   if (!collected.value) return <p className="muted-copy">Profiling all {table.rowCount.toLocaleString('en-US')} records for rules…</p>;
 

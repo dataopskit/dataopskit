@@ -20,7 +20,7 @@ export const orc01Tool: ToolDef<CronInput, CronOptions, CronReport> = {
   outputs: ['JSON'],
   network: 'assets-only',
   shareInput: 'opt-in',
-  status: 'beta',
+  status: 'stable',
   inputSchema: z.object({ expression: z.string().max(1024) }),
   optionsSchema: z.object({
     profile: z.enum(['unix', 'quartz', 'airflow', 'snowflake']),
@@ -45,7 +45,7 @@ export const orc01Tool: ToolDef<CronInput, CronOptions, CronReport> = {
     },
     label: 'Weekdays at 09:00 UTC',
   },
-  related: ['ORC-03'],
+  related: ['ORC-02', 'ORC-03', 'SNF-01'],
   async run(input, options) {
     return explainCron(input, options);
   },

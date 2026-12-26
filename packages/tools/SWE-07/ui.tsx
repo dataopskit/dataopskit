@@ -1,7 +1,7 @@
 import { useEffect, useId, useMemo, useRef, useState, type FormEvent } from 'react';
 import type { Diagnostic, ToolResult } from '@dataopskit/core';
 import { useLiveRun } from '@dataopskit/core/live';
-import { FilePicker, useFileDrop, type FileDropOptions, FieldError, LiveStatus, ResultCue, StaleNotice, useResultCue } from '@dataopskit/ui';
+import { DiagnosticText, FieldError, type FileDropOptions, FilePicker, LiveStatus, ResultCue, StaleNotice, useFileDrop, useResultCue } from '@dataopskit/ui';
 import {
   MAX_INPUT_BYTES,
   convertConfig,
@@ -388,7 +388,7 @@ export function Swe07ToolUi({ initialFile, initialPaste }: Swe07ToolUiProps) {
           <div role="alert" className="diagnostic-list">
             {result.diagnostics.map((d) => (
               <p className="diagnostic diagnostic-error" key={d.code}>
-                <strong>{d.code}</strong>: {d.message}
+                <DiagnosticText code={d.code} message={d.message} />
               </p>
             ))}
           </div>
@@ -439,7 +439,7 @@ export function Swe07ToolUi({ initialFile, initialPaste }: Swe07ToolUiProps) {
               <div className="diagnostic-list swe07-warnings">
                 {result.diagnostics.map((d) => (
                   <p className="diagnostic diagnostic-warning" key={d.code} data-warning-code={d.code}>
-                    <strong>{d.code}</strong>: {d.message}
+                    <DiagnosticText code={d.code} message={d.message} />
                   </p>
                 ))}
               </div>

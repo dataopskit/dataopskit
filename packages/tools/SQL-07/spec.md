@@ -23,7 +23,7 @@ Check table and column names before emission, including PostgreSQL’s default 6
 
 Emit NOT NULL only from an explicitly required field in an authoritative source schema. CSV, JSON, optional Parquet fields and a full sample with no missing values all yield nullable columns. Unknown source types return TYPE_UNSUPPORTED with the column name and no DDL for that target. The Phase 1 mapping above covers these fixtures; other types need explicit mappings before release. Propagate viewer import diagnostics. D-010/D-015
 
-**Limits.** “Generated DDL is a starting schema. Check text lengths, timestamp precision, nested values, and constraints before running it in your warehouse. Data Studio opens Parquet files up to 512 MiB holding up to 448 MiB of data uncompressed, CSV files up to 256 MiB, and JSON or NDJSON files up to 256 MiB. A larger file is refused before it is read, rather than risk running the tab out of memory.” D-015
+**Limits.** “Generated DDL is a starting schema. Check text lengths, timestamp precision, nested values, and constraints before running it in your warehouse. The file tools open Parquet files up to 512 MiB holding up to 448 MiB of data uncompressed, CSV files up to 256 MiB, and JSON or NDJSON files up to 256 MiB. A larger file is refused before it is read, rather than risk running the tab out of memory.” D-015
 
 [SF]: https://docs.snowflake.com/en/sql-reference/data-types
 [DB]: https://docs.databricks.com/aws/en/sql/language-manual/sql-ref-datatypes

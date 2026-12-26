@@ -7,7 +7,7 @@ import {
   sessionStore,
   takeHandoff,
 } from '@dataopskit/core';
-import { CodeBlock, ResultCue, useResultCue } from '@dataopskit/ui';
+import { CodeBlock, DiagnosticText, ResultCue, useResultCue } from '@dataopskit/ui';
 import { SQL_LIST_DIALECTS, SQL_LIST_DIALECT_LABELS, SQL_VALUE_TYPES } from '@dataopskit/sql-list';
 import { dat20Tool } from './tool.ts';
 import { run, formats, type Options } from './logic.ts';
@@ -29,13 +29,22 @@ const labels = {
   ...SQL_LIST_DIALECT_LABELS,
 };
 const sample = dat20Tool.sample;
-export function Dat20ToolUi() {
+export interface Dat20ToolUiProps {
+  /** Pasted table opened in place from the home page, keeping raw text intact without running. */
+  initialPaste?: { text: string };
+}
+
+export function Dat20ToolUi({ initialPaste }: Dat20ToolUiProps) {
   const id = useId();
-  const [input, setInput] = useState(sample.input);
+  const [input, setInput] = useState(() =>
+    initialPaste ? { ...sample.input, text: initialPaste.text } : sample.input,
+  );
   const [options, setOptions] = useState(sample.options);
   const [result, setResult] = useState<ReturnType<typeof run> | null>(null);
   const [include, setInclude] = useState(false);
-  const [status, say] = useState('');
+  const [status, say] = useState(
+    initialPaste ? 'Pasted table loaded. Check the header setting before converting.' : '',
+  );
   const [columns, setColumns] = useState<string[]>([]);
   const out = result?.ok ? result.output : null;
   const cue = useResultCue({ ready: !!out });
@@ -49,7 +58,7 @@ export function Dat20ToolUi() {
     );
     if (!state.ok) return say(state.message);
     try {
-      await navigator.clipboard.writeText(location.origin + location.pathname + state.hash);
+      await navigator.clipboard.writeText(`${location.origin}/tools/${dat20Tool.slug}/${state.hash}`);
       say(include ? 'Link copied with the pasted table.' : 'Link copied without input.');
     } catch {
       say('Clipboard unavailable.');
@@ -80,6 +89,7 @@ export function Dat20ToolUi() {
     if (r.ok) setColumns(r.output.columns);
   }
   useEffect(() => {
+    if (initialPaste) return;
     function restoreLink(hash: string) {
       const state = decodeToolHash(dat20Tool, hash);
       if (state.ok && !state.input && !state.options) return false;
@@ -317,7 +327,7 @@ export function Dat20ToolUi() {
           <div role="alert" className="diagnostic-list">
             {result.diagnostics.map((d) => (
               <p key={d.code} className="diagnostic diagnostic-error">
-                <strong>{d.code}</strong> {d.message}
+                <DiagnosticText code={d.code} message={d.message} />
               </p>
             ))}
           </div>

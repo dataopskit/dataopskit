@@ -1,0 +1,9 @@
+{
+  "id": "type-mapper-wide-decimals",
+  "published": "2026-12-26T07:20:00Z",
+  "title": "Data Type Mapper no longer drops decimal places without saying so",
+  "detail": "PostgreSQL NUMERIC(40,2) used to become a type with no decimal places in Snowflake, Databricks, Teradata and DuckDB. It now keeps them, as in NUMBER(38,2). When a very wide decimal can't fit, the note under the type names every digit it gives up, before and after the point.",
+  "tools": [
+    "SQL-13"
+  ]
+}

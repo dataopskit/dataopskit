@@ -2,7 +2,7 @@
   "id": "data-studio",
   "launch": true,
   "published": "2026-12-05T00:38:40Z",
-  "title": "Data Studio for local files",
+  "title": "Tools for local files",
   "detail": "Open CSV, Parquet, or JSON and work from the same file in the preview, column profiler, SQL editor, and schema-to-DDL tool.",
   "tools": ["DAT-03", "DAT-01", "SQL-04", "SQL-07"]
 }

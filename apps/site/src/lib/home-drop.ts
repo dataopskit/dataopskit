@@ -21,6 +21,7 @@ export type Opener =
   | 'diff'
   | 'hash'
   | 'lists'
+  | 'table'
   | 'duplicates'
   | 'delta';
 
@@ -39,6 +40,7 @@ export const IN_PLACE: Readonly<Record<string, Opener>> = {
   'SWE-07': 'config',
   'SWE-03': 'diff',
   'SWE-04': 'hash',
+  'DAT-20': 'table',
   'DAT-21': 'lists',
 };
 

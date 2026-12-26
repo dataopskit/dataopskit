@@ -69,6 +69,58 @@ test.describe('DAT-01 column profiler', () => {
     });
   });
 
+  test('profiles 1,500 columns with progress; Cancel keeps the file, and Profile again finishes', async ({ page }) => {
+    test.setTimeout(120_000);
+    await page.setViewportSize({ width: 320, height: 760 });
+    await page.goto(PAGE, { waitUntil: 'networkidle' });
+    const row = (r: number) => Array.from({ length: 1500 }, (_, c) => (c % 2 ? c + r : `v${r % 2}`)).join(',');
+    const text = [Array.from({ length: 1500 }, (_, c) => `c${c}`).join(','), row(0), row(1), row(2)].join('\n');
+    await chooseFile(page, 'wide.csv', Buffer.from(`${text}\n`), 'text/csv');
+    const panel = page.getByRole('tabpanel', { name: 'Profile', exact: true });
+    const profile = page.getByRole('region', { name: 'Column profile', exact: true });
+    const progress = panel.getByRole('progressbar', { name: 'Columns profiled' });
+    const cancel = panel.getByRole('button', { name: 'Cancel', exact: true });
+    const again = panel.getByRole('button', { name: 'Profile again', exact: true });
+
+    await expect(progress).toHaveAttribute('max', '1500', { timeout: 30_000 });
+    await expect.poll(async () => Number(await progress.getAttribute('value'))).toBeGreaterThan(0);
+    // The count beside the bar fits on a phone.
+    await expect(panel.locator('.engine-download')).toContainText('of 1,500 columns');
+    const right = (el: Element) => el.getBoundingClientRect().right;
+    expect(await panel.locator('.engine-download-percent').evaluate(right)).toBeLessThanOrEqual(await panel.evaluate(right));
+    await cancel.press('Enter');
+    await expect(panel.getByRole('status')).toHaveText('Profile cancelled. Your file is still open.');
+    await expect(progress).toHaveCount(0);
+    // Nothing half done is shown, now or once the last query has finished.
+    await expect(again).toBeFocused();
+    await expect(page.locator('.studio-status')).toContainText('wide.csv: 3 records, 1,500 columns');
+    await expect(profile).toHaveCount(0);
+
+    // The same button starts it again, from the start, without choosing the file again.
+    await again.press('Enter');
+    await expect(cancel).toBeFocused();
+    await expect(profile).toContainText('Profile of all 3 records', { timeout: 60_000 });
+    await expect(profile).toBeFocused();
+    await expect(profile.locator('tbody tr')).toHaveCount(1500);
+    const last = profile.getByRole('row').filter({ has: page.getByRole('rowheader', { name: 'c1499', exact: true }) });
+    await expect(last.getByRole('cell')).toContainText(['BIGINT', '0', '0', '3', '1499', '1499', '1501', '1500', '1500', '1']);
+    await expect(page.getByText('Shapes for the first 100 of 1,500 columns.')).toBeVisible();
+    await expect(panel.getByRole('alert')).toHaveCount(0);
+  });
+
+  test('a new file takes over from a wide one that is still being profiled', async ({ page }) => {
+    await page.goto(PAGE, { waitUntil: 'networkidle' });
+    const text = [Array.from({ length: 1500 }, (_, c) => `c${c}`).join(','), Array.from({ length: 1500 }, (_, c) => c).join(',')].join('\n');
+    await chooseFile(page, 'wide.csv', Buffer.from(`${text}\n`), 'text/csv');
+    await expect(page.getByRole('progressbar', { name: 'Columns profiled' })).toBeVisible({ timeout: 30_000 });
+    await chooseFile(page, 'small.csv', Buffer.from('c0,c1\n7,8\n7,9\n'), 'text/csv');
+    const profile = page.getByRole('region', { name: 'Column profile', exact: true });
+    await expect(profile).toContainText('Profile of all 2 records', { timeout: 15_000 });
+    await expect(profile.locator('tbody tr')).toHaveCount(2);
+    // A file this narrow never shows the bar.
+    await expect(page.getByRole('progressbar', { name: 'Columns profiled' })).toHaveCount(0);
+  });
+
   // #142: a card per column with completeness, and a histogram or the top values.
   test('draws column shapes; names and values stay text; no request carries input', async ({ page, context, request, baseURL }) => {
     const w = await watch(page, context);

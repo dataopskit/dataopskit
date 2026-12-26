@@ -20,7 +20,7 @@ Everything runs in this tab with the browser's Web Crypto ([SubtleCrypto.digest]
 - **No MD5.** Web Crypto offers SHA-1, SHA-256, SHA-384 and SHA-512 only ([MDN](https://developer.mozilla.org/en-US/docs/Web/API/SubtleCrypto/digest#supported_algorithms)). A 32-digit expected hash is probably MD5, and the tool says so instead of reporting a mismatch.
 - **SHA-1 is for checksums only.** A practical SHA-1 collision, two different PDFs with the same hash, was published in 2017 ([SHAttered](https://shattered.io/)), and NIST has announced it is [retiring SHA-1](https://www.nist.gov/news-events/news/2022/12/nist-retires-sha-1-cryptographic-algorithm) by 2030. Don't use it for signatures, passwords or anything an attacker could choose.
 - **A hash isn't a password store.** These are fast hashes. Passwords need a slow, salted function such as Argon2, scrypt or PBKDF2.
-- **Expected hashes come in many forms.** The tool reads hex in any case with spaces, `sha256:<hex>` (Docker digests), `sha256-<Base64>` ([Subresource Integrity](https://developer.mozilla.org/en-US/docs/Web/Security/Subresource_Integrity)) and a `sha256sum` line. The length picks the algorithm.
+- **Expected hashes come in many forms.** The tool reads hex in any case with spaces, `sha256:<hex>` (Docker digests), `sha256-<Base64>` ([Subresource Integrity](https://developer.mozilla.org/en-US/docs/Web/Security/Subresource_Integrity)) and a `sha256sum` line. The length picks the algorithm. If a label such as `sha256:` doesn't fit the length, nothing is compared and the tool says why.
 
 ## ID gotchas
 

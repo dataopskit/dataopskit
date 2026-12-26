@@ -332,6 +332,29 @@ describe('DAT-07 exact numbers', () => {
     ]);
   });
 
+  it('only tolerates finite differences in the summary, preview and CSV export', async () => {
+    const cases = [
+      ['NaN', '2.5'], ['2.5', 'NaN'], ['inf', '2.5'], ['2.5', 'inf'],
+      ['-inf', '2.5'], ['2.5', '-inf'], ['-inf', 'inf'], ['inf', '-inf'],
+      [null, '2.5'], ['2.5', null], ['2.5', '5'],
+      ['NaN', 'NaN'], ['inf', 'inf'], ['-inf', '-inf'], [null, null], ['100', '100.5'],
+    ];
+    const parquet = async (side: 0 | 1) => {
+      const rows = cases.map((pair, i) => '(' + i + ', ' + (pair[side] === null ? 'NULL' : "'" + pair[side] + "'") + ')');
+      const file = await engine.exportQuery('SELECT id, v::DOUBLE AS v FROM (VALUES ' + rows.join(',') + ') t(id, v)', 'parquet');
+      return { name: side + '.parquet', bytes: file.bytes };
+    };
+    const outcome = await diff(await parquet(0), await parquet(1), { keys: ['id'], relTolerance: '0.01' });
+    if (!outcome.ok) throw new Error('diff failed');
+    const changed = Array.from({ length: 11 }, (_, i) => i);
+    expect(outcome.result.summary).toMatchObject({ changed: 11, unchanged: 5 });
+    expect(outcome.result.changed.rows.map((r) => r[0])).toEqual(changed);
+    const file = await exportDiff(engine, outcome.plan, 'csv');
+    if (!file.ok) throw new Error('export failed');
+    const lines = dec.decode(file.file.bytes).trimEnd().split('\n').slice(1);
+    expect(lines.map((s) => s.split(',').slice(0, 3))).toEqual(changed.map((id) => ['changed', String(id), 'v']));
+  });
+
   it('applies a relative tolerance', async () => {
     const outcome = await diff(fixture('decimals_before.csv'), fixture('decimals_after.csv'), { keys: ['sku'], relTolerance: '0.0004' });
     // A 0.004/10.004 = 0.0004 (within), B 0.0005, C 0.00037 (within), E tiny (within).
@@ -516,6 +539,19 @@ describe('DAT-07 nested values (#146)', () => {
 });
 
 describe('DAT-07 downloads', () => {
+  it.each([['__dok_l', '__dok_r'], ['__DoK_R', '__DOK_L']])('preserves key columns %s and %s in CSV', async (a, b) => {
+    const header = [a, b, 'v'].join(',') + '\n';
+    const outcome = await diff(csv('l.csv', header + 'z,key,1\na,item,2\n'), csv('r.csv', header + 'z,key,3\n'), { keys: [a, b] });
+    if (!outcome.ok) throw new Error('diff failed');
+    const file = await exportDiff(engine, outcome.plan, 'csv');
+    if (!file.ok) throw new Error('export failed');
+    expect(dec.decode(file.file.bytes).trimEnd().split('\n')).toEqual([
+      ['diff_status', a, b, 'changed_columns', 'v (left)', 'v (right)'].join(','),
+      'changed,z,key,v,1,3',
+      'removed,a,item,,2,',
+    ]);
+  });
+
   it('writes every differing row as CSV, with exact values and both sides', async () => {
     const t = await load(SAMPLE_PAIR.left(), SAMPLE_PAIR.right());
     const outcome = await runDiff(engine, t.left, t.right, SAMPLE_OPTIONS);

@@ -27,8 +27,16 @@ import {
   type ExportOutcome,
 } from '@dataopskit/tool-dat-03/export';
 
-/** Rows shown per Run. One more is read to detect truncation. */
+/** Rows kept per Run. One more is read to detect truncation. */
 export const MAX_ROWS = 1000;
+/**
+ * The most values the result table draws (RESULT_CELLS / columns rows, at least one). Measured on a
+ * laptop in Chrome: 1,000 rows of 25 columns drew in under 0.2 s, and later theme changes took 50 ms.
+ * Of 100 columns, 0.7 s and 0.19 s; of 600 columns, the page stopped for 5.8 s and every theme change
+ * took over 1 s. So up to 25 columns keep all 1,000 rows, and a wider result shows fewer. The chart
+ * and downloads still use every row.
+ */
+export const RESULT_CELLS = 25_000;
 /** The deadline per Run, enforced from outside the engine's worker. */
 export const TIME_LIMIT_MS = 30_000;
 /** Queries longer than this are refused before parsing. */
@@ -156,7 +164,11 @@ export const TABLE_NAME_FUNCTIONS: ReadonlySet<string> = new Set(['histogram', '
 /** The table-name argument of a TABLE_NAME_FUNCTIONS call: the one named `source`, else the first. */
 function tableNameArgument(children: unknown): unknown {
   if (!Array.isArray(children)) return undefined;
-  const named = children.find((c) => (c as { alias?: unknown } | null)?.alias === 'source');
+  // DuckDB preserves the spelling of named arguments even though it binds them case-insensitively.
+  const named = children.find((child) => {
+    const alias = (child as { alias?: unknown } | null)?.alias;
+    return typeof alias === 'string' && alias.toLowerCase() === 'source';
+  });
   return named ?? children.find((c) => !(c as { alias?: unknown } | null)?.alias);
 }
 
@@ -325,7 +337,7 @@ export async function runQuery(
       diagnostics.push({
         level: 'warning',
         code: 'ROW_LIMIT',
-        message: `The query returned more than ${MAX_ROWS.toLocaleString('en-US')} rows. The first ${MAX_ROWS.toLocaleString('en-US')} are shown; add LIMIT or an aggregate to see the rest.`,
+        message: `The query returned more than ${MAX_ROWS.toLocaleString('en-US')} rows. This page keeps the first ${MAX_ROWS.toLocaleString('en-US')}; add LIMIT or an aggregate to see the rest.`,
       });
     }
     return { ok: true, output: { schema: result.columns.map((c, i) => [c.name, types[i]!]), rows }, diagnostics };
@@ -374,6 +386,18 @@ export function outOfView(top: number, bottom: number, viewHeight: number, inset
 
 /** How much of a result's start must show to count as in view: its first lines, not a sliver. */
 export const RESULT_START_PX = 160;
+
+/** How much of a result shows below a query that is kept whole on screen; see `queryFits`. */
+export const RESULT_ROOM_PX = 320;
+
+/** Whether a whole query, `height` pixels from its top to its result, leaves room for that result. */
+export function queryFits(height: number, viewHeight: number, inset = HEADER_INSET_PX): boolean {
+  return inset + height + RESULT_ROOM_PX <= viewHeight;
+}
+
+/** How much of the query's end stays on screen above Run when a result is brought into view. Keep in
+ * step with .sql04-run-row's scroll-margin-top. */
+export const EDITOR_END_PX = 112;
 
 /**
  * How to scroll (issue #85): at once when the user prefers reduced motion, smoothly otherwise. The

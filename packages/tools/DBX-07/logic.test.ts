@@ -47,12 +47,12 @@ describe('the sample', () => {
   it('keeps the record count through OPTIMIZE, and counts live rows after the DELETE', () => {
     const log = buildSampleLog();
     const at = (version: number) => run(log.slice(0, version + 1)).output.files;
-    expect(at(17)).toMatchObject({ activeFiles: 93, totalRecords: 1_575_200, liveRecords: 1_575_200 });
+    expect(at(17)).toMatchObject({ activeFiles: 93, totalRecords: 1_575_200n, liveRecords: 1_575_200n });
     expect(at(17).under[0]).toMatchObject({ mib: 16, count: 93 });
-    expect(at(18)).toMatchObject({ activeFiles: 33, totalBytes: at(17).totalBytes, totalRecords: 1_575_200, liveRecords: 1_575_200 });
+    expect(at(18)).toMatchObject({ activeFiles: 33, totalBytes: at(17).totalBytes, totalRecords: 1_575_200n, liveRecords: 1_575_200n });
     // The DELETE re-adds the same file with a deletion vector: 3 rows gone, physical records unchanged.
-    expect(at(20)).toMatchObject({ totalRecords: 2_035_408, liveRecords: 2_035_408 });
-    expect(at(23)).toMatchObject({ totalRecords: 2_035_408, liveRecords: 2_035_405 });
+    expect(at(20)).toMatchObject({ totalRecords: 2_035_408n, liveRecords: 2_035_408n });
+    expect(at(23)).toMatchObject({ totalRecords: 2_035_408n, liveRecords: 2_035_405n });
     expect(at(23).under[0]).toMatchObject({ mib: 16, count: 31 });
   });
 
@@ -69,16 +69,16 @@ describe('replay', () => {
       commit(2, info('DELETE'), remove('a', { size: 10 })),
     ]);
     const [, write, del] = r.output.commits;
-    expect(write).toMatchObject({ addedFiles: 2, addedBytes: 30, addedRecords: 12, activeFiles: 2, activeBytes: 30 });
-    expect(del).toMatchObject({ removedFiles: 1, removedBytes: 10, activeFiles: 1, activeBytes: 20 });
-    expect(r.output.files).toMatchObject({ activeFiles: 1, totalBytes: 20, totalRecords: 7, minBytes: 20, maxBytes: 20 });
+    expect(write).toMatchObject({ addedFiles: 2, addedBytes: 30n, addedRecords: 12n, activeFiles: 2, activeBytes: 30n });
+    expect(del).toMatchObject({ removedFiles: 1, removedBytes: 10n, activeFiles: 1, activeBytes: 20n });
+    expect(r.output.files).toMatchObject({ activeFiles: 1, totalBytes: 20n, totalRecords: 7n, minBytes: 20, maxBytes: 20 });
   });
 
   it('reports unknown sizes and records rather than guessing', () => {
     const r = run([commit(0, info('WRITE'), add('a', 10), add('b', 10, { stats: '{"numRecords":3}' })), commit(1, info('DELETE'), remove('a'))]);
     expect(r.output.commits[0]!.addedRecords).toBeNull();
     expect(r.output.commits[1]!.removedBytes).toBeNull();
-    expect(r.output.files.totalRecords).toBe(3);
+    expect(r.output.files.totalRecords).toBe(3n);
   });
 
   it('keys files by path and deletion vector, so a DV re-add replaces the original', () => {
@@ -133,6 +133,34 @@ describe('history that is not complete', () => {
     const r = run([commit(0, info('WRITE')), commit(2, info('WRITE')), commit(6, info('WRITE'))]);
     expect(r.output.missing).toEqual(['1', '3–5']);
     expect(codes(r)).toContain('VERSION_GAP');
+  });
+
+  it('names the whole of a large gap, and every gap', () => {
+    const r = run([0, 50_000, 50_001, 9_000_000_000].map((v) => commit(v, info('WRITE'))));
+    expect(r.output.missing).toEqual(['1–49999', '50002–8999999999']);
+    expect(r.diagnostics.find((d) => d.code === 'VERSION_GAP')!.message).toContain('Versions 1–49999, 50002–8999999999 are missing.');
+    expect(r.output).toMatchObject({ complete: false, firstVersion: 0, lastVersion: 9_000_000_000 });
+  });
+
+  it('leaves out a file whose size is impossible, and says the history is partial', () => {
+    for (const size of [-1, 1.25, 2 ** 53, '5', null]) {
+      const r = run([commit(0, info('WRITE'), add('a', 5)), commit(1, info('WRITE'), add('b', size as number))]);
+      expect(r.output.complete, String(size)).toBe(false);
+      expect(r.output.files).toMatchObject({ activeFiles: 1, totalBytes: 5n, minBytes: 5 });
+      expect(r.output.commits[1]).toMatchObject({ addedFiles: 0, addedBytes: 0n });
+      expect(r.diagnostics.find((d) => d.code === 'MALFORMED_LINE')!.message).toContain(`${name(1)} line 2 (add without a path or a valid size)`);
+    }
+    const empty = run([commit(0, info('WRITE'), add('a', 0))]);
+    expect(empty.output).toMatchObject({ complete: true, files: { activeFiles: 1, totalBytes: 0n, minBytes: 0 } });
+    expect(codes(empty)).not.toContain('MALFORMED_LINE');
+  });
+
+  it('counts an impossible size on a remove as not recorded', () => {
+    for (const size of [-1, 1.25, 2 ** 53]) {
+      const r = run([commit(0, info('WRITE'), add('a', 5)), commit(1, info('DELETE'), remove('a', { size }))]);
+      expect(r.output.commits[1]).toMatchObject({ removedFiles: 1, removedBytes: null, activeFiles: 0, activeBytes: 0n });
+      expect(r.output.complete).toBe(true);
+    }
   });
 
   it('sorts files by version, whatever order they come in, and reads folder paths', () => {
@@ -240,7 +268,7 @@ describe('malformed lines', () => {
     const message = r.diagnostics.find((d) => d.code === 'MALFORMED_LINE')!.message;
     expect(message).toMatch(/^6 lines were not a valid action/);
     expect(message).toContain(`${name(0)} line 3`);
-    expect(message).toContain(`${name(1)} line 2 (add without path or size)`);
+    expect(message).toContain(`${name(1)} line 2 (add without a path or a valid size)`);
     expect(codes(r)).toContain('UNKNOWN_ACTION');
   });
 
@@ -345,21 +373,31 @@ describe('physical records and live rows', () => {
   };
 
   it('are equal without deletion vectors', () => {
-    expect(totals(add('a', 1, stats(5)), add('b', 1, { ...stats(7), deletionVector: null }))).toEqual([12, 12]);
+    expect(totals(add('a', 1, stats(5)), add('b', 1, { ...stats(7), deletionVector: null }))).toEqual([12n, 12n]);
   });
 
   it('differ by the cardinality of every active deletion vector', () => {
-    expect(totals(add('a', 1, { ...stats(5), ...dv({ cardinality: 2 }) }), add('b', 1, { ...stats(7), ...dv({ cardinality: 7 }) }), add('c', 1, stats(1)))).toEqual([13, 4]);
-    expect(totals(add('a', 1, { ...stats(5), ...dv({ cardinality: 0 }) }))).toEqual([5, 5]);
+    expect(totals(add('a', 1, { ...stats(5), ...dv({ cardinality: 2 }) }), add('b', 1, { ...stats(7), ...dv({ cardinality: 7 }) }), add('c', 1, stats(1)))).toEqual([13n, 4n]);
+    expect(totals(add('a', 1, { ...stats(5), ...dv({ cardinality: 0 }) }))).toEqual([5n, 5n]);
   });
 
   it('leave live rows out when any deletion vector has no usable cardinality', () => {
     const known = add('a', 1, { ...stats(5), ...dv({ cardinality: 2 }) });
-    expect(totals(known, add('b', 1, { ...stats(7), ...dv() }))).toEqual([12, null]);
+    expect(totals(known, add('b', 1, { ...stats(7), ...dv() }))).toEqual([12n, null]);
     for (const cardinality of ['3', null, -1, 1.5, 8]) {
-      expect(totals(known, add('b', 1, { ...stats(7), ...dv({ cardinality }) }))).toEqual([12, null]);
+      expect(totals(known, add('b', 1, { ...stats(7), ...dv({ cardinality }) }))).toEqual([12n, null]);
     }
-    expect(totals(known, add('b', 1, { ...stats(7), deletionVector: 'xyz' }))).toEqual([12, null]);
+    expect(totals(known, add('b', 1, { ...stats(7), deletionVector: 'xyz' }))).toEqual([12n, null]);
+  });
+
+  it('stay exact past 2^53, and after removals', () => {
+    const big = Number.MAX_SAFE_INTEGER;
+    const files = [add('a', big, stats(big)), add('b', 2, { ...stats(2), ...dv({ cardinality: 1 }) })];
+    const r = run([commit(0, info('WRITE'), ...files), commit(1, info('DELETE'), remove('a', { size: big }))]);
+    expect(r.output.commits[0]).toMatchObject({ addedBytes: 9007199254740993n, addedRecords: 9007199254740993n, activeBytes: 9007199254740993n });
+    expect(r.output.commits[1]).toMatchObject({ removedBytes: 9007199254740991n, activeBytes: 2n });
+    expect(r.output.files).toMatchObject({ totalBytes: 2n, totalRecords: 2n, liveRecords: 1n });
+    expect(totals(...files)).toEqual([9007199254740993n, 9007199254740992n]);
   });
 
   it('are both left out when any active file has no numRecords', () => {
@@ -372,7 +410,7 @@ describe('physical records and live rows', () => {
       expect(totals(add('a', 1, stats(5)), bad)).toEqual([null, null]);
       expect(run([commit(0, info('WRITE'), bad)]).output.commits[0]!.addedRecords).toBeNull();
     }
-    expect(totals(add('a', 1, stats(0)))).toEqual([0, 0]);
+    expect(totals(add('a', 1, stats(0)))).toEqual([0n, 0n]);
   });
 
   it('count only active files: a replaced deletion vector no longer matters', () => {
@@ -382,7 +420,7 @@ describe('physical records and live rows', () => {
       commit(1, info('DELETE'), remove('a'), add('a', 1, { ...stats(5), ...first })),
       commit(2, info('DELETE'), remove('a', first), add('a', 1, { ...stats(5), ...dv({ offset: 9, cardinality: 4 }) })),
     ]);
-    expect(r.output.files).toMatchObject({ activeFiles: 1, totalRecords: 5, liveRecords: 1 });
+    expect(r.output.files).toMatchObject({ activeFiles: 1, totalRecords: 5n, liveRecords: 1n });
   });
 });
 
@@ -402,7 +440,7 @@ describe('file health', () => {
 
   it('handles a table with no active files', () => {
     const r = run([commit(0, info('CREATE TABLE'))]);
-    expect(r.output.files).toMatchObject({ activeFiles: 0, totalBytes: 0, minBytes: null, medianBytes: null, totalRecords: null });
+    expect(r.output.files).toMatchObject({ activeFiles: 0, totalBytes: 0n, minBytes: null, medianBytes: null, totalRecords: null });
     expect(r.output.files.under[0]!.share).toBe(0);
   });
 
@@ -413,12 +451,13 @@ describe('file health', () => {
   });
 
   it('formats sizes in binary units', () => {
-    expect([formatBytes(512), formatBytes(1536), formatBytes(5 * MIB), formatBytes(300 * MIB), formatBytes(3 * 1024 * MIB)]).toEqual([
+    expect([formatBytes(512), formatBytes(1536), formatBytes(5 * MIB), formatBytes(300 * MIB), formatBytes(3 * 1024 * MIB), formatBytes(1536n)]).toEqual([
       '512 B',
       '1.5 KiB',
       '5.0 MiB',
       '300 MiB',
       '3.0 GiB',
+      '1.5 KiB',
     ]);
   });
 });

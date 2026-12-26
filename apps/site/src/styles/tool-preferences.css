@@ -22,6 +22,15 @@
   display: inline;
 }
 
+/* A tool page's star waits for the page's script. It keeps its place until then: on a phone it
+   otherwise pushed the badges onto a line of their own, and everything below them down. */
+@media (scripting: enabled) {
+  .tool-meta .tool-star[hidden] {
+    display: inline-flex;
+    visibility: hidden;
+  }
+}
+
 .tool-preferences {
   display: flex;
   flex-wrap: wrap;

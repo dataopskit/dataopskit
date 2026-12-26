@@ -170,14 +170,101 @@ test('#163 SNF-01 charts fill their frames, and value ticks never overlap at 320
     await page.goto('/tools/snowflake-warehouse-idle-credits/', { waitUntil: 'networkidle' });
     await trySample(page);
     await expect(field(page, 'warehouseCredits').getByRole('img')).toBeVisible();
-    expect(await fits('.snf-chart-frame'), `trend at ${width}px`).toBe(true);
-    expect(await fits('[data-field="warehouseCredits"] figure'), `warehouse chart at ${width}px`).toBe(true);
+    // A chart first draws at a set width, then follows its frame, so wait for both before measuring ticks.
+    await expect.poll(() => fits('.snf-chart-frame'), `trend at ${width}px`).toBe(true);
+    await expect.poll(() => fits('[data-field="warehouseCredits"] figure'), `warehouse chart at ${width}px`).toBe(true);
     const boxes = await field(page, 'warehouseCredits').locator('.dok-viz-tick').evaluateAll((ts) =>
       ts.map((t) => t.getBoundingClientRect()).map((r) => [r.left, r.right] as const),
     );
     expect(boxes.length, `value ticks at ${width}px`).toBeGreaterThanOrEqual(2);
     for (let i = 1; i < boxes.length; i++) expect(boxes[i]![0], `ticks ${i - 1} and ${i} overlap at ${width}px`).toBeGreaterThan(boxes[i - 1]![1]);
+    // The daily chart's dates: thinned where they don't fit, never touching, and the newest one
+    // always labelled, inside the drawing.
+    const daily = field(page, 'dailyTrend');
+    const dates = await daily.locator('.dok-viz-label').evaluateAll((ts) =>
+      ts.map((t) => ({ text: t.textContent, ...(({ left, right }) => ({ left, right }))(t.getBoundingClientRect()) })),
+    );
+    expect(dates.length, `date labels at ${width}px`).toBeGreaterThanOrEqual(2);
+    expect(dates.at(-1)!.text, `newest date at ${width}px`).toBe('2026-11-14');
+    for (let i = 1; i < dates.length; i++) expect(dates[i]!.left, `dates ${i - 1} and ${i} touch at ${width}px`).toBeGreaterThan(dates[i - 1]!.right);
+    const drawing = (await daily.locator('svg').boundingBox())!;
+    expect(dates.at(-1)!.right, `newest date inside the chart at ${width}px`).toBeLessThanOrEqual(drawing.x + drawing.width);
+    expect(dates[0]!.left, `oldest label inside the chart at ${width}px`).toBeGreaterThanOrEqual(drawing.x);
   }
+  // At 320 px, 14 dates can't all fit, so some are left out.
+  expect(await field(page, 'dailyTrend').locator('.dok-viz-label').count()).toBeLessThan(14);
+});
+
+test('SNF-01 daily chart keeps complete and partial days apart in both themes, with exact readouts', async ({ page }) => {
+  await page.addInitScript(() => {
+    document.addEventListener('securitypolicyviolation', (e) => {
+      const w = window as unknown as { __cspViolations?: string[] };
+      (w.__cspViolations ??= []).push(`${e.violatedDirective} ${e.blockedURI}`);
+    });
+  });
+  const daily = field(page, 'dailyTrend');
+  const chart = daily.getByRole('img', { name: 'Idle credits per UTC date, 14 days' });
+
+  // Each colour is the legend's, the two differ, and both follow the theme.
+  const paints: Record<string, { complete: string; partial: string }> = {};
+  for (const colorScheme of ['dark', 'light'] as const) {
+    await page.emulateMedia({ colorScheme });
+    await page.goto('/tools/snowflake-warehouse-idle-credits/', { waitUntil: 'networkidle' });
+    await trySample(page);
+    await expect(chart).toBeVisible();
+    const p = await daily.evaluate((d) => {
+      const css = (sel: string) => getComputedStyle(d.querySelector(sel)!);
+      return {
+        complete: css('rect.dok-viz-mark.dok-viz-c1').fill,
+        partial: css('rect.dok-viz-mark.dok-viz-c2').fill,
+        completeKey: css('.snf-chart-legend .dok-viz-c1').backgroundColor,
+        partialKey: css('.snf-chart-legend .dok-viz-c2').backgroundColor,
+      };
+    });
+    expect(p.complete, colorScheme).not.toBe(p.partial);
+    expect(p.completeKey, `${colorScheme} complete legend`).toBe(p.complete);
+    expect(p.partialKey, `${colorScheme} partial legend`).toBe(p.partial);
+    paints[colorScheme] = p;
+  }
+  expect(paints.dark!.complete).not.toBe(paints.light!.complete);
+  expect(paints.dark!.partial).not.toBe(paints.light!.partial);
+  await expect(chart).toHaveAccessibleDescription(/UTC date's idle credits/);
+
+  // By keyboard, each day reads exactly what the daily table shows.
+  const readout = daily.locator('.dok-viz-readout');
+  const dailyRow = async (day: string) => {
+    const cells = await page
+      .locator('section', { has: page.getByRole('heading', { name: 'Daily trend (UTC)' }) })
+      .getByRole('row', { name: new RegExp(`^${day}`) })
+      .getByRole('cell')
+      .allTextContents();
+    return `${cells[0]} (UTC): ${cells[1]} idle credits (${cells[2]} hours)`;
+  };
+  await chart.focus();
+  await page.keyboard.press('End');
+  await expect(readout).toHaveText(await dailyRow('2026-11-14'));
+  await expect(readout).toContainText('(26 of 28 hours)');
+  await page.keyboard.press('Home');
+  await expect(readout).toHaveText(await dailyRow('2026-11-01'));
+  await page.keyboard.press('ArrowLeft');
+  await expect(readout).toHaveText(await dailyRow('2026-11-14'));
+
+  // A value with more decimals than the chart's own number format keeps them all; a day with no
+  // eligible hours is left out and explained.
+  const header =
+    'START_TIME,END_TIME,WAREHOUSE_ID,WAREHOUSE_NAME,CREDITS_USED,CREDITS_USED_COMPUTE,CREDITS_USED_CLOUD_SERVICES,CREDITS_ATTRIBUTED_COMPUTE_QUERIES';
+  await page.getByLabel('Paste CSV').fill(
+    [header, '2026-11-01T00:00:00Z,2026-11-01T01:00:00Z,1,WH,1.123456789,1.123456789,0,1', '2026-11-02T00:00:00Z,2026-11-02T01:00:00Z,1,WH,2,2,0,'].join('\n'),
+  );
+  await page.getByRole('button', { name: 'Analyze CSV' }).click();
+  const one = daily.getByRole('img', { name: 'Idle credits per UTC date, 1 day' });
+  await expect(one).toBeVisible();
+  await expect(daily).toContainText('1 UTC day has no eligible hours and is omitted rather than plotted as zero.');
+  await one.focus();
+  await page.keyboard.press('End');
+  await expect(readout).toHaveText('2026-11-01 (UTC): 0.123456789 idle credits (1 of 1 hours)');
+  await expect(daily.locator('.dok-viz-label')).toHaveText(['2026-11-01']);
+  await clean(page, 'dailyTrend');
 });
 
 for (const colorScheme of ['light', 'dark'] as const) {
@@ -189,6 +276,7 @@ for (const colorScheme of ['light', 'dark'] as const) {
       ['/tools/slo-error-budget-calculator/', 'budgetCharts'],
       ['/tools/jwt-inspector/', 'segments'],
       ['/tools/snowflake-warehouse-idle-credits/', 'warehouseCredits'],
+      ['/tools/snowflake-warehouse-idle-credits/', 'dailyTrend'],
     ];
     for (const [path, visual] of pages) {
       await page.goto(path, { waitUntil: 'networkidle' });

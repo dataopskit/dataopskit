@@ -13,7 +13,7 @@ Rules are suggested from observed facts only. Each carries a one-sentence reason
 | accepted_values | text column, not approximate, 2 ≤ distinct ≤ limit (2–50, default 10), distinct < non-NULL count, not every value a number, no value contains `'` | on |
 | range | integer, decimal or float column with finite min and max | off, labelled "optional" |
 
-No rules for an all-NULL column or an empty file. Nested columns get not_null only. Date and time ranges are outside this release. Every column that loses a rule for a reason other than "the condition is false" gets a note under **Not suggested**.
+No rules for an all-NULL column or an empty file. Nested columns get not_null only. Date and time ranges are not suggested. Every column that loses a rule for a reason other than "the condition is false" gets a note under **Not suggested**.
 
 ## Name
 
@@ -31,6 +31,6 @@ Strings are YAML plain scalars only when no YAML version reads them as anything 
 
 Sources are in [guide.md](guide.md#sources).
 
-**Limits.** "Rules are drafts inferred from this file only. A rule that holds here can fail on new data; review each one before you commit it." "Suggests not_null, unique, accepted values for text, and optional numeric ranges. Date ranges, relationships and freshness are outside this release." "Data Studio opens Parquet files up to 512 MiB holding up to 448 MiB of data uncompressed, CSV files up to 256 MiB, and JSON or NDJSON files up to 256 MiB. A larger file is refused before it is read, rather than risk running the tab out of memory."
+**Limits.** "Rules are drafts inferred from this file only. A rule that holds here can fail on new data; review each one before you commit it." "Suggests not_null, unique, accepted values for text, and optional numeric ranges. It does not suggest date ranges, relationships or freshness checks." "The file tools open Parquet files up to 512 MiB holding up to 448 MiB of data uncompressed, CSV files up to 256 MiB, and JSON or NDJSON files up to 256 MiB. A larger file is refused before it is read, rather than risk running the tab out of memory."
 
 **Privacy.** `shareInput: 'never'`. Column names, values and rules are never written to the URL or to storage.

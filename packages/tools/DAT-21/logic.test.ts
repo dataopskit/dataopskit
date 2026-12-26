@@ -5,6 +5,8 @@ import { NodeDuckDBEngine } from '@dataopskit/engines/node';
 import {
   compareLists,
   groupValues,
+  LIVE_BYTES,
+  liveSized,
   MAX_INPUT_BYTES,
   MAX_ITEMS_PER_LIST,
   type CompareListsOptions,
@@ -252,5 +254,32 @@ describe('DAT-21 buildSqlList', () => {
     expect(res.output.nearMatchCount).toBe(2048 * 2048);
     expect(res.output.nearMatches).toHaveLength(500);
     expect(elapsedMs).toBeLessThan(1500);
+  });
+});
+
+describe('liveSized: comparing as you type stops above 128 KiB of UTF-8, as the Limits box says', () => {
+  const bytes = (text: string) => new TextEncoder().encode(text).byteLength;
+
+  it('counts bytes, not characters, over both lists together', () => {
+    expect(LIVE_BYTES).toBe(131_072);
+    expect(liveSized('', '')).toBe(true);
+    for (const [char, size] of [['a', 1], ['é', 2], ['あ', 3], ['😀', 4]] as const) {
+      // The most of this character that fits, topped up to exactly the limit.
+      const most = char.repeat(Math.floor(LIVE_BYTES / size)) + 'a'.repeat(LIVE_BYTES % size);
+      expect(bytes(most), char).toBe(LIVE_BYTES);
+      expect(liveSized(most, ''), char).toBe(true);
+      expect(liveSized('', most), char).toBe(true);
+      expect(liveSized(most, 'a'), char).toBe(false);
+      expect(liveSized(`${most}a`, ''), char).toBe(false);
+      const half = char.repeat(Math.floor(LIVE_BYTES / 2 / size));
+      expect(liveSized(half, half), char).toBe(true);
+      expect(liveSized(half, `${half}${char}${char}`), char).toBe(false);
+    }
+  });
+
+  it('pauses for 9,000 lines of Japanese, which are 63,000 characters but 153,000 bytes', () => {
+    const list = Array.from({ length: 9_000 }, (_, i) => `ありがとう${i % 10}\n`).join('');
+    expect([list.length, bytes(list)]).toEqual([63_000, 153_000]);
+    expect(liveSized(list, 'x')).toBe(false);
   });
 });

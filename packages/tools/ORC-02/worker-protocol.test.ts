@@ -41,5 +41,6 @@ describe('ORC-02 worker messages (#146)', () => {
     });
     expect(reply.id).toBe(9);
     expect(reply.result.ok).toBe(true);
-  });
+    // About a second on a laptop, but over Vitest's 5 seconds on a slow CI machine.
+  }, 20_000);
 });

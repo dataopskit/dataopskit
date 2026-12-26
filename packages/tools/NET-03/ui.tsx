@@ -17,7 +17,7 @@ import type {
   SplitOutput,
 } from './logic.ts';
 import { net03Tool } from './tool.ts';
-import { CodeBlock, FieldError, LiveStatus, ResultCue, StaleNotice, useResultCue } from '@dataopskit/ui';
+import { CodeBlock, DiagnosticText, FieldError, LiveStatus, ResultCue, StaleNotice, useResultCue } from '@dataopskit/ui';
 
 const SAMPLE = net03Tool.sample;
 
@@ -89,7 +89,7 @@ function Diagnostics({ items }: { items: Diagnostic[] }) {
     <div className="diagnostic-list" data-field="diagnostics">
       {items.map((d, i) => (
         <p key={`${d.code}-${i}`} className={`diagnostic diagnostic-${d.level}`}>
-          <strong className="mono">{d.code}</strong>: {d.message}
+          <DiagnosticText code={d.code} message={d.message} />
         </p>
       ))}
     </div>
@@ -268,7 +268,7 @@ function OverlapResult({ out }: { out: OverlapOutput }) {
           that only touch do not overlap.
         </p>
       ) : (
-        <div className="net03-table-wrap" role="region" aria-label="Overlapping pairs table" tabIndex={0}>
+        <div className="net03-table-wrap table-scroll-edges" role="region" aria-label="Overlapping pairs table" tabIndex={0}>
           <table className="net03-table" data-field="pairs">
             <caption>
               Overlapping pairs{out.pairsTruncated ? ` (first ${out.pairs.length.toLocaleString('en-US')})` : ''}
@@ -305,7 +305,7 @@ function OverlapResult({ out }: { out: OverlapOutput }) {
       )}
       <details className="raw-json">
         <summary>Parsed entries ({out.entries.length})</summary>
-        <div className="net03-table-wrap" role="region" aria-label="Parsed entries table" tabIndex={0}>
+        <div className="net03-table-wrap table-scroll-edges" role="region" aria-label="Parsed entries table" tabIndex={0}>
           <table className="net03-table">
             <caption>Each line as read, in canonical form</caption>
             <thead>
@@ -426,7 +426,7 @@ function SplitResult({ out, onCopy }: { out: SplitOutput; onCopy?: (r: MapRegion
           />
         </div>
       )}
-      <div className="net03-table-wrap" role="region" aria-label="Planned subnets table" tabIndex={0}>
+      <div className="net03-table-wrap table-scroll-edges" role="region" aria-label="Planned subnets table" tabIndex={0}>
         <table className="net03-table" data-field="subnets">
           <caption>
             Planned subnets
@@ -542,7 +542,7 @@ export function Net03ToolUi() {
     const handoff = takeHandoff(sessionStore(), net03Tool);
     if (restoreLink(location.hash)) return unwatch;
     if (!handoff.ok) {
-      setMessage(`${handoff.code}: ${handoff.message}`);
+      setMessage(`${handoff.message} (${handoff.code})`);
     } else if (handoff.handoff) {
       const { input: sent, options, what } = handoff.handoff;
       holdForExplicitRun();
@@ -901,7 +901,7 @@ export function Net03ToolUi() {
           <div className="diagnostic-list" role="alert">
             {result.diagnostics.map((d, i) => (
               <p key={`${d.code}-${i}`} className={`diagnostic diagnostic-${d.level === 'error' ? 'error' : d.level}`}>
-                <strong className="mono">{d.code}</strong>: {d.message}
+                <DiagnosticText code={d.code} message={d.message} />
               </p>
             ))}
           </div>
@@ -926,7 +926,7 @@ export function Net03ToolUi() {
         {linkError && (
           <div className="diagnostic-list" role="alert">
             <p className="diagnostic diagnostic-error">
-              <strong>INVALID_HASH</strong>: {linkError}
+              <DiagnosticText code="INVALID_HASH" message={linkError} />
             </p>
           </div>
         )}

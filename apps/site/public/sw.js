@@ -52,6 +52,7 @@ self.addEventListener('install', () => {
 });
 
 self.addEventListener('activate', (event) => {
+  activeReleaseMemo = undefined;
   event.waitUntil(self.clients.claim());
 });
 
@@ -66,23 +67,44 @@ async function readActiveReleaseFromStorage() {
   }
 }
 
+/**
+ * Re-reads the active release pointer from Cache Storage and verifies its cache still exists,
+ * so a worker never keeps looking in a cache that a superseded worker deleted during a handover.
+ * @returns {Promise<ActiveRelease | null>}
+ */
+async function refreshActiveRelease() {
+  const stored = await readActiveReleaseFromStorage();
+  if (stored?.cacheName && (await caches.has(stored.cacheName))) {
+    activeReleaseMemo = stored;
+    return stored;
+  }
+  activeReleaseMemo = null;
+  return null;
+}
+
 async function readActiveRelease() {
   if (activeReleaseMemo === undefined) {
     const stored = await readActiveReleaseFromStorage();
-    if (activeReleaseMemo === undefined) activeReleaseMemo = stored;
+    const valid = stored?.cacheName && (await caches.has(stored.cacheName)) ? stored : null;
+    if (activeReleaseMemo === undefined) activeReleaseMemo = valid;
   }
   return activeReleaseMemo;
 }
 
 /** @param {ActiveRelease} release */
 async function writeActiveRelease(release) {
-  const metaCache = await caches.open(ACTIVE_META_CACHE);
-  await metaCache.put(
-    ACTIVE_META_KEY,
-    new Response(JSON.stringify(release), {
+  const body = JSON.stringify(release);
+  const makeResponse = () =>
+    new Response(body, {
       headers: { 'Content-Type': 'application/json; charset=utf-8' },
-    }),
-  );
+    });
+  const metaCache = await caches.open(ACTIVE_META_CACHE);
+  await metaCache.put(ACTIVE_META_KEY, makeResponse());
+  // WebKit can leave the meta cache empty when a new worker overwrites an entry from an older worker.
+  if (!(await metaCache.match(ACTIVE_META_KEY))) {
+    await metaCache.delete(ACTIVE_META_KEY);
+    await metaCache.put(ACTIVE_META_KEY, makeResponse());
+  }
   activeReleaseMemo = release;
 }
 
@@ -124,12 +146,29 @@ function extractAstroAssetPaths(html) {
 // onProgress, if given, is called after each file is staged with
 // { done, total, transferBytes, totalTransferBytes }: files staged so far, and the manifest's
 // estimated download size of those files, so the page can show progress.
+/** Whether a newer service worker is installing, waiting, or has already taken over. */
+function isSuperseded() {
+  if (self.serviceWorker?.state === 'redundant') return true;
+  const incoming = self.registration.waiting ?? self.registration.installing;
+  return Boolean(incoming && incoming !== self.serviceWorker);
+}
+
+function throwIfSuperseded() {
+  if (isSuperseded()) {
+    throw Object.assign(
+      new Error('A newer service worker took over while saving the offline copy.'),
+      { code: 'WORKER_SUPERSEDED' },
+    );
+  }
+}
+
 /**
  * @param {string | undefined} expectedVersion
  * @param {((progress: CacheProgress) => void) | null} onProgress
  * @param {AbortSignal} signal
  */
 async function publishAtomicRelease(expectedVersion, onProgress, signal) {
+  throwIfSuperseded();
   const { text: manifestText, manifest } = await fetchManifestFresh(signal);
   if (expectedVersion && manifest.version !== expectedVersion) {
     return {
@@ -159,6 +198,8 @@ async function publishAtomicRelease(expectedVersion, onProgress, signal) {
     report(0);
 
     for (const [index, url] of urls.entries()) {
+      signal.throwIfAborted();
+      throwIfSuperseded();
       const req = new Request(url, {
         method: 'GET',
         cache: 'reload',
@@ -225,10 +266,12 @@ async function publishAtomicRelease(expectedVersion, onProgress, signal) {
         : targetCacheName;
 
     signal.throwIfAborted();
+    throwIfSuperseded();
     unpublishedCache = finalCacheName;
     const finalCache = await caches.open(finalCacheName);
     for (const entry of stagedEntries) {
       signal.throwIfAborted();
+      throwIfSuperseded();
       await finalCache.put(entry.url, entry.response);
     }
     await finalCache.put(
@@ -257,6 +300,7 @@ async function publishAtomicRelease(expectedVersion, onProgress, signal) {
 
     // Atomic publish: fetch() only ever reads from ACTIVE_META_CACHE's pointer.
     signal.throwIfAborted();
+    throwIfSuperseded();
     await writeActiveRelease(releaseRecord);
     unpublishedCache = undefined;
 
@@ -294,13 +338,16 @@ async function publishAtomicRelease(expectedVersion, onProgress, signal) {
 async function checkActiveReleaseStatus() {
   const active = await readActiveReleaseFromStorage();
   if (!active?.cacheName || !Array.isArray(active.urls) || active.urls.length === 0) {
+    activeReleaseMemo = null;
     return { ok: true, ready: false, release: null };
   }
   for (const url of [...active.urls, '/offline-manifest.json']) {
     if (!(await caches.match(url, { cacheName: active.cacheName }))) {
+      activeReleaseMemo = null;
       return { ok: true, ready: false, release: null };
     }
   }
+  activeReleaseMemo = active;
   return { ok: true, ready: true, release: active };
 }
 
@@ -320,7 +367,16 @@ async function clearAllCaches(unregister) {
   activeReleaseMemo = null;
   const names = await caches.keys();
   await Promise.all(names.filter((name) => name.startsWith('dataopskit-')).map((name) => caches.delete(name)));
-  if (unregister) await self.registration.unregister();
+  if (unregister) {
+    // A hung browser /sw.js update check can queue unregister() behind it; start unregister() now
+    // and bound the wait so Remove never hangs after all caches are already deleted.
+    /** @type {ReturnType<typeof setTimeout> | undefined} */
+    let timer;
+    await Promise.race([
+      self.registration.unregister().catch(() => false),
+      new Promise((resolve) => { timer = setTimeout(resolve, 2000); }),
+    ]).finally(() => clearTimeout(timer));
+  }
   return { ok: true, unregistered: unregister };
 }
 
@@ -350,7 +406,7 @@ self.addEventListener('message', (event) => {
     const done = publishAtomicRelease(data.expectedVersion, onProgress, abort.signal)
       .catch((err) => ({
         ok: false,
-        code: abort.signal.aborted ? 'CACHE_CANCELLED' : 'CACHE_FAILED',
+        code: abort.signal.aborted ? 'CACHE_CANCELLED' : /** @type {{ code?: string } | undefined} */ (err)?.code ?? 'CACHE_FAILED',
         error: err instanceof Error ? err.message : String(err),
       }))
       .finally(() => { install = null; });
@@ -368,54 +424,86 @@ self.addEventListener('message', (event) => {
   }
 });
 
+/**
+ * Matches against the memoized release cache first (zero extra Cache Storage reads on a hit). On a
+ * miss, re-reads the active release pointer in case another worker published a new release and
+ * deleted the previous cache during a handover.
+ * @param {(cacheName: string) => Promise<Response | null | undefined>} tryMatch
+ * @returns {Promise<Response | null>}
+ */
+async function matchWithRefresh(tryMatch) {
+  const current = await readActiveRelease();
+  if (current?.cacheName) {
+    const hit = await tryMatch(current.cacheName);
+    if (hit) return hit;
+  }
+  const fresh = await refreshActiveRelease();
+  if (!fresh?.cacheName || fresh.cacheName === current?.cacheName) return null;
+  return (await tryMatch(fresh.cacheName)) ?? null;
+}
+
 self.addEventListener('fetch', (event) => {
   const req = event.request;
   if (req.method !== 'GET') return;
 
   const url = new URL(req.url);
   if (url.origin !== self.location.origin) return;
+  if (url.pathname === '/sw.js') return;
 
   event.respondWith(
     (async () => {
       const lookupKey = url.pathname;
       const active = await readActiveRelease();
-      const match = (/** @type {RequestInfo} */ key) => active?.cacheName ? caches.match(key, { cacheName: active.cacheName }) : undefined;
+      const matchCached = () => matchWithRefresh((cacheName) => matchActiveRelease(cacheName, req, lookupKey));
+      const matchManifest = () => matchWithRefresh((cacheName) => caches.match('/offline-manifest.json', { cacheName }));
+      const matchOfflinePage = () => matchWithRefresh((cacheName) => caches.match(OFFLINE_PAGE, { cacheName }));
 
       // For /offline-manifest.json, prefer network when online, fall back ONLY to the active release cache.
       if (lookupKey === '/offline-manifest.json') {
-        const fallback = async () => match('/offline-manifest.json');
         try {
-          const fresh = await networkFirst(req, fallback);
+          const fresh = await networkFirst(req, matchManifest);
           if (fresh && fresh.ok) return fresh;
         } catch {
           // Offline: fall back to active published release
         }
-        const cachedManifest = await fallback();
+        const cachedManifest = await matchManifest();
         if (cachedManifest) return cachedManifest;
         return new Response('Offline manifest unavailable', { status: 503 });
       }
 
       // Only serve from the single last-completed active release cache (never partial staging caches).
-      if (!active?.cacheName) return fetch(req);
+      if (!active?.cacheName) {
+        try {
+          return await fetch(req);
+        } catch (err) {
+          // Another worker may have published the first offline release while our memo was null.
+          const hit = await matchCached();
+          if (hit) return hit;
+          if (req.mode === 'navigate') {
+            const offlinePage = await matchOfflinePage();
+            if (offlinePage) return offlinePage;
+          }
+          throw err;
+        }
+      }
 
       // Content-addressed files never change at a given URL, so the cached copy is always current.
       if (isImmutablePath(lookupKey)) {
-        const hit = await matchActiveRelease(match, req, lookupKey);
+        const hit = await matchCached();
         return hit ?? fetch(req);
       }
 
       // Pages and other unversioned files: network first, so a deploy reaches people who made the
       // site available offline. The cached release answers when the network is unreachable or slow.
-      const cached = () => matchActiveRelease(match, req, lookupKey);
       try {
-        return await networkFirst(req, cached);
+        return await networkFirst(req, matchCached);
       } catch (err) {
-        const hit = await cached();
+        const hit = await matchCached();
         if (hit) return hit;
         // A page that is not in the offline copy, while offline: the offline page, not the
         // browser's error page.
         if (req.mode === 'navigate') {
-          const offlinePage = await match(OFFLINE_PAGE);
+          const offlinePage = await matchOfflinePage();
           if (offlinePage) return offlinePage;
         }
         throw err;
@@ -465,19 +553,19 @@ function isImmutablePath(pathname) {
 }
 
 /**
- * @param {(key: RequestInfo) => Promise<Response | undefined> | undefined} match
+ * @param {string} cacheName
  * @param {Request} req
  * @param {string} lookupKey
  * @returns {Promise<Response | null>}
  */
-async function matchActiveRelease(match, req, lookupKey) {
-  const directHit = await match(lookupKey);
+async function matchActiveRelease(cacheName, req, lookupKey) {
+  const directHit = await caches.match(lookupKey, { cacheName });
   if (directHit) return directHit;
 
   if (!lookupKey.endsWith('/') && !lookupKey.includes('.')) {
-    const slashHit = await match(`${lookupKey}/`);
+    const slashHit = await caches.match(`${lookupKey}/`, { cacheName });
     if (slashHit) return slashHit;
   }
 
-  return (await match(req)) ?? null;
+  return (await caches.match(req, { cacheName })) ?? null;
 }

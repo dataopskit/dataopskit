@@ -18,6 +18,7 @@
   "dependencies": {
     "@dataopskit/core": "*",
     "@dataopskit/engines": "*",
+    "@dataopskit/ui": "*",
     "zod": "4.6.7"
   },
   "peerDependencies": {

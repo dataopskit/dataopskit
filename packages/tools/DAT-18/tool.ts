@@ -79,7 +79,7 @@ export const dat18Tool: ToolDef<JoinInput, JoinOptions, JoinReport> = {
     .strict(),
   limits: { maxInputBytes: Math.min(MAX_FILE_BYTES, JOIN_COMBINED_LIMIT), notes: DAT18_LIMITS },
   sample: { input: { left: SAMPLE_PAIR.left(), right: SAMPLE_PAIR.right() }, options: SAMPLE_OPTIONS, label: 'Synthetic orders and customers' },
-  related: ['DAT-07', 'DAT-01', 'SQL-04'],
+  related: ['DAT-07', 'DAT-22', 'DAT-01', 'SQL-04'],
   async run(input, options, ctx): Promise<ToolResult<JoinReport>> {
     const engine = ctx.engine;
     if (!engine) {

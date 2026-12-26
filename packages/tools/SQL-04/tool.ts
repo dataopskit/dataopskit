@@ -17,7 +17,7 @@ export interface QueryInput {
 
 /** Spec "Limits" text (packages/tools/SQL-04/spec.md), verbatim. */
 export const SQL04_LIMITS = [
-  'One read-only query per Run, 1,000 displayed rows, 30 seconds. Files stay in this browser. Network reads, extensions and exports through SQL are disabled.',
+  'One read-only query per Run, 1,000 displayed rows, 30 seconds. A result with more than 25 columns displays fewer rows, at most 25,000 values, but always at least one. Files stay in this browser. Network reads, extensions and exports through SQL are disabled.',
   'Downloads hold the full result, not only the rows shown, up to 1,000,000 rows; a larger result is refused. JSON and NDJSON downloads refuse NaN and Infinity, which JSON cannot hold; CSV and Parquet keep them. Files are built in this browser and never uploaded.',
   STUDIO_SIZE_LIMITS,
   STUDIO_TABLES_LIMITS,

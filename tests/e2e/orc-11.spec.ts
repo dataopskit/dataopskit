@@ -81,6 +81,62 @@ test('selecting a manifest and run results still analyzes, then two manifests co
   await expect(page.getByText('Comparison ready.', { exact: true })).toBeVisible();
 });
 
+test('files chosen together are each checked: the page says which it used, and an empty one replaces nothing', async ({ page, context, request, baseURL }) => {
+  const w = await watch(page, context);
+  await page.goto(PAGE, { waitUntil: 'networkidle' });
+  w.inputStarted();
+  const { manifest, run } = privateArtifacts();
+  const left = page.locator('[aria-label="dbt artifacts"]').getByRole('alert');
+  const status = field(page, 'status');
+  const clear = page.getByRole('button', { name: 'Clear', exact: true });
+  const empty = { name: 'run_results.json', mimeType: 'application/json', buffer: Buffer.alloc(0) };
+  const good = json('manifest.json', manifest);
+
+  // Two run results: the first is used, and the other is named.
+  const failedOnly = { ...run, results: run.results.filter((r: { status: string }) => r.status === 'error') };
+  await manifestInput(page).setInputFiles([json('monday.json', run), json('tuesday.json', failedOnly)]);
+  await expect(status).toHaveText('Analysis ready.');
+  await expect(field(page, 'run-results-file')).toContainText('monday.json');
+  await expect(field(page, 'problemCount')).toHaveText('2');
+  await expect(left).toContainText('tuesday.json was not used: only one run_results.json is read at a time, and monday.json came first.');
+
+  // Both called run_results.json, as dbt names them: their sizes tell them apart.
+  await clear.click();
+  await manifestInput(page).setInputFiles([json('run_results.json', run), json('run_results.json', failedOnly)]);
+  await expect(left).toContainText(/run_results\.json \([\d.]+ KiB\) was not used: .* run_results\.json \([\d.]+ KiB\) came first\./);
+
+  // An empty run_results.json, after the manifest and before it.
+  for (const files of [[good, empty], [empty, good]]) {
+    await clear.click();
+    await expect(left).toHaveCount(0);
+    await manifestInput(page).setInputFiles(files);
+    await expect(status).toHaveText('Analysis ready.');
+    await expect(field(page, 'models')).toHaveText('10');
+    await expect(field(page, 'manifest-file')).toContainText('manifest.json ·');
+    await expect(left).toContainText('run_results.json was not used: it is empty.');
+  }
+
+  // On its own, an empty file leaves the analysis on the page.
+  await dropFile(page, '[aria-label="dbt artifacts"]', 'nothing.json', Buffer.alloc(0), 'application/json');
+  await expect(left).toContainText('nothing.json was not used: it is empty.');
+  await expect(field(page, 'models')).toHaveText('10');
+  await expect(field(page, 'manifest-file')).toContainText('manifest.json ·');
+
+  // Everything in target/: both artifacts are found, and the rest are named.
+  await clear.click();
+  const catalog = { name: 'catalog.json', mimeType: 'application/json', buffer: file('edge/catalog.json') };
+  await manifestInput(page).setInputFiles([catalog, json('graph_summary.json', { linked: {} }), good, json('run_results.json', run)]);
+  await expect(status).toHaveText('Analysis ready.');
+  await expect(field(page, 'models')).toHaveText('10');
+  await expect(field(page, 'problemCount')).toHaveText('2');
+  await expect(left).toContainText('catalog.json was not used: it is a dbt catalog.json');
+  await expect(left).toContainText('graph_summary.json was not used: it is not a dbt manifest.json or run_results.json.');
+
+  expect(await cspViolations(page)).toEqual([]);
+  expect(w.consoleErrors).toEqual([]);
+  await expectCleanNetwork(request, baseURL, w, [PRIVATE_PROJECT, PRIVATE_HOST]);
+});
+
 for (const [large, small] of [[33, 33], [40, 30]] as const) {
   test(`oversize manifests (${large} + ${small} MiB) are refused without full reads`, async ({ page }) => {
     await page.goto(PAGE, { waitUntil: 'networkidle' });
@@ -104,9 +160,9 @@ for (const [large, small] of [[33, 33], [40, 30]] as const) {
       el.dispatchEvent(new DragEvent('drop', { dataTransfer: dt, bubbles: true, cancelable: true }));
       return calls;
     }, { text: MANIFEST.toString(), sizes: [large, small] });
-    // Inspect the calls after the async header read and the final decision.
-    await expect(page.getByRole('alert')).toContainText('64 MiB');
-    expect(await reads.jsonValue()).toEqual(small <= 32 ? ['after.json 0-16384'] : []);
+    // Inspect the calls after the header reads and the final decision.
+    await expect(page.getByRole('alert')).toContainText('A comparison reads up to 64.0 MiB.');
+    expect(await reads.jsonValue()).toEqual(['before.json 0-16384', 'after.json 0-16384']);
     await reads.dispose();
   });
 }
