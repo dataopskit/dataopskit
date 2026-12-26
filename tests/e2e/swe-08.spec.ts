@@ -250,3 +250,152 @@ test('SWE-08 still shows Result ready after a manual run interrupts an in-flight
   await sample.click();
   await expect(cue).toBeVisible();
 });
+
+type WorkerWindow = Window & { __workers: { worker: Worker; ended: boolean }[] };
+
+/** Logs the inspector workers the page starts, and whether the page has ended each one. */
+async function recordWorkers(page: Page) {
+  await page.addInitScript(() => {
+    const log: WorkerWindow['__workers'] = ((window as unknown as WorkerWindow).__workers = []);
+    const Real = window.Worker;
+    window.Worker = class extends Real {
+      constructor(url: string | URL, options?: WorkerOptions) {
+        super(url, options);
+        log.push({ worker: this, ended: false });
+      }
+      override terminate() {
+        for (const entry of log) if (entry.worker === this) entry.ended = true;
+        super.terminate();
+      }
+    };
+  });
+}
+const workersEnded = (page: Page) => page.evaluate(() => (window as unknown as WorkerWindow).__workers.map((w) => w.ended));
+
+/** Makes the real worker take `ms` longer to inspect the GraphQL sample with `currency` as the key. */
+async function slowCurrencyKey(page: Page, ms: number) {
+  await page.route(/\/_astro\/worker-[^/]+\.js$/, async (route) => {
+    const response = await route.fetch();
+    // Inspecting ends by encoding the records, so this delays the work itself.
+    const slow = `{
+      let slow = false;
+      self.addEventListener('message', ({ data }) => { slow = data.options?.key === 'currency' && data.input.text.includes('orders'); });
+      const encode = TextEncoder.prototype.encode;
+      TextEncoder.prototype.encode = function (text) { if (slow) for (const t = Date.now(); Date.now() - t < ${ms};); return encode.call(this, text); };
+    }\n`;
+    await route.fulfill({ response, body: slow + (await response.text()) });
+  });
+}
+
+test('SWE-08 starts newer work at once instead of behind work it replaces', async ({ page }) => {
+  await recordWorkers(page);
+  await slowCurrencyKey(page, 12_000);
+  await page.goto(path);
+  await expect(field(page, 'summary')).toBeVisible();
+  const key = page.getByLabel('Key for duplicates');
+  const updating = page.locator('.swe08 .result-panel[data-live="updating"]');
+
+  // Another key while the first one is still being checked.
+  await button(page, 'Try a GraphQL sample').click();
+  await expect(key).toHaveValue('id');
+  await key.selectOption('currency');
+  await expect(updating).toBeVisible();
+  await key.selectOption('');
+  await expect(key).toHaveValue('', { timeout: 3_000 });
+  expect(await workersEnded(page)).toEqual([true, false]);
+
+  // A sample, then an edit.
+  await key.selectOption('currency');
+  await expect(updating).toBeVisible();
+  await button(page, 'Try a sample').click();
+  await expect(field(page, 'records')).toHaveText('6', { timeout: 3_000 });
+  await button(page, 'Try a GraphQL sample').click();
+  await expect(key).toHaveValue('id');
+  await key.selectOption('currency');
+  await expect(updating).toBeVisible();
+  await box(page).fill('{"items":[{"id":1}]}');
+  await expect(field(page, 'records')).toHaveText('1', { timeout: 3_000 });
+  expect(await workersEnded(page)).toEqual([true, true, true, false]);
+});
+
+test('SWE-08 keeps an idle worker through edits, Clear and files it cannot read', async ({ page }) => {
+  await recordWorkers(page);
+  await page.goto(path);
+  await expect(field(page, 'summary')).toBeVisible();
+  await box(page).fill('{"items":[{"id":1}]}');
+  await expect(field(page, 'records')).toHaveText('1');
+  await page.locator('input[type=file]').setInputFiles({ name: 'latin.json', mimeType: 'application/json', buffer: Buffer.from([0x22, 0xe9, 0x22]) });
+  await expect(page.getByRole('alert')).toContainText('FILE_UNREADABLE');
+  await button(page, 'Clear').click();
+  await button(page, 'Try a sample').click();
+  await expect(field(page, 'records')).toHaveText('6');
+  expect(await workersEnded(page)).toEqual([false]);
+});
+
+test('SWE-08 counts its 8 seconds from when the work starts, not while the worker loads', async ({ page }) => {
+  await recordWorkers(page);
+  await page.clock.install();
+  let release = () => {};
+  const held = new Promise<void>((resolve) => (release = resolve));
+  await page.route(/\/_astro\/worker-[^/]+\.js$/, async (route) => {
+    await held;
+    await route.continue();
+  });
+  await page.goto(path);
+  await expect(page.getByText('Reading the responses…')).toBeVisible();
+  // The worker is still downloading after 10 seconds.
+  await page.clock.runFor(10_000);
+  await expect(page.getByRole('alert')).toHaveCount(0);
+  await expect(page.getByText('Reading the responses…')).toBeVisible();
+  release();
+  await expect(field(page, 'summary')).toBeVisible();
+  expect(await workersEnded(page)).toEqual([false]);
+});
+
+test('SWE-08 stops work after 8 seconds, and the next run works', async ({ page }) => {
+  await recordWorkers(page);
+  await slowCurrencyKey(page, 60_000);
+  await page.clock.install();
+  await page.goto(path);
+  await expect(field(page, 'summary')).toBeVisible();
+  await button(page, 'Try a GraphQL sample').click();
+  const key = page.getByLabel('Key for duplicates');
+  await expect(key).toHaveValue('id');
+  await key.selectOption('currency');
+  await expect(page.locator('.swe08 .result-panel[data-live="updating"]')).toBeVisible();
+  await page.clock.runFor(9_000);
+  await expect(page.getByRole('alert')).toContainText('Stopped after 8 seconds. Use fewer pages. TIME_LIMIT');
+  expect(await workersEnded(page)).toEqual([true]);
+  await button(page, 'Try a sample').click();
+  await expect(field(page, 'records')).toHaveText('6');
+  expect(await workersEnded(page)).toEqual([true, false]);
+});
+
+test('SWE-08 says when its worker never starts', async ({ page }) => {
+  await page.clock.install();
+  await page.route(/\/_astro\/worker-[^/]+\.js$/, () => {}); // never answered
+  await page.goto(path);
+  await expect(page.getByText('Reading the responses…')).toBeVisible();
+  await page.clock.runFor(61_000);
+  await expect(page.getByRole('alert')).toContainText('The local worker did not start. Check your connection, then try again. WORKER_FAILED');
+  await page.unroute(/\/_astro\/worker-[^/]+\.js$/);
+  await button(page, 'Try a sample').click();
+  await expect(field(page, 'records')).toHaveText('6');
+});
+
+test('SWE-08 says at once when an answer from its worker cannot be read, and recovers', async ({ page }) => {
+  await recordWorkers(page);
+  await slowCurrencyKey(page, 12_000);
+  await page.goto(path);
+  await button(page, 'Try a GraphQL sample').click();
+  const key = page.getByLabel('Key for duplicates');
+  await expect(key).toHaveValue('id');
+  await key.selectOption('currency');
+  await expect(page.locator('.swe08 .result-panel[data-live="updating"]')).toBeVisible();
+  // Browsers send this event instead of a message they can't decode; no input is known to cause it.
+  await page.evaluate(() => void (window as unknown as WorkerWindow).__workers.at(-1)!.worker.dispatchEvent(new MessageEvent('messageerror')));
+  await expect(page.getByRole('alert')).toContainText('WORKER_FAILED', { timeout: 3_000 });
+  expect(await workersEnded(page)).toEqual([true]);
+  await button(page, 'Try a sample').click();
+  await expect(field(page, 'records')).toHaveText('6');
+});
