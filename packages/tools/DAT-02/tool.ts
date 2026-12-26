@@ -13,7 +13,7 @@ export const dat02Tool: ToolDef<JsonInput, JsonOptions, JsonOutput> = {
   slug: 'json-formatter',
   name: 'JSON Formatter & Validator',
   summary:
-    'Validate strict JSON, pretty-print or minify it, sort nested object keys and inspect document statistics locally.',
+    'Validate strict JSON, pretty-print or minify it, sort nested object keys and inspect document statistics.',
   keywords: ['json lint', 'pretty print', 'beautify', 'minify', 'prettify', 'validate json', 'check json', 'format json', 'json viewer'],
   category: 'data',
   roles: ['D', 'A', 'P', 'S'],

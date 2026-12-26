@@ -611,7 +611,7 @@ export function DataStudio({
         }}
       >
         <p className="studio-drop-title">
-          <strong>Drop a Parquet, CSV or JSON file</strong> anywhere on this page, or choose one. It stays in this browser.
+          <strong>Drop a Parquet, CSV or JSON file</strong> anywhere on this page, or choose one.
         </p>
         <div className="button-row">
           <button ref={chooseButton} type="button" className={chooseLeads ? 'btn btn-primary' : 'btn'} onClick={() => fileInput.current?.click()}>
@@ -847,7 +847,7 @@ export function DownloadBar({
     }
     const name = source.fileName(format);
     saveFile(outcome.file, name);
-    setMessage(`Saved ${name}: ${plural(outcome.file.rows, 'row')}, ${formatBytes(outcome.file.bytes.byteLength)}. Built in this tab; nothing was uploaded.`);
+    setMessage(`Saved ${name}: ${plural(outcome.file.rows, 'row')}, ${formatBytes(outcome.file.bytes.byteLength)}.`);
   }
 
   async function copyMarkdown() {

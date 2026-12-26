@@ -89,7 +89,7 @@
   background: transparent;
   border-color: var(--viz-warn);
 }
-/* Result sections under the panel's "Local result" title (#127 layout guide). */
+/* Result sections under the panel's "Result" title (#127 layout guide). */
 .orc01 .result-panel h3 {
   margin: 0;
   font-size: 1rem;

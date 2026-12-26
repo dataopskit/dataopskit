@@ -12,7 +12,7 @@ export const obs03Tool: ToolDef<SloInput, SloOptions, SloOutput> = {
   slug: 'slo-error-budget-calculator',
   name: 'SLO & Error Budget Calculator',
   summary:
-    'Calculate exact time and event error budgets, full-budget burn projections and multi-window alert references locally.',
+    'Calculate exact time and event error budgets, full-budget burn projections and multi-window alert references.',
   keywords: ['sla', 'slo', 'error budget', 'burn rate', 'availability', 'uptime', 'nines', 'sre'],
   category: 'observability',
   roles: ['P', 'D', 'S'],

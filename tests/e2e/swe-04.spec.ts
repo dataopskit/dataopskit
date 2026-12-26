@@ -187,7 +187,7 @@ test('SWE-04 compares Expected hash live, without clearing or hashing again', as
     w.__gate = new Promise((resolve) => (w.__open = resolve));
   });
   await run();
-  await expect(page.getByText('Reading and hashing the file in this tab…')).toBeVisible();
+  await expect(page.getByText('Reading and hashing the file…')).toBeVisible();
   await expected.fill(ABC_SHA256.slice(0, 63) + 'e');
   await page.evaluate(() => (window as unknown as { __open: () => void }).__open());
   await expect(field('comparison')).toHaveText('No match');

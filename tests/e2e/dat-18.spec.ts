@@ -120,7 +120,7 @@ test.describe('DAT-18 join checker', () => {
     await expect(explanation).toContainText('1 record on the left (export.csv) matches 2 records on the right (export.csv)');
     await expect(explanation).toContainText('How can I fix this?');
     await expect(explanation.locator('p').first()).toBeInViewport({ ratio: 1 });
-    await expect(page.getByRole('heading', { name: 'Local result' })).toBeInViewport();
+    await expect(page.getByRole('heading', { name: 'Result', exact: true })).toBeInViewport();
     await page.getByRole('radio', { name: /NULL never matches/ }).check();
     await check(page);
     await expect(explanation).toContainText('LEFT JOIN keeps all 2 rows. No key adds extra rows.');

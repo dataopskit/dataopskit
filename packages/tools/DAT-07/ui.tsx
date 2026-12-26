@@ -420,7 +420,7 @@ export function Dat07ToolUi({ createEngine = defaultEngine }: { createEngine?: E
     <div className="data-studio diff-tool" data-phase={running ? 'comparing' : result || totals ? 'ready' : 'idle'}>
       <div className={`studio-dropzone${dragTarget === 'zone' ? ' studio-dropzone-active' : ''}`} {...zoneProps}>
         <p className="studio-drop-title">
-          <strong>Drop Parquet, CSV or JSON files onto Left or Right</strong> (two files fill Left, then Right), or choose them. They stay in this browser.
+          <strong>Drop Parquet, CSV or JSON files onto Left or Right</strong> (two files fill Left, then Right), or choose them.
         </p>
         {/* While busy, aria-disabled rather than disabled, which would drop focus from the button just used (#220). */}
         <div className="button-row">

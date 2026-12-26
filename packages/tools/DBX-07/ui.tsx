@@ -629,8 +629,8 @@ export function Dbx07ToolUi({ initialFile }: { initialFile?: File }) {
       </form>
 
       <section ref={cue.resultRef} className="tool-panel result-panel dbx07-results" aria-label="Delta log report">
-        <h2 className="panel-title">Local result</h2>
-        {!result && !busy && <p className="muted-copy">Open commit files or try the sample. Files are read in this tab: nothing is uploaded or stored.</p>}
+        <h2 className="panel-title">Result</h2>
+        {!result && !busy && <p className="muted-copy">Open commit files or try the sample. Files are not stored.</p>}
         {result && <Diagnostics items={result.diagnostics} alert={!result.ok} />}
         {out && (
           <>

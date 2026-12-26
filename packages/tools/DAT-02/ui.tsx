@@ -299,7 +299,7 @@ export function Dat02ToolUi() {
             aria-describedby={fieldErrors.length > 0 ? errorId : undefined}
           />
           <p className="field-hint">
-            Strict JSON. Up to 4 MiB of UTF-8 text. Inputs stay in this tab.
+            Strict JSON. Up to 4 MiB of UTF-8 text.
           </p>
           <FieldError id={errorId} problems={fieldErrors} />
         </div>
@@ -466,7 +466,7 @@ export function Dat02ToolUi() {
         data-live={pendingRun ? 'updating' : stale ? 'stale' : undefined}
       >
         <div className="result-header">
-          <h2 className="panel-title">Local result</h2>
+          <h2 className="panel-title">Result</h2>
           <LiveStatus updating={pendingRun} stale={stale} />
           <button
             type="button"

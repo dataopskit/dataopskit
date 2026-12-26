@@ -1,9 +1,9 @@
 ## How to use
 
 1. Leave **Mode** on **Parse an ARN** and paste a complete ARN in **AWS ARN**, or click **Try a sample**.
-2. Read the parts in **Local result**. If the ARN is refused, the message says which part to check.
+2. Read the parts in **Result**. If the ARN is refused, the message says which part to check.
 3. To change a part, switch **Mode** to **Build from fields**. The parsed parts are already filled in.
-4. Copy the ARN from **Local result**. **Copy share link** leaves the ARN out unless you tick **Include input in link**.
+4. Copy the ARN from **Result**. **Copy share link** leaves the ARN out unless you tick **Include input in link**.
 
 ## Worked examples
 

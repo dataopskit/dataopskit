@@ -34,7 +34,7 @@ export const SAMPLE_TEXT = [
 export const SAMPLE_FILE = (): Dat19Input => ({ name: 'orders-export.csv', bytes: encodeWindows1252(SAMPLE_TEXT) });
 
 export const DAT19_LIMITS = [
-  `Files up to ${MAX_INPUT_BYTES / MiB} MiB, read in this tab and never uploaded. The cleaned file is built in this browser.`,
+  `Files up to ${MAX_INPUT_BYTES / MiB} MiB.`,
   'Reads UTF-8 (with or without a byte order mark), UTF-16 LE and BE, and Windows-1252 (Latin-1). UTF-16 without a byte order mark is guessed from its zero bytes. Other encodings, such as Shift JIS or Mac Roman, are not detected.',
   `The delimiter (comma, semicolon, tab or pipe), quote and escape are worked out from the first ${SNIFF_CHARS / 1024} KiB. The first line is read as the header.`,
   `Ragged records and mojibake are counted across the whole file; the first ${MAX_LISTED} of each are listed. Nothing is repaired unless you choose it.`,

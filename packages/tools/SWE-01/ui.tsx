@@ -294,7 +294,7 @@ export function Swe01ToolUi() {
         data-live={live.pending ? 'updating' : stale ? 'stale' : undefined}
       >
         <div className="result-header">
-          <h2 className="panel-title">Local result</h2>
+          <h2 className="panel-title">Result</h2>
           <LiveStatus updating={live.pending} stale={stale} />
         </div>
         {!result && (
