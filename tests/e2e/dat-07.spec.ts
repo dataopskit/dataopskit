@@ -32,6 +32,12 @@ test.describe('DAT-07 data diff', () => {
     await keys.getByRole('button', { name: 'Next columns' }).click();
     await expect(keys.getByRole('status')).toContainText('Showing 21–40 of 600 columns');
     await expect(id).toBeChecked();
+    // At either end the button stays focusable, so the keyboard isn't sent back to the top of the page.
+    const previous = keys.getByRole('button', { name: 'Previous columns' });
+    await previous.press('Enter');
+    await expect(keys.getByRole('status')).toContainText('Showing 1–20 of 600 columns');
+    await previous.press('Enter');
+    await expect(previous).toBeFocused();
     await search.fill('COL599');
     await search.press('Enter');
     await expect(page.locator('.diff-result')).toHaveCount(0);
