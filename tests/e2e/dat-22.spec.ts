@@ -149,7 +149,7 @@ test('DAT-22 cancels a real run and a download, then succeeds without choosing t
   await findBtn.click();
   await expect(page.locator('[data-field="totalRows"]')).toHaveText('350,000', { timeout: 45_000 });
   await expect(page.locator('[data-field="duplicateGroups"]')).toHaveText('1');
-  await expect(page.locator('.result-panel [data-note="INVALID_FORMAT"]')).toHaveCount(0);
+  await expect(page.locator('.result-panel')).not.toContainText('INVALID_FORMAT');
 
   // 2. Change an option while a check runs (triggers mid-run cancel & engine restart), then re-run.
   const keepRule = page.getByLabel('Row to keep when deduplicating', { exact: true });
