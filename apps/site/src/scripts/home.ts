@@ -55,7 +55,7 @@ function init() {
   const catalog = [...byId.keys()];
   cards.sort((a, b) => Number(a.dataset.registryIndex) - Number(b.dataset.registryIndex));
   const chips = [...panel.querySelectorAll<HTMLButtonElement>('button[data-chip]')];
-  const state: FilterState = { query: '', category: '', role: '' };
+  const state: FilterState = { query: '', category: '', role: '', status: '' };
   const suggest = document.getElementById('tool-filter-suggest');
   const results = document.getElementById('home-results');
   const matchList = document.getElementById('home-matches');
@@ -65,9 +65,11 @@ function init() {
   const hero = document.getElementById('home-drop');
   const emptyNone = document.getElementById('tool-filter-none');
   const emptySuggested = document.getElementById('tool-filter-none-suggested');
-  // Role filters sit behind "Filters"; the category chips stay in view.
+  // On phones, category chips fold behind "Categories"; role and status filters sit behind "Filters".
+  const categoryRow = document.getElementById('tool-category-filters');
+  const categoriesToggle = document.getElementById('tool-categories-toggle');
   const toggle = document.getElementById('tool-filters-toggle');
-  const rolePanel = document.getElementById('tool-role-filters');
+  const extraPanel = document.getElementById('tool-extra-filters');
   const filterCount = document.getElementById('tool-filters-count');
   const items = cards.map((card) => ({
     id: card.dataset.toolId!,
@@ -75,6 +77,7 @@ function init() {
     keywords: card.dataset.keywords ?? '',
     search: card.dataset.search ?? '',
     category: card.dataset.category ?? '',
+    status: card.dataset.toolStatus ?? '',
     roles: (card.dataset.roles ?? '').split(' ').filter(Boolean),
   }));
 
@@ -173,10 +176,11 @@ function init() {
     showSuggestions(result.suggestions);
     const extraSuggestions = showTopMatches(result.suggestions);
     for (const chip of chips) {
-      const kind = chip.dataset.chip as 'category' | 'role';
-      chip.setAttribute('aria-pressed', String(state[kind] === (chip.dataset.value ?? '')));
+      const kind = chip.dataset.chip as 'category' | 'role' | 'status';
+      chip.setAttribute('aria-pressed', String((state[kind] ?? '') === (chip.dataset.value ?? '')));
     }
-    if (filterCount) filterCount.textContent = state.role ? ' · 1' : '';
+    const extraActive = (state.role ? 1 : 0) + (state.status ? 1 : 0);
+    if (filterCount) filterCount.textContent = extraActive ? ` · ${extraActive}` : '';
     empty.hidden = shown > 0;
     if (emptyNone && emptySuggested) {
       emptyNone.hidden = extraSuggestions > 0;
@@ -189,15 +193,24 @@ function init() {
     state.query = '';
     state.category = '';
     state.role = '';
+    state.status = '';
     input.value = '';
     apply();
   }
 
-  // Role filters sit behind "Filters"; the category chips stay in view.
+  // On phones, category chips fold behind "Categories" until opened.
+  categoriesToggle?.addEventListener('click', () => {
+    if (!categoryRow) return;
+    const open = !categoryRow.classList.contains('home-categories-expanded');
+    categoryRow.classList.toggle('home-categories-expanded', open);
+    categoriesToggle.setAttribute('aria-expanded', String(open));
+  });
+
+  // Role and status filters sit behind "Filters".
   toggle?.addEventListener('click', () => {
-    if (!rolePanel) return;
-    const open = rolePanel.hidden;
-    rolePanel.hidden = !open;
+    if (!extraPanel) return;
+    const open = extraPanel.hidden;
+    extraPanel.hidden = !open;
     toggle.setAttribute('aria-expanded', String(open));
   });
 
@@ -239,11 +252,20 @@ function init() {
 
   for (const chip of chips) {
     chip.addEventListener('click', () => {
-      const kind = chip.dataset.chip as 'category' | 'role';
+      const kind = chip.dataset.chip as 'category' | 'role' | 'status';
       const value = chip.dataset.value ?? '';
       // Clicking the active chip again returns to "All".
-      state[kind] = state[kind] === value ? '' : value;
+      state[kind] = (state[kind] ?? '') === value ? '' : value;
       apply();
+      // On phones with Categories collapsed, clearing the retained active chip hides it:
+      // keep focus on a visible control instead of letting it drop to document.body.
+      if (kind === 'category' && state.category === '' && chip.getClientRects().length === 0) {
+        const target =
+          categoriesToggle && categoriesToggle.getClientRects().length > 0
+            ? categoriesToggle
+            : panel.querySelector<HTMLButtonElement>('button[data-chip="category"][data-value=""]');
+        target?.focus();
+      }
     });
   }
 

@@ -1,0 +1,6 @@
+{
+  "id": "home-badges-and-filters",
+  "published": "2026-12-26T10:00:00Z",
+  "title": "Cleaner tool cards and compact filters on phones",
+  "detail": "Tool cards now show a status badge only for beta tools (and New), while each tool page still shows whether it is beta or stable. On phones, the ten category chips fold behind a Categories button so the catalog starts sooner, and the Filters panel adds a Status filter for stable and beta tools."
+}

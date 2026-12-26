@@ -10,6 +10,8 @@ export interface FilterableTool {
   category: string;
   categoryLabel: string;
   roles: readonly string[];
+  /** Tool status ('beta' | 'stable'), used by the status filter chips. */
+  status?: string;
   /** Search synonyms from the tool definition (ToolDef.keywords). */
   keywords?: readonly string[];
 }
@@ -20,6 +22,8 @@ export interface FilterState {
   category: string;
   /** Role key, or '' for all roles. */
   role: string;
+  /** Status ('stable' | 'beta'), or '' for any status. */
+  status?: string;
 }
 
 /** Lower-cased text a query is matched against: ID, name, category, summary and keywords. */
@@ -122,9 +126,11 @@ export function matchesTool(
   roles: readonly string[],
   state: FilterState,
   typos = false,
+  status = '',
 ): boolean {
   if (state.category && category !== state.category) return false;
   if (state.role && !roles.includes(state.role)) return false;
+  if (state.status && status !== state.status) return false;
   if (isQueryTooLong(state.query)) return false;
   const terms = queryTerms(state.query);
   if (!terms.length) return true;
@@ -150,6 +156,8 @@ export interface SearchItem {
   search: string;
   category: string;
   roles: readonly string[];
+  /** Tool status ('beta' | 'stable'), used by the status filter chips. */
+  status?: string;
   /** The tool's name: "Did you mean" prefers a tool whose name holds the word it is close to. */
   name?: string;
 }
@@ -158,6 +166,7 @@ export const searchItem = (tool: FilterableTool): SearchItem => ({
   search: searchText(tool),
   category: tool.category,
   roles: tool.roles,
+  status: tool.status,
   name: tool.name,
 });
 
@@ -179,7 +188,7 @@ export function searchTools(items: readonly SearchItem[], typed: FilterState): S
   if (isQueryTooLong(typed.query)) return { matches: [], typo: false, suggestions: [] };
   const state = { ...typed, query: withoutTaskWords(items.map((item) => item.search), typed.query) };
   const pick = (typos: boolean, s: FilterState = state) =>
-    items.flatMap((item, i) => (matchesTool(item.search, item.category, item.roles, s, typos) ? [i] : []));
+    items.flatMap((item, i) => (matchesTool(item.search, item.category, item.roles, s, typos, item.status ?? '') ? [i] : []));
   const exact = pick(false);
   if (exact.length || !normalize(state.query)) return { matches: exact, typo: false, suggestions: [] };
   const typo = pick(true);
