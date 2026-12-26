@@ -32,12 +32,18 @@ export default defineConfig({
     headless: true,
   },
   projects: [
-    { name: 'chrome', use: useSystemChrome ? { channel: 'chrome' } : {} },
+    // On CI, 15 s per check, not the default 5 s: Wrangler 4.177's dev server sends the DuckDB-WASM
+    // engine to a browser more slowly than 4.171 did, which took many first starts there past 5 s.
+    // Locally Chrome keeps 5 s, so a run on your own machine still catches slowdowns.
+    {
+      name: 'chrome',
+      use: useSystemChrome ? { channel: 'chrome' } : {},
+      ...(process.env.CI ? { expect: { timeout: 15_000 } } : {}),
+    },
     ...(allBrowsers
       ? [
           // 15 s per check, not the default 5 s: on the 2-core CI runner, WebKit's first DuckDB-WASM
           // download and start (about 6 MB) can take longer than 5 s, though it never hangs (#62).
-          // Chrome keeps 5 s, so pull request CI and the full suite still catch slowdowns there.
           { name: 'firefox', use: { ...devices['Desktop Firefox'] }, expect: { timeout: 15_000 } },
           { name: 'webkit', use: { ...devices['Desktop Safari'] }, expect: { timeout: 15_000 } },
         ]
