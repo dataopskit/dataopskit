@@ -1,7 +1,7 @@
 import { z } from '@dataopskit/core/zod';
 import type { ToolDef } from '@dataopskit/core';
 import { DATA_FILE_DETECTS } from '@dataopskit/tool-dat-03';
-import { FILE_LIMITS, formatLimit } from '@dataopskit/tool-dat-03/logic';
+import { FILE_LIMITS, formatLimit, PARQUET_DATA_LIMIT } from '@dataopskit/tool-dat-03/logic';
 import { EXPORT_ROW_CAP } from '@dataopskit/tool-dat-03/export';
 import { MAX_GROUPS_PREVIEW, MAX_KEYS, MAX_ROWS_PER_GROUP, type DuplicateOptions } from './logic.ts';
 
@@ -67,8 +67,9 @@ export const dat22Tool: ToolDef<{ fileName: string }, DuplicateOptions, { status
   limits: {
     maxRows: EXPORT_ROW_CAP,
     notes: [
-      `Parquet up to ${formatLimit(FILE_LIMITS.Parquet)}, CSV and JSON up to ${formatLimit(FILE_LIMITS.CSV)}.`,
+      `Parquet up to ${formatLimit(FILE_LIMITS.Parquet)} holding up to ${formatLimit(PARQUET_DATA_LIMIT)} of data uncompressed, CSV and JSON up to ${formatLimit(FILE_LIMITS.CSV)}.`,
       `Shows the top ${MAX_GROUPS_PREVIEW} repeated key groups (up to ${MAX_ROWS_PER_GROUP} rows each) on screen. Downloads include every matching row up to ${EXPORT_ROW_CAP.toLocaleString('en-US')} rows.`,
+      'JSON and NDJSON downloads are refused when a floating-point column holds NaN or Infinity, which JSON has no form for. CSV and Parquet keep them.',
       'Keys match exactly by default (letter case and surrounding spaces matter). Near-matches on text key columns are flagged as a warning.',
       'Deduplication never chooses a surviving row silently: you choose first in file, last in file, or largest/smallest value in a column, and ties are reported before download.',
       'Everything runs locally in DuckDB-WASM. No file data leaves this browser tab, and no share links are created.',
