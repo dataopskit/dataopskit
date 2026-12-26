@@ -258,7 +258,7 @@ function Results({ data, resultRef }: { data: Report; resultRef: RefObject<HTMLE
           <p className="kpi-value">
             {total.eligible} <span className="kpi-sub">of {total.observed}</span>
           </p>
-          <p className="kpi-sub">Coverage: {coverage(total)} warehouse-hours.</p>
+          <p className="kpi-sub">warehouse-hours</p>
         </div>
         <div className="kpi-card">
           <p className="kpi-label">Idle share of compute</p>
@@ -429,7 +429,7 @@ export function Snf01ToolUi({ initialFile }: { initialFile?: File }) {
         <h2>Import metering history</h2>
         <p><strong>Drop a CSV file here</strong> or choose one from your device.</p>
         <div className="button-row">
-          <button type="button" className="btn btn-primary" onClick={() => fileInput.current?.click()}>
+          <button type="button" className={!text ? 'btn btn-primary' : 'btn'} onClick={() => fileInput.current?.click()}>
             Choose a file
           </button>
           <button
@@ -478,7 +478,7 @@ export function Snf01ToolUi({ initialFile }: { initialFile?: File }) {
         <div className="button-row">
           <button
             type="button"
-            className="btn btn-primary"
+            className={text ? 'btn btn-primary' : 'btn'}
             disabled={!text}
             onClick={() => {
               reset();

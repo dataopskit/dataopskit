@@ -364,13 +364,14 @@ export function Dat07ToolUi({ createEngine = defaultEngine }: { createEngine?: E
           {(['left', 'right'] as const).map((side) => {
             const state = sides[side];
             const labelId = `${ids}-${side}-label`;
+            const nextSide = !left ? 'left' : !right ? 'right' : null;
             return (
               <section key={side} className="diff-side" aria-labelledby={labelId} data-side={side}>
                 <h2 id={labelId} className="diff-side-title">
                   {SIDE_LABELS[side].title}
                 </h2>
                 <p className="field-hint">{SIDE_LABELS[side].hint}</p>
-                <button type="button" className="btn btn-primary" onClick={() => fileInputs.current[side]?.click()}>
+                <button type="button" className={nextSide === side ? 'btn btn-primary' : 'btn'} onClick={() => fileInputs.current[side]?.click()}>
                   {state.name ? `Choose another ${side} file` : `Choose the ${side} file`}
                 </button>
                 <input

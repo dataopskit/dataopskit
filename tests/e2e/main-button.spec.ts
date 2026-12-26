@@ -69,3 +69,52 @@ test('scd-type-2-debugger: the picker leads until a file is open, then the run b
   await page.getByRole('button', { name: 'Try a sample', exact: true }).click();
   await expect.poll(() => mainButtons(page), { timeout: 20_000 }).toEqual(['Check history']);
 });
+
+test('data-diff: left file, then right file, then Compare leads', async ({ page }) => {
+  await page.goto('/tools/data-diff/', { waitUntil: 'networkidle' });
+  await expect.poll(() => mainButtons(page)).toEqual(['Choose the left file']);
+  await page.locator('[data-side-input="left"]').setInputFiles(file('left.csv', 'id,v\n1,a\n'));
+  await expect.poll(() => mainButtons(page), { timeout: 20_000 }).toEqual(['Choose the right file']);
+  await page.locator('[data-side-input="right"]').setInputFiles(file('right.csv', 'id,v\n1,b\n'));
+  await expect.poll(() => mainButtons(page), { timeout: 20_000 }).toEqual(['Compare']);
+});
+
+test('join-checker: left file, then right file, then Check join leads', async ({ page }) => {
+  await page.goto('/tools/join-checker/', { waitUntil: 'networkidle' });
+  await expect.poll(() => mainButtons(page)).toEqual(['Choose the left file']);
+  await page.locator('[data-side-input="left"]').setInputFiles(file('left.csv', 'id,v\n1,a\n'));
+  await expect.poll(() => mainButtons(page), { timeout: 20_000 }).toEqual(['Choose the right file']);
+  await page.locator('[data-side-input="right"]').setInputFiles(file('right.csv', 'id,v\n1,b\n'));
+  await expect.poll(() => mainButtons(page), { timeout: 20_000 }).toEqual(['Check join']);
+});
+
+test('sql-studio: Run leads from the start and after a file is open', async ({ page }) => {
+  await page.goto('/tools/sql-studio/', { waitUntil: 'networkidle' });
+  await expect.poll(() => mainButtons(page)).toEqual(['Run']);
+  await page.getByRole('button', { name: 'Load sample data', exact: true }).click();
+  await expect(page.locator('.studio-status')).toContainText('orders.csv: 6 records', { timeout: 25_000 });
+  await expect.poll(() => mainButtons(page)).toEqual(['Run']);
+});
+
+test('snowflake-warehouse-idle-credits: Choose a file leads until CSV text is present, then Analyze CSV leads', async ({ page }) => {
+  await page.goto('/tools/snowflake-warehouse-idle-credits/', { waitUntil: 'networkidle' });
+  await expect.poll(() => mainButtons(page)).toEqual(['Choose a file']);
+  await page.getByRole('button', { name: 'Try a sample', exact: true }).click();
+  await expect.poll(() => mainButtons(page)).toEqual(['Analyze CSV']);
+});
+
+test('csv-json-parquet-converter: Choose a file leads until a file is open, then Convert leads', async ({ page }) => {
+  await page.goto('/tools/csv-json-parquet-converter/', { waitUntil: 'networkidle' });
+  await expect.poll(() => mainButtons(page)).toEqual(['Choose a file']);
+  await page.getByRole('button', { name: 'Try a sample', exact: true }).click();
+  await expect.poll(() => mainButtons(page), { timeout: 20_000 }).toEqual([expect.stringMatching(/^Convert/)]);
+});
+
+for (const slug of ['parquet-csv-json-viewer', 'column-profiler', 'schema-to-ddl', 'data-quality-rule-generator'] as const) {
+  test(`${slug}: Choose a file leads until a file is open, then steps back`, async ({ page }) => {
+    await page.goto(`/tools/${slug}/`, { waitUntil: 'networkidle' });
+    await expect.poll(() => mainButtons(page)).toEqual(['Choose a file']);
+    await page.getByRole('button', { name: 'Try a sample', exact: true }).click();
+    await expect.poll(() => mainButtons(page), { timeout: 20_000 }).toEqual([]);
+  });
+}
