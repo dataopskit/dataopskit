@@ -310,16 +310,17 @@ export interface NinesRow {
 
 /** Downtime allowed per 30 days at common targets, with the current target marked (added if new). */
 export function ninesComparison(targetPercent: string): NinesRow[] {
-  const target = Number(targetPercent);
-  const valid = Number.isFinite(target) && target > 0 && target < 100;
+  const target = scaled(targetPercent);
+  const valid = target !== null && target > 0n && target < PERCENT;
   const list: string[] = [...COMMON_TARGETS];
-  if (valid && !list.some((t) => Number(t) === target)) list.push(targetPercent);
+  if (valid && !list.some((t) => scaled(t) === target)) list.push(targetPercent);
   return list
     .map((t) => ({
       key: t,
       label: `${t}%`,
-      minutes: round3((30 * 24 * 60 * (100 - Number(t))) / 100),
-      current: valid && Number(t) === target,
+      // Exact, so a very strict target keeps its small allowance instead of rounding to 0.
+      minutes: Number(decimal(30n * 24n * 60n * (PERCENT - scaled(t)!), PERCENT).text),
+      current: valid && scaled(t) === target,
     }))
     .sort((a, b) => b.minutes - a.minutes);
 }
