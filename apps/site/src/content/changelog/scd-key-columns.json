@@ -1,6 +1,6 @@
 {
   "id": "scd-key-columns",
-  "published": "2026-12-26T21:00:00Z",
+  "published": "2026-12-26T22:41:00Z",
   "title": "SCD Type 2 Debugger keeps each checkbox next to its column name",
   "detail": "On a phone, a checkbox under \"Business key columns\" could end one line while its column name started the next. Each checkbox now stays with its name, with more space between the choices.",
   "tools": ["DAT-24"]

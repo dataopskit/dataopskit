@@ -1,6 +1,6 @@
 {
   "id": "flattener-name-order",
-  "published": "2026-12-26T15:18:00Z",
+  "published": "2026-12-26T22:49:00Z",
   "title": "JSON Flattener keeps number-like names in place and warns about repeats",
   "detail": "Columns named with whole numbers, such as 2025 and 2024, now stay where your JSON has them instead of moving to the front. When two paths clash, Keep first path now always keeps the one written first. If a name repeats inside one object, a warning says where, because only its last value is kept.",
   "tools": ["DAT-05"]

@@ -1,6 +1,6 @@
 {
   "id": "data-diff-wide-files",
-  "published": "2026-12-26T16:51:00Z",
+  "published": "2026-12-26T22:53:00Z",
   "title": "Find keys and preview wide files in Data Diff",
   "detail": "When two files share more than 20 columns, you can find key columns by name, and the ones you picked stay in view. Previews show up to 32 columns, so comparing files with hundreds of columns no longer freezes the page. Counts and downloads still cover every column.",
   "tools": ["DAT-07"]

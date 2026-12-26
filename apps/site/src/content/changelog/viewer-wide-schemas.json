@@ -1,6 +1,6 @@
 {
   "id": "viewer-wide-schemas",
-  "published": "2026-12-26T16:45:00Z",
+  "published": "2026-12-26T22:51:00Z",
   "title": "File Viewer and Converter now search and page wide schemas",
   "detail": "When a file has more than 25 columns, the schema now shows 25 rows at a time with a column-name filter and a Skip schema link, so keyboard users can get past wide schemas in one step. Any column type you change by hand stays listed above the table with an Undo button even when that column is filtered out or on another page.",
   "tools": ["DAT-03", "DAT-04"]
