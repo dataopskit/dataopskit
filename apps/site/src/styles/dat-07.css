@@ -42,6 +42,15 @@
   border-radius: var(--radius);
 }
 
+.diff-keys .field-group {
+  max-width: 28rem;
+  margin-block: 0.75rem;
+}
+
+.diff-keys .button-row {
+  margin-top: 0.75rem;
+}
+
 .diff-key-list {
   display: flex;
   flex-wrap: wrap;

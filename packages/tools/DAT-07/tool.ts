@@ -6,6 +6,7 @@ import type { FileInput } from '@dataopskit/tool-dat-03';
 import {
   DEFAULT_OPTIONS,
   DIFF_COMBINED_LIMIT,
+  DIFF_PREVIEW_COLUMNS,
   DIFF_PREVIEW_ROWS,
   DIFF_SIZE_LIMITS,
   compareSchemas,
@@ -39,7 +40,7 @@ export const DAT07_LIMITS = [
   `Compares two files by up to ${MAX_KEYS} key columns. Keys must be unique on each side: a repeated key stops the row comparison to avoid multiplying rows.`,
   `Measure totals include all records, even for repeated keys. Up to ${DIFF_PREVIEW_ROWS} groups are shown by absolute change. Floating-point measures use approximate DOUBLE arithmetic. Downloads include row differences only.`,
   DIFF_SIZE_LIMITS,
-  `Shows the first ${DIFF_PREVIEW_ROWS} changed, removed and added rows. Downloads hold every differing row as CSV, JSON, NDJSON or Parquet, up to 1,000,000 rows; JSON and NDJSON refuse NaN and Infinity. Files are built in this browser and never uploaded.`,
+  `Each preview shows up to ${DIFF_PREVIEW_ROWS} rows and ${DIFF_PREVIEW_COLUMNS} columns, with keys first. Downloads hold every differing row as CSV, JSON, NDJSON or Parquet, up to 1,000,000 rows; JSON and NDJSON refuse NaN and Infinity. Files are built in this browser and never uploaded.`,
   'Absolute tolerance is exact for integer and DECIMAL columns; relative tolerance, and any FLOAT or DOUBLE column, is compared as DOUBLE. Columns whose types differ are compared as numbers when both are numeric, otherwise as text. Nested values are compared whole.',
 ] as const;
 
