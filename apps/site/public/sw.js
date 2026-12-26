@@ -1,9 +1,12 @@
 // @ts-check
 // DataOpsKit Service Worker (same-origin GET only).
 // Publishes one complete, verified offline release at a time:
-// - Stages into an isolated staging cache; never exposes partial caches to fetch().
-// - Confirms /offline-manifest.json version did not change during staging AND that
-//   every cached HTML page's /_astro/* assets belong to the staged manifest.
+// - Writes each file straight into a new release cache with a name of its own. fetch() never reads
+//   it until the pointer below names it, so a partial cache is never exposed, and each file leaves
+//   memory once it is written.
+// - Checks every file against the SHA-256 the manifest lists for it, confirms
+//   /offline-manifest.json version did not change during the download AND that
+//   every cached HTML page's /_astro/* assets belong to the manifest.
 // - Atomically flips the active release pointer only after full verification,
 //   preserving any previously published offline release on interruption or deploy skew.
 // - Serves pages network-first and hashed bundles cache-first, so a deploy still reaches people
@@ -14,12 +17,13 @@
 //   starts, or when the page deleted the caches behind its back).
 // - Falls back to the cached copy when a network-first request takes longer than
 //   NETWORK_TIMEOUT_MS, and serves /offline/ for a page that is not cached while offline.
+// - Serves the saved copy of a page when the server answers it with a 5xx error.
 //
 // Type-checked by tsconfig.workers.json (npm run typecheck), with the JSDoc types below and
 // apps/site/service-worker.d.ts. They are comments: the browser runs this file as written.
 
 /** @typedef {import('../src/lib/offline-format.ts').CacheProgress} CacheProgress The page's progress type */
-/** @typedef {{ url: string, transferBytes?: number }} ManifestAsset */
+/** @typedef {{ url: string, sha256: string, decodedBytes?: number, transferBytes?: number }} ManifestAsset */
 /** @typedef {{ version: string, cacheName: string, assets: ManifestAsset[], totalTransferBytes?: number }} OfflineManifest */
 /**
  * The published release fetch() serves from, as writeActiveRelease stores it.
@@ -28,9 +32,17 @@
 /** @typedef {{ id: unknown, abort: AbortController, done: Promise<unknown> }} InstallJob */
 
 const RELEASE_CACHE_PREFIX = 'dataopskit-offline-';
+// Earlier versions staged into caches with this prefix; a publish still deletes any left behind.
 const STAGING_CACHE_PREFIX = 'dataopskit-staging-';
 const ACTIVE_META_CACHE = 'dataopskit-active-meta';
 const ACTIVE_META_KEY = '/__active_release__';
+// How many files a save downloads at once. Browsers allow 6 connections to a host over HTTP/1.1,
+// so pages opened during a save still get through.
+const DOWNLOAD_LANES = 4;
+// No new byte of a file for this long ends the save, as the page's own 30 s silence timeout does.
+const STALL_TIMEOUT_MS = 30_000;
+// Progress while bytes arrive is posted at most this often.
+const PROGRESS_INTERVAL_MS = 250;
 // A network-first request that has not answered by then gets the cached copy instead, if there is
 // one; without one it keeps waiting for the network.
 const NETWORK_TIMEOUT_MS = 3000;
@@ -110,7 +122,7 @@ async function writeActiveRelease(release) {
 
 /**
  * @param {AbortSignal} signal
- * @returns {Promise<{ text: string, manifest: OfflineManifest }>}
+ * @returns {Promise<{ text: string, manifest: OfflineManifest, headers: Headers }>}
  */
 async function fetchManifestFresh(signal) {
   const res = await fetch(
@@ -126,10 +138,55 @@ async function fetchManifestFresh(signal) {
   }
   const text = await res.text();
   const parsed = JSON.parse(text);
-  if (!parsed || typeof parsed.version !== 'string' || !Array.isArray(parsed.assets)) {
+  if (
+    !parsed ||
+    typeof parsed.version !== 'string' ||
+    !Array.isArray(parsed.assets) ||
+    // Every file must name its hash: a file that can't be checked is never saved.
+    !parsed.assets.every(
+      (/** @type {Partial<ManifestAsset> | null} */ a) =>
+        a && typeof a.url === 'string' && typeof a.sha256 === 'string' && /^[0-9a-f]{64}$/.test(a.sha256),
+    )
+  ) {
     throw new Error('Malformed offline manifest.');
   }
-  return { text, manifest: parsed };
+  return { text, manifest: parsed, headers: res.headers };
+}
+
+// The headers apps/site/worker/security-headers.js sets on every response (worker.test.ts keeps
+// this list in step). A reused file keeps the headers it was saved with, so a file is reused only
+// while these are the same as the live site's.
+const SECURITY_HEADER_NAMES = ['content-security-policy', 'x-content-type-options', 'referrer-policy', 'cross-origin-opener-policy', 'cross-origin-resource-policy', 'permissions-policy', 'strict-transport-security'];
+
+/**
+ * The earlier copy's file at url, if it is exactly the file this release lists: the same SHA-256,
+ * and saved with the security headers the live site sends now. null means download it.
+ * @param {string} cacheName
+ * @param {string} url
+ * @param {string | undefined} expected
+ * @param {Headers} liveHeaders
+ * @returns {Promise<{ buf: ArrayBuffer, init: { status: number, statusText: string, headers: Headers } } | null>}
+ */
+async function reusableFile(cacheName, url, expected, liveHeaders) {
+  try {
+    const cached = await caches.match(url, { cacheName });
+    if (!cached || !cached.ok) return null;
+    if (SECURITY_HEADER_NAMES.some((name) => cached.headers.get(name) !== liveHeaders.get(name))) return null;
+    const buf = await cached.arrayBuffer();
+    if ((await sha256Hex(buf)) !== expected) return null;
+    return { buf, init: { status: cached.status, statusText: cached.statusText, headers: new Headers(cached.headers) } };
+  } catch {
+    // The earlier copy went away (Remove in another worker): download instead.
+    return null;
+  }
+}
+
+/** @param {ArrayBuffer} buf */
+async function sha256Hex(buf) {
+  const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', buf));
+  let hex = '';
+  for (const byte of digest) hex += byte.toString(16).padStart(2, '0');
+  return hex;
 }
 
 /** @param {string} html */
@@ -143,9 +200,6 @@ function extractAstroAssetPaths(html) {
   return paths;
 }
 
-// onProgress, if given, is called after each file is staged with
-// { done, total, transferBytes, totalTransferBytes }: files staged so far, and the manifest's
-// estimated download size of those files, so the page can show progress.
 /** Whether a newer service worker is installing, waiting, or has already taken over. */
 function isSuperseded() {
   if (self.serviceWorker?.state === 'redundant') return true;
@@ -163,13 +217,56 @@ function throwIfSuperseded() {
 }
 
 /**
+ * Reads a response body as it arrives, calling onBytes with the bytes so far. With the size the
+ * manifest lists, it fills one buffer of that size, so the file is never held twice; a body of
+ * another size can't match the manifest and is refused.
+ * @param {Response} res
+ * @param {number | undefined} expectedBytes
+ * @param {(received: number) => void} onBytes
+ * @returns {Promise<ArrayBuffer | null>} null when the size is not the one listed
+ */
+async function readBody(res, expectedBytes, onBytes) {
+  if (!res.body) return res.arrayBuffer();
+  const reader = res.body.getReader();
+  const out = typeof expectedBytes === 'number' && Number.isInteger(expectedBytes) && expectedBytes >= 0 ? new Uint8Array(expectedBytes) : null;
+  /** @type {Uint8Array[]} */
+  const chunks = [];
+  let received = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    if (out && received + value.byteLength > out.byteLength) {
+      await reader.cancel().catch(() => {});
+      return null;
+    }
+    if (out) out.set(value, received);
+    else chunks.push(value);
+    received += value.byteLength;
+    onBytes(received);
+  }
+  if (out) return received === out.byteLength ? out.buffer : null;
+  const joined = new Uint8Array(received);
+  let offset = 0;
+  for (const chunk of chunks) {
+    joined.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return joined.buffer;
+}
+
+/**
+ * onProgress, if given, is called as files are saved and as their bytes arrive (at most every
+ * PROGRESS_INTERVAL_MS), with { done, total, transferBytes, totalTransferBytes }: files saved so
+ * far, and the manifest's estimated download size of what has arrived, so the page can show
+ * progress. The page treats 30 s without a message as a stall, so a large file on a slow
+ * connection keeps it informed.
  * @param {string | undefined} expectedVersion
  * @param {((progress: CacheProgress) => void) | null} onProgress
  * @param {AbortSignal} signal
  */
 async function publishAtomicRelease(expectedVersion, onProgress, signal) {
   throwIfSuperseded();
-  const { text: manifestText, manifest } = await fetchManifestFresh(signal);
+  const { text: manifestText, manifest, headers: manifestHeaders } = await fetchManifestFresh(signal);
   if (expectedVersion && manifest.version !== expectedVersion) {
     return {
       ok: false,
@@ -180,43 +277,120 @@ async function publishAtomicRelease(expectedVersion, onProgress, signal) {
 
   const urls = manifest.assets.map((a) => a.url);
   const urlSet = new Set(urls);
-  const stagingName = `${STAGING_CACHE_PREFIX}${manifest.version}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
-  const targetCacheName = manifest.cacheName;
+  // A name no other save uses, even one for the same version running in an older worker during a
+  // handover: a failed save deletes its own cache, and must never delete another save's.
+  const newCacheName = `${manifest.cacheName}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
 
   let decodedBytes = 0;
   let stagedTransferBytes = 0;
-  const stagedEntries = [];
+  let doneCount = 0;
   const totalTransferBytes = typeof manifest.totalTransferBytes === 'number' ? manifest.totalTransferBytes : 0;
-  const report = (/** @type {number} */ done) => {
-    if (onProgress) onProgress({ done, total: urls.length, transferBytes: stagedTransferBytes, totalTransferBytes });
+  /** @param {number} index */
+  const listedTransfer = (index) => {
+    const listed = manifest.assets[index]?.transferBytes;
+    return typeof listed === 'number' && listed >= 0 ? listed : 0;
+  };
+  // Files downloading now: their index, and the share of their bytes that has arrived.
+  /** @type {Map<number, number>} */
+  const arriving = new Map();
+  let lastReport = 0;
+  const report = (force = false) => {
+    if (!onProgress) return;
+    const now = Date.now();
+    if (!force && now - lastReport < PROGRESS_INTERVAL_MS) return;
+    lastReport = now;
+    let partial = 0;
+    for (const [index, share] of arriving) partial += listedTransfer(index) * share;
+    onProgress({ done: doneCount, total: urls.length, transferBytes: Math.round(stagedTransferBytes + partial), totalTransferBytes });
   };
 
+  // The published copy this save replaces, read with caches.match only, which never creates a cache.
+  const earlier = await readActiveReleaseFromStorage();
+  const earlierCacheName = earlier?.cacheName && (await caches.has(earlier.cacheName)) ? earlier.cacheName : null;
+  let reusedCount = 0;
+
+  // One file's failure, a cancel or a newer worker stops every download of this save.
+  const job = new AbortController();
+  const stopJob = () => job.abort();
+  signal.addEventListener('abort', stopJob);
+
+  // Set while the new cache exists but is not published, so a failure deletes it.
+  /** @type {string | undefined} */
   let unpublishedCache;
   try {
     signal.throwIfAborted();
-    const stagingCache = await caches.open(stagingName);
-    report(0);
+    unpublishedCache = newCacheName;
+    const newCache = await caches.open(newCacheName);
+    report(true);
 
-    for (const [index, url] of urls.entries()) {
-      signal.throwIfAborted();
-      throwIfSuperseded();
-      const req = new Request(url, {
-        method: 'GET',
-        cache: 'reload',
-        credentials: 'same-origin',
-      });
-      const res = await fetch(req, { signal });
-      if (!res.ok) {
-        throw new Error(`Failed to fetch ${url} (HTTP ${res.status})`);
+    /** @param {number} index */
+    const saveFile = async (index) => {
+      const url = urls[index] ?? '';
+      const expected = manifest.assets[index]?.sha256;
+      const mismatch = () =>
+        Object.assign(new Error(`${url} does not match the offline manifest of version ${manifest.version}.`), {
+          code: 'HASH_MISMATCH',
+        });
+      // An unchanged file comes from the earlier copy, after the same hash check as a download.
+      let file = earlierCacheName ? await reusableFile(earlierCacheName, url, expected, manifestHeaders) : null;
+      if (file) {
+        reusedCount += 1;
+      } else {
+        job.signal.throwIfAborted();
+        // No byte for STALL_TIMEOUT_MS ends the save, also when no page is waiting for it.
+        const stall = new AbortController();
+        const onJobAbort = () => stall.abort();
+        job.signal.addEventListener('abort', onJobAbort);
+        /** @type {ReturnType<typeof setTimeout> | undefined} */
+        let timer;
+        const arm = () => {
+          clearTimeout(timer);
+          timer = setTimeout(() => stall.abort(), STALL_TIMEOUT_MS);
+        };
+        try {
+          arm();
+          const req = new Request(url, {
+            method: 'GET',
+            cache: 'reload',
+            credentials: 'same-origin',
+          });
+          const res = await fetch(req, { signal: stall.signal });
+          if (!res.ok) {
+            await res.body?.cancel().catch(() => {});
+            throw new Error(`Failed to fetch ${url} (HTTP ${res.status})`);
+          }
+          const expectedBytes = manifest.assets[index]?.decodedBytes;
+          arriving.set(index, 0);
+          const buf = await readBody(res, expectedBytes, (received) => {
+            arm();
+            if (typeof expectedBytes === 'number' && expectedBytes > 0) arriving.set(index, Math.min(1, received / expectedBytes));
+            report();
+          });
+          // The exact bytes this release built, or nothing is saved.
+          if (!buf || (await sha256Hex(buf)) !== expected) throw mismatch();
+          // buf is already decoded (e.g. the brotli-served DuckDB .wasm), so the stored copy must
+          // not claim an encoding or the compressed length.
+          const headers = new Headers(res.headers);
+          headers.delete('content-encoding');
+          headers.delete('content-length');
+          file = { buf, init: { status: res.status, statusText: res.statusText, headers } };
+        } catch (err) {
+          if (stall.signal.aborted && !job.signal.aborted) {
+            throw new Error(`Downloading ${url} stalled: nothing arrived for ${STALL_TIMEOUT_MS / 1000} s.`);
+          }
+          throw err;
+        } finally {
+          clearTimeout(timer);
+          job.signal.removeEventListener('abort', onJobAbort);
+          arriving.delete(index);
+        }
       }
-
-      const contentType = res.headers.get('content-type') || '';
-      const buf = await res.arrayBuffer();
+      const { buf, init } = file;
       decodedBytes += buf.byteLength;
 
       // Guard against mid-deploy skew: every /_astro/* asset referenced by cached HTML
       // must exist in this exact manifest release.
-      if (contentType.includes('text/html')) {
+      if ((init.headers.get('content-type') || '').includes('text/html')) {
         const html = new TextDecoder('utf-8').decode(buf);
         const refs = extractAstroAssetPaths(html);
         for (const ref of refs) {
@@ -229,25 +403,43 @@ async function publishAtomicRelease(expectedVersion, onProgress, signal) {
         }
       }
 
-      // buf is already decoded (e.g. the brotli-served DuckDB .wasm), so the stored copy must
-      // not claim an encoding or the compressed length.
-      const headers = new Headers(res.headers);
-      headers.delete('content-encoding');
-      headers.delete('content-length');
-      const storedResponse = new Response(buf, {
-        status: res.status,
-        statusText: res.statusText,
-        headers,
-      });
-      signal.throwIfAborted();
-      await stagingCache.put(url, storedResponse.clone());
-      stagedEntries.push({ url, response: storedResponse });
-      const listed = manifest.assets[index] && manifest.assets[index].transferBytes;
-      stagedTransferBytes += typeof listed === 'number' ? listed : buf.byteLength;
-      report(index + 1);
-    }
+      job.signal.throwIfAborted();
+      throwIfSuperseded();
+      // Written once and not kept: nothing holds the file in memory after this.
+      await newCache.put(url, new Response(buf, init));
+      stagedTransferBytes += listedTransfer(index) || buf.byteLength;
+      doneCount += 1;
+      report(true);
+    };
 
-    // Re-read the manifest after fetching all assets to confirm no deployment occurred mid-stage.
+    // A few files at a time, each lane taking the next file when it finishes one. Every lane has
+    // stopped before this goes on, so nothing writes to the new cache after a failure deletes it.
+    let nextIndex = 0;
+    /** @type {{ err: unknown } | null} */
+    let failure = null;
+    const lane = async () => {
+      while (nextIndex < urls.length) {
+        job.signal.throwIfAborted();
+        throwIfSuperseded();
+        const index = nextIndex;
+        nextIndex += 1;
+        await saveFile(index);
+      }
+    };
+    await Promise.all(
+      Array.from({ length: Math.min(DOWNLOAD_LANES, urls.length) }, () =>
+        lane().catch((err) => {
+          failure ??= { err };
+          job.abort();
+        }),
+      ),
+    );
+    signal.throwIfAborted();
+    // Set by the lanes above, which TypeScript can't see.
+    const failed = /** @type {{ err: unknown } | null} */ (failure);
+    if (failed) throw failed.err;
+
+    // Re-read the manifest after fetching all assets to confirm no deployment occurred mid-download.
     const { manifest: confirmManifest } = await fetchManifestFresh(signal);
     if (confirmManifest.version !== manifest.version) {
       throw Object.assign(
@@ -256,25 +448,9 @@ async function publishAtomicRelease(expectedVersion, onProgress, signal) {
       );
     }
 
-    // Promote verified release into the final versioned cache (distinct from any previous release cache).
-    // If the same version cache already existed, write into a fresh generation key so the previous
-    // active cache stays untouched until the atomic pointer flip completes.
-    const activeBefore = await readActiveReleaseFromStorage();
-    const finalCacheName =
-      activeBefore && activeBefore.cacheName === targetCacheName
-        ? `${targetCacheName}-r${Date.now()}`
-        : targetCacheName;
-
     signal.throwIfAborted();
     throwIfSuperseded();
-    unpublishedCache = finalCacheName;
-    const finalCache = await caches.open(finalCacheName);
-    for (const entry of stagedEntries) {
-      signal.throwIfAborted();
-      throwIfSuperseded();
-      await finalCache.put(entry.url, entry.response);
-    }
-    await finalCache.put(
+    await newCache.put(
       '/offline-manifest.json',
       new Response(manifestText, {
         status: 200,
@@ -282,9 +458,9 @@ async function publishAtomicRelease(expectedVersion, onProgress, signal) {
       }),
     );
 
-    // Verify every asset and the manifest are readable in finalCache before flipping the pointer.
+    // Verify every asset and the manifest are readable in the new cache before flipping the pointer.
     for (const url of [...urls, '/offline-manifest.json']) {
-      const hit = await finalCache.match(url);
+      const hit = await newCache.match(url);
       if (!hit) {
         throw new Error(`Cache verification failed for ${url}`);
       }
@@ -292,7 +468,7 @@ async function publishAtomicRelease(expectedVersion, onProgress, signal) {
 
     const releaseRecord = {
       version: manifest.version,
-      cacheName: finalCacheName,
+      cacheName: newCacheName,
       urls,
       totalTransferBytes: manifest.totalTransferBytes,
       totalDecodedBytes: decodedBytes,
@@ -304,28 +480,32 @@ async function publishAtomicRelease(expectedVersion, onProgress, signal) {
     await writeActiveRelease(releaseRecord);
     unpublishedCache = undefined;
 
-    // Clean up staging and superseded release caches after atomic publish succeeds.
+    // Clean up superseded release caches, and staging caches older versions left, after the
+    // atomic publish succeeds.
     const allNames = await caches.keys();
     await Promise.all(
       allNames
         .filter(
           (name) =>
-            (name.startsWith(RELEASE_CACHE_PREFIX) && name !== finalCacheName) ||
+            (name.startsWith(RELEASE_CACHE_PREFIX) && name !== newCacheName) ||
             name.startsWith(STAGING_CACHE_PREFIX),
         )
         .map((name) => caches.delete(name)),
     );
 
+    signal.removeEventListener('abort', stopJob);
     return {
       ok: true,
       release: releaseRecord,
       count: urls.length,
+      reused: reusedCount,
       decodedBytes,
     };
   } catch (err) {
-    // Discard incomplete staging cache without disturbing the previously active release.
-    await caches.delete(stagingName);
+    job.abort();
+    // Discard the incomplete new cache without disturbing the previously active release.
     if (unpublishedCache) await caches.delete(unpublishedCache);
+    signal.removeEventListener('abort', stopJob);
     const code = signal.aborted ? 'CACHE_CANCELLED' : /** @type {{ code?: string } | undefined} */ (err)?.code ?? 'CACHE_FAILED';
     return {
       ok: false,
@@ -471,7 +651,7 @@ self.addEventListener('fetch', (event) => {
         return new Response('Offline manifest unavailable', { status: 503 });
       }
 
-      // Only serve from the single last-completed active release cache (never partial staging caches).
+      // Only serve from the single last-completed active release cache (never a cache still being written).
       if (!active?.cacheName) {
         try {
           return await fetch(req);
@@ -494,9 +674,19 @@ self.addEventListener('fetch', (event) => {
       }
 
       // Pages and other unversioned files: network first, so a deploy reaches people who made the
-      // site available offline. The cached release answers when the network is unreachable or slow.
+      // site available offline. The cached release answers when the network is unreachable or slow,
+      // and when the server fails on a page (5xx) that the offline copy has. Not for any other
+      // request, such as tool data, and not for 404 or 410: those say the page is gone.
       try {
-        return await networkFirst(req, matchCached);
+        const res = await networkFirst(req, matchCached);
+        if (req.mode === 'navigate' && res.status >= 500 && res.status <= 599) {
+          const saved = await matchCached();
+          if (saved) {
+            res.body?.cancel().catch(() => {});
+            return saved;
+          }
+        }
+        return res;
       } catch (err) {
         const hit = await matchCached();
         if (hit) return hit;
