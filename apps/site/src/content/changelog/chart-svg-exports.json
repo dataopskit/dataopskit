@@ -1,0 +1,7 @@
+{
+  "id": "chart-svg-exports",
+  "published": "2026-12-25T05:10:00Z",
+  "title": "Charts keep working when data shrinks while an item is highlighted",
+  "detail": "Highlighting a bar or node in a chart and then updating the input to fewer items could crash a dependency graph or leave the chart readout blank. The highlight now clears cleanly whenever the chart data shrinks.",
+  "tools": []
+}

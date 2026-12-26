@@ -116,18 +116,22 @@ export function ChartFrame({ title, desc, width, height, items = [], legend, gri
   const svgRef = useRef<SVGSVGElement>(null);
   const [active, setActive] = useState<number | null>(null);
   const n = items.length;
+  const current = active !== null && active < n ? active : null;
+  useEffect(() => {
+    if (current !== active) setActive(null);
+  }, [active, current]);
   const onKey = (e: KeyboardEvent) => {
     if (!n) return;
-    if ((e.key === 'Enter' || e.key === ' ') && onActivate && active !== null) {
+    if ((e.key === 'Enter' || e.key === ' ') && onActivate && current !== null) {
       e.preventDefault();
-      onActivate(active);
+      onActivate(current);
       return;
     }
     const next =
       e.key === 'ArrowRight' || e.key === 'ArrowDown'
-        ? ((active ?? -1) + 1) % n
+        ? ((current ?? -1) + 1) % n
         : e.key === 'ArrowLeft' || e.key === 'ArrowUp'
-          ? ((active ?? n) - 1 + n) % n
+          ? ((current ?? n) - 1 + n) % n
           : e.key === 'Home'
             ? 0
             : e.key === 'End'
@@ -157,7 +161,7 @@ export function ChartFrame({ title, desc, width, height, items = [], legend, gri
       >
         <title id={`${id}t`}>{title}</title>
         {desc && <desc id={`${id}d`}>{desc}</desc>}
-        {children(active, setActive)}
+        {children(current, setActive)}
       </svg>
       {legend && legend.length > 0 && (
         <ul className="dok-viz-legend">
@@ -173,7 +177,7 @@ export function ChartFrame({ title, desc, width, height, items = [], legend, gri
         <div className="dok-viz-bar">
           {n > 0 && (
             <p className="dok-viz-readout" aria-live="polite">
-              {active === null ? `Hover, or focus the chart and use the arrow keys, to read ${n === 1 ? 'the value' : `each of ${n} values`}.` : items[active]}
+              {current === null ? `Hover, or focus the chart and use the arrow keys, to read ${n === 1 ? 'the value' : `each of ${n} values`}.` : items[current]}
             </p>
           )}
           {download && (
@@ -194,7 +198,7 @@ type Common = Pick<FrameProps, 'title' | 'desc' | 'grid' | 'download' | 'classNa
 /** Hover sets the active item; with an activate handler, a click activates it. */
 const hover = (set: (i: number | null) => void, i: number, act?: (i: number) => void) => ({ onPointerEnter: () => set(i), onClick: act && (() => act(i)) });
 /** Turns a key handler into ChartFrame's index handler, or undefined when there is none. */
-const by = (keys: readonly string[], f?: (key: string) => void) => f && ((i: number) => f(keys[i]!));
+const by = (keys: readonly string[], f?: (key: string) => void) => f && ((i: number) => i < keys.length && f(keys[i]!));
 const on = (active: number | null, i: number) => (active === i ? ' dok-viz-active' : '');
 
 // ---------------------------------------------------------------------------
@@ -493,7 +497,7 @@ export function DagGraph({
   return (
     <ChartFrame {...frame} width={l.width + pad * 2} height={l.height + pad * 2} items={items} onActivate={act}>
       {(active, set) => {
-        const focus = active === null ? null : l.nodes[active]!.id;
+        const focus = active === null ? null : (l.nodes[active]?.id ?? null);
         return (
           <g transform={`translate(${pad} ${pad})`}>
             <defs>

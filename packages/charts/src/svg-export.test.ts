@@ -78,6 +78,47 @@ describe('standaloneSvg', () => {
   it('never copies a style attribute', () => {
     expect(EXPORTED_PROPERTIES).not.toContain('style');
   });
+
+  it('normalizes url(#id) paint and marker references to local #id without page URLs or quotes', () => {
+    const paint: Record<string, Record<string, string>> = {
+      'dok-viz-hatchline': { stroke: 'rgb(198, 40, 40)', 'stroke-width': '2px' },
+      'dok-viz-overlap-abs': {
+        fill: 'url("http://127.0.0.1:4321/tools/cidr-overlap-subnet-planner/#dok-viz-hatch-1")',
+        stroke: 'rgb(198, 40, 40)',
+      },
+      'dok-viz-overlap-quoted': {
+        fill: 'url("#dok-viz-hatch-1")',
+        stroke: 'rgb(198, 40, 40)',
+      },
+      'dok-viz-arrowhead': { fill: 'rgb(122, 128, 124)' },
+      'dok-viz-edge': { fill: 'none', stroke: 'rgb(122, 128, 124)', 'stroke-width': '1.25px' },
+    };
+    const localEnv: ExportEnv = {
+      ...env,
+      getComputedStyle: (el) => ({ getPropertyValue: (p) => paint[el.getAttribute('class') ?? '']?.[p] ?? '' }),
+    };
+    const source = new FakeNode('svg', { class: 'dok-viz-svg', viewBox: '0 0 200 80' }, [
+      new FakeNode('defs', {}, [
+        new FakeNode('pattern', { id: 'dok-viz-hatch-1' }, [new FakeNode('line', { class: 'dok-viz-hatchline' })]),
+        new FakeNode('marker', { id: 'dok-viz-arrow-1' }, [new FakeNode('path', { class: 'dok-viz-arrowhead' })]),
+      ]),
+      new FakeNode('rect', { class: 'dok-viz-overlap-abs', fill: 'url(#dok-viz-hatch-1)' }),
+      new FakeNode('rect', { class: 'dok-viz-overlap-quoted', fill: 'url(#dok-viz-hatch-1)' }),
+      new FakeNode('path', {
+        class: 'dok-viz-edge',
+        'marker-end': 'url("http://127.0.0.1:4321/tools/dbt-artifact-analyzer/#dok-viz-arrow-1")',
+      }),
+    ]);
+
+    const text = standaloneSvg(source, localEnv, '#fafaf8');
+    expect(text).not.toContain('127.0.0.1');
+    expect(text).not.toContain('/tools/');
+    expect(text).not.toContain('url("#');
+    expect(text).toContain('fill="url(#dok-viz-hatch-1)"');
+    expect(text).toContain('marker-end="url(#dok-viz-arrow-1)"');
+    expect(text).toContain('stroke="rgb(198, 40, 40)"');
+    expect(text).toContain('fill="rgb(122, 128, 124)"');
+  });
 });
 
 describe('svgFileName', () => {

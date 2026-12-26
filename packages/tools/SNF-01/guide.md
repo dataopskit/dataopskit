@@ -7,7 +7,7 @@
    - **SnowSQL:** export as CSV with headers and suppress terminal banners, timing, and row-count footers (for example `-o output_format=csv -o header=true -o friendly=false -o timing=false`).
 4. Choose the CSV file, drop it onto the import area, or paste it into the box. Everything stays on your machine; check the coverage count (`eligible of observed`) beside every total.
 
-**Active and idle by warehouse.** A bar chart ranks the top 10 warehouses by credits, each split into query-attributed (active) and idle credits, and names the one with the most idle credits. Enter a price per credit to see its cost.
+**Active and idle by warehouse.** A bar chart ranks the top 10 warehouses by credits, each split into query-attributed (active) and idle credits, and names the warehouse with the most idle credits across the export. Enter a price per credit to see its cost.
 
 ## Examples
 

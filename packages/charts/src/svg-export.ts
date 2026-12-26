@@ -22,6 +22,13 @@ export const EXPORTED_PROPERTIES = [
 ] as const;
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
+const URL_FRAGMENT_RE = /url\(\s*(['"]?)[^)'"]*#([^)'"\s]+)\1\s*\)/gi;
+const REF_ATTRS = ['marker-start', 'marker-mid', 'marker-end', 'clip-path', 'mask', 'filter'] as const;
+
+/** Keep paint-server and marker references local (`url(#id)`), stripping any page URL or quotes. */
+function localRefs(value: string): string {
+  return value.replace(URL_FRAGMENT_RE, (_, _q, id: string) => `url(#${id})`);
+}
 
 /** The few DOM members used, so tests can pass plain objects. */
 export interface ExportNode {
@@ -45,7 +52,11 @@ function copyPaint(source: ExportNode, target: ExportNode, env: ExportEnv) {
   const style = env.getComputedStyle(source);
   for (const prop of EXPORTED_PROPERTIES) {
     const value = style.getPropertyValue(prop).trim();
-    if (value && value !== 'normal' && value !== 'auto') target.setAttribute(prop, value);
+    if (value && value !== 'normal' && value !== 'auto') target.setAttribute(prop, localRefs(value));
+  }
+  for (const attr of REF_ATTRS) {
+    const value = target.getAttribute(attr);
+    if (value) target.setAttribute(attr, localRefs(value));
   }
   target.removeAttribute('class');
   target.removeAttribute('tabindex');
