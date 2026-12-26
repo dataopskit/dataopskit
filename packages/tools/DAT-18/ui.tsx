@@ -321,7 +321,7 @@ export function Dat18ToolUi({ createEngine = defaultEngine }: { createEngine?: E
         </p>
         {/* While busy, aria-disabled rather than disabled, which would drop focus from the button just used (#220). */}
         <div className="button-row">
-          <button type="button" className="btn btn-primary" data-check-action onClick={() => !anyBusy && void trySample()} aria-disabled={anyBusy || undefined}>
+          <button type="button" className="btn" data-check-action onClick={() => !anyBusy && void trySample()} aria-disabled={anyBusy || undefined}>
             Try a sample
           </button>
           {sides.left.name || sides.right.name ? (
@@ -334,13 +334,14 @@ export function Dat18ToolUi({ createEngine = defaultEngine }: { createEngine?: E
           {(['left', 'right'] as const).map((side) => {
             const state = sides[side];
             const labelId = `${ids}-${side}-label`;
+            const nextSide = !left ? 'left' : !right ? 'right' : null;
             return (
               <section key={side} className="join-side" aria-labelledby={labelId} data-side={side}>
                 <h2 id={labelId} className="join-side-title">
                   {SIDE_LABELS[side].title}
                 </h2>
                 <p className="field-hint">{SIDE_LABELS[side].hint}</p>
-                <button type="button" className="btn" onClick={() => fileInputs.current[side]?.click()}>
+                <button type="button" className={nextSide === side ? 'btn btn-primary' : 'btn'} onClick={() => fileInputs.current[side]?.click()}>
                   {state.name ? `Choose another ${side} file` : `Choose the ${side} file`}
                 </button>
                 <input

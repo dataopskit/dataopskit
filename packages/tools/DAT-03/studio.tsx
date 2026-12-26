@@ -593,6 +593,8 @@ export function DataStudio({
   const loadSample = useCallback(() => load(SAMPLE_FILES.csv(), 'auto'), [load]);
   const [sampleClicks, setSampleClicks] = useState(0);
   const panelOwnsSample = panels.some((p) => p.id === initialPanel && p.ownsSample);
+  // SQL Studio runs queries with or without a file, so Run leads there; other studio panels lead with choosing a file whenever no file is open (empty or failed).
+  const chooseLeads = (phase === 'empty' || phase === 'failed') && activeId !== 'SQL-04';
   const isCsv = table?.format.kind === 'CSV' || diagnostics.some((d) => d.code === 'AMBIGUOUS_DIALECT');
   const delimiterId = `${ids}-delimiter`;
 
@@ -611,7 +613,7 @@ export function DataStudio({
           <strong>Drop a Parquet, CSV or JSON file</strong> anywhere on this page, or choose one. It stays in this browser.
         </p>
         <div className="button-row">
-          <button ref={chooseButton} type="button" className="btn btn-primary" onClick={() => fileInput.current?.click()}>
+          <button ref={chooseButton} type="button" className={chooseLeads ? 'btn btn-primary' : 'btn'} onClick={() => fileInput.current?.click()}>
             Choose a file
           </button>
           {panelOwnsSample ? (
