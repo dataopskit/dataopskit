@@ -5,7 +5,7 @@ import { importFile, prepareImport, releaseTable, type InputFile, type ImportedT
 import { workerScanner } from '@dataopskit/tool-dat-03/scan-client';
 import { EngineDownload, useEngineProgress } from '@dataopskit/tool-dat-03/studio';
 import { CodeBlock, FilePicker, ResultCue, useResultCue } from '@dataopskit/ui';
-import { usesDates, analyze, defaults, type Options, type Version } from './logic.ts';
+import { usesDates, mayHoldOnlyDates, analyze, defaults, type Options, type Version } from './logic.ts';
 import { sample } from './tool.ts';
 function download(rows: unknown[][]) {
   const csv = rows
@@ -264,10 +264,16 @@ export function Dat24ToolUi() {
               {o.inclusive &&
                 (usesDates(table, o) ? (
                   <p className="field-hint">Consecutive dates are adjacent.</p>
+                ) : report?.countsDays ? (
+                  <p className="field-hint">These columns hold only dates, so consecutive dates are adjacent.</p>
                 ) : (
-                  <label className="field-group field-label">
-                    Inclusive timestamp precision
+                  <div className="field-group">
+                    <label className="field-label" htmlFor={id + 'precision'}>
+                      Inclusive timestamp precision
+                    </label>
                     <select
+                      id={id + 'precision'}
+                      aria-describedby={mayHoldOnlyDates(table, o) ? id + 'precision-hint' : undefined}
                       className="text-input"
                       disabled={!!busy}
                       value={o.precision}
@@ -277,7 +283,12 @@ export function Dat24ToolUi() {
                       <option value="millisecond">Milliseconds</option>
                       <option value="microsecond">Microseconds</option>
                     </select>
-                  </label>
+                    {mayHoldOnlyDates(table, o) && (
+                      <p className="field-hint" id={id + 'precision-hint'}>
+                        Only for values with a time. Dates count in days.
+                      </p>
+                    )}
+                  </div>
                 ))}
             </div>
           </>

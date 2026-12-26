@@ -26,6 +26,12 @@ export function usesDates(table: ImportedTable, o: Options) {
     table.columns.some((c) => c.name === k && c.type.kind === 'scalar' && c.type.name === 'DATE'),
   );
 }
+/** Text can hold dates or times. Only a check reads the values, so before it the page can't tell. */
+export function mayHoldOnlyDates(table: ImportedTable, o: Options) {
+  return [o.from, o.to].every((k) =>
+    table.columns.some((c) => c.name === k && c.type.kind === 'scalar' && (c.type.name === 'DATE' || c.type.name === 'VARCHAR')),
+  );
+}
 export function sqlFor(table: ImportedTable, o: Options, warehouse = false, dateOnly = usesDates(table, o)) {
   const names = table.columns.map((c) => c.name);
   const selected = [...o.keys, o.from, o.to, ...(o.current ? [o.current] : [])];
@@ -172,8 +178,8 @@ export function summarize(rows: Record<string, unknown>[], names: string[], o: O
 }
 async function hasOnlyDateValues(engine: QueryEngine, table: ImportedTable, o: Options, signal: AbortSignal): Promise<boolean> {
   if (usesDates(table, o)) return true;
+  if (!mayHoldOnlyDates(table, o)) return false;
   const types = [o.from, o.to].map((k) => table.columns.find((c) => c.name === k)?.type);
-  if (types.some((t) => !t || t.kind !== 'scalar' || (t.name !== 'DATE' && t.name !== 'VARCHAR'))) return false;
   const textCols = [o.from, o.to].filter((_, i) => types[i]?.kind === 'scalar' && types[i]?.name === 'VARCHAR');
   const checks = textCols.map((k, i) => {
     const col = 'src.' + q(k);
@@ -214,6 +220,8 @@ export async function analyze(engine: QueryEngine, table: ImportedTable, o: Opti
       o,
     ),
     sql,
+    /** The values are dates, so an inclusive window steps by a day and the precision isn't used. */
+    countsDays: dateOnly,
     draft: sqlFor(table, o, true, dateOnly),
   };
 }
