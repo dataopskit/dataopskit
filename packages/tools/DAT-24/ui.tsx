@@ -204,20 +204,22 @@ export function Dat24ToolUi() {
             {table.diagnostics.map((d, i) => (
               <p key={i}>{d.message}</p>
             ))}
-            <fieldset disabled={!!busy}>
+            <fieldset className="dat24-keys" disabled={!!busy}>
               <legend>Business key columns</legend>
-              {table.columns.map(({ name: k }) => (
-                <label key={k}>
-                  <input
-                    type="checkbox"
-                    checked={o.keys.includes(k)}
-                    onChange={(e) =>
-                      change({ keys: e.target.checked ? [...o.keys, k] : o.keys.filter((v) => v !== k) })
-                    }
-                  />
-                  {k}{' '}
-                </label>
-              ))}
+              <div className="dat24-key-list">
+                {table.columns.map(({ name: k }) => (
+                  <label key={k} className="checkbox-row">
+                    <input
+                      type="checkbox"
+                      checked={o.keys.includes(k)}
+                      onChange={(e) =>
+                        change({ keys: e.target.checked ? [...o.keys, k] : o.keys.filter((v) => v !== k) })
+                      }
+                    />
+                    <span className="mono">{k}</span>
+                  </label>
+                ))}
+              </div>
             </fieldset>
             <div className="fields">
               {(['from', 'to', 'current'] as const).map((k) => (

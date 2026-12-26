@@ -36,10 +36,26 @@
   overflow: auto;
   padding: 0.75rem;
 }
-.dat24 fieldset {
+.dat24-keys {
   min-width: 0;
   max-height: 12rem;
+  margin: 0;
+  padding: 10px 12px;
   overflow: auto;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+}
+.dat24-keys > legend {
+  padding: 0 6px;
+  font-weight: 600;
+}
+.dat24-key-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+}
+.dat24-key-list input {
+  flex: none;
 }
 .dat24 svg {
   display: block;
