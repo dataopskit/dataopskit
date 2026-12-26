@@ -85,7 +85,7 @@ Push when your branch is ready. Draft PRs and changes confined to root Markdown 
 - **Consistent layout.** Follow the [tool layout guide](docs/tool-layout-guide.md): inputs, actions, the result panel, the guide and a checklist before the PR.
 - **Honest limits.** Every tool has a short "Limits" box. Mark a tool `beta` only when it works and has tests, and `stable` only when it passes the [release checklist](#release-checklist).
 - **Shared links never include input by default.** Identity and secret tools never include it at all.
-- **Release notes.** For a visible change, add an entry to [the changelog](apps/site/src/content/changelog/): a new file named after the entry's `id`. Omit `launch` and list only the affected tool IDs. `pullRequests` is optional; there's no need for a follow-up commit to add your own. Skip this for docs, tests, tooling and development-only fixes.
+- **Release notes.** Add an entry to [the changelog](apps/site/src/content/changelog/) for a new tool, a significant capability, or a correction that materially affects results, privacy, reliability or a visitor's ability to finish a task. Group related improvements: extend an entry that isn't released yet rather than adding another. Minor wording, spacing, styling and internal changes don't need one. An entry is a new file named after its `id`; describe what changed for the visitor in plain words. Omit `launch`, and list only the affected tool IDs, or none for the whole site. `pullRequests` is optional; there's no need for a follow-up commit to add your own. Never delete, rename or merge a released entry: links and feed readers use its `id`.
 
 ## Release checklist
 

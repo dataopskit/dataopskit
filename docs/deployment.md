@@ -2,7 +2,7 @@
 
 The site is one Cloudflare Worker with static assets (`apps/site/wrangler.jsonc`). It is served only at the `dataopskit.com` Custom Domain: `workers_dev` and `preview_urls` are off, so there is no `*.workers.dev` copy. There is no deploy workflow yet; the owner deploys from a clean checkout of `main`.
 
-If the release's ["What's new" entries](../apps/site/src/content/changelog/) were written days earlier, first set their `published` times to the release time in the release PR. The changelog, the RSS feed and the New badges use that time.
+In the release PR, first edit the release's new ["What's new" entries](../apps/site/src/content/changelog/) as a whole: group related ones, drop minor ones and check that each says what changed for the visitor. Don't delete, rename or merge released entries, because links and feed readers use their `id`. Then set the new entries' `published` times to the release time. The changelog, the RSS feed and the New badges use that time.
 
 Then, from that checkout:
 

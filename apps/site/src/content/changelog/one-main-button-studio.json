@@ -1,7 +1,0 @@
-{
-  "id": "one-main-button-studio",
-  "published": "2026-12-26T22:46:00Z",
-  "title": "One highlighted action at a time in file tools, and a quieter Snowflake Coverage tile",
-  "detail": "Data Diff, Join Checker, SQL Studio, the file converter and Snowflake Warehouse Idle Credits now highlight only the next main button instead of two or three at once. Snowflake's Coverage tile shows the covered warehouse-hours once instead of repeating them.",
-  "tools": ["DAT-07", "DAT-18", "SQL-04", "DAT-04", "SNF-01"]
-}
