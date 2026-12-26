@@ -66,10 +66,18 @@
   justify-content: flex-start;
 }
 .studio-schema-skip {
+  display: inline-flex;
+  align-items: center;
   font-size: 13px;
   color: var(--accent);
   text-decoration: underline;
   text-underline-offset: 2px;
+}
+@media (pointer: coarse) {
+  .studio-schema-skip {
+    min-height: 36px;
+    padding-block: 6px;
+  }
 }
 .studio-schema-toolbar {
   display: flex;

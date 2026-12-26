@@ -108,12 +108,17 @@ function TypeCell({ column, retype }: { column: Column; retype: StudioPanelProps
   );
 }
 
+/** Remembers an Undo press across the brief unmount/remount while `retype` re-reads the file. */
+let pendingUndoFocus: { fileKey: string; column: string } | null = null;
+
 /** The schema with its type pickers. The Convert tab (DAT-04) shows the same one before a download. */
 export function SchemaTable({ table, retype }: { table: ImportedTable; retype: StudioPanelProps['retype'] }) {
   const [query, setQuery] = useState('');
   const [page, setPage] = useState(0);
   const afterId = useId();
   const afterRef = useRef<HTMLDivElement>(null);
+  const searchRef = useRef<HTMLInputElement>(null);
+  const changedListRef = useRef<HTMLUListElement>(null);
   const fileKey = `${table.file.name}:${table.file.size}:${table.columns.length}`;
 
   useEffect(() => {
@@ -122,6 +127,20 @@ export function SchemaTable({ table, retype }: { table: ImportedTable; retype: S
   }, [fileKey]);
 
   const view = buildSchemaPage(table.columns, query, page);
+  const changedKey = view.changed.map((c) => c.column.name).join('\0');
+
+  useEffect(() => {
+    if (!pendingUndoFocus) return;
+    if (pendingUndoFocus.fileKey !== fileKey) {
+      pendingUndoFocus = null;
+      return;
+    }
+    if (view.changed.some((c) => c.column.name === pendingUndoFocus!.column)) return;
+    pendingUndoFocus = null;
+    const nextUndo = changedListRef.current?.querySelector<HTMLButtonElement>('.studio-schema-undo');
+    if (nextUndo) nextUndo.focus();
+    else searchRef.current?.focus();
+  }, [changedKey, fileKey]);
   const caption = `Schema${table.declared ? ' (declared by the file)' : ' (inferred from every record)'}`;
 
   if (!view.wide) {
@@ -174,7 +193,7 @@ export function SchemaTable({ table, retype }: { table: ImportedTable; retype: S
           <p className="studio-schema-changed-title">
             Changed types ({view.changed.length.toLocaleString('en-US')})
           </p>
-          <ul className="studio-schema-changed-list">
+          <ul ref={changedListRef} className="studio-schema-changed-list">
             {view.changed.map((item) => (
               <li key={item.column.name} className="studio-schema-changed-item">
                 <span className="mono">
@@ -184,8 +203,12 @@ export function SchemaTable({ table, retype }: { table: ImportedTable; retype: S
                   type="button"
                   className="btn btn-subtle studio-schema-undo"
                   aria-label={`Undo type change for ${item.column.name}`}
-                  disabled={!retype}
-                  onClick={() => retype?.(item.column.name, item.column.inferred!)}
+                  aria-disabled={!retype || undefined}
+                  onClick={() => {
+                    if (!retype) return;
+                    pendingUndoFocus = { fileKey, column: item.column.name };
+                    retype(item.column.name, item.column.inferred!);
+                  }}
                 >
                   Undo
                 </button>
@@ -199,6 +222,7 @@ export function SchemaTable({ table, retype }: { table: ImportedTable; retype: S
         <label className="studio-schema-filter">
           <span className="field-label">Find column</span>
           <input
+            ref={searchRef}
             type="search"
             className="text-input studio-schema-search"
             placeholder="Filter by column name…"
@@ -251,8 +275,10 @@ export function SchemaTable({ table, retype }: { table: ImportedTable; retype: S
           <button
             type="button"
             className="btn btn-subtle"
-            disabled={view.page === 0}
-            onClick={() => setPage((p) => Math.max(0, p - 1))}
+            aria-disabled={view.page === 0 || undefined}
+            onClick={() => {
+              if (view.page > 0) setPage((p) => Math.max(0, p - 1));
+            }}
           >
             Previous
           </button>
@@ -262,8 +288,10 @@ export function SchemaTable({ table, retype }: { table: ImportedTable; retype: S
           <button
             type="button"
             className="btn btn-subtle"
-            disabled={view.page >= view.pageCount - 1}
-            onClick={() => setPage((p) => Math.min(view.pageCount - 1, p + 1))}
+            aria-disabled={view.page >= view.pageCount - 1 || undefined}
+            onClick={() => {
+              if (view.page < view.pageCount - 1) setPage((p) => Math.min(view.pageCount - 1, p + 1));
+            }}
           >
             Next
           </button>

@@ -268,14 +268,30 @@ test.describe('Messages while a file opens', () => {
     await search.fill('col_10');
     await expect(page.getByRole('region', { name: 'Changed column types' })).toContainText('col_387: DECIMAL(2,1) → VARCHAR');
 
-    // Undo restores the inferred type and removes the changed-types bar.
-    await page.getByRole('button', { name: 'Undo type change for col_387' }).click();
+    // Undo via keyboard restores the inferred type and moves focus to Find column (never to body).
+    const undoBtn = page.getByRole('button', { name: 'Undo type change for col_387' });
+    await undoBtn.focus();
+    await page.keyboard.press('Enter');
     await expect(page.getByRole('region', { name: 'Changed column types' })).toHaveCount(0, { timeout: 25_000 });
+    await expect(search).toBeFocused();
 
-    // Paging works on the wide schema.
-    await search.fill('');
-    await page.getByRole('button', { name: 'Next', exact: true }).click();
-    await expect(page.locator('.studio-schema tbody tr').first().locator('td.studio-rownum')).toHaveText('26');
+    // Paging via keyboard keeps focus on Next/Previous at the last/first page (never drops to body).
+    await open(page, 'wide-60.csv', wideCsv(60, 3));
+    await expect(status(page)).toContainText('wide-60.csv: 3 records, 60 columns.', { timeout: 25_000 });
+    const nextBtn = page.getByRole('button', { name: 'Next', exact: true });
+    const prevBtn = page.getByRole('button', { name: 'Previous', exact: true });
+    await nextBtn.focus();
+    await page.keyboard.press('Enter');
+    await page.keyboard.press('Enter');
+    await expect(page.locator('.studio-schema-pager')).toContainText('Page 3 of 3');
+    await expect(nextBtn).toHaveAttribute('aria-disabled', 'true');
+    await expect(nextBtn).toBeFocused();
+    await prevBtn.focus();
+    await page.keyboard.press('Enter');
+    await page.keyboard.press('Enter');
+    await expect(page.locator('.studio-schema-pager')).toContainText('Page 1 of 3');
+    await expect(prevBtn).toHaveAttribute('aria-disabled', 'true');
+    await expect(prevBtn).toBeFocused();
 
     // Convert tab (DAT-04) shares the same bounded wide-schema controls.
     await page.getByRole('tab', { name: 'Convert', exact: true }).click();
@@ -292,5 +308,19 @@ test.describe('Messages while a file opens', () => {
     await page.setViewportSize({ width: 320, height: 800 });
     const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
     expect(overflow).toBe(0);
+  });
+
+  test('wide schema skip link meets touch target height on coarse pointers', async ({ browser }) => {
+    const context = await browser.newContext({ hasTouch: true, viewport: { width: 390, height: 844 } });
+    const page = await context.newPage();
+    try {
+      await page.goto(VIEWER, { waitUntil: 'networkidle' });
+      await open(page, 'wide-60.csv', wideCsv(60, 2));
+      await expect(status(page)).toContainText('wide-60.csv: 2 records, 60 columns.', { timeout: 25_000 });
+      const box = await page.getByRole('link', { name: 'Skip schema (60 columns)' }).boundingBox();
+      expect(box?.height ?? 0).toBeGreaterThanOrEqual(32);
+    } finally {
+      await context.close();
+    }
   });
 });
