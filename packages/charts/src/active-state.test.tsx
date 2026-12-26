@@ -118,7 +118,8 @@ function pressKey(tree: ReactNode, key: string) {
 
 function readoutText(tree: ReactNode): unknown {
   const p = findElement(tree, (el) => el.type === 'p' && el.props.className === 'dok-viz-readout');
-  return p?.props.children;
+  const hint = findElement(p, (el) => el.props.className === 'dok-viz-hint');
+  return hint ? 'hint' : p?.props.children;
 }
 
 beforeEach(() => {
@@ -155,7 +156,7 @@ describe('ChartFrame and charts drop stale highlights when data shrinks', () => 
     // Data shrinks from 3 items to 1: highlight must drop immediately on that render.
     tree = render(['first']);
     expect(seen.at(-1)).toBeNull();
-    expect(readoutText(tree)).toBe('Hover, or focus the chart and use the arrow keys, to read the value.');
+    expect(readoutText(tree)).toBe('hint');
 
     // Pressing Enter must not activate the stale index.
     pressKey(tree, 'Enter');
@@ -164,7 +165,7 @@ describe('ChartFrame and charts drop stale highlights when data shrinks', () => 
     // Growing back to 3 items must not resurrect the old highlight.
     tree = render(['first', 'second', 'third']);
     expect(seen.at(-1)).toBeNull();
-    expect(readoutText(tree)).toBe('Hover, or focus the chart and use the arrow keys, to read each of 3 values.');
+    expect(readoutText(tree)).toBe('hint');
   });
 
   it('DagGraph does not crash when nodes shrink while the last node is highlighted', () => {
@@ -189,7 +190,7 @@ describe('ChartFrame and charts drop stale highlights when data shrinks', () => 
     // Shrinking to 1 node used to throw TypeError on l.nodes[active]!.id.
     tree = render(1);
     expect(hasActiveClass(tree)).toBe(false);
-    expect(readoutText(tree)).toBe('Hover, or focus the chart and use the arrow keys, to read the value.');
+    expect(readoutText(tree)).toBe('hint');
     pressKey(tree, 'Enter');
     expect(onActivate).not.toHaveBeenCalled();
   });
@@ -251,7 +252,7 @@ describe('ChartFrame and charts drop stale highlights when data shrinks', () => 
 
       tree = fakeReact.render(() => expand(make(true, onActivate)));
       expect(hasActiveClass(tree), `${name} cleared after shrink`).toBe(false);
-      expect(readoutText(tree), `${name} readout after shrink`).toBe('Hover, or focus the chart and use the arrow keys, to read the value.');
+      expect(readoutText(tree), `${name} readout after shrink`).toBe('hint');
       pressKey(tree, 'Enter');
       expect(onActivate, `${name} Enter after shrink`).not.toHaveBeenCalled();
     }

@@ -735,19 +735,23 @@ function DiffVisuals({ summary }: { summary: DiffResult['summary'] }) {
         />
       ) : null}
       {drift.length > 0 ? (
-        <BarChart
-          title={`Columns that differ, by share of ${plural(matched, 'matched row')}`}
-          className="diff-drift"
-          orientation="horizontal"
-          data={drift.map((d) => ({ key: d.name, label: d.name, value: d.share * 100 }))}
-          frameRef={driftRef}
-          width={driftWidth}
-          height={drift.length * 22 + 40}
-          format={(v) => {
-            const d = drift.find((x) => x.share * 100 === v);
-            return d ? `${percent(d.share)}, ${plural(d.changed, 'row')}` : `${v}%`;
-          }}
-        />
+        <>
+          <h3>Columns that differ (% of {plural(matched, 'matched row')})</h3>
+          <BarChart
+            title={`Columns that differ, by share of ${plural(matched, 'matched row')}`}
+            className="diff-drift"
+            tickSuffix="%"
+            orientation="horizontal"
+            data={drift.map((d) => ({ key: d.name, label: d.name, value: d.share * 100 }))}
+            frameRef={driftRef}
+            width={driftWidth}
+            height={drift.length * 22 + 40}
+            format={(v) => {
+              const d = drift.find((x) => x.share * 100 === v);
+              return d ? `${percent(d.share)}, ${plural(d.changed, 'row')}` : `${v}%`;
+            }}
+          />
+        </>
       ) : null}
       {all.length > drift.length ? (
         <p className="muted-copy">

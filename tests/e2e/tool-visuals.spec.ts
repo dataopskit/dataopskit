@@ -88,7 +88,10 @@ test.describe('#140 tool visuals', () => {
     await page.goto('/tools/slo-error-budget-calculator/', { waitUntil: 'networkidle' });
     await trySample(page);
     const charts = field(page, 'budgetCharts');
+    await expect(page.locator('.dok-viz-hint:visible')).toHaveCount(1);
     await expect(charts.getByRole('img', { name: /Error budget left over 30 days/ })).toBeVisible();
+    await expect(charts.locator('.obs03-burn .dok-viz-axis .dok-viz-tick').first()).toHaveText(/%$/);
+    await expect(charts.getByRole('heading', { name: /Downtime in minutes/ })).toBeVisible();
     await expect(charts.locator('.dok-viz-line')).toHaveCount(4);
     await expect(field(page, 'exhaustion-days')).toContainText('14.4× empties it in 2.08 days');
     const nines = charts.getByRole('img', { name: 'Allowed downtime per 30 days at common SLO targets' });
@@ -109,6 +112,7 @@ test.describe('#140 tool visuals', () => {
     await page.goto('/tools/jwt-inspector/', { waitUntil: 'networkidle' });
     await trySample(page);
     const segments = field(page, 'segments');
+    await expect(page.locator('.dok-viz-hint:visible')).toHaveCount(1);
     await expect(segments.locator('rect[data-segment]')).toHaveCount(3);
     await segments.locator('rect[data-segment="payload"]').click();
     await expect(page.locator('#idn01-claims')).toBeFocused();
@@ -147,6 +151,7 @@ test.describe('#140 tool visuals', () => {
     await page.goto('/tools/snowflake-warehouse-idle-credits/', { waitUntil: 'networkidle' });
     await trySample(page);
     const chart = field(page, 'warehouseCredits');
+    await expect(page.locator('.dok-viz-hint:visible')).toHaveCount(1);
     await expect(chart.getByRole('img', { name: /Active and idle credits, top \d+ warehouses by total/ })).toBeVisible();
     await expect(chart.locator('.dok-viz-legend')).toContainText('Idle (no query)');
     await expect(field(page, 'biggestIdle')).toContainText('Most idle:');

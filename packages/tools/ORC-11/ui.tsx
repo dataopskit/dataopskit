@@ -176,7 +176,7 @@ function Timing({ run, nodes, hasLineage, onFocus }: { run: RunSummary; nodes: G
       </p>
       {t.slowest.length > 0 && (
         <>
-          <h3 className="orc11-subheading">Slowest models, seeds and snapshots</h3>
+          <h3 className="orc11-subheading">Slowest models, seeds and snapshots (seconds)</h3>
           <SlowestChart slowest={t.slowest} run={run} hasLineage={hasLineage} onFocus={onFocus} />
           <Paged
             label="Slowest resources table"

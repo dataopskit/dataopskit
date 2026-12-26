@@ -96,7 +96,8 @@ describe('every chart renders CSP-safe, accessible SVG', () => {
 
   it('the readout is plain HTML text with a polite live region, and Download SVG is a button', () => {
     const html = renderToStaticMarkup(CHARTS[1]![1]);
-    expect(html).toMatch(/<p class="dok-viz-readout" aria-live="polite">Hover, or focus the chart and use the arrow keys, to read the value\.<\/p>/);
+    expect(html).toContain('<p class="dok-viz-readout" aria-live="polite"><span class="dok-viz-hint">');
+    expect(html).toContain('use the arrow keys to read values.');
     expect(html).toContain('<button type="button" class="btn btn-subtle dok-viz-download">Download SVG</button>');
     expect(html).toMatch(/<svg[^>]*tabindex="0"/);
   });

@@ -171,11 +171,33 @@
   min-width: 0;
 }
 .dok-viz-readout {
+  min-height: 1lh;
   margin: 0;
   min-width: 0;
   font-size: 12px;
   color: var(--muted);
   overflow-wrap: anywhere;
+}
+
+/* Keep the live readout in place for every chart, even when only the first gives instructions.
+   Match the frame, not its hint, so reading a value never moves the hint to another chart. */
+.dok-viz-tap,
+.dok-viz-frame ~ .dok-viz-frame .dok-viz-hint,
+.idn01-strip ~ .idn01-strip .dok-viz-hint,
+.snf-daily:has(.dok-viz-readout) ~ .snf-credits .dok-viz-hint,
+.net03-map ~ .net03-map .dok-viz-hint,
+.dat01-shape .dok-viz-hint,
+.orc11-section:has(.dok-viz-readout) ~ .orc11-section .dok-viz-hint,
+.orc11-section .kpi-grid > :has(.dok-viz-readout) ~ * .dok-viz-hint {
+  display: none;
+}
+@media (any-pointer: coarse) {
+  .dok-viz-hover {
+    display: none;
+  }
+  .dok-viz-tap {
+    display: inline;
+  }
 }
 
 @media (prefers-reduced-motion: no-preference) {

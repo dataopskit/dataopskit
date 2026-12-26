@@ -34,6 +34,7 @@ function BudgetCharts({ out }: { out: SloOutput }) {
         title={`Error budget left over ${out.windowDays} days at constant burn rates`}
         desc={`Each line starts from a full budget. ${zeroText}.`}
         className="obs03-burn"
+        tickSuffix="%"
         frameRef={burnRef}
         width={burnWidth}
         height={230}
@@ -46,7 +47,7 @@ function BudgetCharts({ out }: { out: SloOutput }) {
       <p className="field-hint" data-field="exhaustion-days">
         Budget gone: {zeroText}.
       </p>
-      <h3>Downtime per 30 days by target</h3>
+      <h3>Downtime in minutes per 30 days by target</h3>
       <BarChart
         title="Allowed downtime per 30 days at common SLO targets"
         desc={`Your target, ${out.targetPercent}%, is the highlighted bar.`}

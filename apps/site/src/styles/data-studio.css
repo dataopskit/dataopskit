@@ -490,7 +490,7 @@
 .dat01-shape .dok-viz-legend {
   display: none;
 }
-/* One hint for the section; a card's readout shows only while its chart is hovered or focused. */
+/* One hint for the section. Keep a line available for each selected value. */
 .dat01-shape .dok-viz-readout {
   min-width: 0;
   max-width: 100%;
@@ -498,9 +498,6 @@
   font-size: 12px;
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-.dat01-shape .dok-viz-frame:not(:hover, :focus-within) .dok-viz-readout {
-  visibility: hidden;
 }
 .dat01-shape .dok-viz-frame {
   gap: 2px;
@@ -528,6 +525,9 @@
   display: grid;
   gap: 12px;
   margin: 12px 0;
+}
+.diff-visuals h3 {
+  margin: 4px 0 0;
 }
 .diff-composition .dok-viz-c1 {
   --dok-viz-color: var(--viz-muted);
