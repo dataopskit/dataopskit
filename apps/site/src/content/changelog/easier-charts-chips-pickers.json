@@ -1,7 +1,12 @@
 {
   "id": "easier-charts-chips-pickers",
   "published": "2026-12-26T09:01:00Z",
-  "title": "Easier charts on phones, clearer buttons and filters",
-  "detail": "Line charts in SLO & Error Budget Calculator and SQL Studio now read a value when you tap or point near it, and the value stays after you lift your finger. Tap again to step through values in the same place. In several tools with a file button, such as Text, JSON and YAML Diff and Duplicate Finder, only the next step is now highlighted, not every button. In high contrast mode, the selected filter on the home page and in SQL Studio and dbt Artifact Analyzer now stands out.",
-  "tools": ["OBS-03", "SQL-04", "SWE-03", "SWE-07", "DAT-23", "DAT-05", "DAT-19", "DAT-22", "DAT-24", "DBX-07", "SWE-04", "SWE-08", "ORC-11"]
+  "title": "Easier charts on phones, and smoother typing and checking",
+  "detail": "Tap or point near a line chart in SLO & Error Budget Calculator or SQL Studio to read a value, which stays after you lift your finger. SQL Studio keeps up with fast typing: the first letter no longer jumps to the end. SCD Type 2 Debugger opens a second file without starting its query engine again, and API Response and Pagination Inspector no longer makes each new choice wait for the earlier ones.",
+  "tools": [
+    "OBS-03",
+    "SQL-04",
+    "DAT-24",
+    "SWE-08"
+  ]
 }

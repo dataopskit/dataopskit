@@ -1,9 +1,12 @@
 {
   "id": "duplicate-finder-cancel-retry",
   "published": "2026-12-26T07:16:00Z",
-  "title": "Duplicate Finder can be cancelled and run again",
-  "detail": "Checks and downloads now have a Cancel button. If you cancel, or change an option during a check, your file and settings stay in place, so you can run it again right away. If the query engine in your browser fails, the message no longer blames your file. Columns named __proto__, constructor or toString now show and download correctly.",
+  "title": "Cancel in Duplicate Finder, and see which files dbt Artifact Analyzer used",
+  "detail": "Duplicate Finder's checks and downloads have a Cancel button, and your file and settings stay in place so you can run it again right away. In dbt Artifact Analyzer, choose everything in your target folder at once: it finds the manifest and run results, and names each file it left out, with the reason. List Comparator and API Response and Pagination Inspector now measure their limits for results as you type in bytes, in every language.",
   "tools": [
-    "DAT-22"
+    "DAT-22",
+    "ORC-11",
+    "DAT-21",
+    "SWE-08"
   ]
 }

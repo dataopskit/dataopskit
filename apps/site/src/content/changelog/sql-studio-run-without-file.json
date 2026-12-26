@@ -1,7 +1,9 @@
 {
   "id": "sql-studio-run-without-file",
   "published": "2026-12-26T08:15:00Z",
-  "title": "SQL Studio runs queries without a file",
-  "detail": "SQL Studio can now run standalone queries—such as VALUES tables from Paste to Table or quick calculations—with no file open. The local query engine starts only when you press Run, and all read-only and file-access checks apply as before. Queries that reference \"input\" without an open file explain what to open and keep your query intact.",
-  "tools": ["SQL-04"]
+  "title": "SQL Studio runs without a file, and Undo brings your query back",
+  "detail": "You can run standalone queries, such as quick calculations or the VALUES tables from Paste to Table, with no file open. After you pick a query from History, load the sample or drop a .sql file, one Undo puts back exactly what was in the editor. histogram() now runs on any column, with table aliases, FILTER and GROUP BY too. SQL Studio also refuses json_serialize_plan(), which could tell whether a file path exists in the browser's local engine; it never showed file contents.",
+  "tools": [
+    "SQL-04"
+  ]
 }

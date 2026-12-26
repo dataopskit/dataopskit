@@ -1,9 +1,11 @@
 {
   "id": "trustworthy-checks",
   "published": "2026-12-26T07:18:00Z",
-  "title": "Stricter answers in three checking tools",
-  "detail": "Hash & UUID Workbench no longer matches a hash whose label names another algorithm, such as a SHA-1 hash marked sha256:. Delta Lake Transaction Log Explorer reports every missing version, leaves out files with impossible sizes and keeps very large totals exact. File Manifest Checker names the line with a misplaced quote instead of reporting a false duplicate.",
+  "title": "Stricter answers in five checking tools",
+  "detail": "Warehouse Data Type Mapper no longer drops decimal places without saying so: PostgreSQL NUMERIC(40,2) now becomes NUMBER(38,2) in Snowflake, with a note naming the digits it gives up. Data Diff keeps differences involving NaN and infinity visible. Hash & UUID Workbench no longer matches a hash whose label names another algorithm. Delta Lake Transaction Log Explorer reports every missing version, and File Manifest Checker names the line with a misplaced quote.",
   "tools": [
+    "SQL-13",
+    "DAT-07",
     "SWE-04",
     "DBX-07",
     "DAT-23"

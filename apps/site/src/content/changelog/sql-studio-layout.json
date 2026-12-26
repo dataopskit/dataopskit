@@ -2,7 +2,7 @@
   "id": "sql-studio-layout",
   "published": "2026-12-26T07:22:00Z",
   "title": "SQL Studio shows results right under your query",
-  "detail": "After Run, the result now appears directly below the query, with your tables, columns and history beside both. On a phone, those fold away behind one button. There is one place to choose a file and one sample.",
+  "detail": "After Run, the result appears directly below the query, with your tables, columns and history beside both. On a phone, those fold away behind one button. JOIN, ORDER BY and about 140 other keywords now have the keyword color and appear as suggestions. Share links copied on Home or in another file tool now lead to SQL Studio. They include your query only when you opt in, and never run it automatically.",
   "tools": [
     "SQL-04"
   ]
