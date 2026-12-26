@@ -1,6 +1,6 @@
 {
   "id": "reliable-results",
-  "published": "2026-12-26T22:53:00Z",
+  "published": "2026-12-26T23:47:00Z",
   "title": "More reliable results in JSON, JWT, SQL and SLO tools",
   "detail": "JSON Flattener now keeps columns named with whole numbers, such as 2025, where your JSON has them, and Keep first path always keeps the one written first. JSON Flattener and JWT Inspector warn when a name repeats inside one object, because only its last value is used. SQL Studio explains how to keep every digit of BIGNUM and TIME_NS values. The SLO calculator shows the real downtime for very strict targets instead of 0 minutes, and Warehouse Data Type Mapper refuses a text or binary length of 0.",
   "tools": [
