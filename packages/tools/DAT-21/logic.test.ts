@@ -273,6 +273,20 @@ describe('DAT-21 buildSqlList', () => {
     expect(res.output.nearMatches).toHaveLength(500);
     expect(elapsedMs).toBeLessThan(1500);
   });
+
+  it('warns with exact count when SQL list values contain NUL characters without altering values', () => {
+    const res = compareLists(
+      { listA: 'a\0b\nc\n', listB: 'c\n' },
+      opts({ sqlGroup: 'onlyA', sqlDialect: 'postgres', sqlFormat: 'in' }),
+    );
+    expect(res.ok).toBe(true);
+    if (res.ok) {
+      const warn = res.diagnostics.find((d) => d.code === 'NUL_CHARACTERS');
+      expect(warn?.level).toBe('warning');
+      expect(warn?.message).toContain('1 value');
+      expect(res.output.sqlResult.sql).toContain("'a\0b'");
+    }
+  });
 });
 
 describe('liveSized: comparing as you type stops above 128 KiB of UTF-8, as the Limits box says', () => {

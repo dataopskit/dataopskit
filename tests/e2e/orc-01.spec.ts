@@ -180,4 +180,22 @@ test.describe('Cron Lab when the preview worker cannot start (#5)', () => {
       await expect(button).toBeEnabled();
     });
   }
+
+  test('keeps the shown timezone and start time while an edit is invalid', async ({ page }) => {
+    await page.goto('/tools/scheduler-cron-lab/', { waitUntil: 'networkidle' });
+    await page.getByLabel('IANA timezone').fill('UTC');
+    await page.getByLabel('After (ISO instant with offset)').fill('2026-06-01T00:00:00Z');
+    await page.getByRole('button', { name: 'Explain and preview' }).click();
+    const result = page.getByRole('region', { name: 'Cron explanation' });
+    await expect(result).toContainText('Strictly after 2026-06-01T00:00:00Z');
+    await expect(result).toContainText('UTC');
+
+    // Now enter an invalid timezone and a different start time: the kept stale result must keep the values it was made with.
+    await page.getByLabel('IANA timezone').fill('Mars/Olympus');
+    await page.getByLabel('After (ISO instant with offset)').fill('2027-01-01T00:00:00Z');
+    await expect(result).toHaveAttribute('data-live', 'stale');
+    await expect(result).toContainText('Strictly after 2026-06-01T00:00:00Z');
+    await expect(result).not.toContainText('2027-01-01T00:00:00Z');
+    await expect(result).not.toContainText('Mars/Olympus');
+  });
 });

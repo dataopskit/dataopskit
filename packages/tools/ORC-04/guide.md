@@ -19,7 +19,7 @@ All arithmetic uses integers and the result exposes decimal strings, not JavaScr
 
 ## Limits and timestamp profile
 
-2 KiB UTF-8 input; outer whitespace is ignored. Epoch input is a signed decimal integer without fractions, exponent notation or hexadecimal. UTC years are 0000–9999 in the proleptic Gregorian calendar. ISO input requires uppercase T, seconds, Z or ±HH:MM, and at most nine fractional digits. Offset hours are 00–23, minutes 00–59. The UTC result must remain within the year bounds.
+2 KiB UTF-8 input; outer whitespace is ignored. Epoch input is a signed decimal integer without fractions, exponent notation or hexadecimal. UTC years are 0000–9999 in the proleptic Gregorian calendar. ISO input accepts T or a space between date and time, and requires seconds, Z or ±HH:MM, and at most nine fractional digits. Offset hours are 00–23, minutes 00–59. The UTC result must remain within the year bounds.
 
 Leap seconds, 24:00, expanded years and naive timestamps are unsupported. `-00:00` is refused as an unknown local offset; use Z or +00:00 for known UTC. See the offset convention in [RFC 3339 §4.3](https://www.rfc-editor.org/rfc/rfc3339#section-4.3). This is a bounded timestamp profile, not every ISO 8601 notation. Unix time here uses 86,400-second days without leap-second accounting.
 

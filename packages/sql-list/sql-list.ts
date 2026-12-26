@@ -3,7 +3,10 @@
  * Pure TypeScript, zero DOM access.
  *
  * Quoting and limit rules verified against official database documentation:
- * - PostgreSQL: standard_conforming_strings=on; single quote doubled (''), backslash is literal.
+ * - PostgreSQL: standard_conforming_strings=on; single quote doubled (''), backslash is literal;
+ *   character types and string constants cannot contain NUL (0x00) bytes
+ *   (https://www.postgresql.org/docs/current/datatype-character.html,
+ *    https://www.postgresql.org/docs/current/sql-syntax-lexical.html#SQL-SYNTAX-STRINGS).
  * - DuckDB: single quote doubled (''), backslash is literal.
  * - Snowflake: backslash is an escape character in single-quoted strings (\\ and '' or \').
  * - Databricks SQL: backslash is an escape character (\\ and \'; '' does NOT escape a quote).
@@ -102,6 +105,25 @@ export function quoteSqlString(dialect: SqlListDialect, value: string): string {
   return `'${escapedBackslashes.replace(/'/g, "\\'")}'`;
 }
 
+/**
+ * Warns when string values contain NUL (U+0000) characters without altering them.
+ * PostgreSQL character types and string literals reject NUL bytes
+ * (https://www.postgresql.org/docs/current/datatype-character.html,
+ *  https://www.postgresql.org/docs/current/sql-syntax-lexical.html#SQL-SYNTAX-STRINGS).
+ */
+export function nulWarning(values: readonly string[]): Diagnostic | null {
+  let nulCount = 0;
+  for (const v of values) {
+    if (v.includes('\0')) nulCount++;
+  }
+  if (nulCount === 0) return null;
+  return {
+    level: 'warning',
+    code: 'NUL_CHARACTERS',
+    message: `${nulCount} ${nulCount === 1 ? 'value contains' : 'values contain'} a NUL (U+0000) character. Values were kept unchanged; PostgreSQL text types and string literals reject NUL bytes.`,
+  };
+}
+
 export function buildSqlList(rawValues: readonly string[], options: SqlListOptions): SqlListResult {
   const diagnostics: Diagnostic[] = [];
   let skippedBlanks = 0;
@@ -166,6 +188,8 @@ export function buildSqlList(rawValues: readonly string[], options: SqlListOptio
     for (const v of filtered) {
       literals.push(quoteSqlString(options.dialect, v));
     }
+    const nul = nulWarning(filtered);
+    if (nul) diagnostics.push(nul);
   }
 
   if (skippedNulls > 0) {

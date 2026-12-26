@@ -47,7 +47,15 @@ export function Cld03ToolUi() {
       if (state.ok && !state.input && !state.options) {
         if (checkHandoff) {
           const h = takeHandoff(sessionStore(), cld03Tool);
-          if (h.ok && h.handoff) {
+          if (!h.ok) {
+            live.pause();
+            setInclude(false);
+            setErrors([]);
+            setResult(null);
+            say(`${h.message} (${h.code})`);
+            return;
+          }
+          if (h.handoff) {
             live.pause();
             setInclude(false);
             setErrors([]);
@@ -138,7 +146,6 @@ export function Cld03ToolUi() {
               onChange: (e: { target: { value: string } }) => {
                 setInput({ ...input, [k]: e.target.value });
                 say('');
-                setInclude(false);
               },
             };
             return (
