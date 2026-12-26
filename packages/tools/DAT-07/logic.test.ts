@@ -636,6 +636,50 @@ describe('DAT-07 downloads', () => {
     ]);
   });
 
+  it('bounds all three previews but counts and exports differences beyond both limits', async () => {
+    const names = Array.from({ length: 40 }, (_, i) => 'v' + i);
+    const input = (right: boolean) => {
+      const rows = Array.from({ length: 61 }, (_, i) => {
+        const id = right && i === 60 ? 61 : i;
+        // The first record differs only in the last column. The key is last in the file.
+        const values = names.map((_, j) => 100 + j + (right && (i > 0 || j === 39) ? 1 : 0));
+        return [...values, id].join(',');
+      });
+      return csv(right ? 'right.csv' : 'left.csv', [[...names, 'id'].join(','), ...rows].join('\n') + '\n');
+    };
+    const outcome = await diff(input(false), input(true), { keys: ['id'] });
+    if (!outcome.ok) throw new Error('diff failed');
+    const { summary, changed, added, removed } = outcome.result;
+    expect(summary).toMatchObject({ changed: 60, removed: 1, added: 1, unchanged: 0 });
+    expect(summary.columns.at(-1)).toMatchObject({ name: 'v39', changed: 60 });
+    for (const preview of [changed, removed, added]) {
+      expect(preview.totalColumns).toBe(41);
+      expect(preview.columns).toEqual(['id', ...names.slice(0, 31)]);
+      expect(preview.types).toHaveLength(32);
+      expect(preview.rows.every((r) => r.length === 32)).toBe(true);
+    }
+    expect(changed.rows).toHaveLength(50);
+    expect(String(changed.rows[0]![0])).toBe('0');
+    expect(changed.changed![0]!.some(Boolean)).toBe(false);
+    expect(changed.before![1]).toHaveLength(32);
+    for (const format of ['csv', 'json', 'ndjson', 'parquet'] as const) {
+      const file = await exportDiff(engine, outcome.plan, format);
+      if (!file.ok) throw new Error(JSON.stringify(file.diagnostics));
+      expect(file.file.rows).toBe(62);
+      const ref = await engine.registerFile('wide.' + format, file.file.bytes);
+      const reader = format === 'csv' ? 'read_csv_auto' : format === 'parquet' ? 'read_parquet' : 'read_json_auto';
+      const back = await engine.query(`SELECT * FROM ${reader}('${ref.path}') ORDER BY id`);
+      expect(back.columns.map((c) => c.name)).toEqual([
+        'diff_status', 'id', 'changed_columns', ...names.flatMap((n) => [n + ' (left)', n + ' (right)']),
+      ]);
+      expect(back.rows).toHaveLength(62);
+      expect(back.rows[0]!.changed_columns).toBe('v39');
+      expect(String(back.rows[59]!['v39 (right)'])).toBe('140');
+      expect(back.rows[60]!.diff_status).toBe('removed');
+      expect(back.rows[61]!.diff_status).toBe('added');
+    }
+  });
+
   it('writes every differing row as CSV, with exact values and both sides', async () => {
     const t = await load(SAMPLE_PAIR.left(), SAMPLE_PAIR.right());
     const outcome = await runDiff(engine, t.left, t.right, SAMPLE_OPTIONS);

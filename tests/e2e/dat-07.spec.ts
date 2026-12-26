@@ -14,6 +14,47 @@ async function choose(page: Page, side: 'left' | 'right', name: string, buffer: 
 }
 
 test.describe('DAT-07 data diff', () => {
+  test('wide files keep selected keys visible and limit the preview without losing differences', async ({ page }) => {
+    await page.setViewportSize({ width: 320, height: 812 });
+    await page.goto(PAGE, { waitUntil: 'networkidle' });
+    const names = Array.from({ length: 600 }, (_, i) => i ? 'col' + i : 'id');
+    for (const side of ['left', 'right'] as const) {
+      const rows = Array.from({ length: 60 }, (_, row) =>
+        names.map((_, col) => col ? 1000 + row + col + (side === 'right' ? 1 : 0) : row + 1).join(','),
+      );
+      await choose(page, side, side + '.csv', Buffer.from([names.join(','), ...rows].join('\n') + '\n'));
+    }
+    const keys = page.getByRole('group', { name: 'Key columns' });
+    const search = keys.getByRole('searchbox', { name: 'Find key columns' });
+    const id = keys.getByRole('checkbox', { name: 'id', exact: true });
+    await expect(id).toBeChecked({ timeout: 20_000 });
+    await expect(keys.getByRole('checkbox')).toHaveCount(20);
+    await keys.getByRole('button', { name: 'Next columns' }).click();
+    await expect(keys.getByRole('status')).toContainText('Showing 21–40 of 600 columns');
+    await expect(id).toBeChecked();
+    await search.fill('COL599');
+    await search.press('Enter');
+    await expect(page.locator('.diff-result')).toHaveCount(0);
+    const last = keys.getByRole('checkbox', { name: 'col599' });
+    await last.press('Space');
+    await search.fill('missing');
+    await expect(keys.getByRole('status')).toContainText('No matching columns');
+    await expect(id).toBeChecked();
+    await expect(last).toBeChecked();
+    await last.press('Space');
+    await expect(search).toBeFocused();
+    await search.fill('');
+    await expect(keys.getByRole('status')).toContainText('Showing 1–20 of 600 columns');
+    await page.getByRole('button', { name: 'Compare', exact: true }).click();
+    await expect(kpi(page, 'changed')).toHaveText('60', { timeout: 20_000 });
+    const preview = page.locator('.diff-changed-table');
+    await expect(preview.locator('tbody tr')).toHaveCount(50);
+    await expect(preview.locator('td:not(.studio-rownum)')).toHaveCount(1600);
+    await expect(page.locator('.diff-result')).toContainText('First 50 of 60 rows in file order. Showing 1–32 of 600 columns.');
+    await expect(page.getByRole('table', { name: 'Changed rows per column' })).toContainText('col599');
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
+  });
+
   test('a failed load releases the combined size budget for the other side', async ({ page }) => {
     await page.goto(PAGE, { waitUntil: 'networkidle' });
     // Fail the size check without allocating a 257 MiB buffer.

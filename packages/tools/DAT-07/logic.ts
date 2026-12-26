@@ -85,6 +85,8 @@ export const DIFF_COMBINED_LIMIT = 256 * MiB;
 
 /** Rows shown in each preview (changed, removed, added). Downloads hold every differing row. */
 export const DIFF_PREVIEW_ROWS = 50;
+/** Keys come first. Together with the row limit this bounds each preview at 1,600 values. */
+export const DIFF_PREVIEW_COLUMNS = 32;
 /** The most key columns one diff may use. */
 export const MAX_KEYS = 8;
 /** Generous: the largest pair allowed compares in well under this. */
@@ -340,6 +342,8 @@ export async function diffSummary(engine: QueryEngine, plan: DiffPlan, counts: {
 
 /** A bounded preview. Values come as the engine returns them: exact numbers as decimal strings, NULL as null. */
 export interface PreviewTable {
+  /** Includes columns omitted from this preview, counting keys once. */
+  totalColumns: number;
   columns: string[];
   rows: unknown[][];
   /**
@@ -362,7 +366,7 @@ const cell = (v: unknown): unknown => (v === undefined ? null : v);
 /** The type of a column of one side, by its name in that file. */
 const typeOf = (table: Pick<ImportedTable, 'columns'>, name: string): TypeNode | undefined => table.columns.find((c) => c.name === name)?.type;
 
-/** The first DIFF_PREVIEW_ROWS rows only in one file, in that file's order, with every column. */
+/** The first DIFF_PREVIEW_ROWS rows only in one file, in that file's order, with keys first. */
 export async function previewOneSide(
   engine: QueryEngine,
   plan: DiffPlan,
@@ -376,7 +380,7 @@ export async function previewOneSide(
   const own = side === 'left' ? ordOf('l', plan.left) : ordOf('r', plan.right);
   const keyNames = plan.keys.map((k) => (side === 'left' ? k.name : rightName(k)));
   const rest = columns.filter((c) => !keyNames.includes(c));
-  const ordered = [...keyNames, ...rest];
+  const ordered = [...keyNames, ...rest.slice(0, DIFF_PREVIEW_COLUMNS - keyNames.length)];
   const select = ordered.map((c, i) => `${alias}.${quoteIdent(c)} AS v${i}`).join(', ');
   const result = await engine.query(`SELECT ${select} FROM ${fromJoin(plan)} WHERE ${other} IS NULL ORDER BY ${own} LIMIT ${limit}`, {
     maxRows: limit,
@@ -384,6 +388,7 @@ export async function previewOneSide(
     signal,
   });
   return {
+    totalColumns: keyNames.length + rest.length,
     columns: side === 'left' ? ordered : ordered.map((c) => plan.keys.find((k) => rightName(k) === c)?.name ?? c),
     rows: result.rows.map((row) => ordered.map((_, i) => cell(row[`v${i}`]))),
     types: ordered.map((c) => typeOf(plan[side], c)),
@@ -392,8 +397,8 @@ export async function previewOneSide(
 }
 
 /**
- * The first DIFF_PREVIEW_ROWS changed rows, in the left file's order: the keys, then each
- * compared column that differs in at least one changed row. `rows` holds the right (new) values,
+ * The first DIFF_PREVIEW_ROWS changed rows, in the left file's order: the keys, then the first
+ * compared columns that differ in at least one changed row. `rows` holds the right (new) values,
  * `before` the left (old) ones, and `changed` marks the cells that differ.
  */
 export async function previewChanged(
@@ -403,7 +408,9 @@ export async function previewChanged(
   limit = DIFF_PREVIEW_ROWS,
   signal?: AbortSignal,
 ): Promise<PreviewTable> {
-  const shown = plan.compared.filter((_, i) => (summary.columns[i]?.changed ?? 0) > 0);
+  const differing = plan.compared.filter((_, i) => (summary.columns[i]?.changed ?? 0) > 0);
+  // Bound the projection only. A row can differ solely in a column beyond the preview.
+  const shown = differing.slice(0, DIFF_PREVIEW_COLUMNS - plan.keys.length);
   const same = shown.map((c) => sameExpr(c, plan.nulls, plan.tolerance));
   const allSame = plan.compared.map((c) => sameExpr(c, plan.nulls, plan.tolerance));
   const select = [
@@ -426,6 +433,7 @@ export async function previewChanged(
         });
   const keys = plan.keys.map((k) => k.name);
   return {
+    totalColumns: keys.length + differing.length,
     columns: [...keys, ...shown.map((c) => c.name)],
     rows: result.rows.map((row) => [...keys.map((_, i) => cell(row[`k${i}`])), ...shown.map((_, i) => cell(row[`b${i}`]))]),
     before: result.rows.map((row) => [...keys.map((_, i) => cell(row[`k${i}`])), ...shown.map((_, i) => cell(row[`a${i}`]))]),

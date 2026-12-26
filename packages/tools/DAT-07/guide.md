@@ -3,9 +3,9 @@
 Open the <a href="/tools/data-diff/#sample" target="_blank" rel="noopener noreferrer">built-in example</a> in a new tab to see the result without choosing a file.
 
 1. Click **Choose the left file** for the older Parquet, CSV or JSON dataset, then **Choose the right file** for the newer one, or click **Try a sample**.
-2. Check **Schema** for removed, added or retyped columns, then tick the **Key columns** that identify the same record in both files (such as `order_id`, or `region` plus `id`). Choose whether **NULL matches NULL**, and optionally set an **Absolute tolerance** or **Relative tolerance** for numbers.
-3. Click **Compare**. Review the changed, removed, added and unchanged counts, the key-share strip, the column-drift bar chart, and the first 50 rows of each kind (with `left → right` in every cell that differs).
-4. To get every differing row, not just the first 50, click **CSV**, **JSON**, **NDJSON** or **Parquet**. Each row has `diff_status`, the keys, `changed_columns`, and each column's left and right values.
+2. Check **Schema** for removed, added or retyped columns, then tick the **Key columns** that identify the same record in both files (such as `order_id`, or `region` plus `id`). With more than 20 shared columns, use **Find key columns** to search by name. Selected keys stay visible as you search. Choose whether **NULL matches NULL**, and optionally set an **Absolute tolerance** or **Relative tolerance** for numbers.
+3. Click **Compare**. Review the changed, removed, added and unchanged counts, the key-share strip, the column-drift bar chart, and up to 50 rows each for changed, removed and added records. Each preview shows up to 32 columns, with keys first. A changed row with no visible `left → right` difference changed in a column beyond the preview.
+4. To get every differing row and all columns, click **CSV**, **JSON**, **NDJSON** or **Parquet**. Each row has `diff_status`, the keys, `changed_columns`, and each column's left and right values.
 
 ## Compare totals by group
 

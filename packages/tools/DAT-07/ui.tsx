@@ -502,27 +502,7 @@ export function Dat07ToolUi({ createEngine = defaultEngine }: { createEngine?: E
             if (left && right && !anyBusy) cue.arm(compare(left, right, options, choice));
           }}
         >
-          <fieldset className="diff-keys">
-            <legend className="field-label">Key columns</legend>
-            <p className="field-hint">The columns that identify the same record in both files. Only columns of both files can be keys.</p>
-            {schema.common.length === 0 ? <p className="muted-copy">The files share no column, so there is no key to compare by.</p> : null}
-            <div className="diff-key-list">
-              {schema.common.map((c) => (
-                <label key={c.name} className="diff-key">
-                  <input
-                    type="checkbox"
-                    checked={options.keys.includes(c.name)}
-                    onChange={(e) =>
-                      setOption({
-                        keys: e.target.checked ? schema.common.map((x) => x.name).filter((n) => n === c.name || options.keys.includes(n)) : options.keys.filter((k) => k !== c.name),
-                      })
-                    }
-                  />{' '}
-                  <span className="mono">{c.name}</span>
-                </label>
-              ))}
-            </div>
-          </fieldset>
+          <KeyColumns key={pairKey} names={schema.common.map((c) => c.name)} selected={options.keys} onChange={(keys) => setOption({ keys })} />
           <fieldset className="diff-nulls">
             <legend className="field-label">NULLs</legend>
             <label>
@@ -837,15 +817,86 @@ function DiffVisuals({ summary }: { summary: DiffResult['summary'] }) {
   );
 }
 
-function shownNote(total: number, shown: number): string {
-  return total > shown ? `The first ${count(shown)} of ${count(total)}, in file order. Downloads hold all of them.` : '';
+const KEY_PAGE_SIZE = 20;
+
+function KeyColumns({ names, selected, onChange }: { names: string[]; selected: readonly string[]; onChange: (keys: string[]) => void }) {
+  const [filter, setFilter] = useState('');
+  const [start, setStart] = useState(0);
+  const search = useRef<HTMLInputElement>(null);
+  const wide = names.length > KEY_PAGE_SIZE;
+  const query = filter.trim().toLowerCase();
+  const matches = query ? names.filter((name) => name.toLowerCase().includes(query)) : names;
+  const page = matches.slice(start, start + KEY_PAGE_SIZE);
+  const pinned = wide ? selected.filter((name) => names.includes(name) && !page.includes(name)) : [];
+  const hasNext = start + page.length < matches.length;
+  return (
+    <fieldset className="diff-keys">
+      <legend className="field-label">Key columns</legend>
+      <p className="field-hint">The columns that identify the same record in both files. Only columns of both files can be keys.</p>
+      {names.length === 0 ? <p className="muted-copy">The files share no column, so there is no key to compare by.</p> : null}
+      {wide ? (
+        <>
+          <label className="field-group">
+            <span className="field-label">Find key columns</span>
+            <input
+              ref={search}
+              className="text-input"
+              type="search"
+              value={filter}
+              onChange={(e) => { setFilter(e.target.value); setStart(0); }}
+              onKeyDown={(e) => { if (e.key === 'Enter') e.preventDefault(); }}
+            />
+          </label>
+          <p className="field-hint" role="status">
+            {matches.length === 0
+              ? 'No matching columns.'
+              : `Showing ${count(start + 1)}–${count(start + page.length)} of ${plural(matches.length, query ? 'matching column' : 'column')}.`}
+            {pinned.length ? ' Selected keys outside this list appear first.' : ''}
+          </p>
+        </>
+      ) : null}
+      <div className="diff-key-list">
+        {[...pinned, ...page].map((name) => (
+          <label key={name} className="diff-key">
+            <input
+              type="checkbox"
+              checked={selected.includes(name)}
+              onChange={(e) => {
+                if (pinned.includes(name)) search.current?.focus();
+                onChange(e.target.checked ? names.filter((n) => n === name || selected.includes(n)) : selected.filter((n) => n !== name));
+              }}
+            />{' '}
+            <span className="mono">{name}</span>
+          </label>
+        ))}
+      </div>
+      {matches.length > KEY_PAGE_SIZE ? (
+        <div className="button-row">
+          <button type="button" className="btn btn-subtle" aria-disabled={start === 0} onClick={() => start > 0 && setStart(start - KEY_PAGE_SIZE)}>
+            Previous columns
+          </button>
+          <button type="button" className="btn btn-subtle" aria-disabled={!hasNext} onClick={() => hasNext && setStart(start + KEY_PAGE_SIZE)}>
+            Next columns
+          </button>
+        </div>
+      ) : null}
+    </fieldset>
+  );
+}
+
+function shownNote(total: number, table: PreviewTable): string {
+  const rows = total > table.rows.length;
+  const columns = table.totalColumns > table.columns.length;
+  if (!columns) return rows ? `The first ${count(table.rows.length)} of ${count(total)}, in file order. Downloads hold all of them.` : '';
+  const rowNote = rows ? `First ${count(table.rows.length)} of ${count(total)} rows in file order. ` : '';
+  return `${rowNote}Showing 1–${count(table.columns.length)} of ${count(table.totalColumns)} columns. Downloads include all differing rows and all columns.`;
 }
 
 function PreviewBlock({ table, total, what }: { table: PreviewTable; total: number; what: string }) {
   if (total === 0) return <p className="muted-copy">No {what} rows.</p>;
   return (
     <>
-      <p className="muted-copy">{shownNote(total, table.rows.length)}</p>
+      <p className="muted-copy">{shownNote(total, table)}</p>
       <ResultTable caption={`${what[0]!.toUpperCase()}${what.slice(1)} rows, first ${DIFF_PREVIEW_ROWS}`} columns={table.columns} valueTypes={table.types} rows={table.rows} />
     </>
   );
@@ -856,7 +907,8 @@ function ChangedTable({ table, total }: { table: PreviewTable; total: number }) 
   return (
     <>
       <p className="muted-copy">
-        Each differing value shows left → right. Only columns that differ somewhere are shown. {shownNote(total, table.rows.length)}
+        Each differing value shows left → right. Only columns that differ somewhere are shown. {shownNote(total, table)}{' '}
+        {table.totalColumns > table.columns.length ? 'Some rows may differ only in columns outside this preview.' : ''}
       </p>
       <div className="studio-table-wrap" tabIndex={0} role="region" aria-label="Changed rows">
         <table className="studio-table diff-changed-table">
