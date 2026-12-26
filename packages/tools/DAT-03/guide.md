@@ -1,10 +1,9 @@
 ## How to use
 
-1. Drop a Parquet, CSV or JSON file anywhere on this page, or click **Choose a file**. To see how it works first, click **Try a sample** (CSV) or **Try a Parquet sample**.
-2. The first time, wait while the page downloads its local query engine (about 6 MB, with a progress bar) and starts it. DuckDB runs in your browser and is locked down before it reads anything: it can't reach the network or load other extensions.
-3. Read the **File** card: for CSV the delimiter, quote and byte order mark; for JSON the shape; for Parquet the row groups, compression per group, the writer and the file's key/value metadata.
-4. Check the **Schema** and the **First records**. For a CSV file, each column's type is a list: if a guess is wrong, pick another type (or `VARCHAR`) and the file is read again with it. Then open **Profile**, **DDL** or **SQL** on the same file without dropping it again: they all use the type you chose.
-5. To save the file in another format, click **CSV**, **JSON**, **NDJSON** or **Parquet** above the records. The download holds every record, not only the ones shown. **Copy as Markdown** copies up to 20 of the records shown, as a table for a ticket or a pull request. To choose the CSV delimiter, leave out the header or change the Parquet compression, use the **Convert** tab, which is also the [CSV, JSON and Parquet Converter](/tools/csv-json-parquet-converter/).
+1. Drop a Parquet, CSV or JSON file anywhere on this page, or click **Choose a file**. To see how it works first, click **Try a sample** (CSV) or **Try a Parquet sample**. The first time, the page downloads its local DuckDB engine (about 6 MB, with a progress bar) and runs it locked down in this tab.
+2. Read the **File** card: for CSV the delimiter, quote and byte order mark; for JSON the shape; for Parquet the row groups, compression per group, the writer and the file's key/value metadata.
+3. Check the **Schema** and the **First records**. For a CSV file, each column's type is a list: if a guess is wrong, pick another type (or `VARCHAR`) and the file is read again with it. Open **Profile**, **DDL** or **SQL** on the same file without dropping it again: they all use the type you chose.
+4. Save every record in another format with **CSV**, **JSON**, **NDJSON** or **Parquet** above the records, or click **Copy as Markdown** to copy up to 20 shown rows for a ticket or pull request. To choose the CSV delimiter, leave out the header or change the Parquet compression, use the **Convert** tab, which is also the [CSV, JSON and Parquet Converter](/tools/csv-json-parquet-converter/).
 
 ## Examples
 

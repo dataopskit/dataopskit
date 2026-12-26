@@ -1,10 +1,12 @@
 ## How to use
 
-Paste a complete ARN. Switch to Build from fields to edit the parsed parts, then copy the resulting ARN.
+Paste a complete ARN in **Parse an ARN**. Switch **Mode** to **Build from fields** to edit the parsed parts, then copy the resulting ARN.
 
-## Worked example
+## Worked examples
 
-In the sample, the Lambda function is `orders` and its alias is `prod`. Change the last part of Resource to `orders:staging` while retaining the `function:` prefix.
+**Change a Lambda alias.** In the sample (`arn:aws:lambda:us-east-1:123456789012:function:orders:prod`), the Lambda function is `orders` and its alias is `prod`. Switch **Mode** to **Build from fields** and change **Resource** to `function:orders:staging` (keeping the `function:` prefix). The tool builds `arn:aws:lambda:us-east-1:123456789012:function:orders:staging`, with **Resource type** `function (separator :)` and **Resource ID or path** `orders:staging`.
+
+**Parse a global IAM role ARN.** Paste `arn:aws:iam::123456789012:role/data/reader` in **Parse an ARN**. The tool shows **Partition** `aws`, **Service** `iam`, **Region** `Empty`, **Account ID** `123456789012`, **Resource type** `role (separator /)` and **Resource ID or path** `data/reader`. Adding a region such as `us-east-1` fails with `IAM_SCOPE`, because IAM ARNs leave the region empty.
 
 ## Gotchas
 

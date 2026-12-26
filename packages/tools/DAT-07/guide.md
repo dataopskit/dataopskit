@@ -2,11 +2,10 @@
 
 Open the <a href="/tools/data-diff/#sample" target="_blank" rel="noopener noreferrer">built-in example</a> in a new tab to see the result without choosing a file.
 
-1. Click **Choose the left file** and pick the older dataset: a Parquet, CSV or JSON file. Then click **Choose the right file** and pick the newer one. To see how it works first, click **Try a sample**.
-2. Read the **Schema** section. It lists columns only in the left file (removed), only in the right file (added), and columns whose type changed.
-3. Tick the **Key columns** that identify the same record in both files, such as `order_id`, or `region` plus `id`. Choose whether **NULL matches NULL**. Optionally, set an **absolute** or **relative tolerance** for numbers.
-4. Click **Compare**. The result shows the changed, removed, added and unchanged rows, and how many rows changed in each column. A strip shows the share of keys in each group, and a bar chart ranks the columns by the share of matched rows that differ: one tall bar points at one broken column, many bars at wider drift. Then come the first 50 of each kind, with `left → right` in every cell that differs.
-5. To get every differing row, not just the first 50, click **CSV**, **JSON**, **NDJSON** or **Parquet**. Each row has `diff_status`, the keys, `changed_columns`, and each column's left and right values.
+1. Click **Choose the left file** for the older Parquet, CSV or JSON dataset, then **Choose the right file** for the newer one, or click **Try a sample**.
+2. Check **Schema** for removed, added or retyped columns, then tick the **Key columns** that identify the same record in both files (such as `order_id`, or `region` plus `id`). Choose whether **NULL matches NULL**, and optionally set an **Absolute tolerance** or **Relative tolerance** for numbers.
+3. Click **Compare**. Review the changed, removed, added and unchanged counts, the key-share strip, the column-drift bar chart, and the first 50 rows of each kind (with `left → right` in every cell that differs).
+4. To get every differing row, not just the first 50, click **CSV**, **JSON**, **NDJSON** or **Parquet**. Each row has `diff_status`, the keys, `changed_columns`, and each column's left and right values.
 
 ## Compare totals by group
 

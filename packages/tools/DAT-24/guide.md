@@ -2,9 +2,11 @@
 
 Open a local file. Confirm the business key, validity columns and optional boolean current flag. Select **Check history**. Each bar corresponds to a version in the table below it. Open versions extend to the right edge.
 
-## Worked example
+## Worked examples
 
-In the sample, A has a short February version inside a longer one. Coverage ends March 1 and resumes April 1. B has two current rows with different open markers. C has an inverted window and no current row. D has continuous coverage under the default convention.
+**Default half-open windows (`[from, to)`).** Select **Try a sample** to check the built-in history: the report shows `5 flagged rows · 3 of 4 keys affected` and a mixed-markers warning for `NULL` and `9999-12-31`. Key `A` has a short February version inside a longer one (`Overlap`) and a break from March 1 to April 1 (`Gap`). Key `B` has two open current rows with different open markers (`Multiple current`, plus `Overlap` on row 5). Key `C` has an inverted window and no current row (`Inverted or empty`, `No current`). Key `D` has continuous coverage and no issues.
+
+**Inclusive windows (`[from, to]`).** In the same sample, change **Window convention** to `[from, to]` and select **Check history**. The report changes to `7 flagged rows · 4 of 4 keys affected` (`Overlap: 4 rows`): key `D`'s touching dates (`2025-01-01` to `2025-02-01`, `2025-02-01` to `2025-03-01` and `2025-03-01` open) now overlap on `2025-02-01` and `2025-03-01`, flagging rows 8 and 9. With `[from, to]`, consecutive dates such as `2025-01-31` and `2025-02-01` are adjacent instead.
 
 ## Reading the results
 
