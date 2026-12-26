@@ -6,7 +6,7 @@
  * folds the CSV and SQL into "View sample CSV and SQL".
  */
 import { expect, test, type Page } from '@playwright/test';
-import { cspViolations, expectCleanNetwork, watch } from './data-studio.ts';
+import { trackCsp, cspViolations, expectCleanNetwork, watch } from './data-studio.ts';
 
 const search = (page: Page) => page.getByLabel('Find a tool');
 const topMatches = (page: Page) => page.getByRole('list', { name: 'Top matches' });
@@ -40,6 +40,7 @@ const rolesInView = (page: Page, time?: number) =>
 
 test.describe('Rolling heading', () => {
   test('shows one role at a time for 1.6 seconds each, while its text stays the whole sentence', { tag: '@smoke' }, async ({ page }) => {
+    await trackCsp(page);
     await page.goto('/', { waitUntil: 'networkidle' });
     await expect(page.getByRole('heading', { level: 1, name: SENTENCE, exact: true })).toHaveText(SENTENCE);
 

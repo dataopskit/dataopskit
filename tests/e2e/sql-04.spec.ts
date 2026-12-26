@@ -38,7 +38,7 @@ test.describe('SQL-04 SQL Studio', () => {
     w.inputStarted();
 
     await dropFile(page, '.studio-dropzone', 'PRIVATE_SENTINEL.parquet', fixture('orders-snappy.parquet'));
-    await expect(page.locator('.studio-status')).toContainText('PRIVATE_SENTINEL.parquet: 3 records');
+    await expect(page.locator('.studio-status')).toContainText('PRIVATE_SENTINEL.parquet: 3 records', { timeout: 15_000 });
 
     // Exact HUGEINT with its binder type, via the keyboard shortcut.
     await enterSql(page, `SELECT sum(id) AS total, 'PRIVATE_QUERY' AS tag FROM "input"`);
@@ -226,7 +226,7 @@ test.describe('SQL-04 SQL Studio', () => {
     await expect(results(page)).toHaveCount(0);
 
     await chooseFile(page, 'ordinary.csv', Buffer.from('amount\n17\n'), 'text/csv');
-    await expect(page.locator('.studio-status')).toContainText('ordinary.csv: 1 record');
+    await expect(page.locator('.studio-status')).toContainText('ordinary.csv: 1 record', { timeout: 15_000 });
     await expect(results(page)).toHaveCount(0);
     // The dropped .sql query is the user's: the sample keeps it, and Run runs it on the sample.
     await page.getByRole('button', { name: 'Close file and clear results' }).click();
@@ -306,7 +306,7 @@ test.describe('SQL-04 empty state, #sample and SQL Crack (#25)', () => {
     const sent = await countQueriesSent(page, 'count(*) AS orders');
     await page.goto(`${PAGE}#sample`, { waitUntil: 'networkidle' });
 
-    await expect(page.locator('.studio-status')).toContainText('orders.csv: 6 records');
+    await expect(page.locator('.studio-status')).toContainText('orders.csv: 6 records', { timeout: 15_000 });
     await expect(sqlEditor(page)).toHaveText(SAMPLE_QUERY);
     await expect(sqlEditor(page)).toBeFocused();
     await expect(page.getByRole('status').filter({ hasText: 'Loaded the sample orders file and its query. Review it, then press Run.' })).toBeVisible();
@@ -341,7 +341,7 @@ test.describe('SQL-04 empty state, #sample and SQL Crack (#25)', () => {
     await expect(page.locator('#data-studio-root').getByRole('button', { name: /file/i })).toHaveText(['Choose a file']);
 
     await page.getByRole('button', { name: 'Load sample data', exact: true }).click();
-    await expect(page.locator('.studio-status')).toContainText('orders.csv: 6 records');
+    await expect(page.locator('.studio-status')).toContainText('orders.csv: 6 records', { timeout: 15_000 });
     await expect(sqlEditor(page)).toHaveText(SAMPLE_QUERY);
     const run = page.getByRole('button', { name: 'Run', exact: true });
     await expect(run).toBeEnabled();

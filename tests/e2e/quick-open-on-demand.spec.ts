@@ -5,7 +5,7 @@
  * without JavaScript every page still links to the full list of tools.
  */
 import { expect, test, type Page, type Route } from '@playwright/test';
-import { cspViolations, expectCleanNetwork, watch } from './data-studio.ts';
+import { trackCsp, cspViolations, expectCleanNetwork, watch } from './data-studio.ts';
 import { startOfflineCopy } from './harness/offline.ts';
 import { pasteText } from './paste.ts';
 
@@ -403,6 +403,7 @@ test.describe('Quick-open loads its list on first use', () => {
   });
 
   test('a failed load says so in plain words, and Try again loads it', { tag: '@smoke' }, async ({ page, context }) => {
+    await trackCsp(page);
     await page.goto('/tools/json-formatter/', { waitUntil: 'networkidle' });
     // No connection and no saved copy: neither the code nor the list can load.
     await context.setOffline(true);

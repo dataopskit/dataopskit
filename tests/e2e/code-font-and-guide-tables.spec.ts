@@ -1,9 +1,10 @@
 import { expect, test } from '@playwright/test';
-import { cspViolations } from './data-studio.ts';
+import { trackCsp, cspViolations } from './data-studio.ts';
 
 test.describe('Code font and guide tables', () => {
   test('renders JetBrains Mono in code blocks, inline code, and the SQL Studio shadow-root editor', async ({ page }) => {
     // 1. CodeBlock (.code-block) and inline <code> inside a guide article.
+    await trackCsp(page);
     await page.goto('/tools/incremental-load-simulator/', { waitUntil: 'networkidle' });
     const codeBlock = page.locator('.code-block').first();
     await expect(codeBlock).toBeVisible({ timeout: 15_000 });
@@ -14,6 +15,7 @@ test.describe('Code font and guide tables', () => {
     await expect(inlineCode).toBeVisible();
     const inlineFont = await inlineCode.evaluate((el) => getComputedStyle(el).fontFamily);
     expect(inlineFont).toContain('JetBrains Mono');
+    expect(await cspViolations(page)).toEqual([]);
 
     // 2. SQL Studio editor inside its shadow root.
     await page.goto('/tools/sql-studio/', { waitUntil: 'networkidle' });
@@ -32,6 +34,7 @@ test.describe('Code font and guide tables', () => {
     await page.setViewportSize({ width: 320, height: 800 });
 
     // ORC-14: "Repeat reads" is an amount (right-aligned); "Scenario" and "Misses" stay left-aligned.
+    await trackCsp(page);
     await page.goto('/tools/incremental-load-simulator/', { waitUntil: 'networkidle' });
     const orc14Wrap = page.locator('.guide-article .guide-table-wrap').first();
     await expect(orc14Wrap).toBeVisible();
@@ -69,6 +72,7 @@ test.describe('Code font and guide tables', () => {
       expect(codeMetrics.fontFamily).toContain('JetBrains Mono');
       expect(codeMetrics.lineHeight / codeMetrics.fontSize, `code-block ${theme} line-height`).toBeGreaterThanOrEqual(1.4);
     }
+    expect(await cspViolations(page)).toEqual([]);
 
     // ORC-01: "Sunday" holds weekday codes (0 or 7, 1, 0), NOT amounts — must stay left-aligned.
     await page.goto('/tools/scheduler-cron-lab/', { waitUntil: 'networkidle' });

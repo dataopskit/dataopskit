@@ -66,6 +66,8 @@ for (const [slug, tool] of Object.entries(tools)) {
     for (const name of sampleActions(tool)) await page.getByRole('button', { name, exact: true }).click();
     await expect(page.locator(output).first()).toBeVisible({ timeout: 30_000 });
     expect(await markupProblems(page)).toEqual([]);
+    // A tool can have several interactive charts, but their instructions appear only once.
+    expect(await page.locator('.dok-viz-hint:visible').count()).toBeLessThanOrEqual(1);
     expect(await noteCodes(page)).toEqual([]);
   });
 }

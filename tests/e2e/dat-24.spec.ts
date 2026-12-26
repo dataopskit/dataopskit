@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { cspViolations, watch, dropFile, expectCleanNetwork } from './data-studio.ts';
+import { trackCsp, cspViolations, watch, dropFile, expectCleanNetwork } from './data-studio.ts';
 import { DUCKDB_WASM_PATH } from '../../packages/engines/src/duckdb/pins.ts';
 test('DAT-24 checks history locally', async ({ page, context, request, baseURL }) => {
   const w = await watch(page, context);
@@ -236,6 +236,7 @@ test('DAT-24 Cancel ends a running check at once, Clear leaves no engine, and th
 
 test('DAT-24 shows the first engine download, which Cancel stops', async ({ page, context }) => {
   await recordEngines(page);
+  await trackCsp(page);
   // Hold the engine file, as a slow connection would.
   let release = () => {};
   const held = new Promise<void>((resolve) => (release = resolve));
