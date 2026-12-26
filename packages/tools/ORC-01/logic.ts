@@ -463,41 +463,171 @@ function preview(
   const matches: Match[] = [];
   let date = zoned.toPlainDate();
   const last = date.add({ years: 5 });
+  const afterMs = after.epochMilliseconds;
   let attempts = 0;
   while (Temporal.PlainDate.compare(date, last) <= 0 && date.year <= 2099) {
     if (matchesDay(s, date)) {
-      const dayMatches = new Map<number, Temporal.ZonedDateTime>();
-      candidates: for (const hour of s.hours.values)
-        for (const minute of s.minutes.values)
-          for (const second of s.seconds.values) {
-            if (++attempts > 200000)
-              throw new CronError(
-                'SEARCH_LIMIT',
-                'Preview exceeded 200,000 candidate times. Narrow the schedule or move the start time.',
-              );
-            const wall = date.toPlainDateTime({ hour, minute, second });
-            for (const disambiguation of ['earlier', 'later'] as const) {
-              const candidate = wall.toZonedDateTime(options.timezone, {
-                disambiguation,
-              });
-              if (
-                candidate.toPlainDateTime().equals(wall) &&
-                candidate.epochMilliseconds > after.epochMilliseconds
-              )
-                dayMatches.set(candidate.epochMilliseconds, candidate);
+      const needed = 5 - matches.length;
+      const dayStartWall = date.toPlainDateTime({ hour: 0, minute: 0, second: 0 });
+      const dayStart = dayStartWall.toZonedDateTime(options.timezone, {
+        disambiguation: 'earlier',
+      });
+      const nextDayStart = date
+        .add({ days: 1 })
+        .toPlainDateTime({ hour: 0, minute: 0, second: 0 })
+        .toZonedDateTime(options.timezone, { disambiguation: 'earlier' });
+      const nextTransition = isUtc
+        ? null
+        : dayStart.getTimeZoneTransition('next');
+      const steadyDay =
+        isUtc ||
+        (dayStart.toPlainDateTime().equals(dayStartWall) &&
+          dayStartWall.toZonedDateTime(options.timezone, {
+            disambiguation: 'later',
+          }).epochMilliseconds === dayStart.epochMilliseconds &&
+          nextDayStart.epochMilliseconds - dayStart.epochMilliseconds ===
+            86_400_000 &&
+          // Require the next transition to be at least 24 hours past the end of the day so a
+          // fall-back just after midnight (e.g. America/St_Johns 00:01 -> 23:01 the evening before)
+          // never skips the repeated evening hour.
+          (nextTransition === null ||
+            nextTransition.epochMilliseconds >=
+              nextDayStart.epochMilliseconds + 86_400_000));
+
+      if (steadyDay) {
+        if (nextDayStart.epochMilliseconds > afterMs) {
+          const baseMs = dayStart.epochMilliseconds;
+          let added = 0;
+          steady: for (const hour of s.hours.values) {
+            const hourBaseMs = baseMs + hour * 3_600_000;
+            if (hourBaseMs + 3_599_000 <= afterMs) continue;
+            for (const minute of s.minutes.values) {
+              const minBaseMs = hourBaseMs + minute * 60_000;
+              if (minBaseMs + 59_000 <= afterMs) continue;
+              for (const second of s.seconds.values) {
+                if (++attempts > 200000)
+                  throw new CronError(
+                    'SEARCH_LIMIT',
+                    'Preview exceeded 200,000 candidate times. Narrow the schedule or move the start time.',
+                  );
+                const ms = minBaseMs + second * 1_000;
+                if (ms <= afterMs) continue;
+                const run = Temporal.Instant.fromEpochMilliseconds(
+                  ms,
+                ).toZonedDateTimeISO(options.timezone);
+                matches.push({
+                  utc: run.toInstant().toString(),
+                  local: run.toString({ timeZoneName: 'never' }),
+                });
+                if (++added === needed) break steady;
+              }
             }
-            // In UTC, candidate times are already monotonic. Avoid enumerating the remaining day.
-            if (isUtc && dayMatches.size >= 5) break candidates;
           }
-      const ordered = [...dayMatches.values()].sort(
-        (a, b) => a.epochMilliseconds - b.epochMilliseconds,
-      );
-      for (const run of ordered) {
-        matches.push({
-          utc: run.toInstant().toString(),
-          local: run.toString({ timeZoneName: 'never' }),
-        });
-        if (matches.length === 5) break;
+        }
+      } else {
+        const dayMatches = new Map<number, Temporal.ZonedDateTime>();
+        const kthEpoch = () => {
+          if (dayMatches.size < needed) return Infinity;
+          const sorted = [...dayMatches.keys()].sort((a, b) => a - b);
+          return sorted[needed - 1]!;
+        };
+        candidates: for (const hour of s.hours.values) {
+          const hourStartWall = date.toPlainDateTime({
+            hour,
+            minute: 0,
+            second: 0,
+          });
+          const hourStartEarly = hourStartWall.toZonedDateTime(
+            options.timezone,
+            { disambiguation: 'earlier' },
+          );
+          const hourEndLate = date
+            .toPlainDateTime({ hour, minute: 59, second: 59 })
+            .toZonedDateTime(options.timezone, { disambiguation: 'later' });
+          if (hourEndLate.epochMilliseconds <= afterMs) continue;
+          if (hourStartEarly.epochMilliseconds > kthEpoch()) break candidates;
+
+          const hourNextT = hourStartEarly.getTimeZoneTransition('next');
+          const nextHourStart = hourStartWall
+            .add({ hours: 1 })
+            .toZonedDateTime(options.timezone, { disambiguation: 'earlier' });
+          const steadyHour =
+            hourStartEarly.toPlainDateTime().equals(hourStartWall) &&
+            hourStartWall.toZonedDateTime(options.timezone, {
+              disambiguation: 'later',
+            }).epochMilliseconds === hourStartEarly.epochMilliseconds &&
+            nextHourStart.epochMilliseconds -
+              hourStartEarly.epochMilliseconds ===
+              3_600_000 &&
+            (hourNextT === null ||
+              hourNextT.epochMilliseconds >=
+                nextHourStart.epochMilliseconds + 3 * 3_600_000);
+
+          if (steadyHour) {
+            const hourBaseMs = hourStartEarly.epochMilliseconds;
+            let addedInHour = 0;
+            hourLoop: for (const minute of s.minutes.values) {
+              const minBaseMs = hourBaseMs + minute * 60_000;
+              if (minBaseMs + 59_000 <= afterMs) continue;
+              for (const second of s.seconds.values) {
+                if (++attempts > 200000)
+                  throw new CronError(
+                    'SEARCH_LIMIT',
+                    'Preview exceeded 200,000 candidate times. Narrow the schedule or move the start time.',
+                  );
+                const ms = minBaseMs + second * 1_000;
+                if (ms <= afterMs) continue;
+                const run = Temporal.Instant.fromEpochMilliseconds(
+                  ms,
+                ).toZonedDateTimeISO(options.timezone);
+                dayMatches.set(ms, run);
+                if (++addedInHour === needed) break hourLoop;
+              }
+            }
+          } else {
+            for (const minute of s.minutes.values) {
+              const minStartEarly = date
+                .toPlainDateTime({ hour, minute, second: 0 })
+                .toZonedDateTime(options.timezone, {
+                  disambiguation: 'earlier',
+                });
+              if (minStartEarly.epochMilliseconds > kthEpoch())
+                break candidates;
+              const minEndLate = date
+                .toPlainDateTime({ hour, minute, second: 59 })
+                .toZonedDateTime(options.timezone, { disambiguation: 'later' });
+              if (minEndLate.epochMilliseconds <= afterMs) continue;
+              for (const second of s.seconds.values) {
+                if (++attempts > 200000)
+                  throw new CronError(
+                    'SEARCH_LIMIT',
+                    'Preview exceeded 200,000 candidate times. Narrow the schedule or move the start time.',
+                  );
+                const wall = date.toPlainDateTime({ hour, minute, second });
+                for (const disambiguation of ['earlier', 'later'] as const) {
+                  const candidate = wall.toZonedDateTime(options.timezone, {
+                    disambiguation,
+                  });
+                  if (
+                    candidate.toPlainDateTime().equals(wall) &&
+                    candidate.epochMilliseconds > afterMs
+                  )
+                    dayMatches.set(candidate.epochMilliseconds, candidate);
+                }
+              }
+            }
+          }
+        }
+        const ordered = [...dayMatches.values()].sort(
+          (a, b) => a.epochMilliseconds - b.epochMilliseconds,
+        );
+        for (const run of ordered) {
+          matches.push({
+            utc: run.toInstant().toString(),
+            local: run.toString({ timeZoneName: 'never' }),
+          });
+          if (matches.length === 5) break;
+        }
       }
       if (matches.length === 5) break;
     }

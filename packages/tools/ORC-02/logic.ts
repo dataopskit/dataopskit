@@ -328,7 +328,8 @@ const fmtHours = (h: number) => `${Number.isInteger(h) ? h : h.toFixed(2).replac
 
 export function explainSchedule(input: ScheduleInput, options: ScheduleOptions): ToolResult<ScheduleReport> {
   try {
-    return { ok: true, output: build(input, options), diagnostics: [] };
+    const { output, diagnostics } = build(input, options);
+    return { ok: true, output, diagnostics };
   } catch (error) {
     if (error instanceof InputError) {
       const d: Diagnostic = { level: 'error', code: error.code, message: error.message };
@@ -338,7 +339,7 @@ export function explainSchedule(input: ScheduleInput, options: ScheduleOptions):
   }
 }
 
-function build(input: ScheduleInput, options: ScheduleOptions): ScheduleReport {
+function build(input: ScheduleInput, options: ScheduleOptions): { output: ScheduleReport; diagnostics: Diagnostic[] } {
   const runsWanted = Math.floor(options.runs);
   if (!(runsWanted >= MIN_RUNS && runsWanted <= MAX_RUNS)) fail('INVALID_RUNS', `Preview ${MIN_RUNS} to ${MAX_RUNS} runs.`);
   const cron = parseCron(input.schedule);
@@ -346,6 +347,11 @@ function build(input: ScheduleInput, options: ScheduleOptions): ScheduleReport {
   const start = parseInstant(input.startDate, 'start_date');
   const now = parseInstant(options.now, 'Now');
   const yearOf = (t: Temporal.Instant) => t.toZonedDateTimeISO('UTC').year;
+  const inRange = (t: Temporal.Instant) => {
+    const utcYear = yearOf(t);
+    const localYear = t.toZonedDateTimeISO(tz).year;
+    return utcYear >= 1970 && utcYear <= 2099 && localYear >= 1970 && localYear <= 2099;
+  };
   if (yearOf(start) < 1970 || yearOf(start) > 2099 || yearOf(now) < 1970 || yearOf(now) > 2099) {
     fail('OUT_OF_RANGE', 'Use dates between 1970 and 2099.');
   }
@@ -387,16 +393,20 @@ function build(input: ScheduleInput, options: ScheduleOptions): ScheduleReport {
   }
 
   const runs: DagRun[] = [];
-  let tick = first;
+  const diagnostics: Diagnostic[] = [];
+  let tick: Temporal.Instant | null = first;
   for (let i = 0; i < runsWanted; i += 1) {
-    const intervalStart = tick;
-    const intervalEnd = isData ? next(tick) : tick;
+    if (!tick || !inRange(tick)) break;
+    const intervalStart: Temporal.Instant = tick;
+    const intervalEnd: Temporal.Instant | null = isData ? nextTick(cron, tz, tick) : tick;
+    if (!intervalEnd || !inRange(intervalEnd)) break;
     const logical = intervalStart;
     const runAfter = intervalEnd;
     const h = hours(intervalStart, intervalEnd);
     const wh = wallHours(intervalStart, intervalEnd, tz);
     const dst = h === wh ? null : h < wh ? 'short' : 'long';
     const due = cmp(runAfter, now) <= 0;
+    const nextAfterTrigger: Temporal.Instant | null = isData ? null : nextTick(cron, tz, tick);
     runs.push({
       index: i + 1,
       runId: `scheduled__${utcIso(runAfter)}`,
@@ -408,7 +418,16 @@ function build(input: ScheduleInput, options: ScheduleOptions): ScheduleReport {
       wallHours: wh,
       dst,
       due,
-      explanation: explain(isData, logical, intervalEnd, h, wh, dst, tz, isData ? null : next(tick)),
+      explanation: explain(
+        isData,
+        logical,
+        intervalEnd,
+        h,
+        wh,
+        dst,
+        tz,
+        nextAfterTrigger && inRange(nextAfterTrigger) ? nextAfterTrigger : null,
+      ),
       templates: {
         ds: utcIso(logical).slice(0, 10),
         ds_nodash: utcIso(logical).slice(0, 10).replace(/-/g, ''),
@@ -418,7 +437,18 @@ function build(input: ScheduleInput, options: ScheduleOptions): ScheduleReport {
         data_interval_end: utcIso(intervalEnd),
       },
     });
-    tick = isData ? intervalEnd : next(tick);
+    tick = isData ? intervalEnd : nextAfterTrigger;
+  }
+
+  if (runs.length === 0) {
+    fail('NO_RUNS', 'No runs fall within the supported 1970–2099 range.');
+  }
+  if (runs.length < runsWanted) {
+    diagnostics.push({
+      level: 'warning',
+      code: 'RANGE_LIMIT',
+      message: `Stopped at the end of 2099: showing ${runs.length} of ${runsWanted} requested runs within the supported 1970–2099 range.`,
+    });
   }
 
   const notes = [
@@ -429,7 +459,10 @@ function build(input: ScheduleInput, options: ScheduleOptions): ScheduleReport {
     'run_id is an illustration: its timestamp comes from run_after, as in Airflow 3. Airflow 2 used the logical date.',
   ];
   if (cron.everyHour && tz !== 'UTC') notes.push('This schedule fires every hour, so on fall-back days both occurrences of the repeated hour run, and ticks in a spring-forward gap are skipped.');
-  return { expression: input.schedule.trim(), timetable: options.timetable, timezone: tz, runs, firstRun, notes };
+  return {
+    output: { expression: input.schedule.trim(), timetable: options.timetable, timezone: tz, runs, firstRun, notes },
+    diagnostics,
+  };
 }
 
 function explain(

@@ -23,7 +23,7 @@ export function Cld03ToolUi() {
   const [include, setInclude] = useState(false);
   const [message, say] = useState('');
   const live = useLiveRun(() => {
-    if (mode === 'parse' && !input.arn) {
+    if (mode === 'parse' && !input.arn.trim()) {
       setErrors([]);
       setResult(null);
       return;

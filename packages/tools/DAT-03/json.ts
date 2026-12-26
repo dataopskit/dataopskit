@@ -258,6 +258,14 @@ class Parser {
       this.space();
       if (this.text[this.pos] !== '"') this.error('Expected a key in quotes');
       const key = this.string();
+      if (key.includes('\0')) {
+        const safePath = (path ? `${path}.${key}` : key).replaceAll('\0', '\\u0000');
+        throw new JsonError(
+          'INVALID_FORMAT',
+          `The key "${safePath}" contains a NUL (\\u0000) character, which SQL column and field names cannot hold. Remove the NUL character and open the file again.`,
+          safePath,
+        );
+      }
       const fieldPath = path ? `${path}.${key}` : key;
       if (seen.has(key)) throw new JsonError('INVALID_FORMAT', `The key "${fieldPath}" appears twice in one object.`, fieldPath);
       seen.add(key);

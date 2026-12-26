@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { Temporal } from '@js-temporal/polyfill';
 import fixtures from './fixtures.json';
 import { explainCron, heatLevel, type Profile } from './logic.ts';
 const options = {
@@ -206,5 +207,263 @@ describe('Airflow day fields match croniter and ORC-02 (#179)', () => {
     ['0 0 1-31 * */2', ['2026-12-05', '2026-12-06', '2026-12-08']],
   ])('%s', (expression, expected) => {
     expect(days(expression)).toEqual(expected);
+  });
+});
+
+describe('non-UTC fast path equivalence and performance', () => {
+  /** Brute-force reference matching the original day-by-day wall-clock scan. */
+  function referenceMatches(
+    hours: number[],
+    minutes: number[],
+    seconds: number[],
+    timezone: string,
+    afterIso: string,
+  ) {
+    const after = Temporal.Instant.from(afterIso);
+    let date = after.toZonedDateTimeISO(timezone).toPlainDate();
+    const matches: { utc: string; local: string }[] = [];
+    for (let day = 0; day < 10 && matches.length < 5; day++) {
+      const dayMatches = new Map<number, Temporal.ZonedDateTime>();
+      for (const hour of hours) {
+        for (const minute of minutes) {
+          for (const second of seconds) {
+            const wall = date.toPlainDateTime({ hour, minute, second });
+            for (const disambiguation of ['earlier', 'later'] as const) {
+              const candidate = wall.toZonedDateTime(timezone, { disambiguation });
+              if (
+                candidate.toPlainDateTime().equals(wall) &&
+                candidate.epochMilliseconds > after.epochMilliseconds
+              ) {
+                dayMatches.set(candidate.epochMilliseconds, candidate);
+              }
+            }
+          }
+        }
+      }
+      const ordered = [...dayMatches.values()].sort(
+        (a, b) => a.epochMilliseconds - b.epochMilliseconds,
+      );
+      for (const run of ordered) {
+        matches.push({
+          utc: run.toInstant().toString(),
+          local: run.toString({ timeZoneName: 'never' }),
+        });
+        if (matches.length === 5) break;
+      }
+      date = date.add({ days: 1 });
+    }
+    return matches;
+  }
+
+  const range = (n: number, step = 1) =>
+    Array.from({ length: Math.ceil(n / step) }, (_, i) => i * step);
+
+  it('matches the brute-force reference across timezones, expressions and DST transitions', () => {
+    const cases: {
+      name: string;
+      profile: Profile;
+      expression: string;
+      hours: number[];
+      minutes: number[];
+      seconds: number[];
+      timezone: string;
+      after: string;
+    }[] = [
+      {
+        name: 'NY normal day every 15 min',
+        profile: 'unix',
+        expression: '*/15 * * * *',
+        hours: range(24),
+        minutes: range(60, 15),
+        seconds: [0],
+        timezone: 'America/New_York',
+        after: '2026-06-15T12:00:00Z',
+      },
+      {
+        name: 'NY spring-forward across skipped 02:00 hour (every 15 min)',
+        profile: 'unix',
+        expression: '*/15 * * * *',
+        hours: range(24),
+        minutes: range(60, 15),
+        seconds: [0],
+        timezone: 'America/New_York',
+        after: '2026-03-08T06:30:00Z',
+      },
+      {
+        name: 'NY spring-forward 02:30 skipped completely',
+        profile: 'unix',
+        expression: '30 2 * * *',
+        hours: [2],
+        minutes: [30],
+        seconds: [0],
+        timezone: 'America/New_York',
+        after: '2026-03-08T05:00:00Z',
+      },
+      {
+        name: 'NY fall-back before repeated hour (every 20 min)',
+        profile: 'unix',
+        expression: '*/20 * * * *',
+        hours: range(24),
+        minutes: range(60, 20),
+        seconds: [0],
+        timezone: 'America/New_York',
+        after: '2026-11-01T04:45:00Z',
+      },
+      {
+        name: 'NY fall-back inside first pass of repeated hour (every 20 min)',
+        profile: 'unix',
+        expression: '*/20 * * * *',
+        hours: range(24),
+        minutes: range(60, 20),
+        seconds: [0],
+        timezone: 'America/New_York',
+        after: '2026-11-01T05:25:00Z',
+      },
+      {
+        name: 'NY fall-back inside second pass of repeated hour (every 20 min)',
+        profile: 'unix',
+        expression: '*/20 * * * *',
+        hours: range(24),
+        minutes: range(60, 20),
+        seconds: [0],
+        timezone: 'America/New_York',
+        after: '2026-11-01T06:15:00Z',
+      },
+      {
+        name: 'NY fall-back Quartz seconds around repeated 01:00',
+        profile: 'quartz',
+        expression: '0/30 0/30 1 * * ?',
+        hours: [1],
+        minutes: [0, 30],
+        seconds: [0, 30],
+        timezone: 'America/New_York',
+        after: '2026-11-01T04:59:59Z',
+      },
+      {
+        name: 'London spring-forward 01:00 skipped',
+        profile: 'unix',
+        expression: '*/30 0-3 * * *',
+        hours: [0, 1, 2, 3],
+        minutes: [0, 30],
+        seconds: [0],
+        timezone: 'Europe/London',
+        after: '2026-03-29T00:15:00Z',
+      },
+      {
+        name: 'London fall-back 01:00 repeated',
+        profile: 'unix',
+        expression: '*/30 0-3 * * *',
+        hours: [0, 1, 2, 3],
+        minutes: [0, 30],
+        seconds: [0],
+        timezone: 'Europe/London',
+        after: '2026-10-25T00:15:00Z',
+      },
+      {
+        name: 'Lord Howe 30-minute spring-forward',
+        profile: 'unix',
+        expression: '*/15 1-3 * * *',
+        hours: [1, 2, 3],
+        minutes: [0, 15, 30, 45],
+        seconds: [0],
+        timezone: 'Australia/Lord_Howe',
+        after: '2026-10-03T15:10:00Z',
+      },
+      {
+        name: 'Lord Howe 30-minute fall-back',
+        profile: 'unix',
+        expression: '*/15 1-3 * * *',
+        hours: [1, 2, 3],
+        minutes: [0, 15, 30, 45],
+        seconds: [0],
+        timezone: 'Australia/Lord_Howe',
+        after: '2026-04-04T14:40:00Z',
+      },
+      {
+        name: 'Havana midnight spring-forward',
+        profile: 'unix',
+        expression: '*/30 0-2 * * *',
+        hours: [0, 1, 2],
+        minutes: [0, 30],
+        seconds: [0],
+        timezone: 'America/Havana',
+        after: '2026-03-08T04:45:00Z',
+      },
+      {
+        name: 'Havana midnight fall-back',
+        profile: 'unix',
+        expression: '*/30 0-2 * * *',
+        hours: [0, 1, 2],
+        minutes: [0, 30],
+        seconds: [0],
+        timezone: 'America/Havana',
+        after: '2026-11-01T03:45:00Z',
+      },
+      {
+        name: 'Kolkata +05:30 half-hour offset',
+        profile: 'quartz',
+        expression: '0/20 0/30 * * * ?',
+        hours: range(24),
+        minutes: [0, 30],
+        seconds: [0, 20, 40],
+        timezone: 'Asia/Kolkata',
+        after: '2026-06-15T18:29:50Z',
+      },
+      {
+        name: 'St. Johns 2010 fall-back just after midnight (repeats 23:01-24:00 on evening before)',
+        profile: 'unix',
+        expression: '14 23 * * *',
+        hours: [23],
+        minutes: [14],
+        seconds: [0],
+        timezone: 'America/St_Johns',
+        after: '2010-11-06T16:33:27Z',
+      },
+    ];
+
+    for (const tc of cases) {
+      const res = explainCron(
+        { expression: tc.expression },
+        { profile: tc.profile, timezone: tc.timezone, after: tc.after },
+      );
+      expect(res.ok, tc.name).toBe(true);
+      if (res.ok) {
+        const expected = referenceMatches(
+          tc.hours,
+          tc.minutes,
+          tc.seconds,
+          tc.timezone,
+          tc.after,
+        );
+        expect(res.output.matches, tc.name).toEqual(expected);
+        if (tc.timezone === 'America/St_Johns') {
+          expect(res.output.matches.slice(0, 3).map((m) => m.local)).toEqual([
+            '2010-11-06T23:14:00-02:30',
+            '2010-11-06T23:14:00-03:30',
+            '2010-11-07T23:14:00-03:30',
+          ]);
+        }
+      }
+    }
+  });
+
+  it('evaluates * * * * * ? in non-UTC timezones well under 1 second', () => {
+    const t0 = performance.now();
+    const res = explainCron(
+      { expression: '* * * * * ?' },
+      { profile: 'quartz', timezone: 'America/New_York', after: '2026-06-15T12:00:00Z' },
+    );
+    const elapsed = performance.now() - t0;
+    expect(res.ok).toBe(true);
+    if (res.ok) {
+      expect(res.output.matches.map((m) => m.local)).toEqual([
+        '2026-06-15T08:00:01-04:00',
+        '2026-06-15T08:00:02-04:00',
+        '2026-06-15T08:00:03-04:00',
+        '2026-06-15T08:00:04-04:00',
+        '2026-06-15T08:00:05-04:00',
+      ]);
+    }
+    expect(elapsed).toBeLessThan(500);
   });
 });

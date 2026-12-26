@@ -621,8 +621,17 @@ export function Orc02ToolUi() {
         <StaleNotice stale={stale} />
         {report && run ? (
           <div className="orc02-report">
+            {result?.ok && result.diagnostics.length > 0 && (
+              <div className="diagnostic-list">
+                {result.diagnostics.map((d) => (
+                  <p key={d.code} className={`diagnostic diagnostic-${d.level}`}>
+                    <DiagnosticText code={d.code} message={d.message} />
+                  </p>
+                ))}
+              </div>
+            )}
             <h3 data-field="summary">
-              {report.runs.length} runs of <code>{report.expression}</code> in {report.timezone}
+              {report.runs.length} {report.runs.length === 1 ? 'run' : 'runs'} of <code>{report.expression}</code> in {report.timezone}
             </h3>
             <p>{report.firstRun}</p>
             <div className="orc02-timeline-wrap" tabIndex={0} role="region" aria-label="Timeline">
