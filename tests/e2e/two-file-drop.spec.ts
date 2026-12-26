@@ -176,21 +176,50 @@ for (const tool of TOOLS) {
     await expect(page.locator(tool.sideFileSelector('left'))).toContainText('fill-open-left.csv · 1 record', { timeout: 25_000 });
     await expect(status).not.toContainText('empty-pair.csv');
   });
+
+  test(`${tool.id}: closing files mid-pair keeps the cleared status`, async ({ page }) => {
+    await page.goto(tool.path, { waitUntil: 'networkidle' });
+    const status = page.locator('.studio-status');
+    await dispatchDropEvent(page, '[data-drop-target="left"]', 'drop', [{ name: 'seed.csv', text: 'id,v\n1,a\n' }]);
+    await expect(page.locator(tool.sideFileSelector('left'))).toContainText('seed.csv · 1 record', { timeout: 25_000 });
+
+    // Large Right CSV (~24 MiB) stays busy long enough to click Close while Left already finished.
+    const row = '1,' + 'a'.repeat(1024) + '\n';
+    const bigCsv = 'id,v\n' + row.repeat(24_000);
+    await dispatchDropEvent(page, '.studio-dropzone', 'drop', [
+      { name: 'small.csv', text: 'id,v\n1,b\n' },
+      { name: 'big.csv', text: bigCsv },
+    ]);
+    await expect(page.locator(tool.sideFileSelector('left'))).toContainText('small.csv · 1 record', { timeout: 25_000 });
+    await page.getByRole('button', { name: 'Close files and clear results', exact: true }).click();
+    await expect(page.locator(tool.sideFileSelector('left'))).toHaveText('No file yet.');
+    await expect(page.locator(tool.sideFileSelector('right'))).toHaveText('No file yet.');
+    await expect(status).toHaveText('Files closed. Results cleared.');
+    // Ensure a late completion from the superseded pair never overwrites the cleared status.
+    await page.waitForTimeout(500);
+    await expect(status).toHaveText('Files closed. Results cleared.');
+  });
 }
 
 test.describe('paired drop combined size limit', () => {
   let heavyParquetBytes: number[] = [];
+  let nearLimitParquetBytes: number[] = [];
 
   test.beforeAll(async () => {
-    // Small compressed Parquet whose footer reports ~136 MiB uncompressed: one fits, two exceed 256 MiB.
+    // Small compressed Parquets whose footers report ~136 MiB and ~254 MiB uncompressed.
     const engine = new NodeDuckDBEngine();
     try {
       await engine.ready();
-      const file = await engine.exportQuery(
+      const heavy = await engine.exportQuery(
         "SELECT i AS id, repeat('a', 1000) || i AS v FROM range(140000) t(i)",
         'parquet',
       );
-      heavyParquetBytes = Array.from(file.bytes);
+      heavyParquetBytes = Array.from(heavy.bytes);
+      const nearLimit = await engine.exportQuery(
+        "SELECT i AS id, repeat('a', 1000) || i AS v FROM range(262000) t(i)",
+        'parquet',
+      );
+      nearLimitParquetBytes = Array.from(nearLimit.bytes);
     } finally {
       await engine.close();
     }
@@ -212,6 +241,24 @@ test.describe('paired drop combined size limit', () => {
         .filter({ hasText: 'records' })
         .count();
       expect(loaded).toBe(1);
+    });
+
+    test(`${tool.id}: paired drop replacing a ~254 MiB Right file does not count the old Right against the new Left`, async ({ page }) => {
+      test.setTimeout(60_000);
+      await page.goto(tool.path, { waitUntil: 'networkidle' });
+      await dispatchDropEvent(page, '[data-drop-target="right"]', 'drop', [
+        { name: 'huge-right.parquet', bytes: nearLimitParquetBytes, mime: 'application/octet-stream' },
+      ]);
+      await expect(page.locator(tool.sideFileSelector('right'))).toContainText('huge-right.parquet · 262,000 records', { timeout: 45_000 });
+
+      const twoMiBCsv = 'id,v\n' + ('1,' + 'a'.repeat(1024) + '\n').repeat(2_048);
+      await dispatchDropEvent(page, '.studio-dropzone', 'drop', [
+        { name: 'new-left.csv', text: twoMiBCsv },
+        { name: 'new-right.csv', text: 'id,v\n1,b\n' },
+      ]);
+      await expect(page.locator(tool.sideFileSelector('left'))).toContainText('new-left.csv · 2,048 records', { timeout: 25_000 });
+      await expect(page.locator(tool.sideFileSelector('right'))).toContainText('new-right.csv · 1 record', { timeout: 25_000 });
+      await expect(page.getByRole('alert')).toHaveCount(0);
     });
   }
 });

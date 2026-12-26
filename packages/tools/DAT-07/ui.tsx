@@ -197,9 +197,7 @@ export function Dat07ToolUi({ createEngine = defaultEngine }: { createEngine?: E
       if (previous && started) void serial(async () => releaseTable(await started, previous));
 
       const other = sidesRef.current[side === 'left' ? 'right' : 'left'];
-      const otherBytes = other.table
-        ? (other.table.dataBytes ?? other.bytes)
-        : Math.max(other.busy ? other.bytes : 0, otherBytesHint ?? 0);
+      const otherBytes = otherBytesHint ?? (other.table ? (other.table.dataBytes ?? other.bytes) : other.busy ? other.bytes : 0);
       const fail = (errors: DataDiagnostic[]) => {
         if (id !== sideSeq.current[side]) return null;
         const removalNote: DataDiagnostic[] = removed
@@ -380,10 +378,12 @@ export function Dat07ToolUi({ createEngine = defaultEngine }: { createEngine?: E
     onLoad: (assignments, notice) => {
       if (assignments.length === 2) {
         const [a, b] = assignments as [typeof assignments[0], typeof assignments[0]];
-        void Promise.all([
-          loadSide(a.side, { name: a.file.name, file: a.file }, a.otherBytesHint, a.replaced),
-          loadSide(b.side, { name: b.file.name, file: b.file }, b.otherBytesHint, b.replaced),
-        ]).then(([lt, rt]) => {
+        const pA = loadSide(a.side, { name: a.file.name, file: a.file }, a.otherBytesHint, a.replaced);
+        const pB = loadSide(b.side, { name: b.file.name, file: b.file }, b.otherBytesHint, b.replaced);
+        const seqA = sideSeq.current[a.side];
+        const seqB = sideSeq.current[b.side];
+        void Promise.all([pA, pB]).then(([lt, rt]) => {
+          if (sideSeq.current[a.side] !== seqA || sideSeq.current[b.side] !== seqB) return;
           if (lt && rt) {
             if (notice) setStatus(notice);
             return;
