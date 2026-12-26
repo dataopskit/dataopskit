@@ -1,6 +1,6 @@
 {
   "id": "less-waiting",
-  "published": "2026-12-25T11:37:00Z",
+  "published": "2026-12-26T09:00:00Z",
   "title": "Less waiting in the SCD Type 2 Debugger and API inspector",
   "detail": "The SCD Type 2 Debugger opens a second file without starting its query engine again, and shows the engine's download the first time. In the API response inspector, changing the key or records path several times quickly no longer waits for each earlier choice, and a slow connection no longer brings up \"Use fewer pages\" before the check has begun.",
   "tools": ["DAT-24", "SWE-08"]

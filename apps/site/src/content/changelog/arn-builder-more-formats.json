@@ -1,6 +1,6 @@
 {
   "id": "arn-builder-more-formats",
-  "published": "2026-12-25T13:03:00Z",
+  "published": "2026-12-26T09:02:00Z",
   "title": "AWS ARN Builder reads more AWS formats",
   "detail": "ARNs for API Gateway, Lambda runtimes, S3 access grants and Storage Lens, and for resources AWS owns, such as EKS access policies, were refused as invalid. They now parse and build. The tool is checked against the ARN formats AWS publishes.",
   "tools": [

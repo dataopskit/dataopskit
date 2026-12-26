@@ -1,6 +1,6 @@
 {
   "id": "sql-studio-fast-typing",
-  "published": "2026-12-25T13:22:00Z",
+  "published": "2026-12-26T09:03:00Z",
   "title": "SQL Studio keeps up with fast typing",
   "detail": "On a slow computer, the first letter typed into an empty editor could jump to the end, so SELECT became ELECT … S. A query picked from History straight after an edit could also be missed. The editor now keeps what you type exactly as you typed it.",
   "tools": [
