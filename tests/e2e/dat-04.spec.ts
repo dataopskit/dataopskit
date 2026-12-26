@@ -21,7 +21,8 @@ test.describe('DAT-04 file converter', () => {
 
     const source = 'id,zip,price\n1,00501,12.50\n2,02134,PRIVATE_VALUE\n';
     await chooseFile(page, 'PRIVATE_SENTINEL.csv', Buffer.from(source), 'text/csv');
-    await expect(page.locator('.studio-status')).toContainText('PRIVATE_SENTINEL.csv: 2 records, 3 columns.');
+    // This starts the query engine, which has taken over 5 s on the CI runner.
+    await expect(page.locator('.studio-status')).toContainText('PRIVATE_SENTINEL.csv: 2 records, 3 columns.', { timeout: 15_000 });
     // A CSV starts at Parquet; the codec is the one chosen.
     await expect(page.getByRole('radio', { name: 'Parquet', exact: true })).toBeChecked();
     await page.getByLabel('Compression').selectOption('zstd');
