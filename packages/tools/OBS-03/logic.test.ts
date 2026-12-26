@@ -205,4 +205,7 @@ it('nines comparison marks the current target and adds an uncommon one', () => {
   expect(odd).toHaveLength(6);
   expect(odd.at(-1)).toEqual({ key: '99.999', label: '99.999%', minutes: 0.432, current: true });
   expect(ninesComparison('nonsense').some((r) => r.current)).toBe(false);
+  // The strictest target it accepts: 0.0259 ms per 30 days, not 0.
+  expect(ninesComparison('99.999999999').at(-1)).toMatchObject({ minutes: 0.000000432, current: true });
+  expect(ninesComparison('99.9999995').at(-1)!.minutes).toBe(0.000216);
 });

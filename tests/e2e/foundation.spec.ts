@@ -469,6 +469,7 @@ test.describe('Fresh-profile offline check and release safety (Issue #2)', () =>
     await expect(page.locator('.offline-badge[data-state="ready"]')).toHaveCount(0);
 
     await openOfflinePanel(page);
+    await expect(page.locator('.offline-meta')).toHaveText(/^Update: up to \d+\.\d MB download · about \d+\.\d MB on disk$/);
     await page.getByRole('button', { name: 'Update offline copy' }).click();
     await expect(page.locator('.offline-badge[data-state="ready"]')).toHaveText('Ready', {
       timeout: 20_000,

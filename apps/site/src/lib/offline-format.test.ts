@@ -7,6 +7,7 @@ import {
   progressFraction,
   progressText,
   sizeSummary,
+  updateSummary,
   storageShortfall,
 } from './offline-format.ts';
 
@@ -35,6 +36,9 @@ describe('sizeSummary', () => {
   it('names the download and the disk space', () => {
     expect(sizeSummary(sizes)).toBe('6.6 MB download · 41.3 MB on disk');
     expect(sizeSummary(sizes, true)).toBe('About 6.6 MB download · 41.3 MB on disk');
+  });
+  it('gives an update its largest download, because unchanged files are not loaded again', () => {
+    expect(updateSummary(sizes)).toBe('Update: up to 6.6 MB download · about 41.3 MB on disk');
   });
 });
 

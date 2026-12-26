@@ -1,0 +1,11 @@
+{
+  "id": "clearer-small-messages",
+  "published": "2026-12-26T15:36:00Z",
+  "title": "Clearer messages in three tools and the offline copy",
+  "detail": "Warehouse Data Type Mapper now refuses a text or binary length of 0 and says to use at least 1. SCD Type 2 Debugger no longer offers a timestamp precision once a check finds that your columns hold only dates. SLO & Error Budget Calculator shows the real downtime for very strict targets instead of 0 minutes. An offline update now says \"up to\" for its download, because unchanged files are not loaded again.",
+  "tools": [
+    "SQL-13",
+    "DAT-24",
+    "OBS-03"
+  ]
+}

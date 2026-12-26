@@ -73,6 +73,35 @@ test('DAT-24 advances closed timestamps by exactly the selected tick', async ({ 
   await page.getByRole('button', { name: 'Check history' }).click();
   await expect(page.locator('.dat24-results')).toContainText('Gap: 4');
 });
+test('DAT-24 says that text holding only dates counts in days, instead of offering a timestamp precision', async ({ page }) => {
+  await page.goto('/tools/scd-type-2-debugger/', { waitUntil: 'networkidle' });
+  const pick = (name: string, time: string) =>
+    page.locator('input[type=file]').setInputFiles({
+      name,
+      mimeType: 'text/csv',
+      // One unreadable date keeps both columns as text.
+      buffer: Buffer.from(`id,valid_from,valid_to\na,2025-01-01${time},2025-01-31${time}\na,2025-02-01${time},\nb,unknown,unknown\n`),
+    });
+  const mode = page.getByLabel('Window convention');
+  const precision = page.getByLabel('Inclusive timestamp precision');
+  const days = page.getByText('These columns hold only dates, so consecutive dates are adjacent.');
+  const check = page.getByRole('button', { name: 'Check history' });
+
+  await pick('dates.csv', '');
+  await mode.selectOption('true', { timeout: 25_000 });
+  // Before the check, the page can't know yet, so it says when the choice counts.
+  await expect(precision).toHaveAccessibleDescription('Only for values with a time. Dates count in days.');
+  await check.click();
+  await expect(days).toBeVisible();
+  await expect(precision).toHaveCount(0);
+
+  await pick('times.csv', ' 08:00:00');
+  await mode.selectOption('true', { timeout: 25_000 });
+  await check.click();
+  await expect(page.locator('.dat24-results')).toContainText('Gap: 1');
+  await expect(precision).toBeVisible();
+  await expect(days).toHaveCount(0);
+});
 test("DAT-24 reads PostgreSQL's infinity dates as open ends", async ({ page }) => {
   await page.goto('/tools/scd-type-2-debugger/', { waitUntil: 'networkidle' });
   const result = page.locator('.dat24-results');

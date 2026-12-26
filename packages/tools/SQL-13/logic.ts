@@ -434,7 +434,7 @@ const POSTGRES: Record<string, Resolver> = {
   BOOLEAN: () => ({ kind: 'bool' }),
   VARCHAR: (a) => {
     const n = a[0];
-    if (n !== undefined && (!Number.isFinite(n) || n < 1 || n > POSTGRES_TEXT_MAX)) {
+    if (n !== undefined && (!Number.isFinite(n) || n > POSTGRES_TEXT_MAX)) {
       const label = Number.isFinite(n) ? n.toLocaleString('en-US') : 'MAX';
       throw new ParseError(
         `PostgreSQL VARCHAR length ${label} is outside 1 to ${POSTGRES_TEXT_MAX.toLocaleString('en-US')}. Use TEXT for longer strings.`,
@@ -445,7 +445,7 @@ const POSTGRES: Record<string, Resolver> = {
   TEXT: () => str(null),
   CHAR: (a) => {
     const n = a[0];
-    if (n !== undefined && (!Number.isFinite(n) || n < 1 || n > POSTGRES_TEXT_MAX)) {
+    if (n !== undefined && (!Number.isFinite(n) || n > POSTGRES_TEXT_MAX)) {
       const label = Number.isFinite(n) ? n.toLocaleString('en-US') : 'MAX';
       throw new ParseError(
         `PostgreSQL CHAR length ${label} is outside 1 to ${POSTGRES_TEXT_MAX.toLocaleString('en-US')}. Use TEXT for longer strings.`,
@@ -616,6 +616,11 @@ function resolveScalar(platform: Platform, words: string, args: number[], notes:
   if (!resolver) throw new ParseError(`${words} is not a ${PLATFORM_NAMES[platform]} type this tool knows.`);
   const spec = resolver(args, notes);
   if (spec.kind === 'time' || spec.kind === 'timestamp') checkPrecision(spec.precision, TIME_MAX[platform], words);
+  if ((spec.kind === 'string' || spec.kind === 'binary') && spec.length === 0) {
+    // DuckDB accepts any length and ignores it, so 0 is no limit there.
+    if (platform === 'duckdb') return { ...spec, length: null };
+    throw new ParseError(`${words}(0) cannot hold any ${spec.kind === 'string' ? 'text' : 'bytes'}. Use a length of at least 1.`);
+  }
   return spec;
 }
 
