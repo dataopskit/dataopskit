@@ -593,8 +593,8 @@ export function DataStudio({
   const loadSample = useCallback(() => load(SAMPLE_FILES.csv(), 'auto'), [load]);
   const [sampleClicks, setSampleClicks] = useState(0);
   const panelOwnsSample = panels.some((p) => p.id === initialPanel && p.ownsSample);
-  // SQL Studio runs queries with or without a file, so Run leads there; other studio panels lead with choosing a file until one is open.
-  const chooseLeads = phase === 'empty' && activeId !== 'SQL-04';
+  // SQL Studio runs queries with or without a file, so Run leads there; other studio panels lead with choosing a file whenever no file is open (empty or failed).
+  const chooseLeads = (phase === 'empty' || phase === 'failed') && activeId !== 'SQL-04';
   const isCsv = table?.format.kind === 'CSV' || diagnostics.some((d) => d.code === 'AMBIGUOUS_DIALECT');
   const delimiterId = `${ids}-delimiter`;
 
