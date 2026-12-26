@@ -172,6 +172,7 @@ export function mountSqlEditor(
   run: (scope: RunScope) => void,
   tooLong: (length: number) => void = () => {},
   selecting: (selected: boolean) => void = () => {},
+  pageEdits = 0,
   historyStart = 0,
 ) {
   // style-mod adopts CodeMirror's stylesheets in a shadow root. Mounting in the
@@ -224,19 +225,22 @@ export function mountSqlEditor(
 
   return {
     /**
-     * Follows the page's copy of the query. A new `nextHistoryStart` means the text is a new page's
-     * own, so the undo history starts clean; any other change from the page is one undo step.
+     * Takes the page's query when the page has put one there, which a new `nextPageEdits` says. The
+     * rest of the time the page only repeats what the editor told it, perhaps a few keys late, so
+     * that text is ignored: putting it back would undo or misplace what was typed since. A new
+     * `nextHistoryStart` means the text is a new page's own, so the undo history starts clean; any
+     * other query from the page is one undo step.
      */
-    update(nextValue: string, nextColumns: readonly SchemaTable[] | undefined, nextHistoryStart = historyStart) {
+    update(nextValue: string, nextColumns: readonly SchemaTable[] | undefined, nextPageEdits: number, nextHistoryStart = historyStart) {
       if (columns !== nextColumns) {
         columns = nextColumns;
         view.dispatch({ effects: schema.reconfigure(sqlLanguage(columns)) });
       }
       const fresh = nextHistoryStart !== historyStart;
-      if (nextValue === value && !fresh) return;
-      value = nextValue;
+      if (nextPageEdits === pageEdits && !fresh) return;
+      pageEdits = nextPageEdits;
       historyStart = nextHistoryStart;
-      for (const spec of replaceQuery(view.state, value, fresh)) view.dispatch(spec);
+      for (const spec of replaceQuery(view.state, nextValue, fresh)) view.dispatch(spec);
     },
     /** What Run runs now: the selection if there is one, else the whole query. */
     scope() { return scope(view.state); },

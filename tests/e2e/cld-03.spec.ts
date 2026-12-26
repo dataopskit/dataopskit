@@ -57,3 +57,19 @@ test('CLD-03 shares only the visible fields after opt-in and waits before runnin
   await page.getByRole('button', { name: 'Build ARN' }).click();
   await expect(page.locator('[data-field="arn"]')).toHaveText('arn:aws:s3:::public-demo/new');
 });
+
+test('CLD-03 keeps Include input ticked while typing and reports unreadable handoffs', async ({ page }) => {
+  await page.goto('/tools/aws-arn-builder/', { waitUntil: 'networkidle' });
+  const include = page.getByLabel('Include input in link');
+  await include.check();
+  await page.getByLabel('AWS ARN', { exact: true }).fill('arn:aws:s3:::my-bucket/key');
+  await expect(include).toBeChecked();
+  await page.getByRole('button', { name: 'Clear', exact: true }).click();
+  await expect(include).not.toBeChecked();
+
+  // An unreadable hand-off shows its error message instead of silently showing the sample.
+  await page.evaluate(() => sessionStorage.setItem('dok:handoff', '{not-json'));
+  await page.goto('/tools/aws-arn-builder/', { waitUntil: 'networkidle' });
+  await expect(page.locator('.toast-status')).toHaveText(/\(INVALID_HANDOFF\)$/);
+  await expect(page.locator('[data-field="arn"]')).toHaveCount(0);
+});

@@ -36,9 +36,9 @@ test('JWT Inspector sends only the exp number to the Epoch Converter, which fill
   await page.getByRole('button', { name: 'Send exp to Epoch Converter' }).click();
   await page.waitForURL('**/tools/unix-epoch-converter/');
   expect(new URL(page.url()).search + new URL(page.url()).hash).toBe('');
-  expect(await pending(page)).toBeNull();
 
   await expect(page.getByLabel('Epoch integer or ISO instant')).toHaveValue('1893456000');
+  expect(await pending(page)).toBeNull();
   await expect(page.locator('.toast-status')).toHaveText(
     'Filled in with the exp claim from JWT Inspector. Select Convert epoch to run it.',
   );
@@ -69,8 +69,8 @@ test('Cron Lab sends its expression to the Airflow explainer', async ({ page }) 
 
   await page.waitForURL('**/tools/airflow-logical-date-explainer/');
   expect(new URL(page.url()).hash).toBe('');
-  expect(await pending(page)).toBeNull();
   await expect(page.getByLabel('Schedule (cron or preset)')).toHaveValue('*/15 9-17 * * MON-FRI');
+  expect(await pending(page)).toBeNull();
   await expect(page.getByText('Filled in with the cron expression from Scheduler-aware Cron Lab.')).toBeVisible();
   await page.getByRole('button', { name: 'Explain runs', exact: true }).click();
   await expect(page.locator('.orc02-table-wrap')).toBeVisible({ timeout: 15_000 });
@@ -92,8 +92,8 @@ test('the CIDR Calculator sends its network to the Subnet Planner as a block to 
 
   await page.waitForURL('**/tools/cidr-overlap-subnet-planner/');
   expect(new URL(page.url()).hash).toBe('');
-  expect(await pending(page)).toBeNull();
   await expect(page.getByLabel('Block to split')).toHaveValue('172.31.40.0/22');
+  expect(await pending(page)).toBeNull();
   await expect(page.getByLabel('Subnet prefix length')).toHaveValue('24');
   await expect(page.getByText('Filled in with 172.31.40.0/22 from IPv4 CIDR Calculator. Select Plan subnets to run.')).toBeVisible();
   await page.getByRole('button', { name: 'Plan subnets', exact: true }).click();
@@ -113,7 +113,7 @@ test('a hand-off meant for another tool is deleted unused, and a malformed one i
     KEY,
   );
   await page.reload();
-  expect(await pending(page)).toBeNull();
+  await expect.poll(() => pending(page)).toBeNull();
   await expect(page.getByLabel('Epoch integer or ISO instant')).toHaveValue('2147483647');
   await expect(page.locator('.toast-status')).toHaveText('');
 
@@ -122,7 +122,7 @@ test('a hand-off meant for another tool is deleted unused, and a malformed one i
     KEY,
   );
   await page.reload();
-  expect(await pending(page)).toBeNull();
   await expect(page.locator('.toast-status')).toHaveText(/\(INVALID_HANDOFF\)$/);
+  expect(await pending(page)).toBeNull();
   await expect(page.getByLabel('Epoch integer or ISO instant')).toHaveValue('2147483647');
 });

@@ -1,0 +1,7 @@
+{
+  "id": "small-tool-fixes-round-3",
+  "published": "2026-12-26T08:59:00Z",
+  "title": "Space-separated timestamps, NUL warnings, and clearer tool feedback",
+  "detail": "UTC & Timezone Converter and Unix Epoch Converter now accept space-separated timestamps such as 2026-12-02 18:30:00Z, and UTC & Timezone Converter accepts up to 9 fractional digits by truncating past milliseconds with a note instead of rejecting them. Compare Two Lists now warns with the count when SQL string values contain NUL characters without changing them. AWS ARN Builder keeps \"Include input in link\" checked while you type and shows an error if a pasted transfer cannot be read, Data Diff labels its summary copy button \"Copy summary as Markdown\", Cron Lab keeps the timezone and start time of the shown result while edits are pending or invalid, and Column Profiler and CSV File Load Doctor remind you to import untrusted CSVs as text.",
+  "tools": ["ORC-01", "ORC-03", "ORC-04", "CLD-03", "DAT-01", "DAT-07", "DAT-19", "DAT-21"]
+}

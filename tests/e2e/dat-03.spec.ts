@@ -20,7 +20,8 @@ test.describe('DAT-03 Parquet, CSV and JSON viewer', () => {
 
     // Sample: exact BIGINT, NULL vs empty vs the text "NULL".
     await page.getByRole('button', { name: 'Try a sample', exact: true }).click();
-    await expect(page.locator('.studio-status')).toContainText('orders.csv: 6 records, 7 columns.');
+    // This starts the query engine, which has taken over 5 s on the CI runner.
+    await expect(page.locator('.studio-status')).toContainText('orders.csv: 6 records, 7 columns.', { timeout: 15_000 });
     const records = page.getByRole('region', { name: 'All 6 records' });
     await expect(records.getByRole('cell', { name: '9007199254740993' })).toBeVisible();
     await expect(records.locator('.dv-null').first()).toHaveText('NULL');

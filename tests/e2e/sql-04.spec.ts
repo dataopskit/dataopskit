@@ -209,7 +209,7 @@ test.describe('SQL-04 SQL Studio', () => {
     await expect(results(page).getByRole('cell', { name: '6', exact: true })).toBeVisible();
   });
 
-  test('a shared link or a dropped .sql file fills the editor and runs nothing', async ({ page, context }) => {
+  test('a shared link or a dropped .sql file fills the editor and runs nothing', { tag: '@smoke' }, async ({ page, context }) => {
     const w = await watch(page, context);
     const link = encodeToolHash({ id: 'SQL-04', shareInput: 'opt-in', optionsSchema: z.object({ delimiter: z.string() }), inputSchema: z.object({ sql: z.string() }) }, { options: { delimiter: 'auto' }, input: { sql: 'SELECT 42 AS answer' } }, { includeInput: true });
     if (!link.ok) throw new Error(link.message);

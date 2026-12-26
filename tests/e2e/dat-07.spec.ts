@@ -81,7 +81,7 @@ test.describe('DAT-07 data diff', () => {
     expect(w.consoleErrors).toEqual([]);
   });
 
-  test('the sample runs at once; tolerance and NULL rules change the counts; downloads hold every differing row', async ({ page, context }) => {
+  test('the sample runs at once; tolerance and NULL rules change the counts; downloads hold every differing row', { tag: '@smoke' }, async ({ page, context }) => {
     const w = await watch(page, context);
     await page.goto(PAGE, { waitUntil: 'networkidle' });
     await page.getByRole('button', { name: 'Try a sample', exact: true }).click();
@@ -89,6 +89,7 @@ test.describe('DAT-07 data diff', () => {
     await expect(kpi(page, 'removed')).toHaveText('1');
     await expect(kpi(page, 'added')).toHaveText('2');
     await expect(kpi(page, 'unchanged')).toHaveText('4');
+    await expect(page.getByRole('button', { name: 'Copy summary as Markdown', exact: true })).toBeVisible();
     await expect(page.getByRole('region', { name: 'Schema changes' })).toContainText('currency');
     // Keys past 2^53 print exactly.
     await expect(page.getByRole('region', { name: 'Changed rows', exact: true })).toContainText('9007199254740994');

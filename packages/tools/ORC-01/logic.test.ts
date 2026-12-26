@@ -258,6 +258,38 @@ describe('non-UTC fast path equivalence and performance', () => {
   const range = (n: number, step = 1) =>
     Array.from({ length: Math.ceil(n / step) }, (_, i) => i * step);
 
+  // Step through actual UTC minutes, independent of how the preview enumerates local days.
+  it.each([
+    ['America/St_Johns', '2010-11-07T02:29:59Z'],
+    ['America/St_Johns', '2010-11-07T02:30:01Z'],
+    ['America/Goose_Bay', '1987-10-25T02:59:59Z'],
+    ['Antarctica/Casey', '2010-03-04T14:59:59Z'],
+    ['America/Havana', '2026-11-01T04:59:59Z'],
+    ['America/Santiago', '2026-04-05T02:59:59Z'],
+  ] as const)('orders minutes across midnight in %s after %s', (timezone, after) => {
+    const res = explainCron({ expression: '* * * * *' }, { ...options, timezone, after });
+    const start = Temporal.Instant.from(after).round({ smallestUnit: 'minute', roundingMode: 'floor' });
+    const expected = range(5).map((i) => {
+      const instant = start.add({ minutes: i + 1 });
+      return { utc: instant.toString(), local: instant.toZonedDateTimeISO(timezone).toString({ timeZoneName: 'never' }) };
+    });
+    expect(res.ok && res.output.matches).toEqual(expected);
+  });
+
+  it('keeps only matching local minutes from both dates as the clock moves back', () => {
+    const timezone = 'America/St_Johns';
+    const after = '2010-11-07T02:24:01Z';
+    const result = explainCron({ expression: '*/5 0,23 * * *' }, { ...options, timezone, after });
+    const expected: string[] = [];
+    for (let minute = 0; minute < 60 && expected.length < 5; minute++) {
+      const instant = Temporal.Instant.from('2010-11-07T02:25:00Z').add({ minutes: minute });
+      const local = instant.toZonedDateTimeISO(timezone);
+      if ((local.hour === 0 || local.hour === 23) && local.minute % 5 === 0)
+        expected.push(instant.toString());
+    }
+    expect(result.ok && result.output.matches.map((m) => m.utc)).toEqual(expected);
+  });
+
   it('matches the brute-force reference across timezones, expressions and DST transitions', () => {
     const cases: {
       name: string;

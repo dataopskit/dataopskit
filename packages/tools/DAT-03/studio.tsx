@@ -809,12 +809,15 @@ export function DownloadBar({
   columns,
   rows,
   valueTypes,
+  markdownLabel: customMarkdownLabel,
 }: {
   source: DownloadSource;
   columns: readonly string[];
   rows: readonly (readonly unknown[])[];
   /** For Copy as Markdown: see ResultTable, or ValueTypes for a type per cell. */
   valueTypes?: ValueTypes;
+  /** Optional custom label when the Markdown table summarizes rather than mirrors the downloaded rows. */
+  markdownLabel?: string;
 }) {
   const [busy, setBusy] = useState<ExportFormat | null>(null);
   const [message, setMessage] = useState('');
@@ -855,7 +858,7 @@ export function DownloadBar({
     }
   }
 
-  const markdownLabel = rows.length > MARKDOWN_ROWS ? `Copy first ${MARKDOWN_ROWS} rows as Markdown` : 'Copy as Markdown';
+  const markdownLabel = customMarkdownLabel ?? (rows.length > MARKDOWN_ROWS ? `Copy first ${MARKDOWN_ROWS} rows as Markdown` : 'Copy as Markdown');
   return (
     <div className="studio-download">
       <div className="button-row" role="group" aria-label="Download">

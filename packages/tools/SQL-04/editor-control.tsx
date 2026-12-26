@@ -5,7 +5,10 @@ import { runScope, type RunScope } from './editor-depth.ts';
 
 interface Props {
   id: string;
+  /** The page's copy of the query. The editor takes it only when `pageEdits` or `historyStart` changes. */
   value: string;
+  /** Goes up each time the page puts a query in the editor: History, the sample, a link or a file. */
+  pageEdits: number;
   /** The tables autocomplete offers, "input" first; undefined before a file is open. */
   columns: readonly SchemaTable[] | undefined;
   change: (value: string) => void;
@@ -17,7 +20,7 @@ interface Props {
   selecting?: (selected: boolean) => void;
   /**
    * Changes when `value` is a new page's own query (a link, #sample or a hand-off read on load): the
-   * undo history then starts clean. Any other change to `value` from the page is one undo step.
+   * undo history then starts clean. Any other query the page puts in is one undo step.
    */
   historyStart?: number;
   /** Lets the panel move focus into the editor, e.g. once a file has loaded. */
@@ -84,9 +87,10 @@ export function SqlEditor(props: Props) {
     if (ready && transferFocus.current) editor.current?.focus();
   }, [ready]);
 
-  useEffect(() => {
+  // As the page commits, not after it: a key pressed in between would be lost.
+  useLayoutEffect(() => {
     current.current = props;
-    editor.current?.update(props.value, props.columns, props.historyStart ?? 0);
+    editor.current?.update(props.value, props.columns, props.pageEdits, props.historyStart ?? 0);
   });
 
   useEffect(() => {
@@ -94,9 +98,9 @@ export function SqlEditor(props: Props) {
     let active = true;
     void import('./editor.ts').then(({ mountSqlEditor }) => {
       if (!active || !host.current) return;
-      const { value, columns, historyStart = 0 } = current.current;
+      const { value, columns, pageEdits, historyStart = 0 } = current.current;
       transferFocus.current = document.activeElement === fallback.current;
-      editor.current = mountSqlEditor(host.current, value, columns, (text) => current.current.change(text), (scope) => current.current.run(scope), (length) => current.current.tooLong?.(length), (selected) => current.current.selecting?.(selected), historyStart);
+      editor.current = mountSqlEditor(host.current, value, columns, (text) => current.current.change(text), (scope) => current.current.run(scope), (length) => current.current.tooLong?.(length), (selected) => current.current.selecting?.(selected), pageEdits, historyStart);
       setReady(true);
     }).catch(() => {
       // The accessible textarea also works if this browser cannot load the editor.

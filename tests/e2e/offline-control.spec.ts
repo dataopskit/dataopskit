@@ -71,7 +71,7 @@ async function makeOffline(page: Page) {
 }
 
 test.describe('Offline control: refresh and remove', () => {
-  test('refreshing after Ready shows Ready straight away, online and offline, with no errors', async ({
+  test('refreshing after Ready shows Ready straight away, online and offline, with no errors', { tag: '@smoke' }, async ({
     browser,
   }) => {
     const context = await browser.newContext();

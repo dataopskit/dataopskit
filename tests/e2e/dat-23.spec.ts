@@ -44,12 +44,12 @@ test('DAT-23 preserves pasted text after a rejected file drop', async ({ page })
   const listing = page.getByLabel('Listing or manifest CSV');
   const text = 'path,size\norders/dt=2026-01-01/part-a.parquet,500';
   await listing.fill(text);
-  const dataTransfer = await page.evaluateHandle(() => {
+  // Dispatch inside the page rather than passing a File-bearing DataTransfer handle, which crashes Playwright Firefox.
+  await listing.evaluate((el) => {
     const dt = new DataTransfer();
     dt.items.add(new File(['ignored'], 'manifest.csv'));
-    return dt;
+    el.dispatchEvent(new DragEvent('drop', { dataTransfer: dt, bubbles: true, cancelable: true }));
   });
-  await listing.dispatchEvent('drop', { dataTransfer });
   await expect(page.locator('.dat23 [role=alert]')).toContainText('MANIFEST_CHECK');
   await expect(listing).toHaveValue(text);
 });

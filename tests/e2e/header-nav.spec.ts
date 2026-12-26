@@ -119,16 +119,18 @@ test('the link for the current page is marked, and external links say so without
   }
 });
 
-test('the header links are reachable by keyboard, in order, with a visible focus ring', async ({ page }) => {
+test('the header links are reachable by keyboard, in order, with a visible focus ring', async ({ page, browserName }) => {
   await page.setViewportSize({ width: 1366, height: 768 });
   await page.goto('/changelog/', { waitUntil: 'load' });
+  // macOS WebKit requires Option+Tab (Alt+Tab) to move focus to links and buttons unless Full Keyboard Access is enabled.
+  const tab = browserName === 'webkit' && process.platform === 'darwin' ? 'Alt+Tab' : 'Tab';
   await page.getByRole('link', { name: 'DataOpsKit', exact: true }).focus();
   for (const name of NAV) {
-    await page.keyboard.press('Tab');
+    await page.keyboard.press(tab);
     const focused = page.getByRole('navigation', { name: 'Primary' }).getByRole('link', { name, exact: true });
     await expect(focused).toBeFocused();
     expect(await focused.evaluate((el) => getComputedStyle(el).outlineStyle), name).not.toBe('none');
   }
-  await page.keyboard.press('Tab');
+  await page.keyboard.press(tab);
   await expect(page.getByRole('button', { name: 'Search tools' })).toBeFocused();
 });

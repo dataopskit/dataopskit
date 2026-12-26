@@ -396,6 +396,27 @@ export function layoutSeries(data: readonly SeriesDatum[], opts: SeriesOptions):
   };
 }
 
+/**
+ * The point nearest to (x, y), up to `reach` away, so a tap or a pointer only has to come near one.
+ * Of points in the same place it gives the one drawn on top, and keeps `current` when that is one of
+ * them. `next` steps from `current` to the point below it, so repeated taps read each in turn.
+ */
+export function nearestPoint(points: readonly { px: number; py: number }[], x: number, y: number, reach: number, current: number | null = null, next = false): number | null {
+  let best = -1;
+  points.forEach((p, i) => {
+    const d = Math.hypot(p.px - x, p.py - y);
+    if (d <= reach) {
+      best = i;
+      reach = d;
+    }
+  });
+  if (best < 0) return null;
+  const { px, py } = points[best]!;
+  const same = points.flatMap((p, i) => (Math.hypot(p.px - px, p.py - py) < 0.5 ? [i] : []));
+  const place = same.indexOf(current ?? -1);
+  return place < 0 ? best : next ? same.at(place - 1)! : current;
+}
+
 // ---------------------------------------------------------------------------
 // Interval strip: address ranges, schedules, time windows
 

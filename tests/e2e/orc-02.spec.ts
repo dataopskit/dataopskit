@@ -152,4 +152,19 @@ test.describe('ORC-02 Airflow logical_date explainer', () => {
     expect(await cspViolations(page)).toEqual([]);
     expect(w.consoleErrors).toEqual([]);
   });
+
+  test('ends the Updating state with an error when the worker cannot start during a live run', async ({ page }) => {
+    await page.addInitScript(() => {
+      Object.defineProperty(window, 'Worker', {
+        configurable: true,
+        value: function BrokenWorker() {
+          throw new Error('blocked in test');
+        },
+      });
+    });
+    await page.goto(PAGE, { waitUntil: 'networkidle' });
+    await page.getByLabel('Schedule (cron or preset)').fill('0 10 * * *');
+    await expect(page.locator('.toast-status')).toContainText('Could not start the local worker');
+    await expect(page.locator('.result-panel')).not.toHaveAttribute('data-live', 'updating');
+  });
 });

@@ -6,6 +6,7 @@ import { trustedWorker } from '@dataopskit/core/trusted-types';
 import { CodeBlock, copyText, COPY_MESSAGES, FieldError, LiveStatus, ResultCue, StaleNotice, useResultCue } from '@dataopskit/ui';
 import { liveSized, MAX_BYTES, pageRange, TIMEOUT_MS, tooLarge, type Inspection, type InspectOptions, type NextPage, type PageReport, type Paging } from './logic.ts';
 import { AUTO, GRAPHQL_SAMPLE, swe08Tool } from './tool.ts';
+import type { WorkerReply } from './worker.ts';
 // Vite builds the worker and gives its hashed /_astro/ URL; new Worker goes through the Trusted
 // Types policy (#115), as in DAT-02.
 import workerUrl from './worker.ts?worker&url';
@@ -15,6 +16,8 @@ const DDL_PAGE = '/tools/schema-to-ddl/';
 const OTHER = '\u0000other';
 const PREVIEW_RECORDS = 5;
 const PREVIEW_CHARS = 20_000;
+/** How long the worker may take to load before the page says so. The work has its own limit, TIMEOUT_MS. */
+const START_LIMIT_MS = 60_000;
 
 const count = (n: number) => n.toLocaleString('en-US');
 const plural = (n: number, one: string, many = `${one}s`) => `${count(n)} ${n === 1 ? one : many}`;
@@ -105,6 +108,8 @@ export function Swe08ToolUi() {
   /** The path being typed after choosing "Another path", or null while the list is used. */
   const [typedPath, setTypedPath] = useState<string | null>(null);
   const worker = useRef<Worker | null>(null);
+  /** True from sending the worker a run until its answer. */
+  const working = useRef(false);
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   /** The latest run or file read: a reply to any other is dropped. */
   const latest = useRef({ id: 0, live: false });
@@ -126,35 +131,50 @@ export function Swe08ToolUi() {
     setUpdating(false);
   }
 
-  /** Drops the run in flight. Its worker may still be busy with it, so it goes too. */
+  function endWorker() {
+    worker.current?.terminate();
+    worker.current = null;
+    working.current = false;
+  }
+
+  /** Drops the run in flight, and the worker busy with it. An idle worker stays for the next run. */
   function stop() {
     latest.current = { id: latest.current.id + 1, live: false };
     setRequested(false);
     setReadingFile(false);
-    if (busy || updating) {
-      worker.current?.terminate();
-      worker.current = null;
-    }
+    if (working.current) endWorker();
     settle();
   }
 
   function fail(code: string, reason: string) {
     stop();
-    worker.current?.terminate();
-    worker.current = null;
     setFieldErrors([]);
     setResult({ ok: false, diagnostics: [{ level: 'error', code, message: reason }] });
+  }
+
+  function failWorker(reason: string) {
+    endWorker();
+    fail('WORKER_FAILED', reason);
   }
 
   function connect(): Worker {
     if (worker.current) return worker.current;
     const started = trustedWorker(workerUrl, { type: 'module' });
     worker.current = started;
-    started.onerror = () => {
-      if (worker.current === started) fail('WORKER_FAILED', 'The local worker stopped. Reload the page, or try fewer pages.');
+    const stopped = () => {
+      if (worker.current === started) failWorker('The local worker stopped. Reload the page, or try fewer pages.');
     };
-    started.onmessage = ({ data }: MessageEvent<{ id: number; result: ToolResult<Inspection> }>) => {
-      if (data.id !== latest.current.id) return;
+    started.onerror = stopped;
+    // An answer that can't be read. Chrome has no onmessageerror property on a Worker, only the event.
+    started.addEventListener('messageerror', stopped);
+    started.onmessage = ({ data }: MessageEvent<WorkerReply>) => {
+      if (worker.current !== started || data.id !== latest.current.id) return;
+      if (!data.result) {
+        clearTimeout(timer.current);
+        timer.current = setTimeout(() => fail('TIME_LIMIT', 'Stopped after 8 seconds. Use fewer pages.'), TIMEOUT_MS);
+        return;
+      }
+      working.current = false;
       settle();
       if (latest.current.live && !data.result.ok) {
         setFieldErrors(data.result.diagnostics);
@@ -170,13 +190,15 @@ export function Swe08ToolUi() {
 
   /**
    * A manual run clears the result and offers Cancel. A live run keeps the result, marked as
-   * updating, and shows errors under the field. Both stop after 8 seconds.
+   * updating, and shows errors under the field. Both end a run they replace, and stop after 8
+   * seconds of work.
    */
   function run(nextText: string, next: InspectOptions, isLive = false) {
     if (!isLive) live.handled(values(nextText, next));
     setMessage('');
     setReadingFile(false);
     if (tooLarge(nextText)) return fail('INPUT_LIMIT', 'The responses are larger than 8 MiB together. Use fewer pages.');
+    if (working.current) endWorker();
     latest.current = { id: latest.current.id + 1, live: isLive };
     if (isLive) setUpdating(true);
     else {
@@ -185,11 +207,12 @@ export function Swe08ToolUi() {
       setBusy(true);
     }
     clearTimeout(timer.current);
-    timer.current = setTimeout(() => fail('TIME_LIMIT', 'Stopped after 8 seconds. Use fewer pages.'), TIMEOUT_MS);
+    timer.current = setTimeout(() => failWorker('The local worker did not start. Check your connection, then try again.'), START_LIMIT_MS);
     try {
       connect().postMessage({ id: latest.current.id, input: { text: nextText }, options: next });
+      working.current = true;
     } catch {
-      fail('WORKER_FAILED', 'The local worker could not start. Reload the page to try again.');
+      failWorker('The local worker could not start. Reload the page to try again.');
     }
   }
 
@@ -198,8 +221,7 @@ export function Swe08ToolUi() {
     run(text, options);
     return () => {
       clearTimeout(timer.current);
-      worker.current?.terminate();
-      worker.current = null;
+      endWorker();
     };
   }, []);
 

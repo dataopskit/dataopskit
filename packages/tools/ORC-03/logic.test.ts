@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { executeTool } from '@dataopskit/core';
+import { convertEpoch } from '../ORC-04/logic.ts';
 import fixtures from './fixtures/cases.json' with { type: 'json' };
 import { conversionKey, conversionOptions, convertTimezone, formatOffset, ORC03_MAX_INPUT_BYTES, type TimezoneOptions } from './logic.ts';
 import { orc03Tool } from './tool.ts';
@@ -222,5 +223,58 @@ describe('stale results (#5)', () => {
 
   it('cannot be confused by separators inside a value', () => {
     expect(conversionKey('a","b', { timezone: 'c' })).not.toBe(conversionKey('a', { timezone: 'b","c' }));
+  });
+});
+
+describe('ORC-03 space-separated instants and sub-millisecond fractions', () => {
+  it('accepts space-separated instants and truncates digits past milliseconds with a warning', () => {
+    const space = convertTimezone({ instant: '2026-12-02 18:30:00Z' }, { timezone: 'America/New_York' });
+    const withT = convertTimezone({ instant: '2026-12-02T18:30:00Z' }, { timezone: 'America/New_York' });
+    expect(space.ok).toBe(true);
+    expect(withT.ok).toBe(true);
+    if (space.ok && withT.ok) {
+      expect(space.output.utc).toBe(withT.output.utc);
+      expect(space.output.unixMilliseconds).toBe(withT.output.unixMilliseconds);
+      expect(space.output.localIso).toBe(withT.output.localIso);
+    }
+
+    // .123999 must truncate to .123 (never round to .124) and emit a warning note.
+    const subMs = convertTimezone({ instant: '2026-12-02 18:30:00.123999+05:30' }, { timezone: 'UTC' });
+    expect(subMs.ok).toBe(true);
+    if (subMs.ok) {
+      expect(subMs.output.utc).toBe('2026-12-02T13:00:00.123Z');
+      expect(subMs.diagnostics.some((d) => d.level === 'warning' && d.code === 'SUBMILLISECOND_TRUNCATED')).toBe(true);
+    }
+
+    // Wall time with >3 decimals also truncates without rounding and warns.
+    const wallSubMs = convertTimezone(
+      { instant: '2026-11-01 01:30:00.999999' },
+      { timezone: 'UTC', sourceTimezone: 'America/New_York', occurrence: 'earlier' },
+    );
+    expect(wallSubMs.ok).toBe(true);
+    if (wallSubMs.ok) {
+      expect(wallSubMs.output.utc).toBe('2026-11-01T05:30:00.999Z');
+      expect(wallSubMs.diagnostics.some((d) => d.level === 'warning' && d.code === 'SUBMILLISECOND_TRUNCATED')).toBe(true);
+    }
+  });
+
+  it('agrees with ORC-04 on the same instants across offsets, DST changes, spaces, and sub-millisecond fractions', () => {
+    for (const instant of [
+      '2026-12-02 18:30:00Z',
+      '2026-12-02T18:30:00.123456Z',
+      '2026-11-01 01:30:00.999999-04:00',
+      '2026-11-01 01:30:00.999999-05:00',
+      '2026-03-08 01:59:59.5-05:00',
+      '2026-03-08 03:00:00+05:30',
+    ]) {
+      const tz = convertTimezone({ instant }, { timezone: 'America/New_York' });
+      const ep = convertEpoch({ value: instant }, { direction: 'iso-to-epoch', unit: 'auto' });
+      expect(tz.ok, instant).toBe(true);
+      expect(ep.ok, instant).toBe(true);
+      if (tz.ok && ep.ok) {
+        expect(String(tz.output.unixMilliseconds), instant).toBe(ep.output.milliseconds);
+        expect(String(Math.floor(tz.output.unixSeconds)), instant).toBe(ep.output.seconds);
+      }
+    }
   });
 });

@@ -4,6 +4,8 @@ const MAX_HASH_BYTES = 16 * 1024;
 /** The most characters that many bytes take in a link: four for every three bytes, without padding. */
 const MAX_ENCODED_CHARS = Math.ceil((MAX_HASH_BYTES * 4) / 3);
 const HASH_PREFIX = '#state=';
+/** The link format. Raise it only for a change this reader can't open, and keep reading the older ones. */
+const LINK_VERSION = 1;
 
 /** Opening fragment for a bundled sample. Carries no input and is ignored by shared links. */
 export const SAMPLE_HASH = '#sample';
@@ -85,7 +87,7 @@ export function encodeToolHash<In, Opt, Out>(
   }
 
   const payload: Record<string, unknown> = {
-    v: 1,
+    v: LINK_VERSION,
     tool: tool.id,
     options: state.options,
   };
@@ -138,6 +140,15 @@ export function decodeToolHash<In, Opt, Out>(
       return { ok: false, code: 'INVALID_HASH', message: 'Shared link payload must be a JSON object.' };
     }
     const record = parsed as Record<string, unknown>;
+    // Checked first: another version may name its fields differently. Every link the site has made has
+    // a version, but a hand-made one without it has always opened, so it still does.
+    if (record.v !== undefined && record.v !== LINK_VERSION) {
+      return {
+        ok: false,
+        code: 'INVALID_HASH',
+        message: 'This shared link was made for a different version of this page. Reload the page, or ask for a new link.',
+      };
+    }
     if (record.tool !== tool.id) {
       return { ok: false, code: 'INVALID_HASH', message: 'Shared link belongs to a different tool.' };
     }

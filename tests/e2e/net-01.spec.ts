@@ -70,16 +70,18 @@ test('NET-01 leads with Network, Usable hosts and Full block range, and pairs th
   expect(await page.locator('#net-01-root [style]').count()).toBe(0);
 });
 
-test('NET-01 keyboard order runs from Copy JSON through the headline action to the raw JSON', async ({ page }) => {
+test('NET-01 keyboard order runs from Copy JSON through the headline action to the raw JSON', async ({ page, browserName }) => {
   await open(page);
+  // macOS WebKit requires Option+Tab (Alt+Tab) to move focus to buttons and summary controls.
+  const tab = browserName === 'webkit' && process.platform === 'darwin' ? 'Alt+Tab' : 'Tab';
   await page.getByRole('button', { name: 'Copy JSON', exact: true }).focus();
-  await page.keyboard.press('Tab');
+  await page.keyboard.press(tab);
   await expect(page.getByRole('button', { name: 'Split in Subnet Planner' })).toBeFocused();
-  await page.keyboard.press('Tab');
+  await page.keyboard.press(tab);
   await expect(page.getByRole('group', { name: 'Address bits' }).locator('[tabindex="0"]')).toBeFocused();
   const summary = page.getByText('Raw JSON output', { exact: true });
   for (let i = 0; i < 4 && !(await summary.evaluate((s) => s === document.activeElement)); i++) {
-    await page.keyboard.press('Tab');
+    await page.keyboard.press(tab);
   }
   await expect(summary).toBeFocused();
   await page.keyboard.press('Enter');

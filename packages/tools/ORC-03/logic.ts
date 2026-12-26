@@ -44,9 +44,9 @@ export interface TimezoneOutput {
 }
 
 const ISO_INSTANT_REGEX =
-  /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(?:\.(\d{1,3}))?(Z|([+-])(\d{2}):(\d{2}))$/;
-/** A wall time with no offset: date, then T or a space, then HH:mm with optional seconds and milliseconds. */
-const WALL_TIME_REGEX = /^(\d{4})-(\d{2})-(\d{2})[T ](\d{2}):(\d{2})(?::(\d{2})(?:\.(\d{1,3}))?)?$/;
+  /^(\d{4})-(\d{2})-(\d{2})[T ](\d{2}):(\d{2}):(\d{2})(?:\.(\d{1,9}))?(Z|([+-])(\d{2}):(\d{2}))$/;
+/** A wall time with no offset: date, then T or a space, then HH:mm with optional seconds and fractional seconds. */
+const WALL_TIME_REGEX = /^(\d{4})-(\d{2})-(\d{2})[T ](\d{2}):(\d{2})(?::(\d{2})(?:\.(\d{1,9}))?)?$/;
 const DAY_MS = 86_400_000;
 
 /**
@@ -352,10 +352,21 @@ export function convertTimezone(
   }
 
   const diagnostics: Diagnostic[] = [];
+  const ms = fraction ? Number(fraction.slice(0, 3).padEnd(3, '0')) : 0;
+  if (fraction.length > 3) {
+    diagnostics.push({
+      level: 'warning',
+      code: 'SUBMILLISECOND_TRUNCATED',
+      path: 'instant',
+      message: `Digits past milliseconds (.${fraction} → .${fraction.slice(0, 3)}) were truncated, not rounded.`,
+    });
+  }
   let date: Date;
   let source: WallTimeSource | null = null;
   if (instantMatch) {
-    date = new Date(trimmed);
+    const offsetSign = instantMatch[9] === '-' ? -1 : 1;
+    const offsetMs = ((offsetHours ?? 0) * 60 + (offsetMinutes ?? 0)) * 60_000 * offsetSign;
+    date = new Date(Date.UTC(year, month - 1, day, hour, minute, second, ms) - offsetMs);
     if (!Number.isFinite(date.getTime())) {
       return {
         ok: false,
@@ -404,7 +415,6 @@ export function convertTimezone(
         ],
       };
     }
-    const ms = fraction ? Number(fraction.padEnd(3, '0')) : 0;
     const wallMs = Date.UTC(year, month - 1, day, hour, minute, second, ms);
     const pad = (v: number) => String(v).padStart(2, '0');
     const wallTime = `${match[1]}-${match[2]}-${match[3]}T${match[4]}:${match[5]}:${pad(second)}${ms ? `.${String(ms).padStart(3, '0')}` : ''}`;

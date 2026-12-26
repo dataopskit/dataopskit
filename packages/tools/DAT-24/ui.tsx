@@ -1,8 +1,9 @@
 import { useState, useRef, useEffect, useId } from 'react';
 import { isSampleHash } from '@dataopskit/core';
 import type { DuckDBEngine } from '@dataopskit/engines';
-import { importFile, prepareImport, type InputFile, type ImportedTable } from '@dataopskit/tool-dat-03/logic';
+import { importFile, prepareImport, releaseTable, type InputFile, type ImportedTable } from '@dataopskit/tool-dat-03/logic';
 import { workerScanner } from '@dataopskit/tool-dat-03/scan-client';
+import { EngineDownload, useEngineProgress } from '@dataopskit/tool-dat-03/studio';
 import { CodeBlock, FilePicker, ResultCue, useResultCue } from '@dataopskit/ui';
 import { usesDates, analyze, defaults, type Options, type Version } from './logic.ts';
 import { sample } from './tool.ts';
@@ -70,13 +71,23 @@ export function Dat24ToolUi() {
   const cue = useResultCue({ ready: !!report, busy: !!busy });
   const engine = useRef<DuckDBEngine | null>(null);
   const controller = useRef<AbortController | null>(null);
-  function stop() {
-    controller.current?.abort();
+  const { percent, onProgress, clear: hideDownload } = useEngineProgress(setBusy);
+  /** Closing ends the worker, so it stops a running query at once and frees every table and file. */
+  function closeEngine() {
     void engine.current?.close();
     engine.current = null;
   }
+  function stop() {
+    controller.current?.abort();
+    closeEngine();
+  }
+  /** Cancel and Clear. */
   function clear() {
     stop();
+    hideDownload();
+    reset();
+  }
+  function reset() {
     setTable(undefined);
     setSelection([]);
     setReport(undefined);
@@ -85,7 +96,11 @@ export function Dat24ToolUi() {
     setO(defaults);
   }
   async function execute(input?: InputFile, demo = false) {
-    if (input) clear();
+    if (input) {
+      // Never share the engine with a run that is still going.
+      if (controller.current) stop();
+      reset();
+    }
     setReport(undefined);
     setError('');
     const job = new AbortController();
@@ -97,13 +112,30 @@ export function Dat24ToolUi() {
         options = o;
       if (input) {
         setBusy('Opening history…');
+        // The engine stays for the next file. The old table goes first, so a file that fails leaves nothing.
+        if (db && t) await releaseTable(db, t);
         const prep = await prepareImport(input, { signal }, workerScanner);
         if (!prep.ok) throw Error(prep.diagnostics.map((d) => d.message).join(' '));
         const { DuckDBEngine } = await import('@dataopskit/engines');
         signal.throwIfAborted();
-        db = new DuckDBEngine();
-        engine.current = db;
-        await db.ready();
+        if (!db) {
+          db = new DuckDBEngine({
+            onProgress: (progress) => {
+              if (!signal.aborted) onProgress(progress);
+            },
+          });
+          engine.current = db;
+        }
+        try {
+          await db.ready();
+        } catch (e) {
+          // The next file tries again with a new engine.
+          if (engine.current === db) closeEngine();
+          throw e;
+        }
+        signal.throwIfAborted();
+        hideDownload();
+        setBusy('Opening history…');
         const result = await importFile(db, input, { signal, prepared: prep.prepared });
         signal.throwIfAborted();
         if (!result.ok) throw Error(result.diagnostics.map((d) => d.message).join(' '));
@@ -129,7 +161,11 @@ export function Dat24ToolUi() {
     } catch (e) {
       if (!signal.aborted) setError(String(e));
     } finally {
-      if (!signal.aborted) setBusy('');
+      if (controller.current === job) controller.current = null;
+      if (!signal.aborted) {
+        setBusy('');
+        hideDownload();
+      }
     }
   }
   useEffect(() => {
@@ -153,7 +189,7 @@ export function Dat24ToolUi() {
       }}
     >
       <section className="tool-panel">
-        <FilePicker label="History file (CSV, Parquet or JSON)" disabled={!!busy} selection={selection}
+        <FilePicker label="History file (CSV, Parquet or JSON)" disabled={!!busy} selection={selection} primary={!table}
           onFiles={files => { const file = files[0]!; void execute({ name: file.name, file }); }}
           onReject={message => { setReport(undefined); setError(message); }} />
         <p className="field-hint">
@@ -248,7 +284,7 @@ export function Dat24ToolUi() {
         )}
         {/* While busy, aria-disabled rather than disabled, which would drop focus from the button just used (#220). */}
         <div className="button-row">
-          <button type="submit" disabled={!table} aria-disabled={!!busy || undefined} className="btn btn-primary">
+          <button type="submit" disabled={!table} aria-disabled={!!busy || undefined} className={table ? 'btn btn-primary' : 'btn'}>
             Check history
           </button>
           <button
@@ -272,7 +308,10 @@ export function Dat24ToolUi() {
       <section ref={cue.resultRef} className="tool-panel result-panel" aria-label="History report">
         <h2 className="panel-title">History checks</h2>
         {busy ? (
-          <p role="status">{busy}</p>
+          <>
+            <p role="status">{busy}</p>
+            <EngineDownload percent={percent} />
+          </>
         ) : error ? (
           <div className="diagnostic-list" role="alert">
             <p className="diagnostic diagnostic-error">

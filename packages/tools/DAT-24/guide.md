@@ -1,6 +1,9 @@
 ## How to use
 
-Open a local file. Confirm the business key, validity columns and optional boolean current flag. Select **Check history**. Each bar corresponds to a version in the table below it. Open versions extend to the right edge.
+1. Open a local file, or select **Try a sample**.
+2. Confirm the business key, the validity columns and the optional boolean current flag.
+3. Select **Check history**.
+4. Review each affected key. Each bar corresponds to a version in the table below it, and open versions extend to the right edge.
 
 ## Worked examples
 
@@ -14,7 +17,7 @@ With `[from, to)`, touching windows are adjacent. With `[from, to]`, they overla
 
 NULL ends, the selected sentinel day and `infinity` count as open. Clear the date to use NULL and `infinity` alone. Mixed markers are checked across the file. Without a flag, open rows count as current. With a flag, check mismatches against the open ends. Current counts apply to whole keys, so review all versions for those keys. NULL key values group together.
 
-PostgreSQL defines `infinity` as later than all other dates and times, and `-infinity` as earlier than all of them ([PostgreSQL documentation, 8.5.1.4](https://www.postgresql.org/docs/current/datatype-datetime.html#DATATYPE-DATETIME-SPECIAL-VALUES)). So an end of `infinity` is open, and a start of `-infinity` means valid since the beginning: its bar starts at the left edge. A version that starts at `infinity` never begins, and one that ends at `-infinity` is over before it starts. Both are **Inverted or empty**. Text columns read the word as DuckDB does: in any case, with spaces around it, and also `inf`. `+infinity` is an invalid date.
+PostgreSQL defines `infinity` as later than all other dates and times, and `-infinity` as earlier than all of them ([PostgreSQL documentation, 8.5.1.4](https://www.postgresql.org/docs/current/datatype-datetime.html#DATATYPE-DATETIME-SPECIAL-VALUES)). So an end of `infinity` is open, and a start of `-infinity` means valid since the beginning: its bar starts at the left edge. A version that starts at `infinity` never begins, and one that ends at `-infinity` is over before it starts. Both are **Inverted or empty**. Text columns read these words as DuckDB does: `infinity` in any case, with or without spaces around it, and `inf` with no space after it. `+infinity` is an invalid date.
 
 The CSV includes the source row number, findings and imported values as text. NULL exports as an empty field. Formula-like text gets a leading apostrophe. The warehouse draft requires review before use. It compares ends with `TIMESTAMP 'infinity'` and `TIMESTAMP '-infinity'`, which PostgreSQL and DuckDB accept. On a warehouse without infinite timestamps, remove those comparisons. It also uses DuckDB's `TRY_CAST`, so adapt the casts and time zones for your warehouse.
 

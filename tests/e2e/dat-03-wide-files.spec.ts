@@ -46,7 +46,7 @@ async function downloadedLines(page: Page, button: Locator): Promise<string[]> {
 }
 
 test.describe('Wide files (Preview and SQL Studio)', () => {
-  test('the Preview shows 100 records up to 100 columns, then fewer, and says so', async ({ page, context, request, baseURL }) => {
+  test('the Preview shows 100 records up to 100 columns, then fewer, and says so', { tag: '@smoke' }, async ({ page, context, request, baseURL }) => {
     const w = await watch(page, context);
     await page.goto(VIEWER, { waitUntil: 'networkidle' });
     w.inputStarted();

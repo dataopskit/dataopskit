@@ -40,7 +40,7 @@ export const cld03Tool: ToolDef<Input, Options, Output> = {
   limits: {
     notes: [
       'Up to 4,096 characters. Checks structure only. An ARN can be well formed and still refer to nothing. No AWS lookup or permission check runs.',
-      'Checks common IAM, Lambda, SQS, SNS and S3 bucket forms. Other resource types and region availability are unverified.',
+      'Checks the main IAM, Lambda, SQS, SNS and S3 bucket forms. Other resources get general checks only, so verify their format. Region availability is not checked.',
     ],
   },
   related: ['IDN-01', 'NET-01', 'DAT-02'],

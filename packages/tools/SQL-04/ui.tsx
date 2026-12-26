@@ -64,7 +64,14 @@ type RunState =
 
 export function SqlPanel({ engine, ensureEngine, table, importId, active, incoming, runSample, reading, loadSample, sampleClicks = 0, startPanel, reserveBytes, session }: StudioPanelProps) {
   const [sql, setSql] = useState(DEFAULT_QUERY);
-  // Each setSql below is one undo step in the editor. This goes up once, as the page opens, so the
+  // How many times the page itself has put a query in the editor. The editor takes `sql` only when
+  // this goes up: the rest of the time `sql` follows the editor, and can be a few keys behind it.
+  const [pageEdits, setPageEdits] = useState(0);
+  function putQuery(text: string) {
+    setSql(text);
+    setPageEdits((count) => count + 1);
+  }
+  // Each putQuery is one undo step in the editor. This goes up once, as the page opens, so the
   // query a link, #sample or a hand-off puts there starts a clean undo history.
   const [historyStart, setHistoryStart] = useState(0);
   const [run, setRun] = useState<RunState>({ phase: 'idle' });
@@ -158,7 +165,7 @@ export function SqlPanel({ engine, ensureEngine, table, importId, active, incomi
     setLinkError('');
     onValid?.();
     if (decoded.input?.sql !== undefined) {
-      setSql(decoded.input.sql);
+      putQuery(decoded.input.sql);
       sayNote('Opened the query from the link. Review it, then press Run.');
     }
   }
@@ -168,7 +175,7 @@ export function SqlPanel({ engine, ensureEngine, table, importId, active, incomi
     // #sample (the home page's handoff) loads the sample and fills its query; Run stays a click.
     // Only on SQL Studio's own page, so a #sample left on another studio page never replaces a file.
     if (startPanel && isSampleHash(location.hash) && loadSampleRef.current) {
-      setSql(sql04Tool.sample.input.sql);
+      putQuery(sql04Tool.sample.input.sql);
       openSample(loadSampleRef.current, SAMPLE_NOTE);
     }
     // A query pasted on the home page (#7) is read once and deleted, on SQL Studio's own page only;
@@ -179,7 +186,7 @@ export function SqlPanel({ engine, ensureEngine, table, importId, active, incomi
     if (handoff && link.ok && !link.input && !link.options && !isSampleHash(location.hash)) {
       if (!handoff.ok) sayNote(`${handoff.message} Nothing was loaded from it, and nothing ran. (${handoff.code})`);
       else if (handoff.handoff) {
-        setSql(handoff.handoff.input.sql);
+        putQuery(handoff.handoff.input.sql);
         sayNote(`Filled in with ${handoff.handoff.what ?? 'a query from another tool'}. Review the query, then press Run.`);
       }
     }
@@ -203,7 +210,7 @@ export function SqlPanel({ engine, ensureEngine, table, importId, active, incomi
       sayNote(`${incoming.name} is longer than ${MAX_SQL_CHARS.toLocaleString('en-US')} characters, so it was not opened.`);
       return;
     }
-    setSql(text);
+    putQuery(text);
     sayNote(`Opened ${incoming.name} in the editor. Review it, then press Run.`);
   }, [incoming]);
 
@@ -237,7 +244,7 @@ export function SqlPanel({ engine, ensureEngine, table, importId, active, incomi
     if (!loadSample) return;
     // Keep a query the user has already typed; otherwise show the sample's own query.
     const untouched = sql.trim() === '' || sql === DEFAULT_QUERY;
-    if (untouched) setSql(sql04Tool.sample.input.sql);
+    if (untouched) putQuery(sql04Tool.sample.input.sql);
     openSample(loadSample, untouched ? SAMPLE_NOTE : 'Loaded the sample orders file. Your query is unchanged; press Run when ready.');
   }
 
@@ -348,7 +355,7 @@ export function SqlPanel({ engine, ensureEngine, table, importId, active, incomi
   useEffect(() => {
     if (!runSample || !table) return;
     const query = sql04Tool.sample.input.sql;
-    setSql(query);
+    putQuery(query);
     void execute(query);
   }, [execute, runSample, table]);
 
@@ -374,7 +381,7 @@ export function SqlPanel({ engine, ensureEngine, table, importId, active, incomi
   function pickFromHistory(index: number) {
     const query = history[index];
     if (query === undefined) return;
-    setSql(query);
+    putQuery(query);
     setTooLong('');
     sayNote('Put a query from History in the editor. Review it, then press Run.');
     editor.current?.focus();
@@ -421,6 +428,7 @@ export function SqlPanel({ engine, ensureEngine, table, importId, active, incomi
               id={editorId}
               handle={editor}
               value={sql}
+              pageEdits={pageEdits}
               historyStart={historyStart}
               columns={schema}
               change={(text) => {

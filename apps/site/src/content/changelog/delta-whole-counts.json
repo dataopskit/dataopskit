@@ -1,0 +1,7 @@
+{
+  "id": "delta-whole-counts",
+  "published": "2026-12-26T09:04:00Z",
+  "title": "Delta Log Explorer checks sizes and row counts before rounding",
+  "detail": "A fractional file size can look like a whole number after rounding. The explorer now skips those file additions and marks the history partial. Fractional row counts and removal sizes are shown as unknown.",
+  "tools": ["DBX-07"]
+}

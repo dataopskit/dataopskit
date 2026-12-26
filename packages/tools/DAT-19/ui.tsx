@@ -293,6 +293,7 @@ function Report({ out, onSave }: { out: Dat19Output; onSave: () => void }) {
           <p className="field-hint" data-field="cleaned">
             UTF-8, {n(out.cleaned.records)} {out.cleaned.records === 1 ? 'record' : 'records'}, {size(out.cleaned.bytes.length)}. Built in this tab.
           </p>
+          <p className="field-hint">Import untrusted CSV as text. Spreadsheet apps can interpret values as formulas.</p>
         </>
       ) : (
         <p className="result-note diagnostic-warning" data-field="blocked">
@@ -485,7 +486,7 @@ export function Dat19ToolUi({ initialFile }: { initialFile?: File }) {
       >
         <h2 className="panel-title">File</h2>
         <div data-field="file">
-          <FilePicker {...picker} label="CSV or text file"
+          <FilePicker {...picker} label="CSV or text file" primary={!file}
             accept=".csv,.tsv,.txt,.psv,.dat,.tab,text/csv,text/plain,text/tab-separated-values"
             hint={`Up to ${MAX_INPUT_BYTES / MiB} MiB. Files stay in this tab.`}
             selection={file ? [{ name: file.name, size: file.bytes.length }] : []}

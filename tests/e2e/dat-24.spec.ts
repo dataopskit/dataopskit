@@ -1,5 +1,6 @@
-import { expect, test } from '@playwright/test';
-import { watch, dropFile, expectCleanNetwork } from './data-studio.ts';
+import { expect, test, type Page } from '@playwright/test';
+import { cspViolations, watch, dropFile, expectCleanNetwork } from './data-studio.ts';
+import { DUCKDB_WASM_PATH } from '../../packages/engines/src/duckdb/pins.ts';
 test('DAT-24 checks history locally', async ({ page, context, request, baseURL }) => {
   const w = await watch(page, context);
   await page.goto('/tools/scd-type-2-debugger/', { waitUntil: 'networkidle' });
@@ -105,8 +106,10 @@ test('DAT-24 keeps keyboard focus on FilePicker button while loading a chosen fi
   await page.goto('/tools/scd-type-2-debugger/', { waitUntil: 'networkidle' });
   const pick = page.getByRole('button', { name: /Choose a file for History file/ });
   await pick.focus();
+  // Pressed on the button, not with page.keyboard: a bare key can overtake Chrome's interception of
+  // file choosers, and then no event comes (see home-drop.spec.ts).
   const waiting = page.waitForEvent('filechooser');
-  await page.keyboard.press('Enter');
+  await pick.press('Enter');
   await (await waiting).setFiles({
     name: 'focus-check.csv',
     mimeType: 'text/csv',
@@ -116,4 +119,164 @@ test('DAT-24 keeps keyboard focus on FilePicker button while loading a chosen fi
   await expect(pick).toBeFocused();
   await expect(page.locator('.dat24')).toContainText('focus-check.csv', { timeout: 25000 });
   await expect(pick).toBeFocused();
+});
+
+type EngineLog = { ended: boolean; sent: string[] };
+type EngineWindow = Window & { __engines: EngineLog[]; __stall?: boolean };
+
+/**
+ * Logs each engine worker the page starts: whether the page has ended it, and what it was sent.
+ * While `__stall` is true a query never reaches the engine, so it looks busy until it is ended.
+ */
+async function recordEngines(page: Page) {
+  await page.addInitScript(() => {
+    const w = window as unknown as EngineWindow;
+    w.__engines = [];
+    const Real = window.Worker;
+    window.Worker = class extends Real {
+      #log: EngineLog | null = null;
+      constructor(url: string | URL, options?: WorkerOptions) {
+        super(url, options);
+        if (!String(url).includes('/boot.worker')) return;
+        this.#log = { ended: false, sent: [] };
+        w.__engines.push(this.#log);
+      }
+      override postMessage(message: unknown, transfer?: unknown) {
+        const { type, data } = (message ?? {}) as { type?: string; data?: unknown };
+        const text = [type, ...(Array.isArray(data) ? data : [data]).filter((part) => typeof part === 'string')].join(' ');
+        this.#log?.sent.push(text);
+        if (this.#log && w.__stall && /QUERY/.test(text)) return;
+        super.postMessage(message, transfer as Transferable[]);
+      }
+      override terminate() {
+        if (this.#log) this.#log.ended = true;
+        super.terminate();
+      }
+    };
+  });
+}
+/** For each engine started so far: true once it has been ended. */
+const enginesEnded = (page: Page) => page.evaluate(() => (window as unknown as EngineWindow).__engines.map((e) => e.ended));
+const openHistory = (page: Page, name: string, text: string) =>
+  page.locator('.dat24 input[type=file]').setInputFiles({ name, mimeType: 'text/csv', buffer: Buffer.from(text) });
+const versions = (page: Page, count: number) => page.locator('.dat24').getByText(`${count} versions`, { exact: true });
+const healthy = (key: string) => `id,valid_from,valid_to\n${key},2025-01-01,2025-02-01\n${key},2025-02-01,\n`;
+
+test('DAT-24 opens the next file in the engine it already has, and drops the old table', async ({ page }) => {
+  await recordEngines(page);
+  await page.goto('/tools/scd-type-2-debugger/', { waitUntil: 'networkidle' });
+  expect(await enginesEnded(page)).toEqual([]);
+  const result = page.locator('.dat24-results');
+  await page.getByRole('button', { name: 'Try a sample' }).click();
+  await expect(result).toContainText('3 of 4 keys affected', { timeout: 20_000 });
+
+  await openHistory(page, 'second.csv', healthy('OK'));
+  await expect(versions(page, 2)).toBeVisible();
+  await expect(result).toHaveCount(0);
+  await page.getByRole('button', { name: 'Check history' }).click();
+  await expect(result).toContainText('0 flagged rows · 0 of 1 keys affected');
+
+  // A file that can't be opened leaves nothing of the last one, and the next file still opens.
+  await openHistory(page, 'broken.csv', 'id,valid_from,valid_to\n1,2025-01-01\n');
+  await expect(page.getByRole('alert')).toContainText('HISTORY_CHECK');
+  await expect(versions(page, 2)).toHaveCount(0);
+  await expect(page.locator('.dat24')).not.toContainText('second.csv');
+  await expect(page.getByRole('button', { name: 'Check history' })).toBeDisabled();
+  // Nor one that fails inside the engine.
+  await openHistory(page, 'damaged.parquet', 'PAR1 not really Parquet PAR1');
+  await expect(page.getByRole('alert')).toContainText('Reading the file failed');
+  await openHistory(page, 'third.csv', `${healthy('A')}B,2025-01-01,2024-01-01\n`);
+  await expect(versions(page, 3)).toBeVisible();
+  await page.getByRole('button', { name: 'Check history' }).click();
+  await expect(result).toContainText('Inverted or empty: 1');
+
+  expect(await enginesEnded(page)).toEqual([false]);
+  // Every file but the last was dropped, table and bytes: the sample, second.csv and damaged.parquet.
+  const sent = await page.evaluate(() => (window as unknown as EngineWindow).__engines[0]!.sent);
+  expect(sent.filter((text) => /DROP TABLE/.test(text))).toHaveLength(3);
+  expect(sent.filter((text) => /^DROP_FILE /.test(text))).toHaveLength(3);
+});
+
+test('DAT-24 Cancel ends a running check at once, Clear leaves no engine, and the next file opens after each', async ({ page }) => {
+  await recordEngines(page);
+  await page.goto('/tools/scd-type-2-debugger/', { waitUntil: 'networkidle' });
+  const tool = page.locator('.dat24');
+  const result = page.locator('.dat24-results');
+  const check = page.getByRole('button', { name: 'Check history' });
+  await openHistory(page, 'first.csv', healthy('A'));
+  await expect(versions(page, 2)).toBeVisible({ timeout: 20_000 });
+
+  await page.evaluate(() => void ((window as unknown as EngineWindow).__stall = true));
+  await check.click();
+  await expect(page.getByText('Checking versions…')).toBeVisible();
+  await page.getByRole('button', { name: 'Cancel', exact: true }).click();
+  expect(await enginesEnded(page)).toEqual([true]);
+  await expect(tool).not.toContainText('first.csv');
+  await expect(versions(page, 2)).toHaveCount(0);
+  await page.evaluate(() => void ((window as unknown as EngineWindow).__stall = false));
+
+  await openHistory(page, 'second.csv', `${healthy('B')}C,2025-01-01,\n`);
+  await expect(versions(page, 3)).toBeVisible({ timeout: 20_000 });
+  await check.click();
+  await expect(result).toContainText('0 of 2 keys affected');
+
+  await page.getByRole('button', { name: 'Clear', exact: true }).click();
+  // Ending the worker frees its memory, with every table and file in it.
+  expect(await enginesEnded(page)).toEqual([true, true]);
+  await expect(tool).not.toContainText('second.csv');
+  await expect(result).toHaveCount(0);
+  await expect(check).toBeDisabled();
+
+  await openHistory(page, 'third.csv', healthy('D'));
+  await expect(versions(page, 2)).toBeVisible({ timeout: 20_000 });
+  await check.click();
+  await expect(result).toContainText('0 of 1 keys affected');
+  expect(await enginesEnded(page)).toEqual([true, true, false]);
+});
+
+test('DAT-24 shows the first engine download, which Cancel stops', async ({ page, context }) => {
+  await recordEngines(page);
+  // Hold the engine file, as a slow connection would.
+  let release = () => {};
+  const held = new Promise<void>((resolve) => (release = resolve));
+  await context.route(`**${DUCKDB_WASM_PATH}`, async (route) => {
+    await held;
+    await route.continue().catch(() => undefined); // the cancelled request is gone by now
+  });
+  await page.goto('/tools/scd-type-2-debugger/', { waitUntil: 'networkidle' });
+  const bar = page.getByRole('progressbar', { name: 'Query engine download' });
+  const message = page.getByText('Downloading the local query engine (about 6 MB)…');
+  await expect(bar).toHaveCount(0);
+  await openHistory(page, 'first.csv', healthy('A'));
+  await expect(message).toBeVisible();
+  await expect(bar).toBeVisible();
+
+  await page.getByRole('button', { name: 'Cancel', exact: true }).click();
+  await expect(bar).toHaveCount(0);
+  await expect(message).toHaveCount(0);
+  expect(await enginesEnded(page)).toEqual([true]);
+
+  await openHistory(page, 'second.csv', healthy('B'));
+  await expect(bar).toBeVisible();
+  release();
+  await expect(versions(page, 2)).toBeVisible({ timeout: 20_000 });
+  await expect(bar).toHaveCount(0);
+  await expect(message).toHaveCount(0);
+  // Only the first start downloads: the next file says nothing about it.
+  await openHistory(page, 'third.csv', `${healthy('C')}D,2025-01-01,\n`);
+  await expect(versions(page, 3)).toBeVisible();
+  expect(await enginesEnded(page)).toEqual([true, false]);
+  expect(await cspViolations(page)).toEqual([]);
+});
+
+test('DAT-24 says when the engine could not be downloaded, and the next try works', async ({ page, context }) => {
+  await context.route(`**${DUCKDB_WASM_PATH}`, (route) => route.abort('failed'));
+  await page.goto('/tools/scd-type-2-debugger/', { waitUntil: 'networkidle' });
+  await openHistory(page, 'first.csv', healthy('A'));
+  await expect(page.getByRole('alert')).toContainText('The query engine could not be downloaded. Check your connection, then try again.');
+  await expect(page.getByRole('progressbar', { name: 'Query engine download' })).toHaveCount(0);
+  await context.unroute(`**${DUCKDB_WASM_PATH}`);
+  await openHistory(page, 'first.csv', healthy('A'));
+  await expect(versions(page, 2)).toBeVisible({ timeout: 20_000 });
+  await expect(page.getByRole('alert')).toHaveCount(0);
 });

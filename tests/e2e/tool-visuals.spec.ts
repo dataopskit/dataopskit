@@ -197,7 +197,7 @@ test('#163 SNF-01 charts fill their frames, and value ticks never overlap at 320
   expect(await field(page, 'dailyTrend').locator('.dok-viz-label').count()).toBeLessThan(14);
 });
 
-test('SNF-01 daily chart keeps complete and partial days apart in both themes, with exact readouts', async ({ page }) => {
+test('SNF-01 daily chart keeps complete and partial days apart in both themes, with exact readouts', { tag: '@smoke' }, async ({ page }) => {
   await page.addInitScript(() => {
     document.addEventListener('securitypolicyviolation', (e) => {
       const w = window as unknown as { __cspViolations?: string[] };
@@ -242,6 +242,8 @@ test('SNF-01 daily chart keeps complete and partial days apart in both themes, w
       .allTextContents();
     return `${cells[0]} (UTC): ${cells[1]} idle credits (${cells[2]} hours)`;
   };
+  // Move the pointer clear of the chart so scrolling it into view on focus does not fire pointerenter over a bar in Firefox.
+  await page.mouse.move(0, 0);
   await chart.focus();
   await page.keyboard.press('End');
   await expect(readout).toHaveText(await dailyRow('2026-11-14'));
@@ -262,6 +264,7 @@ test('SNF-01 daily chart keeps complete and partial days apart in both themes, w
   const one = daily.getByRole('img', { name: 'Idle credits per UTC date, 1 day' });
   await expect(one).toBeVisible();
   await expect(daily).toContainText('1 UTC day has no eligible hours and is omitted rather than plotted as zero.');
+  await page.mouse.move(0, 0);
   await one.focus();
   await page.keyboard.press('End');
   await expect(readout).toHaveText('2026-11-01 (UTC): 0.123456789 idle credits (1 of 1 hours)');

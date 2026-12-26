@@ -1,3 +1,4 @@
+import { availableParallelism } from 'node:os';
 import { defineConfig } from 'vitest/config';
 
 export default defineConfig({
@@ -14,5 +15,9 @@ export default defineConfig({
       'tests/*.test.ts',
     ],
     environment: 'node',
+    // Locally, use at most 5 workers, so tests that start DuckDB don't time out when other work
+    // shares the machine. Never more than Vitest's own default, one fewer than the cores. Keep CI's
+    // default unchanged and allow CLI --maxWorkers=N to override.
+    ...(process.env.CI ? {} : { maxWorkers: Math.min(5, Math.max(1, availableParallelism() - 1)) }),
   },
 });
