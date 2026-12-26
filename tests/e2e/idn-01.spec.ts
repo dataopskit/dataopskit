@@ -184,5 +184,13 @@ test.describe('IDN-01 JWT Inspector — privacy, headers, and offline checks', (
     await expect(repeats.nth(1)).toContainText('claims.admin, claims.x.sub');
     const last = (await repeats.nth(1).boundingBox())!;
     expect(last.y + last.height).toBeLessThan((await panel.locator('[data-field="header"]').boundingBox())!.y);
+
+    // A long name wraps inside the warning on a phone.
+    await page.setViewportSize({ width: 320, height: 700 });
+    const long = 'k'.repeat(200);
+    await page.getByLabel(/JWT \/ JWS token/i).fill(`${part('{"alg":"HS256"}')}.${part(`{"${long}":1,"${long}":2}`)}.c2ln`);
+    await expect(repeats).toHaveCount(1);
+    await expect(repeats).toContainText('claims.kkk');
+    expect(await panel.locator('.diagnostic', { has: page.locator('[data-note="REPEATED_NAME"]') }).evaluate((box) => box.scrollWidth - box.clientWidth)).toBeLessThanOrEqual(0);
   });
 });
