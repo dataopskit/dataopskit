@@ -157,6 +157,10 @@ const BLOCKED_FUNCTIONS = new Set([
   'query',
   'query_table',
   'json_execute_serialized_sql',
+  // Plans SQL given as text, so the walk below never sees the functions inside it, and binding a
+  // reader opens its file: json_serialize_plan('SELECT * FROM read_csv(''/user/x.csv'')') told a
+  // path that exists from one that doesn't. json_serialize_sql only parses, and stays allowed.
+  'json_serialize_plan',
   'getenv',
 ]);
 /** File and external readers: read_csv, read_text, parquet_metadata, arrow_scan, sqlite_scan… */

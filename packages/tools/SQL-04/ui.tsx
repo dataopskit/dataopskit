@@ -64,6 +64,9 @@ type RunState =
 
 export function SqlPanel({ engine, ensureEngine, table, importId, active, incoming, runSample, reading, loadSample, sampleClicks = 0, startPanel, reserveBytes, session }: StudioPanelProps) {
   const [sql, setSql] = useState(DEFAULT_QUERY);
+  // Each setSql below is one undo step in the editor. This goes up once, as the page opens, so the
+  // query a link, #sample or a hand-off puts there starts a clean undo history.
+  const [historyStart, setHistoryStart] = useState(0);
   const [run, setRun] = useState<RunState>({ phase: 'idle' });
   const [note, setNote] = useState('');
   const [linkError, setLinkError] = useState('');
@@ -160,6 +163,8 @@ export function SqlPanel({ engine, ensureEngine, table, importId, active, incomi
     }
   }
   useEffect(() => {
+    // Undo never goes back past the query this page opened with: not to the default it replaced.
+    setHistoryStart(1);
     // #sample (the home page's handoff) loads the sample and fills its query; Run stays a click.
     // Only on SQL Studio's own page, so a #sample left on another studio page never replaces a file.
     if (startPanel && isSampleHash(location.hash) && loadSampleRef.current) {
@@ -416,6 +421,7 @@ export function SqlPanel({ engine, ensureEngine, table, importId, active, incomi
               id={editorId}
               handle={editor}
               value={sql}
+              historyStart={historyStart}
               columns={schema}
               change={(text) => {
                 setSql(text);

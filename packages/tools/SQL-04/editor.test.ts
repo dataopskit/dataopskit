@@ -1,12 +1,13 @@
 /** SQL Studio's editor: what it colors and suggests, through CodeMirror's own parser. */
 import { CompletionContext, type CompletionResult } from '@codemirror/autocomplete';
+import { redo, undo } from '@codemirror/commands';
 import { syntaxTree } from '@codemirror/language';
-import { EditorState } from '@codemirror/state';
+import { EditorState, type TransactionSpec } from '@codemirror/state';
 import { highlightTree } from '@lezer/highlight';
 import { NodeDuckDBEngine } from '@dataopskit/engines/node';
 import type { Column } from '@dataopskit/tool-dat-03/logic';
 import { describe, expect, it } from 'vitest';
-import { highlighter, sqlLanguage, type SchemaTable } from './editor.ts';
+import { editHistory, highlighter, replaceQuery, sqlLanguage, type SchemaTable } from './editor.ts';
 import { duckdbKeywords } from './keywords.ts';
 
 /** Words with a color of their own, and the table every file opens as. */
@@ -102,5 +103,92 @@ describe('SQL-04 suggestions', () => {
 
   it('does not take a keyword after the table for its alias', async () => {
     for (const word of ['order', 'join', 'left', 'using']) expect(await suggestions(`SELECT ${word}.| FROM input ${word} `), word).toEqual([]);
+  });
+});
+
+/** An editor's state with its undo history, driven the way the page and the keyboard drive it. */
+class Session {
+  state = EditorState.create({ doc: 'SELECT * FROM "input" LIMIT 100', extensions: [editHistory()] });
+  apply(...specs: TransactionSpec[]) {
+    for (const spec of specs) this.state = this.state.update(spec).state;
+    return this;
+  }
+  /** Types at the end, one key per transaction, as the editor records typing. */
+  type(text: string) {
+    for (const char of text) this.apply({ changes: { from: this.state.doc.length, insert: char }, userEvent: 'input.type' });
+    return this;
+  }
+  /** Ctrl/⌘ + A, then one edit: what enterSql does in the browser tests. */
+  replace(text: string) {
+    return this.apply({ changes: { from: 0, to: this.state.doc.length, insert: text }, userEvent: 'input.paste' });
+  }
+  put(text: string, fresh = false) {
+    return this.apply(...replaceQuery(this.state, text, fresh));
+  }
+  undo() {
+    undo({ state: this.state, dispatch: (tr) => { this.state = tr.state; } });
+    return this.text;
+  }
+  redo() {
+    redo({ state: this.state, dispatch: (tr) => { this.state = tr.state; } });
+    return this.text;
+  }
+  get text() { return this.state.doc.toString(); }
+}
+
+describe('SQL-04 undo after the page changes the query', () => {
+  it('undoes a pick from History as one step, back to the draft exactly, and redoes it', () => {
+    const editor = new Session().replace('SELECT 1 AS first').replace('SELECT 2 AS second').replace('SELECT 3 AS my_draft');
+    editor.put('SELECT 1 AS first');
+    expect(editor.text).toBe('SELECT 1 AS first');
+    expect(editor.undo()).toBe('SELECT 3 AS my_draft');
+    expect(editor.redo()).toBe('SELECT 1 AS first');
+    expect([editor.undo(), editor.undo(), editor.undo(), editor.undo()]).toEqual([
+      'SELECT 3 AS my_draft', 'SELECT 2 AS second', 'SELECT 1 AS first', 'SELECT * FROM "input" LIMIT 100',
+    ]);
+  });
+
+  it('keeps typing straight after an outside change as its own step', () => {
+    const editor = new Session().type(' OFFSET 1').put('SELECT 2').type(' LIMIT 1');
+    expect(editor.text).toBe('SELECT 2 LIMIT 1');
+    expect(editor.undo()).toBe('SELECT 2');
+    expect(editor.undo()).toBe('SELECT * FROM "input" LIMIT 100 OFFSET 1');
+  });
+
+  it('adds no step when the text is already there', () => {
+    const editor = new Session().replace('SELECT 1').put('SELECT 1');
+    expect(editor.undo()).toBe('SELECT * FROM "input" LIMIT 100');
+  });
+
+  it("starts a clean history with a new page's own query", () => {
+    const editor = new Session().replace('SELECT 1').put('SELECT 42', true);
+    expect(editor.text).toBe('SELECT 42');
+    expect(editor.undo()).toBe('SELECT 42');
+    expect(editor.type(' AS answer').undo()).toBe('SELECT 42');
+    expect(editor.redo()).toBe('SELECT 42 AS answer');
+    // Even when the text was already there, the history before it goes.
+    expect(new Session().replace('SELECT 1').put('SELECT 1', true).undo()).toBe('SELECT 1');
+  });
+
+  it('never shows text nobody wrote, whatever mix of edits, outside changes, undo and redo', () => {
+    // A fixed pseudo-random walk: every text undo or redo reaches is one the editor showed before.
+    let seed = 7;
+    const next = (n: number) => {
+      seed = (Math.imul(seed, 1103515245) + 12345) >>> 0;
+      return (seed >>> 16) % n;
+    };
+    const editor = new Session();
+    const shown = new Set([editor.text]);
+    for (let step = 0; step < 2_000; step++) {
+      const pick = next(6);
+      if (pick === 0) editor.type(`x${step % 10}`);
+      else if (pick === 1) editor.replace(`SELECT ${step}`);
+      else if (pick === 2) editor.put(`SELECT ${step} AS picked`, next(8) === 0);
+      else if (pick === 3) editor.put([...shown][next(shown.size)]!);
+      else if (pick === 4) editor.undo();
+      else editor.redo();
+      if (pick >= 4) expect(shown.has(editor.text), `step ${step}: ${editor.text}`).toBe(true);
+      shown.add(editor.text);
+    }
   });
 });

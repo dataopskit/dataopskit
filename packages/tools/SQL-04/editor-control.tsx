@@ -15,6 +15,11 @@ interface Props {
   tooLong?: (length: number) => void;
   /** Called when the editor gains or loses a non-blank selection, so Run can say what it runs. */
   selecting?: (selected: boolean) => void;
+  /**
+   * Changes when `value` is a new page's own query (a link, #sample or a hand-off read on load): the
+   * undo history then starts clean. Any other change to `value` from the page is one undo step.
+   */
+  historyStart?: number;
   /** Lets the panel move focus into the editor, e.g. once a file has loaded. */
   handle?: Ref<SqlEditorHandle>;
 }
@@ -81,7 +86,7 @@ export function SqlEditor(props: Props) {
 
   useEffect(() => {
     current.current = props;
-    editor.current?.update(props.value, props.columns);
+    editor.current?.update(props.value, props.columns, props.historyStart ?? 0);
   });
 
   useEffect(() => {
@@ -89,9 +94,9 @@ export function SqlEditor(props: Props) {
     let active = true;
     void import('./editor.ts').then(({ mountSqlEditor }) => {
       if (!active || !host.current) return;
-      const { value, columns } = current.current;
+      const { value, columns, historyStart = 0 } = current.current;
       transferFocus.current = document.activeElement === fallback.current;
-      editor.current = mountSqlEditor(host.current, value, columns, (text) => current.current.change(text), (scope) => current.current.run(scope), (length) => current.current.tooLong?.(length), (selected) => current.current.selecting?.(selected));
+      editor.current = mountSqlEditor(host.current, value, columns, (text) => current.current.change(text), (scope) => current.current.run(scope), (length) => current.current.tooLong?.(length), (selected) => current.current.selecting?.(selected), historyStart);
       setReady(true);
     }).catch(() => {
       // The accessible textarea also works if this browser cannot load the editor.

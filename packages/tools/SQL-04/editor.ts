@@ -1,8 +1,8 @@
 import { autocompletion, closeBrackets, closeBracketsKeymap } from '@codemirror/autocomplete';
-import { defaultKeymap, history, historyKeymap } from '@codemirror/commands';
+import { defaultKeymap, history, historyKeymap, isolateHistory } from '@codemirror/commands';
 import { sql, SQLDialect } from '@codemirror/lang-sql';
 import { bracketMatching, syntaxTree } from '@codemirror/language';
-import { Annotation, Compartment, EditorState, Transaction } from '@codemirror/state';
+import { Annotation, Compartment, EditorState, type TransactionSpec } from '@codemirror/state';
 import { EditorView, keymap, ViewPlugin } from '@codemirror/view';
 import { highlightTree, tagHighlighter, tags } from '@lezer/highlight';
 import type { Column } from '@dataopskit/tool-dat-03/logic';
@@ -117,6 +117,31 @@ const theme = EditorView.theme({
 
 const parentUpdate = Annotation.define<boolean>();
 
+/** The undo history, in a compartment of its own so a new page's query can start it afresh. */
+const undoHistory = new Compartment();
+export const editHistory = () => undoHistory.of(history());
+
+/**
+ * What puts text from outside the editor (History, the sample, a link, a dropped file) in place of
+ * the query. It is one undo step of its own: typing straight after it is not merged into it, and
+ * undoing it brings back exactly what was there. `fresh` is for a new page's own query (a link,
+ * #sample or a hand-off read as the page loads): the text goes in and the undo history starts
+ * clean, so undo never reaches the text the page started with. The editor never reports these
+ * changes back to the page, which made them.
+ */
+export function replaceQuery(state: EditorState, text: string, fresh = false): TransactionSpec[] {
+  const doc = state.toText(text);
+  const changes = doc.eq(state.doc) ? undefined : { from: 0, to: state.doc.length, insert: doc };
+  if (fresh) {
+    // Taking the history out and putting it back drops every step it held.
+    return [
+      { changes, effects: undoHistory.reconfigure([]), annotations: parentUpdate.of(true) },
+      { effects: undoHistory.reconfigure(history()), annotations: parentUpdate.of(true) },
+    ];
+  }
+  return changes ? [{ changes, annotations: [parentUpdate.of(true), isolateHistory.of('full')] }] : [];
+}
+
 /** A table the editor completes: "input" first, then SQL Studio's extra tables (issue #8). */
 export interface SchemaTable {
   name: string;
@@ -147,6 +172,7 @@ export function mountSqlEditor(
   run: (scope: RunScope) => void,
   tooLong: (length: number) => void = () => {},
   selecting: (selected: boolean) => void = () => {},
+  historyStart = 0,
 ) {
   // style-mod adopts CodeMirror's stylesheets in a shadow root. Mounting in the
   // document would insert an inline style element and violate style-src 'self'.
@@ -168,7 +194,7 @@ export function mountSqlEditor(
       syntaxColors,
       bracketMatching(),
       closeBrackets(),
-      history(),
+      editHistory(),
       autocompletion(),
       EditorView.lineWrapping,
       EditorState.tabSize.of(2),
@@ -197,21 +223,20 @@ export function mountSqlEditor(
   });
 
   return {
-    update(nextValue: string, nextColumns: readonly SchemaTable[] | undefined) {
+    /**
+     * Follows the page's copy of the query. A new `nextHistoryStart` means the text is a new page's
+     * own, so the undo history starts clean; any other change from the page is one undo step.
+     */
+    update(nextValue: string, nextColumns: readonly SchemaTable[] | undefined, nextHistoryStart = historyStart) {
       if (columns !== nextColumns) {
         columns = nextColumns;
         view.dispatch({ effects: schema.reconfigure(sqlLanguage(columns)) });
       }
-      if (nextValue !== value) {
-        value = nextValue;
-        const doc = view.state.toText(value);
-        if (!doc.eq(view.state.doc)) {
-          view.dispatch({
-            changes: { from: 0, to: view.state.doc.length, insert: doc },
-            annotations: [parentUpdate.of(true), Transaction.addToHistory.of(false)],
-          });
-        }
-      }
+      const fresh = nextHistoryStart !== historyStart;
+      if (nextValue === value && !fresh) return;
+      value = nextValue;
+      historyStart = nextHistoryStart;
+      for (const spec of replaceQuery(view.state, value, fresh)) view.dispatch(spec);
     },
     /** What Run runs now: the selection if there is one, else the whole query. */
     scope() { return scope(view.state); },
