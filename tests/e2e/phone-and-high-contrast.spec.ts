@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { cspViolations } from './data-studio.ts';
+import { trackCsp, cspViolations } from './data-studio.ts';
 
 // Pre-launch polish (#180): charts drawn at the phone's own width, focus that survives forced
 // colors, and fields large enough that iOS Safari does not zoom in on focus.
@@ -20,6 +20,7 @@ async function chartScales(page: Page, selector: string) {
 }
 
 test('charts draw at a 375 px phone width instead of shrinking their text', async ({ page }) => {
+  await trackCsp(page);
   await page.setViewportSize({ width: 375, height: 900 });
   const pages: [string, string][] = [
     ['/tools/slo-error-budget-calculator/', '[data-field="budgetCharts"] svg[viewBox]'],

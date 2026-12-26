@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { build as esbuild } from 'esbuild';
 import { expect, test, type Page } from '@playwright/test';
-import { cspViolations } from './data-studio.ts';
+import { trackCsp, cspViolations } from './data-studio.ts';
 
 // #140: visuals for ORC-01, ORC-02, OBS-03, IDN-01 and SNF-01, on each tool's sample.
 
@@ -20,6 +20,10 @@ async function clean(page: Page, visual: string) {
   expect(await cspViolations(page)).toEqual([]);
   expect(await field(page, visual).locator('[style]').count()).toBe(0);
 }
+
+test.beforeEach(async ({ page }) => {
+  await trackCsp(page);
+});
 
 test.describe('#140 tool visuals', () => {
   test('ORC-01 draws a 7 × 24 cadence grid and marks DST hours', async ({ page }) => {
@@ -203,12 +207,6 @@ test('#163 SNF-01 charts fill their frames, and value ticks never overlap at 320
 });
 
 test('SNF-01 daily chart keeps complete and partial days apart in both themes, with exact readouts', { tag: '@smoke' }, async ({ page }) => {
-  await page.addInitScript(() => {
-    document.addEventListener('securitypolicyviolation', (e) => {
-      const w = window as unknown as { __cspViolations?: string[] };
-      (w.__cspViolations ??= []).push(`${e.violatedDirective} ${e.blockedURI}`);
-    });
-  });
   const daily = field(page, 'dailyTrend');
   const chart = daily.getByRole('img', { name: 'Idle credits per UTC date, 14 days' });
 

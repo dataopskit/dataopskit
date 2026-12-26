@@ -1,16 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-
-async function trackCsp(page: Page) {
-  await page.addInitScript(() => {
-    document.addEventListener('securitypolicyviolation', (e) => {
-      (window as unknown as { __csp?: string[] }).__csp ??= [];
-      (window as unknown as { __csp: string[] }).__csp.push(`${e.violatedDirective} ${e.blockedURI}`);
-    });
-  });
-}
-
-const cspViolations = (page: Page) =>
-  page.evaluate(() => (window as unknown as { __csp?: string[] }).__csp ?? []);
+import { trackCsp, cspViolations } from './data-studio.ts';
 
 const visibleCards = (page: Page) => page.locator('[data-tool-card]:visible');
 
@@ -142,6 +131,7 @@ test.describe('Homepage workbench (issue #34)', () => {
         await expect(page.locator('html')).toHaveAttribute('data-theme', theme);
         const w = await page.evaluate(() => ({ body: document.documentElement.scrollWidth, vw: innerWidth }));
         expect(w.body, path).toBeLessThanOrEqual(w.vw);
+        expect(await cspViolations(page), path).toEqual([]);
       }
       // SNF-01 KPI strip after a sample run stays inside the viewport.
       await page.goto('/tools/snowflake-warehouse-idle-credits/');

@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { cspViolations } from './data-studio.ts';
+import { trackCsp, cspViolations } from './data-studio.ts';
 
 // #139: the NET-01 bit strip and the NET-03 address-space maps.
 
@@ -17,6 +17,7 @@ async function noOverflow(page: Page, what: string) {
 
 test.describe('NET-01 bit strip', () => {
   test('shows the network bits, and a click or the keyboard moves the prefix', async ({ page }) => {
+    await trackCsp(page);
     await page.goto(NET01, { waitUntil: 'networkidle' });
     await expect(field(page, 'network')).toHaveText('10.42.5.0/24');
     const strip = page.getByRole('group', { name: 'Address bits' });
@@ -66,6 +67,7 @@ test.describe('NET-01 bit strip', () => {
 
 test.describe('NET-03 address-space maps', () => {
   test('overlap mode draws one map per overlapping group and highlights its pairs', async ({ page }) => {
+    await trackCsp(page);
     await page.goto(NET03, { waitUntil: 'networkidle' });
     await page.getByRole('button', { name: 'Try a sample', exact: true }).click();
     await expect(field(page, 'pairCount')).toHaveText('9');
@@ -101,6 +103,7 @@ test.describe('NET-03 address-space maps', () => {
 
   test('split mode maps subnets and unused space; unused space copies on click or Enter', async ({ page, context, browserName }) => {
     if (browserName === 'chromium') await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+    await trackCsp(page);
     await page.goto(NET03, { waitUntil: 'networkidle' });
     await page.getByLabel('Task', { exact: true }).selectOption('split');
     await page.getByRole('button', { name: 'Plan subnets', exact: true }).click();

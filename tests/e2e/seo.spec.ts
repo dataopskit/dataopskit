@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
+import { trackCsp, cspViolations } from './data-studio.ts';
 import { globSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
@@ -15,18 +16,6 @@ for (const file of globSync('packages/tools/*/tool.ts', { cwd: rootDir })) {
 // #54: unique, descriptive titles without backlog IDs, structured data that parses, and app icons.
 
 const BACKLOG_ID = /\b[A-Z]{3}-\d{2}\b/;
-
-async function trackCsp(page: Page) {
-  await page.addInitScript(() => {
-    document.addEventListener('securitypolicyviolation', (e) => {
-      const w = window as unknown as { __csp?: string[] };
-      (w.__csp ??= []).push(`${e.disposition} ${e.violatedDirective} ${e.blockedURI} ${e.sample}`);
-    });
-  });
-}
-
-const cspViolations = (page: Page) =>
-  page.evaluate(() => (window as unknown as { __csp?: string[] }).__csp ?? []);
 
 type Node = Record<string, unknown> & { '@type'?: string };
 
@@ -133,10 +122,9 @@ test.describe('Search titles, descriptions and structured data (#54)', () => {
       } else if (path === '/') {
         expect(nodes.map((n) => n['@type'])).toEqual(['WebSite']);
       }
+      // Check this document before the next navigation starts a fresh log.
+      expect((await cspViolations(page)).filter((v) => v.startsWith('enforce')), path).toEqual([]);
     }
-
-    // A JSON-LD block is data, not a script: no CSP report of any kind names it.
-    expect((await cspViolations(page)).filter((v) => v.startsWith('enforce'))).toEqual([]);
   });
 
   test('structured data triggers no CSP or Trusted Types report on the home page, a tool page or a hub', async ({ page }) => {

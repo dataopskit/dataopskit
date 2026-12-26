@@ -1,17 +1,9 @@
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test } from '@playwright/test';
+import { trackCsp, cspViolations } from './data-studio.ts';
 import { classifyRequests, type RecordedRequest } from '../../packages/core/src/netcheck.ts';
 import { OWNER } from '../../apps/site/src/lib/owner.ts';
 
 // #63: the About page and the footer byline.
-
-async function trackCsp(page: Page) {
-  await page.addInitScript(() => {
-    document.addEventListener('securitypolicyviolation', (e) => {
-      const w = window as unknown as { __csp?: string[] };
-      (w.__csp ??= []).push(`${e.disposition} ${e.violatedDirective} ${e.blockedURI}`);
-    });
-  });
-}
 
 test.describe('About page (#63)', () => {
   test('says what the site is, how to verify the privacy model, who built it and how to contribute', async ({
@@ -79,7 +71,7 @@ test.describe('About page (#63)', () => {
     expect(audit.unexpectedCrossOrigin).toEqual([]);
     expect(audit.unlistedPaths).toEqual([]);
     expect(audit.passed).toBe(true);
-    expect(await page.evaluate(() => (window as unknown as { __csp?: string[] }).__csp ?? [])).toEqual([]);
+    expect(await cspViolations(page)).toEqual([]);
   });
 
   test('every page has a "Built by Buvan" footer link to the About page', async ({ page }) => {

@@ -3,17 +3,12 @@
  * are in the offline copy, and the sticky header and dot-grid stage need no inline styles.
  */
 import { expect, test } from '@playwright/test';
-import { cspViolations } from './data-studio.ts';
+import { trackCsp, cspViolations } from './data-studio.ts';
 
 const FONT_BUDGET_BYTES = 80 * 1024;
 
 test.beforeEach(async ({ page }) => {
-  await page.addInitScript(() => {
-    document.addEventListener('securitypolicyviolation', (e) => {
-      const w = window as unknown as { __cspViolations?: string[] };
-      (w.__cspViolations ??= []).push(`${e.violatedDirective} ${e.blockedURI}`);
-    });
-  });
+  await trackCsp(page);
 });
 
 test('Inter and JetBrains Mono load from this origin, within budget, and are in the offline manifest', async ({

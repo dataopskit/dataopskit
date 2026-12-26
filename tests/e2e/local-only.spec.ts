@@ -4,15 +4,10 @@
  * sites, and it lists this site's files by kind. Its logic is unit-tested in lib/local-only.test.ts.
  */
 import { expect, test } from '@playwright/test';
-import { cspViolations } from './data-studio.ts';
+import { trackCsp, cspViolations } from './data-studio.ts';
 
 test.beforeEach(async ({ page }) => {
-  await page.addInitScript(() => {
-    document.addEventListener('securitypolicyviolation', (e) => {
-      const w = window as unknown as { __cspViolations?: string[] };
-      (w.__cspViolations ??= []).push(`${e.violatedDirective} ${e.blockedURI}`);
-    });
-  });
+  await trackCsp(page);
 });
 
 test('opening How to verify shows 0 requests to other sites and lists this site\'s files, with no request of its own', async ({

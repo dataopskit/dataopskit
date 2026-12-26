@@ -4,7 +4,7 @@
  * and editors, and the network audit.
  */
 import { expect, test, type Page } from '@playwright/test';
-import { cspViolations, expectCleanNetwork, watch } from './data-studio.ts';
+import { trackCsp, cspViolations, expectCleanNetwork, watch } from './data-studio.ts';
 import { pasteText } from './paste.ts';
 
 const dialog = (page: Page) => page.getByRole('dialog', { name: 'Search tools' });
@@ -169,6 +169,7 @@ test.describe('Quick-open tool search (issue #69)', () => {
   });
 
   test('synonyms, one typo and "Did you mean" in quick-open and the home filter (#187)', async ({ page }) => {
+    await trackCsp(page);
     await page.goto('/tools/jwt-inspector/', { waitUntil: 'networkidle' });
     await searchButton(page).click();
     await expect(search(page)).toBeFocused();

@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+import { trackCsp, cspViolations } from './data-studio.ts';
 import { classifyRequests, type RecordedRequest } from '../../packages/core/src/netcheck.ts';
 import { startOfflineCopy } from './harness/offline.ts';
 
@@ -39,14 +40,7 @@ test.describe('ORC-03 UTC & Timezone Converter — privacy, DST, and offline che
     });
     page.on('pageerror', (err) => consoleErrors.push(err.message));
 
-    await page.addInitScript(() => {
-      document.addEventListener('securitypolicyviolation', (e) => {
-        (window as unknown as { __cspViolations?: string[] }).__cspViolations ??= [];
-        (window as unknown as { __cspViolations: string[] }).__cspViolations.push(
-          `${e.violatedDirective} ${e.blockedURI}`,
-        );
-      });
-    });
+    await trackCsp(page);
 
     await page.goto('/tools/utc-timezone-converter/', { waitUntil: 'networkidle' });
 
@@ -103,11 +97,7 @@ test.describe('ORC-03 UTC & Timezone Converter — privacy, DST, and offline che
     await expect(page.getByRole('alert')).toContainText('TIMEZONE_ABBREVIATION');
     await expect(page.getByRole('alert')).toContainText('Europe/London or Asia/Dhaka');
 
-    const cspViolations = await page.evaluate(
-      () => (window as unknown as { __cspViolations?: string[] }).__cspViolations ?? [],
-    );
-
-    expect(cspViolations).toEqual([]);
+    expect(await cspViolations(page)).toEqual([]);
     expect(consoleErrors).toEqual([]);
 
     const audit = classifyRequests({

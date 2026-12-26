@@ -3,18 +3,10 @@
  * shared link holds, what Cloudflare sees, and what the site doesn't do. It loads only the site's
  * own files, is in the sitemap and the offline copy, and opens offline once the site is saved.
  */
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test } from '@playwright/test';
+import { trackCsp, cspViolations } from './data-studio.ts';
 import { classifyRequests, type RecordedRequest } from '../../packages/core/src/netcheck.ts';
 import { startOfflineCopy } from './harness/offline.ts';
-
-async function trackCsp(page: Page) {
-  await page.addInitScript(() => {
-    document.addEventListener('securitypolicyviolation', (e) => {
-      const w = window as unknown as { __csp?: string[] };
-      (w.__csp ??= []).push(`${e.disposition} ${e.violatedDirective} ${e.blockedURI}`);
-    });
-  });
-}
 
 const KEYS = ['dataopskit:theme', 'dataopskit:tool-preferences', 'dataopskit:full-width', 'dataopskit:offline-release', 'dok:handoff'];
 
@@ -67,7 +59,7 @@ test('the privacy page says what stays local, what is stored and what the host s
   expect(audit.unexpectedCrossOrigin).toEqual([]);
   expect(audit.unlistedPaths).toEqual([]);
   expect(audit.passed).toBe(true);
-  expect(await page.evaluate(() => (window as unknown as { __csp?: string[] }).__csp ?? [])).toEqual([]);
+  expect(await cspViolations(page)).toEqual([]);
 });
 
 test('every key the site stores while in use is one the privacy page names', async ({ page }) => {

@@ -31,17 +31,27 @@ export async function watch(page: Page, context: BrowserContext): Promise<Watch>
     if (msg.type() === 'error') consoleErrors.push(msg.text());
   });
   page.on('pageerror', (err) => consoleErrors.push(err.message));
-  await page.addInitScript(() => {
-    document.addEventListener('securitypolicyviolation', (e) => {
-      const w = window as unknown as { __cspViolations?: string[] };
-      (w.__cspViolations ??= []).push(`${e.violatedDirective} ${e.blockedURI} ${e.sourceFile}:${e.lineNumber}:${e.columnNumber} ${e.sample}`);
-    });
-  });
+  await trackCsp(page);
   return { requests, consoleErrors, inputStarted: () => void (afterInput = true) };
 }
 
+/** Install before navigation. Each document starts with its own empty log. */
+export async function trackCsp(target: Page | BrowserContext): Promise<void> {
+  await target.addInitScript(() => {
+    const w = window as unknown as { __cspViolations?: string[] };
+    if (w.__cspViolations) return;
+    const log: string[] = [];
+    document.addEventListener('securitypolicyviolation', (e) => {
+      log.push(`${e.disposition} ${e.violatedDirective} ${e.blockedURI} ${e.sourceFile}:${e.lineNumber}:${e.columnNumber} ${e.sample}`);
+    });
+    w.__cspViolations = log;
+  });
+}
+
 export async function cspViolations(page: Page): Promise<string[]> {
-  return page.evaluate(() => (window as unknown as { __cspViolations?: string[] }).__cspViolations ?? []);
+  const log = await page.evaluate(() => (window as unknown as { __cspViolations?: string[] }).__cspViolations);
+  if (!Array.isArray(log)) throw new Error('Missing CSP monitoring. Call trackCsp(page) or watch(page, context) before navigation.');
+  return log;
 }
 
 /**
