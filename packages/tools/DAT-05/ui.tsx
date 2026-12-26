@@ -1,6 +1,6 @@
-import { FilePicker, ResultCue, useResultCue } from '@dataopskit/ui';
+import { DiagnosticText, FilePicker, ResultCue, useResultCue } from '@dataopskit/ui';
 import { useEffect, useId, useRef, useState } from 'react';
-import { decodeToolHash, encodeToolHash, sessionStore, takeHandoff, watchSharedLinks, type ToolResult } from '@dataopskit/core';
+import { decodeToolHash, encodeToolHash, sessionStore, takeHandoff, watchSharedLinks, type Diagnostic, type ToolResult } from '@dataopskit/core';
 import { trustedWorker } from '@dataopskit/core/trusted-types';
 import { MAX_BYTES, TIMEOUT_MS, type Cell, type Options, type Table } from './logic.ts';
 import { dat05Tool } from './tool.ts';
@@ -38,6 +38,7 @@ export function Dat05ToolUi({ initialFile }: { initialFile?: File }) {
   const [text, setText] = useState('');
   const [options, setOptions] = useState(defaults);
   const [output, setOutput] = useState<Table | null>(null);
+  const [warnings, setWarnings] = useState<Diagnostic[]>([]);
   const [picked, setPicked] = useState<{ name: string; size: number }>();
   // Editing a loaded document can still leave file content in the editor.
   const [fromFile, setFromFile] = useState(false);
@@ -60,6 +61,7 @@ export function Dat05ToolUi({ initialFile }: { initialFile?: File }) {
     stop.current = () => {};
     setBusy(false);
     setOutput(null);
+    setWarnings([]);
     setError('');
     setMessage('');
     setInclude(false);
@@ -154,6 +156,7 @@ export function Dat05ToolUi({ initialFile }: { initialFile?: File }) {
       stop.current = () => {};
       setBusy(false);
       setOutput(data.output);
+      setWarnings(data.diagnostics);
       setMessage(dimensions(data.output) + '. CSV ready.');
     };
     worker.postMessage({ text: input, options: settings });
@@ -233,6 +236,9 @@ export function Dat05ToolUi({ initialFile }: { initialFile?: File }) {
       {error && <div className="diagnostic-list" role="alert"><p className="diagnostic diagnostic-error">{error}</p></div>}
       {output && <>
         <p><strong>{dimensions(output)}</strong></p>
+        {warnings.length > 0 && <div className="diagnostic-list">
+          {warnings.map((d) => <div key={d.code} className={`diagnostic diagnostic-${d.level}`}><DiagnosticText code={d.code} message={d.message} level={d.level} /></div>)}
+        </div>}
         {output.collisions > 0 && <p className="result-note">Conflicting paths {options.collisions === 'first' ? 'dropped' : 'renamed'}: {output.collisions}</p>}
         <div className="button-row">
           <button className="btn" onClick={() => void copy(output.csv, 'CSV copied.')}>Copy CSV</button>

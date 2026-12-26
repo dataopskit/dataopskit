@@ -1,5 +1,5 @@
 import type { Diagnostic, ToolResult } from '@dataopskit/core';
-import { formatJson, MAX_DEPTH, repeatedKeys } from '@dataopskit/tool-dat-02/logic';
+import { formatJson, MAX_DEPTH, pathText, repeatedKeys, shortPath } from '@dataopskit/tool-dat-02/logic';
 
 export const IDN01_MAX_INPUT_BYTES = 128 * 1024;
 /** How deeply the header or the claims may nest, counting the object itself: JSON Formatter's limit. */
@@ -87,18 +87,6 @@ function formatSegment(text: string): { ok: true; json: string } | { ok: false; 
 
 /** How many repeated names one warning lists; it counts them all. */
 const NAMED_REPEATS = 5;
-/** A longer path loses its middle, so its start and the repeated name at its end stay readable. */
-const MAX_PATH_CHARS = 60;
-
-/** `claims.x[2].sub`, or `claims["https://…"]` for a name that isn't a plain word. */
-function pathText(part: 'header' | 'claims', path: (string | number)[]): string {
-  const steps = path.map((step) =>
-    typeof step === 'number' ? `[${step}]` : /^[A-Za-z_$][\w$-]*$/.test(step) ? `.${step}` : `[${escapeHiddenUnicode(JSON.stringify(step))}]`,
-  );
-  const chars = [...(part + steps.join(''))];
-  return chars.length > MAX_PATH_CHARS ? `${chars.slice(0, 35).join('')}…${chars.slice(-24).join('')}` : chars.join('');
-}
-
 /**
  * RFC 7519 §4 and RFC 7515 §4 say names must be unique, and let a reader reject a repeat or keep the
  * last one. Programs differ, so the warning doesn't say which value a verifier would use.
@@ -106,7 +94,7 @@ function pathText(part: 'header' | 'claims', path: (string | number)[]): string 
 function repeatedNames(part: 'header' | 'claims', text: string): Diagnostic[] {
   const { count, first } = repeatedKeys(text, NAMED_REPEATS);
   if (!count) return [];
-  const paths = first.map((path) => pathText(part, path));
+  const paths = first.map((path) => shortPath(escapeHiddenUnicode(pathText(path, part))));
   const more = count > paths.length ? ` and ${(count - paths.length).toLocaleString('en-US')} more` : '';
   return [
     {
