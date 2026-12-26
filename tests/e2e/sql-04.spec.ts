@@ -110,6 +110,20 @@ test.describe('SQL-04 SQL Studio', () => {
     await expect(previousRun).toHaveCount(0);
   });
 
+  test('asks for text instead of showing BIGNUM bytes or a TIME_NS engine error', async ({ page }) => {
+    await page.goto(PAGE, { waitUntil: 'networkidle' });
+    const time = "'12:34:56.123456789'::TIME_NS";
+    await runSql(page, `SELECT 123::BIGNUM::VARCHAR AS n, ${time}::VARCHAR AS t`);
+    await expect(results(page)).toContainText('12:34:56.123456789', { timeout: 15_000 });
+    await expect(results(page)).toContainText('123');
+    for (const [expr, type] of [['[123::BIGNUM]', 'BIGNUM'], [`{'v': ${time}}`, 'TIME_NS']] as const) {
+      await runSql(page, `SELECT ${expr} AS v`);
+      await expect(page.getByRole('alert')).toContainText(`${type} directly. Cast the value to VARCHAR`);
+      await expect(results(page)).toHaveCount(0);
+      await expect(page.getByRole('button', { name: /^Download (CSV|JSON|NDJSON|Parquet)|^Copy (first .* |as )Markdown/ })).toHaveCount(0);
+    }
+  });
+
   test('downloads the full result in every format and copies Markdown; nothing is sent', async ({ page, context, request, baseURL, browserName }) => {
     test.skip(browserName !== 'chromium', 'Reading the clipboard back needs clipboard permissions, which Playwright grants only in Chromium.');
     await context.grantPermissions(['clipboard-read', 'clipboard-write']);
@@ -160,6 +174,11 @@ test.describe('SQL-04 SQL Studio', () => {
     await runSql(page, 'SELECT any_value(typeof("PRIVATE_QUERY")) AS ty, max("PRIVATE_QUERY")::VARCHAR AS top FROM "input"');
     await expect(results(page)).toContainText('DECIMAL(38,0)');
     await expect(results(page)).toContainText('13501791682856748507');
+
+    await runSql(page, "SELECT '123456789012345678901234567890'::BIGNUM::VARCHAR AS n, '12:34:56.123456789'::TIME_NS::VARCHAR AS t");
+    await expect(results(page)).toContainText('12:34:56.123456789');
+    await page.getByRole('button', { name: 'Copy as Markdown', exact: true }).click();
+    await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toContain('| 123456789012345678901234567890 | 12:34:56.123456789 |');
 
     expect(await cspViolations(page)).toEqual([]);
     expect(w.consoleErrors).toEqual([]);
