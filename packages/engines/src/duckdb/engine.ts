@@ -9,7 +9,7 @@
  *   registered again, at the same /user/ paths.
  */
 import type { QueryEngine, QueryOptions, QueryResult, RegisteredFile } from '@dataopskit/core';
-import { EngineError, firstLine } from './errors.ts';
+import { EngineError, firstLine, isFatalWorkerError, toEngineError } from './errors.ts';
 import {
   EXPORT_FORMATS,
   assertFiniteJson,
@@ -172,9 +172,16 @@ export class DuckDBEngine implements QueryEngine {
         await Promise.race([instance.register(record), instance.crashed]);
       } catch (error) {
         this.files.delete(record.path);
-        throw error instanceof EngineError
-          ? error
-          : new EngineError('QUERY_FAILED', `Could not register ${record.name}: ${firstLine(error)}`, { cause: error });
+        const engineError =
+          error instanceof EngineError
+            ? error
+            : new EngineError(
+                isFatalWorkerError(error) ? 'ENGINE_FAILED' : 'QUERY_FAILED',
+                `Could not register ${record.name}: ${firstLine(error)}`,
+                { cause: error },
+              );
+        if (engineError.code === 'ENGINE_FAILED') this.discard(instance);
+        throw engineError;
       }
       return { path: record.path, name: record.name, size: record.size };
     });
@@ -415,10 +422,9 @@ export class DuckDBEngine implements QueryEngine {
     try {
       return await Promise.race([running, interrupted, instance.crashed]);
     } catch (error) {
-      const engineError =
-        error instanceof EngineError ? error : new EngineError('QUERY_FAILED', firstLine(error), { cause: error });
+      const engineError = toEngineError(error);
       if (engineError.code !== 'QUERY_FAILED' && engineError.code !== 'INVALID_ARGUMENT') {
-        // The worker may still be busy: never reuse it.
+        // The worker may still be busy or its WASM instance broken: never reuse it.
         this.discard(instance);
       }
       throw engineError;

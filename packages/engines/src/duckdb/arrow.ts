@@ -4,17 +4,20 @@
  * Exact values never pass through a JS number:
  * - BIGINT/UBIGINT arrive as bigint and become decimal strings.
  * - DECIMAL arrives unscaled (128-bit words); the field's scale is applied here.
- *   DuckDB exports HUGEINT as DECIMAL(38,0), so it takes the same path.
+ * - With arrowLosslessConversion enabled, HUGEINT, UHUGEINT, TIMETZ, BIT, UUID and BOOLEAN
+ *   carry Arrow extension metadata (`arrow.opaque` / `arrow.uuid` / `arrow.bool8`) and are
+ *   decoded directly from their raw buffers. DuckDB omits extension metadata on MAP entry
+ *   children, so callers pass `DESCRIBE` types when a schema contains a MAP.
  * - TIMESTAMP/TIME are read from the raw 64-bit buffer, so microseconds survive.
  *   Arrow's own getter returns milliseconds as a float and would drop them.
  * Everything else uses Arrow's getter, normalised to plain JSON-safe values.
  *
  * Output shapes:
- *   BIGINT "9007199254740993" · DECIMAL(10,2) "12.50" · DATE "2024-02-29"
- *   TIMESTAMP "2024-02-29T12:30:00" · TIMESTAMPTZ "2024-02-29T12:30:00Z"
- *   TIME "12:30:01.5" · INTERVAL "1 year 2 months 3 days 04:05:06"
- *   BLOB "\xAA..." (DuckDB's text form) · LIST → array · STRUCT → object
- *   MAP → array of { key, value }
+ *   BIGINT "9007199254740993" · HUGEINT/UHUGEINT decimal strings · DECIMAL(10,2) "12.50"
+ *   DATE "2024-02-29" · TIMESTAMP "2024-02-29T12:30:00" · TIMESTAMPTZ "2024-02-29T12:30:00Z"
+ *   TIME "12:30:01.5" · TIMETZ "12:30:00+05:30" · BIT "101" · UUID "550e8400-..."
+ *   INTERVAL "1 year 2 months 3 days 04:05:06" · BLOB "\xAA..." (DuckDB's text form)
+ *   LIST → array · STRUCT → object · MAP → array of { key, value }
  */
 import {
   DateUnit,
@@ -23,6 +26,7 @@ import {
   Precision,
   TimeUnit,
   Type,
+  UnionMode,
   type Data,
   type DataType,
   type Field,
@@ -30,6 +34,7 @@ import {
   type Schema,
 } from 'apache-arrow';
 import type { QueryColumn } from '@dataopskit/core';
+import { parseDuckDBType, type DuckDBType } from './type-parse.ts';
 
 // ---------------------------------------------------------------------------
 // Exact numbers
@@ -170,6 +175,59 @@ export function formatBlob(bytes: Uint8Array): string {
   return out;
 }
 
+// DuckDB's dtime_tz_t packs 40 bits of microseconds (high) and 24 bits of offset (low),
+// where offset_seconds = MAX_OFFSET - encoded_offset and MAX_OFFSET = 15:59:59 (57599s).
+const TIMETZ_MAX_OFFSET = 16 * 3600 - 1;
+
+/** DuckDB's 8-byte TIMETZ buffer → "HH:MM:SS[.fff]+HH[:MM[:SS]]". */
+export function formatTimeTz(bytes: Uint8Array): string {
+  const view = new DataView(bytes.buffer, bytes.byteOffset, 8);
+  const bits = view.getBigUint64(0, true);
+  const micros = bits >> 24n;
+  const offsetSeconds = TIMETZ_MAX_OFFSET - Number(bits & 0xffffffn);
+  const sign = offsetSeconds < 0 ? '-' : '+';
+  const abs = Math.abs(offsetSeconds);
+  const h = Math.floor(abs / 3600);
+  const m = Math.floor((abs % 3600) / 60);
+  const s = abs % 60;
+  let offset = `${sign}${pad(h)}`;
+  if (s !== 0) offset += `:${pad(m)}:${pad(s)}`;
+  else if (m !== 0) offset += `:${pad(m)}`;
+  return `${formatTime(micros, TimeUnit.MICROSECOND)}${offset}`;
+}
+
+/** DuckDB's BIT buffer (1 leading padding-count byte + MSB-first bit bytes) → "101". */
+export function formatBit(bytes: Uint8Array): string {
+  if (bytes.length <= 1) return '';
+  const padding = bytes[0]!;
+  let out = '';
+  for (let i = 1; i < bytes.length; i += 1) {
+    const byte = bytes[i]!;
+    const start = i === 1 ? padding : 0;
+    for (let bit = 7 - start; bit >= 0; bit -= 1) {
+      out += (byte & (1 << bit)) !== 0 ? '1' : '0';
+    }
+  }
+  return out;
+}
+
+/** 16-byte little-endian HUGEINT (signed) or UHUGEINT (unsigned) → exact decimal string. */
+export function formatHugeInt(bytes: Uint8Array, signed: boolean): string {
+  const view = new DataView(bytes.buffer, bytes.byteOffset, 16);
+  const lo = view.getBigUint64(0, true);
+  const hi = view.getBigUint64(8, true);
+  let value = (hi << 64n) | lo;
+  if (signed && (hi & (1n << 63n)) !== 0n) value -= 1n << 128n;
+  return value.toString();
+}
+
+/** 16-byte big-endian Arrow UUID buffer → canonical lowercase 8-4-4-4-12 string. */
+export function formatUuid(bytes: Uint8Array): string {
+  let hex = '';
+  for (let i = 0; i < 16; i += 1) hex += bytes[i]!.toString(16).padStart(2, '0');
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
+}
+
 // ---------------------------------------------------------------------------
 // Type names (DuckDB spelling where Arrow carries enough information)
 
@@ -191,9 +249,93 @@ type TypeFields = DataType & {
   readonly timezone?: string | null;
   readonly listSize?: number;
   readonly dictionary?: DataType;
+  readonly mode?: UnionMode;
+  readonly typeIdToChildIndex?: Record<number, number>;
 };
 
-export function duckdbTypeName(type: DataType): string {
+type ExtensionKind = 'bool8' | 'hugeint' | 'uhugeint' | 'bit' | 'time_tz' | 'uuid';
+
+function extensionFromField(field?: Field): ExtensionKind | null {
+  const meta = field?.metadata;
+  if (!meta || meta.size === 0) return null;
+  const name = meta.get('ARROW:extension:name');
+  if (name === 'arrow.bool8') return 'bool8';
+  if (name === 'arrow.uuid') return 'uuid';
+  if (name === 'arrow.opaque') {
+    const raw = meta.get('ARROW:extension:metadata');
+    if (!raw) return null;
+    try {
+      const parsed = JSON.parse(raw) as { type_name?: unknown; vendor_name?: unknown };
+      if (parsed.vendor_name !== 'DuckDB') return null;
+      if (
+        parsed.type_name === 'hugeint' ||
+        parsed.type_name === 'uhugeint' ||
+        parsed.type_name === 'bit' ||
+        parsed.type_name === 'time_tz'
+      ) {
+        return parsed.type_name;
+      }
+    } catch {
+      return null;
+    }
+  }
+  return null;
+}
+
+function extensionFromHint(type: DataType, hint?: DuckDBType | null): ExtensionKind | null {
+  if (!hint || hint.kind !== 'scalar') return null;
+  const t = type as TypeFields;
+  switch (hint.name) {
+    case 'BOOLEAN':
+      return type.typeId === Type.Int && t.bitWidth === 8 ? 'bool8' : null;
+    case 'HUGEINT':
+      return type.typeId === Type.FixedSizeBinary ? 'hugeint' : null;
+    case 'UHUGEINT':
+      return type.typeId === Type.FixedSizeBinary ? 'uhugeint' : null;
+    case 'BIT':
+      return type.typeId === Type.Binary || type.typeId === Type.LargeBinary ? 'bit' : null;
+    case 'TIME WITH TIME ZONE':
+    case 'TIMETZ':
+      return type.typeId === Type.FixedSizeBinary ? 'time_tz' : null;
+    case 'UUID':
+      return type.typeId === Type.FixedSizeBinary ? 'uuid' : null;
+    default:
+      return null;
+  }
+}
+
+function extensionKind(field: Field | undefined, type: DataType, hint?: DuckDBType | null): ExtensionKind | null {
+  return extensionFromField(field) ?? extensionFromHint(type, hint);
+}
+
+const EXTENSION_TYPE_NAME: Record<ExtensionKind, string> = {
+  bool8: 'BOOLEAN',
+  hugeint: 'HUGEINT',
+  uhugeint: 'UHUGEINT',
+  bit: 'BIT',
+  time_tz: 'TIME WITH TIME ZONE',
+  uuid: 'UUID',
+};
+
+function typeNeedsDescribe(type: DataType): boolean {
+  if (type.typeId === Type.Map || type.typeId === Type.Dictionary) return true;
+  const children = (type as TypeFields).children as Field[] | undefined;
+  return children ? children.some((c) => typeNeedsDescribe(c.type)) : false;
+}
+
+/**
+ * True when any column in `schema` needs `DESCRIBE` metadata:
+ * - `MAP`: DuckDB omits Arrow extension metadata on MAP entry children.
+ * - `Dictionary` (`ENUM`): DuckDB-WASM's streaming IPC writer omits `DictionaryBatch` messages,
+ *   so `data.dictionary` is empty and the enum labels must come from `DESCRIBE`.
+ */
+export function schemaNeedsDescribe(schema: Schema): boolean {
+  return schema.fields.some((f) => typeNeedsDescribe(f.type));
+}
+
+export function duckdbTypeName(type: DataType, field?: Field, hint?: DuckDBType | null): string {
+  const ext = extensionKind(field, type, hint);
+  if (ext) return EXTENSION_TYPE_NAME[ext];
   const t = type as TypeFields;
   switch (type.typeId) {
     case Type.Null:
@@ -233,20 +375,32 @@ export function duckdbTypeName(type: DataType): string {
     case Type.Interval:
     case Type.Duration:
       return 'INTERVAL';
-    case Type.List:
-      return `${duckdbTypeName(t.children[0]!.type)}[]`;
-    case Type.FixedSizeList:
-      return `${duckdbTypeName(t.children[0]!.type)}[${t.listSize}]`;
+    case Type.List: {
+      const child = t.children[0]!;
+      return `${duckdbTypeName(child.type, child, hint?.kind === 'list' ? hint.element : null)}[]`;
+    }
+    case Type.FixedSizeList: {
+      const child = t.children[0]!;
+      return `${duckdbTypeName(child.type, child, hint?.kind === 'array' ? hint.element : null)}[${t.listSize}]`;
+    }
     case Type.Struct:
-      return `STRUCT(${(t.children as Field[]).map((f) => `${quoteIdentifier(f.name)} ${duckdbTypeName(f.type)}`).join(', ')})`;
+      return `STRUCT(${(t.children as Field[])
+        .map((f, k) => `${quoteIdentifier(f.name)} ${duckdbTypeName(f.type, f, hint?.kind === 'struct' ? hint.fields[k]?.type : null)}`)
+        .join(', ')})`;
     case Type.Map: {
       const entry = t.children[0]!.type;
-      return `MAP(${duckdbTypeName(entry.children[0]!.type)}, ${duckdbTypeName(entry.children[1]!.type)})`;
+      const keyField = entry.children[0]!;
+      const valField = entry.children[1]!;
+      return `MAP(${duckdbTypeName(keyField.type, keyField, hint?.kind === 'map' ? hint.key : null)}, ${duckdbTypeName(valField.type, valField, hint?.kind === 'map' ? hint.value : null)})`;
     }
     case Type.Dictionary:
-      return duckdbTypeName(t.dictionary!);
+      return duckdbTypeName(t.dictionary!, undefined, hint);
     case Type.Union:
-      return `UNION(${(t.children as Field[]).map((f) => `${quoteIdentifier(f.name)} ${duckdbTypeName(f.type)}`).join(', ')})`;
+    case Type.DenseUnion:
+    case Type.SparseUnion:
+      return `UNION(${(t.children as Field[])
+        .map((f, k) => `${quoteIdentifier(f.name)} ${duckdbTypeName(f.type, f, hint?.kind === 'union' ? hint.fields[k]?.type : null)}`)
+        .join(', ')})`;
     default:
       return String(type);
   }
@@ -298,11 +452,11 @@ class Converter {
   private readonly vectors = new WeakMap<AnyData, { get(i: number): unknown }>();
 
   /** All values of `data`, converted once and reused (list children are shared by every row). */
-  all(data: AnyData): unknown[] {
+  all(data: AnyData, field?: Field, hint?: DuckDBType | null): unknown[] {
     let values = this.cache.get(data);
     if (!values) {
       values = new Array<unknown>(data.length);
-      for (let i = 0; i < data.length; i += 1) values[i] = this.at(data, i);
+      for (let i = 0; i < data.length; i += 1) values[i] = this.at(data, i, field, hint);
       this.cache.set(data, values);
     }
     return values;
@@ -317,10 +471,34 @@ class Converter {
     return normalizeValue(vector.get(index));
   }
 
-  at(data: AnyData, index: number): unknown {
+  at(data: AnyData, index: number, field?: Field, hint?: DuckDBType | null): unknown {
     if (!data.getValid(index)) return null;
     const type = data.type as TypeFields;
     const values = data.values;
+    const ext = extensionKind(field, data.type, hint);
+    if (ext) {
+      switch (ext) {
+        case 'bool8': {
+          // DuckDB-WASM 1.32.0 (DuckDB v1.4.3) tags BOOLEAN with arrow.bool8 (Int8) under
+          // arrowLosslessConversion, but still writes a 1-bit-per-row bit-packed buffer.
+          const bit = index + data.offset;
+          return (((values as Int8Array)[bit >> 3]! >>> (bit & 7)) & 1) !== 0;
+        }
+        case 'hugeint':
+          return formatHugeInt((values as Uint8Array).subarray(index * 16, (index + 1) * 16), true);
+        case 'uhugeint':
+          return formatHugeInt((values as Uint8Array).subarray(index * 16, (index + 1) * 16), false);
+        case 'time_tz':
+          return formatTimeTz((values as Uint8Array).subarray(index * 8, (index + 1) * 8));
+        case 'uuid':
+          return formatUuid((values as Uint8Array).subarray(index * 16, (index + 1) * 16));
+        case 'bit': {
+          const offsets = data.valueOffsets as unknown as ArrayLike<number | bigint>;
+          const bytes = (values as Uint8Array).subarray(Number(offsets[index]), Number(offsets[index + 1]));
+          return formatBit(bytes);
+        }
+      }
+    }
     switch (data.typeId) {
       case Type.Null:
         return null;
@@ -355,22 +533,59 @@ class Converter {
       case Type.LargeBinary:
       case Type.FixedSizeBinary:
         return this.generic(data, index);
-      case Type.List:
+      case Type.List: {
+        const offsets = data.valueOffsets as unknown as ArrayLike<number | bigint>;
+        const child = data.children[0] as AnyData;
+        const childField = (type.children as Field[])[0];
+        const childHint = hint?.kind === 'list' ? hint.element : null;
+        return this.all(child, childField, childHint).slice(Number(offsets[index]), Number(offsets[index + 1]));
+      }
       case Type.Map: {
         const offsets = data.valueOffsets as unknown as ArrayLike<number | bigint>;
         const child = data.children[0] as AnyData;
-        return this.all(child).slice(Number(offsets[index]), Number(offsets[index + 1]));
+        const entriesField = (type.children as Field[])[0];
+        const entriesHint: DuckDBType | null =
+          hint?.kind === 'map'
+            ? { kind: 'struct', fields: [{ name: 'key', type: hint.key }, { name: 'value', type: hint.value }] }
+            : null;
+        return this.all(child, entriesField, entriesHint).slice(Number(offsets[index]), Number(offsets[index + 1]));
       }
       case Type.FixedSizeList: {
         const size = type.listSize as number;
-        return this.all(data.children[0] as AnyData).slice(index * size, (index + 1) * size);
+        const childField = (type.children as Field[])[0];
+        const childHint = hint?.kind === 'array' ? hint.element : null;
+        return this.all(data.children[0] as AnyData, childField, childHint).slice(index * size, (index + 1) * size);
       }
       case Type.Struct: {
         const out: Record<string, unknown> = {};
-        (type.children as Field[]).forEach((field, k) => {
-          defineKey(out, field.name, this.at(data.children[k] as AnyData, index));
+        (type.children as Field[]).forEach((childField, k) => {
+          const childHint = hint?.kind === 'struct' ? hint.fields[k]?.type : null;
+          defineKey(out, childField.name, this.at(data.children[k] as AnyData, index, childField, childHint));
         });
         return out;
+      }
+      case Type.Dictionary: {
+        const dictIndex = Number(values[index]);
+        if (data.dictionary && data.dictionary.length > 0) {
+          return normalizeValue(data.dictionary.get(dictIndex));
+        }
+        if (hint?.kind === 'enum') {
+          return hint.values[dictIndex] ?? null;
+        }
+        return null;
+      }
+      case Type.Union:
+      case Type.DenseUnion:
+      case Type.SparseUnion: {
+        const typeId = data.typeIds[index]!;
+        const childIndex = type.typeIdToChildIndex?.[typeId];
+        if (childIndex === undefined) return null;
+        const child = data.children[childIndex] as AnyData | undefined;
+        if (!child) return null;
+        const childField = (type.children as Field[])[childIndex];
+        const childHint = hint?.kind === 'union' ? hint.fields[childIndex]?.type : null;
+        const childRow = type.mode === UnionMode.Dense ? data.valueOffsets[index]! : index;
+        return this.at(child, childRow, childField, childHint);
       }
       default:
         return this.generic(data, index);
@@ -387,26 +602,39 @@ class Converter {
   }
 }
 
+function parseHints(describedTypes: readonly string[] | undefined, count: number): Array<DuckDBType | null> | undefined {
+  if (!describedTypes || describedTypes.length !== count) return undefined;
+  return describedTypes.map((t) => parseDuckDBType(t));
+}
+
 /** Column list for a result schema. Repeated names get _1, _2… so every row key is unique. */
-export function schemaColumns(schema: Schema): QueryColumn[] {
+export function schemaColumns(schema: Schema, describedTypes?: readonly string[]): QueryColumn[] {
+  const hints = parseHints(describedTypes, schema.fields.length);
   const used = new Set<string>();
-  return schema.fields.map((field) => {
+  return schema.fields.map((field, k) => {
     let name = field.name;
     for (let n = 1; used.has(name); n += 1) name = `${field.name}_${n}`;
     used.add(name);
-    return { name, type: duckdbTypeName(field.type) };
+    return { name, type: duckdbTypeName(field.type, field, hints?.[k]) };
   });
 }
 
 /** Converts up to `limit` rows of a record batch. */
-export function batchRows(batch: RecordBatch, columns: readonly QueryColumn[], limit: number): Record<string, unknown>[] {
+export function batchRows(
+  batch: RecordBatch,
+  columns: readonly QueryColumn[],
+  limit: number,
+  describedTypes?: readonly string[],
+): Record<string, unknown>[] {
   const converter = new Converter();
   const count = Math.max(0, Math.min(limit, batch.numRows));
   const children = batch.data.children as AnyData[];
+  const fields = batch.schema.fields;
+  const hints = parseHints(describedTypes, fields.length);
   const rows: Record<string, unknown>[] = [];
   for (let r = 0; r < count; r += 1) {
     const row: Record<string, unknown> = {};
-    columns.forEach((column, k) => defineKey(row, column.name, converter.at(children[k]!, r)));
+    columns.forEach((column, k) => defineKey(row, column.name, converter.at(children[k]!, r, fields[k], hints?.[k])));
     rows.push(row);
   }
   return rows;

@@ -57,6 +57,18 @@ describe('export statement (pure)', () => {
       'SELECT * REPLACE (CAST("a""b" AS DECIMAL(38,0)) AS "a""b", CAST("u" AS DECIMAL(38,0)) AS "u") FROM (\nQ\n)',
     );
     expect(() => parquetSelect('Q', [{ name: 's', type: 'STRUCT(x HUGEINT)' }])).toThrow(/CSV or JSON/);
+    expect(() => parquetSelect('Q', [{ name: 's', type: 'STRUCT("HUGEINT" HUGEINT)' }])).toThrow(/CSV or JSON/);
+    expect(() => parquetSelect('Q', [{ name: 'm', type: 'MAP(VARCHAR, STRUCT(x UHUGEINT))' }])).toThrow(/CSV or JSON/);
+    expect(() => parquetSelect('Q', [{ name: 'a', type: 'HUGEINT[2]' }])).toThrow(/CSV or JSON/);
+    expect(() => parquetSelect('Q', [{ name: 'u', type: 'UNION(a UHUGEINT, b VARCHAR)' }])).toThrow(/CSV or JSON/);
+  });
+
+  it('does not confuse STRUCT/UNION field names or ENUM labels named HUGEINT with the type', () => {
+    expect(parquetSelect('Q', [{ name: 's', type: 'STRUCT("HUGEINT" INTEGER)' }])).toBe('Q');
+    expect(parquetSelect('Q', [{ name: 's', type: 'STRUCT(HUGEINT INTEGER, "UHUGEINT" VARCHAR)' }])).toBe('Q');
+    expect(parquetSelect('Q', [{ name: 'm', type: 'MAP(VARCHAR, STRUCT("HUGEINT" INTEGER))' }])).toBe('Q');
+    expect(parquetSelect('Q', [{ name: 'u', type: 'UNION("HUGEINT" INTEGER, b VARCHAR)' }])).toBe('Q');
+    expect(parquetSelect('Q', [{ name: 'e', type: "ENUM('HUGEINT', 'UHUGEINT')" }])).toBe('Q');
   });
 
   it('reads COPY row counts', () => {
@@ -228,6 +240,13 @@ describe('NodeDuckDBEngine.exportQuery: the locked engine writes under /user/ on
     const ok = await engine.exportQuery('SELECT sum(range) AS "a""b" FROM range(10)', 'parquet');
     const back = await engine.registerFile('sum.parquet', ok.bytes);
     expect((await engine.query(`SELECT * FROM read_parquet('${back.path}')`)).rows).toEqual([{ 'a"b': '45' }]);
+
+    // A struct field or enum label named HUGEINT is not a HUGEINT type and exports to Parquet cleanly.
+    const namedField = await engine.exportQuery("SELECT {'HUGEINT': 7, 'UHUGEINT': 'ok'} AS s, 'HUGEINT'::ENUM('HUGEINT') AS e", 'parquet');
+    const backNamed = await engine.registerFile('named-hugeint.parquet', namedField.bytes);
+    expect((await engine.query(`SELECT * FROM read_parquet('${backNamed.path}')`)).rows).toEqual([
+      { s: { HUGEINT: 7, UHUGEINT: 'ok' }, e: 'HUGEINT' },
+    ]);
   });
 
   it('drops the buffer afterwards, and a COPY elsewhere still fails', async () => {
