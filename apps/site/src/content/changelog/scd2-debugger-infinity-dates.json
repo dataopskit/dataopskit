@@ -1,9 +1,11 @@
 {
   "id": "scd2-debugger-infinity-dates",
   "published": "2026-12-26T08:27:00Z",
-  "title": "SCD Type 2 Debugger reads PostgreSQL's infinity dates",
-  "detail": "PostgreSQL writes infinity for a version with no end date. The debugger called those ends invalid and reported healthy keys as broken. It now treats an end of infinity as open, like an empty end, and a start of -infinity as valid from the beginning. Real gaps, overlaps and extra current rows are still found, and the timeline draws these versions to the edge.",
+  "title": "Correct counts in SCD Type 2 Debugger, List Comparator and Snowflake Idle Credits",
+  "detail": "SCD Type 2 Debugger reads PostgreSQL's infinity dates as open ends instead of calling healthy keys broken, and one unreadable date no longer causes false gaps. List Comparator no longer writes shared values twice in the SQL for In both when duplicates are kept. The Most idle summary in Snowflake Warehouse Idle Credits now checks every warehouse in the export, not only the 10 in the chart.",
   "tools": [
-    "DAT-24"
+    "DAT-24",
+    "DAT-21",
+    "SNF-01"
   ]
 }
