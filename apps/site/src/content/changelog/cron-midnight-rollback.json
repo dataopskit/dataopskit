@@ -1,0 +1,7 @@
+{
+  "id": "cron-midnight-rollback",
+  "published": "2026-12-26T07:56:00Z",
+  "title": "Cron Lab keeps runs in order when the clock goes back past midnight",
+  "detail": "Some clock changes repeat part of the previous evening. The preview now checks both dates so it includes runs on either side of midnight in the order they happen.",
+  "tools": ["ORC-01"]
+}

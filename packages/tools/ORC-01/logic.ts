@@ -460,14 +460,27 @@ function preview(
       message:
         'This preview assumes OR between the two restricted Snowflake day fields. That combination is unverified against a live task; confirm it before use.',
     });
-  const matches: Match[] = [];
+  const runs: Temporal.ZonedDateTime[] = [];
   let date = zoned.toPlainDate();
   const last = date.add({ years: 5 });
+  // A rollback just after midnight can return to yesterday while we are already
+  // on today's first pass. Start there too, still filtering strictly by instant.
+  const transition = isUtc ? null : zoned.getTimeZoneTransition('next');
+  if (
+    transition && transition.year >= 1970 &&
+    Temporal.PlainDate.compare(transition.toPlainDate(), date) < 0
+  ) {
+    date = transition.toPlainDate();
+  }
+
   const afterMs = after.epochMilliseconds;
+  let overlap = false;
   let attempts = 0;
   while (Temporal.PlainDate.compare(date, last) <= 0 && date.year <= 2099) {
     if (matchesDay(s, date)) {
-      const needed = 5 - matches.length;
+      // A repeated evening can come after the following day's first minutes.
+      // In that case either day may supply all five earliest runs.
+      const needed = overlap ? 5 : 5 - runs.length;
       const dayStartWall = date.toPlainDateTime({ hour: 0, minute: 0, second: 0 });
       const dayStart = dayStartWall.toZonedDateTime(options.timezone, {
         disambiguation: 'earlier',
@@ -515,10 +528,7 @@ function preview(
                 const run = Temporal.Instant.fromEpochMilliseconds(
                   ms,
                 ).toZonedDateTimeISO(options.timezone);
-                matches.push({
-                  utc: run.toInstant().toString(),
-                  local: run.toString({ timeZoneName: 'never' }),
-                });
+                runs.push(run);
                 if (++added === needed) break steady;
               }
             }
@@ -621,18 +631,27 @@ function preview(
         const ordered = [...dayMatches.values()].sort(
           (a, b) => a.epochMilliseconds - b.epochMilliseconds,
         );
-        for (const run of ordered) {
-          matches.push({
-            utc: run.toInstant().toString(),
-            local: run.toString({ timeZoneName: 'never' }),
-          });
-          if (matches.length === 5) break;
-        }
+        runs.push(...ordered.slice(0, needed));
       }
-      if (matches.length === 5) break;
+      if (overlap) {
+        runs.sort((a, b) => a.epochMilliseconds - b.epochMilliseconds);
+        runs.splice(5);
+      }
+      // The later occurrence of yesterday's last hour may already have filled
+      // the list. Inspect tomorrow before stopping if its first midnight is earlier.
+      overlap =
+        !steadyDay &&
+        runs.length > 0 &&
+        runs[runs.length - 1]!.epochMilliseconds > nextDayStart.epochMilliseconds &&
+        matchesDay(s, date.add({ days: 1 }));
+      if (runs.length === 5 && !overlap) break;
     }
     date = date.add({ days: 1 });
   }
+  const matches: Match[] = runs.map((run) => ({
+    utc: run.toInstant().toString(),
+    local: run.toString({ timeZoneName: 'never' }),
+  }));
   if (matches.length < 5)
     diagnostics.push({
       level: 'warning',
