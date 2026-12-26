@@ -368,12 +368,25 @@ export function compareLists(input: CompareListsInput, options: CompareListsOpti
     case 'onlyB':
       sqlInputValues = parsedB.items.filter((raw) => onlyBSet.has(normalize(raw, options))).map(normVal);
       break;
-    case 'both':
-      sqlInputValues = [
-        ...parsedA.items.filter((raw) => bothSet.has(normalize(raw, options))).map(normVal),
-        ...parsedB.items.filter((raw) => bothSet.has(normalize(raw, options))).map(normVal),
-      ];
+    case 'both': {
+      // Multiset intersection (SQL INTERSECT ALL): keep each shared value up to min(countA, countB)
+      // times, using List A's order and spelling. When neither list has duplicates, each shared value
+      // appears once whether or not "Remove duplicates" is checked.
+      const remaining = new Map<string, number>();
+      for (const key of bothSet) {
+        remaining.set(key, Math.min(idxA.counts.get(key) ?? 0, idxB.counts.get(key) ?? 0));
+      }
+      sqlInputValues = [];
+      for (const raw of parsedA.items) {
+        const key = normalize(raw, options);
+        const left = remaining.get(key) ?? 0;
+        if (left > 0) {
+          sqlInputValues.push(normVal(raw));
+          remaining.set(key, left - 1);
+        }
+      }
       break;
+    }
     case 'union':
       sqlInputValues = [...parsedA.items.map(normVal), ...parsedB.items.map(normVal)];
       break;

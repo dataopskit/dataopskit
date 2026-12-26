@@ -112,24 +112,34 @@ function stringifyNonStringKey(value: ConfigValue): string {
   return String(value);
 }
 
+const STACK_OVERFLOW_RE = /maximum call stack|stack overflow|too much recursion/i;
+
 /**
  * Parse YAML text using YAML 1.2 Core Schema (data-only, no custom tags, no code).
  */
 export function parseYamlDocuments(rawText: string): YamlReadReport {
   const lineCounter = new LineCounter();
-  const rawDocs = parseAllDocuments(rawText, {
-    version: '1.2',
-    schema: 'core',
-    resolveKnownTags: false,
-    customTags: null,
-    merge: false,
-    intAsBigInt: true,
-    uniqueKeys: true,
-    strict: true,
-    prettyErrors: false,
-    lineCounter,
-    logLevel: 'silent',
-  });
+  let rawDocs: ReturnType<typeof parseAllDocuments>;
+  try {
+    rawDocs = parseAllDocuments(rawText, {
+      version: '1.2',
+      schema: 'core',
+      resolveKnownTags: false,
+      customTags: null,
+      merge: false,
+      intAsBigInt: true,
+      uniqueKeys: true,
+      strict: true,
+      prettyErrors: false,
+      lineCounter,
+      logLevel: 'silent',
+    });
+  } catch (err) {
+    if (err instanceof RangeError || (err instanceof Error && STACK_OVERFLOW_RE.test(err.message))) {
+      throw new ConfigParseError('DEPTH_LIMIT', `YAML nesting exceeds the ${MAX_DEPTH}-level limit.`);
+    }
+    throw err;
+  }
 
   // Drop empty trailing documents created by an explicit `...` followed only by whitespace/comments.
   const docs = rawDocs.filter((doc, idx) => {
@@ -173,6 +183,9 @@ export function parseYamlDocuments(rawText: string): YamlReadReport {
     if (doc.commentBefore || doc.comment) hasComments = true;
 
     if (doc.errors.length > 0) {
+      if (doc.errors.some((e) => e.code === 'RESOURCE_EXHAUSTION' || STACK_OVERFLOW_RE.test(e.message))) {
+        throw new ConfigParseError('DEPTH_LIMIT', `YAML nesting exceeds the ${MAX_DEPTH}-level limit.`);
+      }
       const err = doc.errors[0]!;
       const start = err.pos?.[0];
       const pos = typeof start === 'number' ? lineCounter.linePos(start) : undefined;

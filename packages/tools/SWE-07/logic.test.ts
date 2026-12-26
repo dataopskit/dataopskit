@@ -588,5 +588,42 @@ describe('SWE-07 YAML, JSON & TOML Converter', () => {
         expect(message.length).toBeLessThan(400);
       }
     });
+
+    it('preserves -0.0 sign when converting to TOML', () => {
+      const fromJson = convertConfig(
+        { text: '{"z": -0.0, "arr": [-0.0, 0.0], "marker": "DATAOPSKIT_NEG_ZERO_0"}' },
+        { sourceFormat: 'json', targetFormat: 'toml', indent: 2 },
+      );
+      expect(fromJson.ok).toBe(true);
+      if (fromJson.ok) {
+        expect(fromJson.output.formatted).toContain('z = -0.0');
+        expect(fromJson.output.formatted).toContain('arr = [ -0.0, 0.0 ]');
+        expect(fromJson.output.formatted).toContain('marker = "DATAOPSKIT_NEG_ZERO_0"');
+      }
+
+      const fromYaml = convertConfig({ text: 'z: -0.0\n' }, { sourceFormat: 'yaml', targetFormat: 'toml', indent: 2 });
+      expect(fromYaml.ok && fromYaml.output.formatted).toContain('z = -0.0');
+
+      const fromToml = convertConfig({ text: 'z = -0.0\n' }, { sourceFormat: 'toml', targetFormat: 'toml', indent: 2 });
+      expect(fromToml.ok && fromToml.output.formatted).toContain('z = -0.0');
+    });
+
+    it('reports the depth-limit message for 5,000-level YAML instead of a stack overflow', () => {
+      const deepFlow = `${'['.repeat(5000)}1${']'.repeat(5000)}`;
+      const flowRes = convertConfig({ text: deepFlow }, { sourceFormat: 'yaml', targetFormat: 'json', indent: 2 });
+      expect(flowRes.ok).toBe(false);
+      if (!flowRes.ok) {
+        expect(flowRes.diagnostics[0]?.code).toBe('DEPTH_LIMIT');
+        expect(flowRes.diagnostics[0]?.message).toContain('128-level limit');
+      }
+
+      const deepBlock = `${Array.from({ length: 1200 }, (_, i) => `${' '.repeat(i)}a:`).join('\n')}\n${' '.repeat(1200)}1`;
+      const blockRes = convertConfig({ text: deepBlock }, { sourceFormat: 'yaml', targetFormat: 'json', indent: 2 });
+      expect(blockRes.ok).toBe(false);
+      if (!blockRes.ok) {
+        expect(blockRes.diagnostics[0]?.code).toBe('DEPTH_LIMIT');
+        expect(blockRes.diagnostics[0]?.message).toContain('128-level limit');
+      }
+    });
   });
 });

@@ -33,6 +33,13 @@ export const RATING_NAMES: Record<Rating, string> = {
 
 export const MAX_INPUT_BYTES = 16 * 1024;
 export const MAX_LINES = 200;
+/** Maximum depth of nested ARRAY, LIST, STRUCT, MAP, OBJECT, ROW or [] types. */
+export const MAX_NESTING_DEPTH = 64;
+/**
+ * Maximum declared length for PostgreSQL VARCHAR(n) and CHAR(n) (10,485,760 characters).
+ * Source: PostgreSQL character types documentation (https://www.postgresql.org/docs/current/datatype-character.html).
+ */
+export const POSTGRES_TEXT_MAX = 10_485_760;
 /** SQL-07's proposed Teradata text width (its spec.md note 2): an editable starting point. */
 export const TERADATA_TEXT_WIDTH = 256;
 
@@ -162,10 +169,15 @@ class Parser {
     return this.i >= this.tokens.length;
   }
 
-  type(): TypeSpec {
-    let spec = this.base();
+  type(depth = 0): TypeSpec {
+    let spec = this.base(depth);
+    let arrayDepth = depth;
     // PostgreSQL and DuckDB arrays: INTEGER[], INTEGER[3], TEXT[][]
     while (this.isPunct('[')) {
+      arrayDepth++;
+      if (arrayDepth > MAX_NESTING_DEPTH) {
+        throw new ParseError(`Type nesting is deeper than ${MAX_NESTING_DEPTH} levels.`);
+      }
       this.i++;
       if (this.peek()?.t === 'num') this.i++;
       this.expect(']');
@@ -174,10 +186,10 @@ class Parser {
     return spec;
   }
 
-  private base(): TypeSpec {
+  private base(depth: number): TypeSpec {
     const first = this.peek();
     if (first?.t !== 'word') throw new ParseError(`Expected a type name${this.where()}.`);
-    if (COMPLEX.has(first.v) && (this.isPunct('<', 1) || this.isPunct('(', 1))) return this.complex(first.v);
+    if (COMPLEX.has(first.v) && (this.isPunct('<', 1) || this.isPunct('(', 1))) return this.complex(first.v, depth);
     // A scalar: words and number lists, up to a delimiter.
     const words: string[] = [];
     const args: number[] = [];
@@ -213,20 +225,23 @@ class Parser {
     return spec;
   }
 
-  private complex(name: string): TypeSpec {
+  private complex(name: string, depth: number): TypeSpec {
+    if (depth + 1 > MAX_NESTING_DEPTH) {
+      throw new ParseError(`Type nesting is deeper than ${MAX_NESTING_DEPTH} levels.`);
+    }
     this.i++;
     const angle = this.isPunct('<');
     const close = angle ? '>' : ')';
     this.i++;
     if (name === 'ARRAY' || name === 'LIST') {
-      const element = this.type();
+      const element = this.type(depth + 1);
       this.expect(close);
       return { kind: 'array', element };
     }
     if (name === 'MAP') {
-      const key = this.type();
+      const key = this.type(depth + 1);
       this.expect(',');
-      const value = this.type();
+      const value = this.type(depth + 1);
       this.expect(close);
       return { kind: 'map', key, value };
     }
@@ -237,7 +252,7 @@ class Parser {
       if (n?.t !== 'word') throw new ParseError(`Expected a field name${this.where()}.`);
       this.i++;
       if (this.isPunct(':')) this.i++;
-      fields.push({ name: n.raw, type: this.type() });
+      fields.push({ name: n.raw, type: this.type(depth + 1) });
       if (this.isPunct(',')) this.i++;
       else if (!this.isPunct(close)) throw new ParseError(`Expected "," or "${close}"${this.where()}.`);
     }
@@ -417,9 +432,27 @@ const POSTGRES: Record<string, Resolver> = {
   'DOUBLE PRECISION': () => ({ kind: 'float', bits: 64 }),
   FLOAT: (a) => ({ kind: 'float', bits: a[0] !== undefined && a[0] <= 24 ? 32 : 64 }),
   BOOLEAN: () => ({ kind: 'bool' }),
-  VARCHAR: (a) => str(a[0] ?? null),
+  VARCHAR: (a) => {
+    const n = a[0];
+    if (n !== undefined && (!Number.isFinite(n) || n < 1 || n > POSTGRES_TEXT_MAX)) {
+      const label = Number.isFinite(n) ? n.toLocaleString('en-US') : 'MAX';
+      throw new ParseError(
+        `PostgreSQL VARCHAR length ${label} is outside 1 to ${POSTGRES_TEXT_MAX.toLocaleString('en-US')}. Use TEXT for longer strings.`,
+      );
+    }
+    return str(n ?? null);
+  },
   TEXT: () => str(null),
-  CHAR: (a) => str(a[0] ?? 1, true),
+  CHAR: (a) => {
+    const n = a[0];
+    if (n !== undefined && (!Number.isFinite(n) || n < 1 || n > POSTGRES_TEXT_MAX)) {
+      const label = Number.isFinite(n) ? n.toLocaleString('en-US') : 'MAX';
+      throw new ParseError(
+        `PostgreSQL CHAR length ${label} is outside 1 to ${POSTGRES_TEXT_MAX.toLocaleString('en-US')}. Use TEXT for longer strings.`,
+      );
+    }
+    return str(n ?? 1, true);
+  },
   BYTEA: () => bin(null),
   DATE: () => ({ kind: 'date' }),
   TIME: (a) => time(a[0] ?? 6),
@@ -610,7 +643,7 @@ const UINT_DIGITS = { 8: 3, 16: 5, 32: 10, 64: 20, 128: 39 } as const;
 /** Fractional-second digits each target keeps. */
 const TS_MAX: Record<Platform, number> = { snowflake: 9, delta: 6, bigquery: 6, postgres: 6, teradata: 6, duckdb: 9 };
 /** The longest declared text each target allows, in characters, where it has a limit worth checking. */
-const TEXT_MAX: Partial<Record<Platform, number>> = { postgres: 10_485_760, teradata: 32_000 };
+const TEXT_MAX: Partial<Record<Platform, number>> = { postgres: POSTGRES_TEXT_MAX, teradata: 32_000 };
 
 function decimalSql(target: Platform, p: number, s: number): string {
   switch (target) {

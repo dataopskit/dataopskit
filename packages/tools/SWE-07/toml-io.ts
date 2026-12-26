@@ -58,6 +58,7 @@ function* tomlNumbers(codeOnly: string): Generator<string> {
 export function tomlFloatText(value: number): string {
   if (Number.isNaN(value)) return 'nan';
   if (!Number.isFinite(value)) return value < 0 ? '-inf' : 'inf';
+  if (Object.is(value, -0)) return '-0.0';
   return Number.isInteger(value) ? value.toFixed(1) : String(value);
 }
 
@@ -247,7 +248,7 @@ export function parseTomlDocument(rawText: string): TomlReadReport {
       return { kind: 'int', value: node, raw: node.toString() };
     }
     if (typeof node === 'number') {
-      const raw = Number.isFinite(node) ? String(node) : tomlFloatText(node);
+      const raw = Object.is(node, -0) ? '-0.0' : Number.isFinite(node) ? String(node) : tomlFloatText(node);
       return { kind: 'float', value: node, raw };
     }
     if (node instanceof TomlDate) {
@@ -300,6 +301,8 @@ export function stringifyTomlFromConfig(root: ConfigValue): string {
 
   const nullPaths: string[] = [];
   const outOfRangeInts: string[] = [];
+  const strings: string[] = [];
+  let hasNegZero = false;
 
   function toPlain(node: ConfigValue, depth: number, path: string): unknown {
     if (depth > MAX_DEPTH) {
@@ -309,14 +312,21 @@ export function stringifyTomlFromConfig(root: ConfigValue): string {
       if (nullPaths.length < 5) nullPaths.push(path);
       return null;
     }
-    if (typeof node === 'boolean' || typeof node === 'string') return node;
+    if (typeof node === 'boolean') return node;
+    if (typeof node === 'string') {
+      strings.push(node);
+      return node;
+    }
     if (isConfigInt(node)) {
       if (node.value > MAX_TOML_INT64 || node.value < MIN_TOML_INT64) {
         if (outOfRangeInts.length < 5) outOfRangeInts.push(`${path} (${node.value.toString()})`);
       }
       return node.value;
     }
-    if (isConfigFloat(node)) return node.value;
+    if (isConfigFloat(node)) {
+      if (Object.is(node.value, -0)) hasNegZero = true;
+      return node.value;
+    }
     if (isConfigDate(node)) return node.tomlDate;
     if (Array.isArray(node)) {
       return node.map((item, idx) => toPlain(item, depth + 1, `${path}[${idx}]`));
@@ -324,6 +334,7 @@ export function stringifyTomlFromConfig(root: ConfigValue): string {
     if (isConfigMap(node)) {
       const obj = Object.create(null) as Record<string, unknown>;
       for (const [k, v] of node.entries()) {
+        strings.push(k);
         const childPath = /^[A-Za-z0-9_-]+$/.test(k) ? `${path}.${k}` : `${path}[${JSON.stringify(k)}]`;
         Object.defineProperty(obj, k, {
           value: toPlain(v, depth + 1, childPath),
@@ -335,6 +346,19 @@ export function stringifyTomlFromConfig(root: ConfigValue): string {
       return obj;
     }
     return null;
+  }
+
+  function replaceNegZero(node: unknown, sentinel: string): unknown {
+    if (typeof node === 'number' && Object.is(node, -0)) return sentinel;
+    if (Array.isArray(node)) {
+      for (let i = 0; i < node.length; i++) node[i] = replaceNegZero(node[i], sentinel);
+      return node;
+    }
+    if (node && typeof node === 'object' && !(node instanceof TomlDate)) {
+      const rec = node as Record<string, unknown>;
+      for (const k of Object.keys(rec)) rec[k] = replaceNegZero(rec[k], sentinel);
+    }
+    return node;
   }
 
   const plain = toPlain(root, 0, '$');
@@ -354,10 +378,22 @@ export function stringifyTomlFromConfig(root: ConfigValue): string {
     );
   }
 
+  let negZeroSentinel: string | null = null;
+  if (hasNegZero) {
+    let n = 0;
+    while (strings.some((s) => s.includes(`DATAOPSKIT_NEG_ZERO_${n}`))) n++;
+    negZeroSentinel = `DATAOPSKIT_NEG_ZERO_${n}`;
+    replaceNegZero(plain, negZeroSentinel);
+  }
+
   try {
     // ConfigInt values are BigInt (emitted as TOML integers), while ConfigFloat values are JS
     // numbers; numbersAsFloat preserves integral floats (e.g. 1.0 -> 1.0, not integer 1).
-    return stringify(plain, { maxDepth: MAX_DEPTH, numbersAsFloat: true });
+    let out = stringify(plain, { maxDepth: MAX_DEPTH, numbersAsFloat: true });
+    if (negZeroSentinel !== null) {
+      out = out.replaceAll(JSON.stringify(negZeroSentinel), '-0.0');
+    }
+    return out;
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);
     throw new ConfigParseError('TOML_SERIALIZE_ERROR', `Could not write TOML: ${msg}`);

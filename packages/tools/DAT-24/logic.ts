@@ -25,7 +25,7 @@ export function usesDates(table: ImportedTable, o: Options) {
     table.columns.some((c) => c.name === k && c.type.kind === 'scalar' && c.type.name === 'DATE'),
   );
 }
-export function sqlFor(table: ImportedTable, o: Options, warehouse = false) {
+export function sqlFor(table: ImportedTable, o: Options, warehouse = false, dateOnly = usesDates(table, o)) {
   const names = table.columns.map((c) => c.name);
   const selected = [...o.keys, o.from, o.to, ...(o.current ? [o.current] : [])];
   if (!o.keys.length || selected.some((k) => !names.includes(k)) || new Set(selected).size !== selected.length)
@@ -38,7 +38,7 @@ export function sqlFor(table: ImportedTable, o: Options, warehouse = false) {
   )
     throw Error('Enter a real sentinel date or leave it blank.');
   // Only closed intervals advance by one unit. Never splice user text into the interval.
-  const unit = usesDates(table, o)
+  const unit = dateOnly
     ? 'DAY'
     : o.precision === 'second'
       ? 'SECOND'
@@ -144,11 +144,36 @@ export function summarize(rows: Record<string, unknown>[], names: string[], o: O
     .sort((a, b) => b.bad - a.bad);
   return { mixedMarkers: rows[0]?.mixed_markers === true, ranked, counts, problems, keys: groups.size, names };
 }
+async function hasOnlyDateValues(engine: QueryEngine, table: ImportedTable, o: Options, signal: AbortSignal): Promise<boolean> {
+  if (usesDates(table, o)) return true;
+  const types = [o.from, o.to].map((k) => table.columns.find((c) => c.name === k)?.type);
+  if (types.some((t) => !t || t.kind !== 'scalar' || (t.name !== 'DATE' && t.name !== 'VARCHAR'))) return false;
+  const textCols = [o.from, o.to].filter((_, i) => types[i]?.kind === 'scalar' && types[i]?.name === 'VARCHAR');
+  const checks = textCols.map((k, i) => {
+    const col = 'src.' + q(k);
+    const parsed = `make_timestamp(epoch_us(TRY_CAST(${col} AS TIMESTAMPTZ))) IS NOT NULL`;
+    const isDateLiteral = `regexp_matches(trim(${col}), '^\\d{4}-\\d{1,2}-\\d{1,2}$')`;
+    return `count(*) FILTER (WHERE ${parsed}) AS n_${i}, count(*) FILTER (WHERE ${parsed} AND NOT ${isDateLiteral}) AS t_${i}`;
+  });
+  const res = await engine.query(`SELECT ${checks.join(', ')} FROM ${rowsSql(table)} src`, { signal, maxRows: 1 });
+  const row = res.rows[0];
+  if (!row) return false;
+  let totalParsed = 0;
+  for (let i = 0; i < textCols.length; i++) {
+    totalParsed += Number(row[`n_${i}`] ?? 0);
+    if (Number(row[`t_${i}`] ?? 0) > 0) return false;
+  }
+  return totalParsed > 0 || types.some((t) => t?.kind === 'scalar' && t.name === 'DATE');
+}
+
 export async function analyze(engine: QueryEngine, table: ImportedTable, o: Options, signal: AbortSignal) {
   if (table.rowCount > limit || table.columns.length * table.rowCount > 200000)
     throw Error('Use at most 10,000 versions and 200,000 cells.');
-  const sql = sqlFor(table, o);
+  // Validate options before querying.
+  sqlFor(table, o);
   await ensureInput(engine, table, signal);
+  const dateOnly = o.inclusive ? await hasOnlyDateValues(engine, table, o, signal) : usesDates(table, o);
+  const sql = sqlFor(table, o, false, dateOnly);
   const result = await engine.query(sql, { signal, maxRows: limit });
   if (result.truncated || result.rows.length !== table.rowCount) throw Error('Incomplete history. Try a smaller file.');
   return {
@@ -158,6 +183,6 @@ export async function analyze(engine: QueryEngine, table: ImportedTable, o: Opti
       o,
     ),
     sql,
-    draft: sqlFor(table, o, true),
+    draft: sqlFor(table, o, true, dateOnly),
   };
 }

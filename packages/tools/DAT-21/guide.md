@@ -23,6 +23,7 @@
   - **BigQuery** has no fixed `IN` element count but limits unresolved SQL queries to **1 MB** ([BigQuery quotas](https://cloud.google.com/bigquery/quotas#query_jobs)). BigQuery also has no standalone `VALUES (...)` table clause in `FROM`, so this tool emits `SELECT v FROM UNNEST([...]) AS v` instead.
   - **PostgreSQL**, **Databricks SQL** and **DuckDB** do not document a fixed `IN` element cap (unverified exact planner thresholds); this tool warns above 10,000 items and suggests a temporary table or `VALUES` join.
 - **Multi-column pastes:** If you paste tab-separated spreadsheet columns or multi-column CSV rows, the tool warns rather than guessing which column you meant.
+- **Keeping duplicates for "In both":** Unticking **Remove duplicates** keeps repeated rows in the SQL output. For **In both**, each shared value is kept as many times as it is paired across both lists (`min(count in A, count in B)`, matching SQL `INTERSECT ALL`), in List A's order and spelling — so a value that appears once in each list is written once, not twice.
 
 ## FAQ
 

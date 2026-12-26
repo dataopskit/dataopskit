@@ -80,7 +80,7 @@ function download(text: string) {
   a.href = url;
   a.download = 'combined-records.ndjson';
   a.click();
-  setTimeout(() => URL.revokeObjectURL(url), 1000);
+  setTimeout(() => URL.revokeObjectURL(url), 60_000);
 }
 
 export function Swe08ToolUi() {

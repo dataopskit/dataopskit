@@ -48,7 +48,7 @@ export const dat24Tool: ToolDef<FileInput, Options, Awaited<ReturnType<typeof an
     notes: [
       STUDIO_SIZE_LIMITS,
       'Up to 10,000 versions and 200,000 cells. Reports the first 20 affected keys and 50 versions each. CSV includes all flagged rows as text.',
-      'NULL and the chosen UTC end date are open. Closed DATE ranges advance by one day. Inclusive timestamps allow one step at the selected precision (seconds by default).',
+      'NULL and the chosen UTC end date are open. Closed DATE ranges (including text columns whose readable values are dates without times) advance by one day. Inclusive timestamps allow one step at the selected precision (seconds by default).',
     ],
   },
   async run(input, o, { engine, signal }) {
