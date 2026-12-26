@@ -1,6 +1,6 @@
 {
   "id": "decimals-below-one",
-  "published": "2026-12-25T03:15:00Z",
+  "published": "2026-12-26T08:22:00Z",
   "title": "Rates and other numbers between -1 and 1 now compare, join and download correctly",
   "detail": "A column whose numbers all lie between -1 and 1, such as a rate or a discount, was written as .25 instead of 0.25 whenever it was compared or saved as text. Data Diff then called identical values changed when the other file's column was text, and matched no keys against 0.25 in the other file. Join Checker counted an INNER JOIN of 0.25 to 0.25 as no match. CSV and TSV downloads from the Parquet, CSV and JSON Viewer, the converter, SQL Studio and the other file tools wrote .25, which opened again as text, and examples, labels and the SCD Type 2 debugger showed .25. All of these now use 0.25, exactly. Data Diff also no longer counts two equal, very large numbers as changed when the absolute tolerance has more decimal places than the columns.",
   "tools": ["DAT-07", "DAT-18", "DAT-03", "DAT-04", "SQL-04", "DAT-24"]

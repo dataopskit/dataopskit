@@ -1,6 +1,6 @@
 {
   "id": "scd2-debugger-infinity-dates",
-  "published": "2026-12-25T05:15:00Z",
+  "published": "2026-12-26T08:27:00Z",
   "title": "SCD Type 2 Debugger reads PostgreSQL's infinity dates",
   "detail": "PostgreSQL writes infinity for a version with no end date. The debugger called those ends invalid and reported healthy keys as broken. It now treats an end of infinity as open, like an empty end, and a start of -infinity as valid from the beginning. Real gaps, overlaps and extra current rows are still found, and the timeline draws these versions to the edge.",
   "tools": [

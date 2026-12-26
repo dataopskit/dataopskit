@@ -1,6 +1,6 @@
 {
   "id": "sql-studio-run-without-file",
-  "published": "2026-12-25T02:03:34Z",
+  "published": "2026-12-26T08:15:00Z",
   "title": "SQL Studio runs queries without a file",
   "detail": "SQL Studio can now run standalone queries—such as VALUES tables from Paste to Table or quick calculations—with no file open. The local query engine starts only when you press Run, and all read-only and file-access checks apply as before. Queries that reference \"input\" without an open file explain what to open and keep your query intact.",
   "tools": ["SQL-04"]

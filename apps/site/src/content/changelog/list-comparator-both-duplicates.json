@@ -1,6 +1,6 @@
 {
   "id": "list-comparator-both-duplicates",
-  "published": "2026-12-25T02:25:00Z",
+  "published": "2026-12-26T08:20:00Z",
   "title": "List Comparator no longer doubles shared values in \"In both\" SQL lists",
   "detail": "When generating SQL for the \"In both\" group with duplicates kept, a value that appeared once in each list used to be written twice. It now keeps paired occurrences (the smaller of List A's and List B's counts, like SQL INTERSECT ALL), so unique shared values appear once and the counts agree.",
   "tools": [

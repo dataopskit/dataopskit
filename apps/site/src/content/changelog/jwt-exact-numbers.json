@@ -1,6 +1,6 @@
 {
   "id": "jwt-exact-numbers",
-  "published": "2026-12-26T07:47:00Z",
+  "published": "2026-12-26T08:33:00Z",
   "title": "JWT Inspector shows long numbers exactly",
   "detail": "A long numeric claim, such as the account ID 9007199254740993, was shown and copied as 9007199254740992, and a very large one such as 1e400 as null. The header and claims now show and copy every number exactly as the token writes it.",
   "tools": [

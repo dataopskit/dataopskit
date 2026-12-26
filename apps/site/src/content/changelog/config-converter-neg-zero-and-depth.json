@@ -1,6 +1,6 @@
 {
   "id": "config-converter-neg-zero-and-depth",
-  "published": "2026-12-25T02:20:00Z",
+  "published": "2026-12-26T08:19:00Z",
   "title": "YAML, JSON & TOML Converter keeps -0.0 in TOML and handles very deep YAML",
   "detail": "Negative zero (-0.0) now keeps its minus sign when written to TOML instead of turning into 0.0. Very deeply nested YAML files (thousands of levels) now show the 128-level depth limit message instead of a browser stack error.",
   "tools": [

@@ -1,6 +1,6 @@
 {
   "id": "jwt-cron-subnet-fixes",
-  "published": "2026-12-25T05:30:00Z",
+  "published": "2026-12-26T08:29:00Z",
   "title": "Safer JWT inspection, faster non-UTC cron previews and subnet, ARN and file import fixes",
   "detail": "JWT Inspector now warns on unreadable issued-at dates, empty signatures for signed algorithms and hidden Unicode direction-control or zero-width characters (shown as \\uXXXX escapes in decoded JSON), and keeps its lifetime strip within bounds when nbf or iat is after exp. Scheduler-aware Cron Lab now evaluates dense non-UTC schedules in milliseconds with the same DST results. CIDR Overlap & VPC Subnet Planner explains cloud and IPv6 minimum subnet sizes without contradicting usable host counts and counts all omitted subnets when truncated past 1,024. Local File Viewer rejects NUL bytes in CSV headers and JSON keys cleanly, AWS ARN Parser & Builder trims surrounding whitespace, Airflow logical_date Explainer stops listing runs at the end of 2099, and closing a home-page tool no longer clears a new file opened while it closes.",
   "tools": [

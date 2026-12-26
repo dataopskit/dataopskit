@@ -1,6 +1,6 @@
 {
   "id": "keyboard-and-announcements",
-  "published": "2026-12-25T05:15:00Z",
+  "published": "2026-12-26T08:26:00Z",
   "title": "Better keyboard shortcuts, focus and screen-reader announcements",
   "detail": "JWT Inspector, IPv4 CIDR Calculator and UTC / Timezone Converter now announce a short summary instead of reading the entire result after every edit. Ctrl+Enter and Cmd+Enter run JSON Formatter, YAML / JSON / TOML Converter and Warehouse Data Type Mapper directly from the text box. Keyboard focus now stays on the button while busy in Text, JSON & YAML Diff, File Manifest Checker, file pickers and the footer's clear-data control, and pressing Enter on the home page opens the first \"Did you mean\" suggestion.",
   "tools": [

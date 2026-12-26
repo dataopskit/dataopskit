@@ -1,6 +1,6 @@
 {
   "id": "offline-copy-faster-updates",
-  "published": "2026-12-25T07:15:00Z",
+  "published": "2026-12-26T08:31:00Z",
   "title": "Offline copy: works on slow connections, faster updates",
   "detail": "Saving the offline copy now works on slow connections. Before, on a connection slower than about 1.4 Mbps, it always stopped with \"Service worker timed out.\" while the largest file downloaded. Updating your offline copy now downloads only the files that changed, and checks every file, new or kept, against the release before saving it. In our test of a release that changed only pages, an update took 56 requests and 0.8 MB instead of 243 requests and 8.2 MB. A first save downloads four files at a time: on a simulated slow mobile connection it took 46 seconds instead of 80. Saving also uses less memory. With an offline copy saved, a page the server fails to send opens from the copy; a page that was removed still shows as missing.",
   "tools": []
