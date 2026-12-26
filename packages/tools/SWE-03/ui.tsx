@@ -140,7 +140,7 @@ export function Swe03ToolUi({ initialFile, initialBefore, initialFormat }: Swe03
           ))}
         </div>
         <div className="button-row">
-          <button className="btn btn-primary" type="submit" disabled={busy}>
+          <button className="btn btn-primary" type="submit" aria-disabled={busy || undefined}>
             Compare
           </button>
           <button

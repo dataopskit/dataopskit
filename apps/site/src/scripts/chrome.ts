@@ -16,6 +16,10 @@ function applyTheme(theme: 'light' | 'dark') {
   document.documentElement.dataset.theme = theme;
 }
 
+function systemTheme(): 'light' | 'dark' {
+  return window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+}
+
 function initTheme() {
   let saved: string | null = null;
   try {
@@ -23,9 +27,7 @@ function initTheme() {
   } catch {
     // Storage may be unavailable; fall back to the system theme.
   }
-  const prefersDark = window.matchMedia('(prefers-color-scheme: dark)').matches;
-  const initial: 'light' | 'dark' =
-    saved === 'light' || saved === 'dark' ? saved : prefersDark ? 'dark' : 'light';
+  const initial: 'light' | 'dark' = saved === 'light' || saved === 'dark' ? saved : systemTheme();
   applyTheme(initial);
 
   const btn = document.getElementById('theme-toggle');
@@ -39,28 +41,39 @@ function initTheme() {
     }
     applyTheme(next);
   });
+
+  window.addEventListener(PREFERENCES_CLEARED_EVENT, () => {
+    applyTheme(systemTheme());
+  });
 }
 
 function initClearLocalData() {
   const btn = document.getElementById('clear-local-data');
   const status = document.getElementById('clear-local-status');
   if (!(btn instanceof HTMLButtonElement)) return;
+  let clearing = false;
   btn.addEventListener('click', async () => {
-    btn.disabled = true;
-    if (status) status.textContent = '';
-    window.dispatchEvent(new CustomEvent(OFFLINE_CLEARING_EVENT));
-    // The offline copy and the saved settings are cleared apart, so one that fails leaves the other cleared.
-    const failed: LocalDataPart[] = [];
+    if (clearing) return;
+    clearing = true;
+    btn.setAttribute('aria-disabled', 'true');
     try {
-      await removeOfflineCopy();
-    } catch {
-      failed.push('offline');
+      if (status) status.textContent = '';
+      window.dispatchEvent(new CustomEvent(OFFLINE_CLEARING_EVENT));
+      // The offline copy and the saved settings are cleared apart, so one that fails leaves the other cleared.
+      const failed: LocalDataPart[] = [];
+      try {
+        await removeOfflineCopy();
+      } catch {
+        failed.push('offline');
+      }
+      const kept = clearSiteStorage(() => window.localStorage, () => window.sessionStorage);
+      window.dispatchEvent(new CustomEvent(failed.length === 0 ? OFFLINE_CLEARED_EVENT : OFFLINE_CLEAR_FAILED_EVENT));
+      if (!kept.includes('preferences')) window.dispatchEvent(new CustomEvent(PREFERENCES_CLEARED_EVENT));
+      if (status) status.textContent = clearedMessage([...failed, ...kept]);
+    } finally {
+      clearing = false;
+      btn.removeAttribute('aria-disabled');
     }
-    const kept = clearSiteStorage(() => window.localStorage, () => window.sessionStorage);
-    window.dispatchEvent(new CustomEvent(failed.length === 0 ? OFFLINE_CLEARED_EVENT : OFFLINE_CLEAR_FAILED_EVENT));
-    if (!kept.includes('preferences')) window.dispatchEvent(new CustomEvent(PREFERENCES_CLEARED_EVENT));
-    if (status) status.textContent = clearedMessage([...failed, ...kept]);
-    btn.disabled = false;
   });
 }
 

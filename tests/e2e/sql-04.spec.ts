@@ -34,7 +34,7 @@ test.describe('SQL-04 SQL Studio', () => {
     await page.goto(PAGE, { waitUntil: 'networkidle' });
     expect(w.requests.some((r) => r.url.includes('/duckdb/'))).toBe(false);
     await expect(page.locator('.limits-box')).toContainText('One read-only query per Run, 1,000 displayed rows, 30 seconds.');
-    await expect(page.getByRole('button', { name: 'Run', exact: true })).toBeDisabled();
+    await expect(page.getByRole('button', { name: 'Run', exact: true })).toBeEnabled();
     w.inputStarted();
 
     await dropFile(page, '.studio-dropzone', 'PRIVATE_SENTINEL.parquet', fixture('orders-snappy.parquet'));
@@ -263,6 +263,17 @@ test.describe('SQL-04 SQL Studio', () => {
     await expect(sqlEditor(page)).toHaveText('SELECT 2');
     await expect(warning).toHaveCount(0);
   });
+
+  test('displays ENUM labels in scalar and list columns instead of NULL', async ({ page }) => {
+    await page.goto(PAGE, { waitUntil: 'networkidle' });
+    await chooseFile(page, 'one.csv', Buffer.from('x\n1\n'), 'text/csv');
+    await expect(page.locator('.studio-status')).toContainText('one.csv: 1 record');
+
+    await runSql(page, `SELECT 'b'::ENUM('a','b') AS e, NULL::ENUM('a','b') AS n, ['a','b','a']::ENUM('a','b')[] AS es`);
+    await expect(results(page).getByRole('cell', { name: 'b', exact: true })).toBeVisible();
+    await expect(results(page).getByRole('cell', { name: 'NULL', exact: true })).toBeVisible();
+    await expect(results(page).getByRole('cell', { name: '["a","b","a"]', exact: true })).toBeVisible();
+  });
 });
 
 
@@ -363,7 +374,7 @@ test.describe('SQL-04 empty state, #sample and SQL Crack (#25)', () => {
       await expect(page.locator('.studio-status'), start).toContainText('Could not open orders.csv');
       await expect(loadedNote, start).toHaveCount(0);
       await expect(loadingNote, start).toHaveCount(0);
-      await expect(page.getByRole('button', { name: 'Run', exact: true }), start).toBeDisabled();
+      await expect(page.getByRole('button', { name: 'Run', exact: true }), start).toBeEnabled();
     }
   });
 
@@ -403,7 +414,7 @@ test.describe('SQL-04 empty state, #sample and SQL Crack (#25)', () => {
     const empty = page.locator('[data-field="sql-empty-state"]');
     await expect(empty).toBeVisible();
     await expect(empty).toContainText('No file is open yet.');
-    await expect(page.getByRole('button', { name: 'Run', exact: true })).toBeDisabled();
+    await expect(page.getByRole('button', { name: 'Run', exact: true })).toBeEnabled();
     w.inputStarted();
 
     const choose = page.getByRole('button', { name: 'Choose a file', exact: true });
@@ -738,5 +749,104 @@ test.describe('SQL-04 Chart view', () => {
       expect(scrollWidth, `SQL-04 chart overflows at ${width}px`).toBeLessThanOrEqual(width);
       await chart(page).screenshot({ path: info.outputPath(`sql04-chart-${colorScheme}.png`) });
     });
+  }
+});
+
+test.describe('SQL-04 runs without an open file', () => {
+  test('Paste to Table hands off to SQL Studio and runs with no file open', async ({ page, context, request, baseURL }) => {
+    const w = await watch(page, context);
+    await page.goto('/tools/paste-to-table/', { waitUntil: 'networkidle' });
+    await page.getByLabel('Pasted table', { exact: true }).fill('region\tunits\nAMER\t12\nEMEA\t34');
+    await page.getByRole('button', { name: 'Convert table', exact: true }).click();
+    await page.getByRole('button', { name: 'Open table in SQL Studio', exact: true }).click();
+    await page.waitForURL('**/tools/sql-studio/');
+    await page.waitForLoadState('networkidle');
+    w.inputStarted();
+
+    await expect(sqlEditor(page)).toContainText('AMER');
+    await expect(sqlEditor(page)).toContainText('EMEA');
+    // Handoff never auto-runs and never starts DuckDB before Run is pressed.
+    await page.waitForTimeout(400);
+    await expect(results(page)).toHaveCount(0);
+    expect(w.requests.some((r) => r.url.includes('/duckdb/'))).toBe(false);
+
+    const run = page.getByRole('button', { name: 'Run', exact: true });
+    await expect(run).toBeEnabled();
+    await run.click();
+    await expect(results(page).getByRole('cell', { name: 'AMER', exact: true })).toBeVisible();
+    await expect(results(page).getByRole('cell', { name: '34', exact: true })).toBeVisible();
+
+    // Downloads, Chart, and History work with no file open.
+    const csv = await downloadFrom(page, 'CSV');
+    expect(csv.fileName).toBe('query.csv');
+    expect(csv.text).toContain('AMER,12');
+    await expect(page.getByLabel('History')).toBeVisible();
+
+    await runSql(page, "SELECT * FROM (VALUES ('AMER', 12), ('EMEA', 34)) AS t(region, units)");
+    await page.getByRole('group', { name: 'Result view' }).getByRole('button', { name: 'Chart' }).click();
+    await expect(page.locator('.sql04-chart').getByRole('img', { name: 'units by region' })).toBeVisible();
+
+    expect(await cspViolations(page)).toEqual([]);
+    expect(w.consoleErrors).toEqual([]);
+    await expectCleanNetwork(request, baseURL, w, ['AMER', 'EMEA']);
+  });
+
+  test('explains missing "input" plainly, blocks file readers, cancels, and opens a file afterwards', async ({ page, context }) => {
+    const w = await watch(page, context);
+    await page.goto(PAGE, { waitUntil: 'networkidle' });
+    expect(w.requests.some((r) => r.url.includes('/duckdb/'))).toBe(false);
+
+    // Query referencing "input" with no file open says so plainly and keeps the query intact.
+    const inputQuery = 'SELECT * FROM "input" LIMIT 5';
+    await runSql(page, inputQuery);
+    await expect(page.getByRole('alert')).toContainText('NO_FILE');
+    await expect(page.getByRole('alert')).toContainText('No file is open');
+    await expect(sqlEditor(page)).toHaveText(inputQuery);
+    await expect(results(page)).toHaveCount(0);
+
+    // File-reading functions are still blocked with no file open.
+    await runSql(page, "SELECT * FROM read_csv('x.csv')");
+    await expect(page.getByRole('alert')).toContainText('STATEMENT_BLOCKED');
+    await runSql(page, "SELECT * FROM glob('/user/*')");
+    await expect(page.getByRole('alert')).toContainText('STATEMENT_BLOCKED');
+
+    // Cancel works with no file open, and the next Run works.
+    await runSql(page, HEAVY);
+    await expect(page.getByRole('button', { name: 'Running…' })).toBeVisible();
+    await page.getByRole('button', { name: 'Cancel', exact: true }).click();
+    await expect(page.getByRole('alert')).toContainText('CANCELLED');
+    await runSql(page, 'SELECT 1 + 1 AS two');
+    await expect(results(page).getByRole('cell', { name: '2', exact: true })).toBeVisible();
+
+    // Opening a file afterwards clears the standalone result and queries "input" cleanly.
+    await chooseFile(page, 'after.csv', Buffer.from('amount\n42\n'), 'text/csv');
+    await expect(page.locator('.studio-status')).toContainText('after.csv: 1 record');
+    await expect(results(page)).toHaveCount(0);
+    await runSql(page, 'SELECT amount FROM "input"');
+    await expect(results(page).getByRole('cell', { name: '42', exact: true })).toBeVisible();
+    expect(w.consoleErrors).toEqual([]);
+  });
+
+  for (const width of [320, 1366] as const) {
+    for (const colorScheme of ['light', 'dark'] as const) {
+      test(`standalone run works by keyboard with zero overflow at ${width} px (${colorScheme})`, async ({ page }) => {
+        await page.emulateMedia({ colorScheme, reducedMotion: 'reduce' });
+        await page.setViewportSize({ width, height: 820 });
+        await page.goto(PAGE, { waitUntil: 'networkidle' });
+
+        await enterSql(page, 'SELECT 21 * 2 AS answer');
+        await sqlEditor(page).press('ControlOrMeta+Enter');
+        await expect(results(page).getByRole('cell', { name: '42', exact: true })).toBeVisible();
+
+        const { clientWidth, scrollWidth } = await page.evaluate(async () => {
+          await document.fonts.ready;
+          return {
+            clientWidth: document.documentElement.clientWidth,
+            scrollWidth: document.documentElement.scrollWidth,
+          };
+        });
+        expect(scrollWidth, `SQL-04 standalone result overflows at ${width}px (${colorScheme})`).toBeLessThanOrEqual(clientWidth);
+      });
+    }
   }
 });

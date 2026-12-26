@@ -90,7 +90,11 @@ function errorHints(e: unknown, sql: string, tables: readonly string[]): string[
   const hints: string[] = [];
   if (/^Catalog Error: Table with name .* does not exist/.test(first)) {
     // DuckDB's own suggestion here is often one of its internal tables.
-    hints.push(`${tables.length > 1 ? 'Your files are' : 'Your file is'} ${tables.map((t) => `"${t}"`).join(', ')}.`);
+    if (tables.length === 0) {
+      hints.push('No file is open yet. Open a file or load sample data above to query it as "input".');
+    } else {
+      hints.push(`${tables.length > 1 ? 'Your files are' : 'Your file is'} ${tables.map((t) => `"${t}"`).join(', ')}.`);
+    }
   } else {
     const missing = /^Binder Error: Referenced column "([^"']+)" not found/.exec(first)?.[1];
     if (missing && sql.includes(`"${missing}"`)) hints.push(`If "${missing}" is text, not a column, use single quotes: '${missing}'.`);
@@ -128,6 +132,12 @@ export function queryDiagnostic(e: unknown, ran?: { sql: string; tables: readonl
     return error('ACCESS_DENIED', `Only the file you opened can be read. Network reads and other paths are disabled. (${message})`);
   }
   if (code === 'QUERY_FAILED' || code === undefined) {
+    if (ran && ran.tables.length === 0 && /^Catalog Error: Table with name "?input"? does not exist/i.test(message)) {
+      return error(
+        'NO_FILE',
+        'No file is open, so there is no "input" table yet. Open a file or load sample data above, or run a query that does not need a file.',
+      );
+    }
     const hints = ran ? errorHints(e, ran.sql, ran.tables) : [];
     return error('QUERY_ERROR', hints.length ? [sentence(message), ...hints].join(' ') : message);
   }
@@ -147,6 +157,10 @@ const BLOCKED_FUNCTIONS = new Set([
   'query',
   'query_table',
   'json_execute_serialized_sql',
+  // Plans SQL given as text, so the walk below never sees the functions inside it, and binding a
+  // reader opens its file: json_serialize_plan('SELECT * FROM read_csv(''/user/x.csv'')') told a
+  // path that exists from one that doesn't. json_serialize_sql only parses, and stays allowed.
+  'json_serialize_plan',
   'getenv',
 ]);
 /** File and external readers: read_csv, read_text, parquet_metadata, arrow_scan, sqlite_scan… */
@@ -160,6 +174,38 @@ const FILE_LIKE_TABLE = /[/\\:.]/;
  * a plain name, and never one that looks like a file.
  */
 export const TABLE_NAME_FUNCTIONS: ReadonlySet<string> = new Set(['histogram', 'histogram_values']);
+/**
+ * TABLE_NAME_FUNCTIONS names that DuckDB also has as an ordinary aggregate or scalar function:
+ * histogram(amount) is an aggregate that counts values and reads no table (duckdb_functions()
+ * lists histogram as both an aggregate and a table macro; histogram_values is a table macro only).
+ * A call to one of these skips the table-name check only where it certainly sits in an expression
+ * (expressionPosition): DuckDB looks a table macro up only in a FROM clause, so there it binds the
+ * aggregate. function-audit.test.ts fails if a name here stops being an aggregate or scalar, or if
+ * another name becomes both.
+ */
+export const EXPRESSION_TWINS: ReadonlySet<string> = new Set(['histogram']);
+/** The SELECT_NODE fields that hold expressions: the select list, WHERE, GROUP BY, HAVING and QUALIFY. */
+const SELECT_EXPRESSIONS = new Set(['select_list', 'where_clause', 'group_expressions', 'having', 'qualify']);
+
+/**
+ * Whether a value found under `parent[key]` in a json_serialize_sql tree is certainly an expression.
+ * Only expression nodes carry a `class` field (table references and query nodes have only `type`),
+ * so anything held by an expression is one (a subquery's statement is not, and nothing inside it
+ * inherits this); so is what a SELECT_NODE holds in SELECT_EXPRESSIONS. Every other place, a FROM
+ * clause's TABLE_FUNCTION above all, answers false, and keeps the full check.
+ */
+function expressionPosition(parent: Record<string, unknown>, key: string): boolean {
+  if (typeof parent.class === 'string') return true;
+  return parent.type === 'SELECT_NODE' && SELECT_EXPRESSIONS.has(key);
+}
+
+/** A call to an EXPRESSION_TWINS name that is certainly an expression, with no named argument. */
+function isExpressionCall(record: Record<string, unknown>, name: string, inExpression: boolean): boolean {
+  if (!inExpression || !EXPRESSION_TWINS.has(name)) return false;
+  if (record.class !== 'FUNCTION' && record.class !== 'WINDOW') return false;
+  // The aggregate takes no named arguments; source := … is how the table macro is called.
+  return Array.isArray(record.children) && record.children.every((child) => !(child as { alias?: unknown } | null)?.alias);
+}
 
 /** The table-name argument of a TABLE_NAME_FUNCTIONS call: the one named `source`, else the first. */
 function tableNameArgument(children: unknown): unknown {
@@ -194,12 +240,13 @@ export type BlockedReference = { kind: 'function' | 'table' | 'table-argument'; 
 /**
  * The first blocked function, file-like table or unreadable table-name argument in a
  * json_serialize_sql tree, or null. Only FUNCTION nodes (function_name) and BASE_TABLE nodes
- * count, so a string constant such as LIKE '%/../%' is never mistaken for a path.
+ * count, so a string constant such as LIKE '%/../%' is never mistaken for a path. `inExpression`
+ * says whether `node` itself is certainly an expression (expressionPosition); a top-level call is not.
  */
-export function blockedReference(node: unknown): BlockedReference | null {
+export function blockedReference(node: unknown, inExpression = false): BlockedReference | null {
   if (Array.isArray(node)) {
     for (const item of node) {
-      const found = blockedReference(item);
+      const found = blockedReference(item, inExpression);
       if (found) return found;
     }
     return null;
@@ -209,7 +256,7 @@ export function blockedReference(node: unknown): BlockedReference | null {
   if (typeof record.function_name === 'string') {
     const name = record.function_name.toLowerCase();
     if (BLOCKED_FUNCTIONS.has(name) || BLOCKED_FUNCTION.test(name)) return { kind: 'function', name };
-    if (TABLE_NAME_FUNCTIONS.has(name)) {
+    if (TABLE_NAME_FUNCTIONS.has(name) && !isExpressionCall(record, name, inExpression)) {
       const table = writtenTableName(tableNameArgument(record.children));
       if (table === null) return { kind: 'table-argument', name };
       if (FILE_LIKE_TABLE.test(table)) return { kind: 'table', name: table };
@@ -218,8 +265,8 @@ export function blockedReference(node: unknown): BlockedReference | null {
   if (record.type === 'BASE_TABLE' && typeof record.table_name === 'string' && FILE_LIKE_TABLE.test(record.table_name)) {
     return { kind: 'table', name: record.table_name };
   }
-  for (const value of Object.values(record)) {
-    const found = blockedReference(value);
+  for (const [key, value] of Object.entries(record)) {
+    const found = blockedReference(value, expressionPosition(record, key));
     if (found) return found;
   }
   return null;
@@ -313,12 +360,12 @@ async function columnTypes(engine: QueryEngine, sql: string, result: QueryResult
 }
 
 /**
- * One Run: check the statement, recreate "input" if the engine restarted, run with the row cap
- * and deadline, and return the capped rows. Errors never carry partial output.
+ * One Run: check the statement, recreate "input" if a file is open and the engine restarted, run
+ * with the row cap and deadline, and return the capped rows. Errors never carry partial output.
  */
 export async function runQuery(
   engine: QueryEngine,
-  table: ImportedTable,
+  table: ImportedTable | null,
   sql: string,
   signal?: AbortSignal,
   extras: readonly ImportedTable[] = [],
@@ -326,7 +373,7 @@ export async function runQuery(
   try {
     const blocked = await checkStatement(engine, sql, signal);
     if (blocked) return { ok: false, diagnostics: [blocked] };
-    await ensureTables(engine, table, extras, signal);
+    if (table) await ensureTables(engine, table, extras, signal);
     const result = await engine.query(sql, { maxRows: MAX_ROWS + 1, timeoutMs: TIME_LIMIT_MS, signal });
     const types = await columnTypes(engine, sql, result, signal);
     if (signal?.aborted) return { ok: false, diagnostics: [queryDiagnostic({ code: 'CANCELLED' })] };
@@ -342,7 +389,9 @@ export async function runQuery(
     }
     return { ok: true, output: { schema: result.columns.map((c, i) => [c.name, types[i]!]), rows }, diagnostics };
   } catch (e) {
-    const tables = ['input', ...extras.map((t) => (t.relation ?? '').replace(/^"|"$/g, '').replace(/""/g, '"')).filter(Boolean)];
+    const tables = table
+      ? ['input', ...extras.map((t) => (t.relation ?? '').replace(/^"|"$/g, '').replace(/""/g, '"')).filter(Boolean)]
+      : [];
     return { ok: false, diagnostics: [queryDiagnostic(e, { sql, tables })] };
   }
 }
@@ -413,7 +462,7 @@ export const scrollBehavior = (reducedMotion: boolean): 'auto' | 'smooth' => (re
  */
 export async function exportQuery(
   engine: ExportEngine,
-  table: ImportedTable,
+  table: ImportedTable | null,
   sql: string,
   format: ExportFormat,
   options: { signal?: AbortSignal; cap?: number; extras?: readonly ImportedTable[] } = {},
@@ -426,7 +475,7 @@ export async function exportQuery(
     if (await checkStatement(engine, capped, signal)) {
       return { ok: false, diagnostics: [error('EXPORT_UNAVAILABLE', 'This query runs, but it cannot be wrapped for a download. Rewrite it as a plain SELECT.')] };
     }
-    await ensureTables(engine, table, options.extras ?? [], signal);
+    if (table) await ensureTables(engine, table, options.extras ?? [], signal);
     return await exportChecked(engine, capped, format, options);
   } catch (e) {
     return { ok: false, diagnostics: [exportDiagnostic(e)] };

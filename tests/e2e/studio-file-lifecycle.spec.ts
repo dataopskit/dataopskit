@@ -69,7 +69,7 @@ test('a rejected replacement and a close clear the active file and SQL results',
     window.dispatchEvent(new DragEvent('drop', { dataTransfer: files, cancelable: true }));
   });
   await expect(page.getByRole('alert')).toContainText('FILE_LIMIT');
-  await expect(run).toBeDisabled();
+  await expect(run).toBeEnabled();
   await expect(result).toHaveCount(0);
   await expect(page.getByText('Active file first.csv', { exact: true })).toHaveCount(0);
 
@@ -78,7 +78,7 @@ test('a rejected replacement and a close clear the active file and SQL results',
   await expect(result).toContainText('29');
   await close.click();
   await expect(page.locator('.studio-status')).toHaveText('File closed. Results cleared.');
-  await expect(run).toBeDisabled();
+  await expect(run).toBeEnabled();
   await expect(result).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Choose a file' })).toBeFocused();
 

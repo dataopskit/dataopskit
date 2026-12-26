@@ -1,10 +1,9 @@
 ## How to use
 
-1. Open or drop a **CSV**, **Parquet** or **JSON** file (or click **Try a sample**).
-2. Choose the **key columns** that should be unique, or switch to **Whole row** to check full-row copies.
-3. Choose how **NULL keys** compare (**NULL equals NULL** or **NULL is distinct**) and which row to keep when deduplicating (**First row in file**, **Last row in file**, or **Largest / Smallest value in a column**).
-4. Review the repeated groups side by side — columns whose values differ across rows sharing a key are highlighted so you can tell exact copies from versioned records.
-5. Download either the **repeated rows** (to inspect or share with upstream owners) or the **deduplicated file** in CSV, JSON, NDJSON or Parquet.
+1. Open or drop a **CSV**, **Parquet** or **JSON** file, or click **Try a sample**.
+2. Choose the **Key columns** that should be unique (or switch to **Whole row**), pick how **NULL key values** compare (**NULL equals NULL** or **NULL is distinct**), and choose the **Row to keep when deduplicating** (**First row in file**, **Last row in file**, **Largest value in column…** or **Smallest value in column…**).
+3. Click **Find duplicates** and review the repeated groups side by side: differing columns are highlighted so you can tell exact copies from versioned records.
+4. Use **Download repeated rows** (to inspect or share with upstream owners) or **Download deduplicated file** in CSV, JSON, NDJSON or Parquet.
 
 ## Worked examples
 

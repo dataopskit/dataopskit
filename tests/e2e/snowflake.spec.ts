@@ -204,3 +204,29 @@ test('SNF-01 loads only listed assets and makes no requests from input', { tag: 
   });
   expect(audit.passed, JSON.stringify(audit)).toBe(true);
 });
+
+test('SNF-01 runs on Ctrl/Meta+Enter in the CSV box and finds Most idle across all warehouses', async ({ page }) => {
+  await page.goto('/tools/snowflake-warehouse-idle-credits/', { waitUntil: 'networkidle' });
+  const header =
+    'START_TIME,END_TIME,WAREHOUSE_ID,WAREHOUSE_NAME,CREDITS_USED,CREDITS_USED_COMPUTE,CREDITS_USED_CLOUD_SERVICES,CREDITS_ATTRIBUTED_COMPUTE_QUERIES';
+  const csv11 = [
+    header,
+    ...Array.from({ length: 10 }, (_, i) => `2026-11-01T00:00:00Z,2026-11-01T01:00:00Z,${i + 1},BIG_WH_${i + 1},100,100,0,95`),
+    '2026-11-01T00:00:00Z,2026-11-01T01:00:00Z,11,IDLE_WH_11,50,50,0,0',
+  ].join('\n');
+
+  const input = page.getByLabel('Paste CSV');
+  await input.fill(csv11);
+  await input.focus();
+  await page.keyboard.press('Control+Enter');
+  await expect(page.locator('[data-field="biggestIdle"]')).toContainText('Most idle: IDLE_WH_11, 50 of 50 credits idle.');
+  await expect(page.locator('[data-field="biggestIdle"]')).toContainText('1 more warehouse is in the table.');
+
+  // Meta+Enter also runs the pasted CSV.
+  await page.getByRole('button', { name: 'Clear', exact: true }).click();
+  await expect(page.locator('[data-field="biggestIdle"]')).toHaveCount(0);
+  await input.fill([header, '2026-11-01T00:00:00Z,2026-11-01T01:00:00Z,1,META_WH,10,10,0,4'].join('\n'));
+  await input.focus();
+  await page.keyboard.press('Meta+Enter');
+  await expect(page.locator('[data-field="biggestIdle"]')).toContainText('Most idle: META_WH, 6 of 10 credits idle.');
+});

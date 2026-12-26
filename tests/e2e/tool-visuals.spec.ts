@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+import { build as esbuild } from 'esbuild';
 import { expect, test, type Page } from '@playwright/test';
 import { cspViolations } from './data-studio.ts';
 
@@ -291,3 +293,82 @@ for (const colorScheme of ['light', 'dark'] as const) {
     await noOverflow(page, 'ORC-02 timeline');
   });
 }
+
+test('downloaded SVGs keep local #id references for arrows and hatching, without page URLs, in light and dark', async ({ page, context, baseURL }) => {
+  const origin = new URL(baseURL!).origin;
+  // Bundle the real svg-export module so we can also exercise downloadSvg on NET-03's hatched map.
+  const bundled = await esbuild({
+    entryPoints: ['packages/charts/src/svg-export.ts'],
+    bundle: true,
+    format: 'iife',
+    globalName: '__dokSvgExport',
+    footer: { js: 'globalThis.__dokSvgExport = __dokSvgExport;' },
+    write: false,
+  });
+  const exportCode = bundled.outputFiles[0]!.text;
+  await page.addInitScript({ content: exportCode });
+
+  const bgByTheme: Record<string, { dag: string; hatch: string }> = {};
+  for (const colorScheme of ['light', 'dark'] as const) {
+    await page.emulateMedia({ colorScheme });
+
+    // 1. ORC-11 DagGraph: real Download SVG click -> inspect saved .svg text for arrows and local refs.
+    await page.goto('/tools/dbt-artifact-analyzer/', { waitUntil: 'networkidle' });
+    await trySample(page);
+    const dlBtn = page.locator('.orc11-graph').getByRole('button', { name: 'Download SVG' });
+    await expect(dlBtn).toBeVisible();
+    const [dagDl] = await Promise.all([page.waitForEvent('download'), dlBtn.click()]);
+    const dagText = readFileSync((await dagDl.path())!, 'utf8');
+    expect(dagText, `${colorScheme} DAG origin`).not.toContain(origin);
+    expect(dagText, `${colorScheme} DAG path`).not.toContain('/tools/');
+    expect(dagText, `${colorScheme} DAG quoted url`).not.toContain('url(&quot;');
+    expect(dagText, `${colorScheme} DAG marker-end`).toMatch(/marker-end="url\(#dok-viz-arrow-[^"]+\)"/);
+    expect(dagText, `${colorScheme} DAG arrowhead fill`).toMatch(/<marker id="dok-viz-arrow-[^"]+"[\s\S]*?<path[^>]*fill="rgb\([^"]+\)"/);
+    const dagBg = dagText.match(/<rect x="0" y="0" width="100%" height="100%" fill="([^"]+)"/)?.[1];
+    expect(dagBg, `${colorScheme} DAG background`).toBeTruthy();
+
+    // 2. NET-03 overlap map (same <pattern> hatching as IntervalStrip): real Chrome downloadSvg -> inspect saved .svg.
+    await page.goto('/tools/cidr-overlap-subnet-planner/', { waitUntil: 'networkidle' });
+    await expect(page.locator('.net03-map .dok-viz-overlap').first()).toBeVisible();
+    const [hatchDl] = await Promise.all([
+      page.waitForEvent('download'),
+      page.evaluate(() => {
+        const mod = (window as unknown as { __dokSvgExport: { downloadSvg: (svg: SVGSVGElement, name: string) => void } }).__dokSvgExport;
+        mod.downloadSvg(document.querySelector('.net03-map svg') as SVGSVGElement, 'overlap-map');
+      }),
+    ]);
+    const hatchText = readFileSync((await hatchDl.path())!, 'utf8');
+    expect(hatchText, `${colorScheme} hatch origin`).not.toContain(origin);
+    expect(hatchText, `${colorScheme} hatch path`).not.toContain('/tools/');
+    expect(hatchText, `${colorScheme} hatch quoted url`).not.toContain('url(&quot;');
+    expect(hatchText, `${colorScheme} hatch fill`).toMatch(/fill="url\(#net03-hatch-[^"]+\)"/);
+    expect(hatchText, `${colorScheme} hatch pattern line`).toMatch(/<pattern id="net03-hatch-[^"]+"[\s\S]*?<line[^>]*stroke="rgb\([^"]+\)"/);
+    const hatchBg = hatchText.match(/<rect x="0" y="0" width="100%" height="100%" fill="([^"]+)"/)?.[1];
+    expect(hatchBg, `${colorScheme} hatch background`).toBeTruthy();
+
+    bgByTheme[colorScheme] = { dag: dagBg!, hatch: hatchBg! };
+
+    // 3. Open each saved .svg standalone in a fresh tab and verify it parses and renders cleanly.
+    for (const [label, svgText] of [['dag', dagText], ['hatch', hatchText]] as const) {
+      const standalone = await context.newPage();
+      const errors: string[] = [];
+      standalone.on('pageerror', (e) => errors.push(e.message));
+      await standalone.goto(`data:image/svg+xml;charset=utf-8,${encodeURIComponent(svgText)}`);
+      const info = await standalone.evaluate(() => ({
+        tag: document.documentElement.tagName.toLowerCase(),
+        hasParserError: !!document.querySelector('parsererror'),
+        width: document.documentElement.getBoundingClientRect().width,
+        height: document.documentElement.getBoundingClientRect().height,
+      }));
+      expect(errors, `${colorScheme} ${label} standalone errors`).toEqual([]);
+      expect(info.tag, `${colorScheme} ${label} root`).toBe('svg');
+      expect(info.hasParserError, `${colorScheme} ${label} parse`).toBe(false);
+      expect(info.width, `${colorScheme} ${label} width`).toBeGreaterThan(0);
+      expect(info.height, `${colorScheme} ${label} height`).toBeGreaterThan(0);
+      await standalone.close();
+    }
+  }
+
+  expect(bgByTheme.light!.dag).not.toBe(bgByTheme.dark!.dag);
+  expect(bgByTheme.light!.hatch).not.toBe(bgByTheme.dark!.hatch);
+});

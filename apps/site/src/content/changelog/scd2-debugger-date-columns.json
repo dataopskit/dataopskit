@@ -1,0 +1,9 @@
+{
+  "id": "scd2-debugger-date-columns",
+  "published": "2026-12-26T08:21:00Z",
+  "title": "SCD Type 2 Debugger keeps day steps when a date column has an unreadable value",
+  "detail": "In closed date ranges ([from, to]), a single bad date in a CSV could turn the column into text and switch gap detection from one day to one second, reporting false gaps on healthy keys. Readable date-only text columns now keep one-day steps while still flagging the unreadable row.",
+  "tools": [
+    "DAT-24"
+  ]
+}

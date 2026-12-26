@@ -1,6 +1,9 @@
 import type { Diagnostic, ToolResult } from '@dataopskit/core';
+import { formatJson, MAX_DEPTH } from '@dataopskit/tool-dat-02/logic';
 
 export const IDN01_MAX_INPUT_BYTES = 128 * 1024;
+/** How deeply the header or the claims may nest, counting the object itself: JSON Formatter's limit. */
+export const IDN01_MAX_DEPTH = MAX_DEPTH;
 
 export interface JwtInput {
   token: string;
@@ -18,8 +21,14 @@ export interface JwtOutput {
   warning: string;
   signatureVerified: false;
   signaturePresent: boolean;
+  /** As JavaScript reads it, for the checks. Long numbers are rounded, so show `headerJson` instead. */
   header: Record<string, unknown>;
+  /** As JavaScript reads it, for the checks. Long numbers are rounded, so show `claimsJson` instead. */
   claims: Record<string, unknown>;
+  /** The header to show and copy: every number as the token writes it, hidden characters escaped. */
+  headerJson: string;
+  /** The claims to show and copy: every number as the token writes it, hidden characters escaped. */
+  claimsJson: string;
   expiry: string;
   notBefore: string;
   issuedAt: string;
@@ -46,8 +55,82 @@ export function stripAuthorizationPrefix(raw: string): { token: string; prefixRe
 const BASE64URL_SEGMENT_REGEX = /^[A-Za-z0-9_-]+$/;
 const BASE64URL_SIGNATURE_REGEX = /^[A-Za-z0-9_-]*$/;
 
+/**
+ * Hidden Unicode direction-control (BiDi overrides/isolates/marks) and zero-width / invisible
+ * formatting characters that can make a claim value visually spoof another string.
+ */
+const HIDDEN_UNICODE_RE = /[\u00AD\u061C\u200B-\u200F\u202A-\u202E\u2060\u2066-\u2069\uFEFF]/g;
+
+function escapeHiddenUnicode(text: string): string {
+  return text.replace(
+    HIDDEN_UNICODE_RE,
+    (ch) => `\\u${ch.charCodeAt(0).toString(16).toUpperCase().padStart(4, '0')}`,
+  );
+}
+
+/**
+ * Indents a decoded segment for display from its own text, so every number keeps its digits: a
+ * JavaScript number would turn 9007199254740993 into 9007199254740992 and 1e400 into null. Hidden
+ * BiDi and zero-width characters become valid JSON `\uXXXX` escapes, so visually spoofed claims are
+ * unmistakable. It also refuses nesting that the checks below, which call themselves, can't take.
+ */
+function formatSegment(text: string): { ok: true; json: string } | { ok: false; code: string; message: string } {
+  const res = formatJson({ text }, { mode: 'pretty', indent: '2', sortKeys: false });
+  if (res.ok) return { ok: true, json: escapeHiddenUnicode(res.output.formatted) };
+  const { code, message } = res.diagnostics[0]!;
+  return {
+    ok: false,
+    code,
+    message: code === 'NESTING_LIMIT' ? `Its JSON is nested more than ${IDN01_MAX_DEPTH} levels deep, which is more than this tool reads.` : message,
+  };
+}
+
+const segmentError = (part: 'Header' | 'Payload', { code, message }: { code: string; message: string }): ToolResult<JwtOutput> => ({
+  ok: false,
+  diagnostics: [{ level: 'error', code, path: 'token', message: `${part} error: ${message}` }],
+});
+
+/** The whole decoded result as one JSON document to copy, with the header and claims as shown. */
+export function decodedJson(output: JwtOutput): string {
+  const { headerJson, claimsJson, ...rest } = output;
+  const shown: Record<string, string> = { header: headerJson, claims: claimsJson };
+  // A line break in JSON text is always layout (inside a string it is written \n), so it can be indented.
+  const fields = Object.entries(rest).map(([key, value]) => `  ${JSON.stringify(key)}: ${(shown[key] ?? JSON.stringify(value)).replaceAll('\n', '\n  ')}`);
+  return `{\n${fields.join(',\n')}\n}`;
+}
+
+function collectHiddenUnicodeFields(
+  value: unknown,
+  path: string,
+  fields: Set<string>,
+  codePoints: Set<string>,
+): void {
+  const scanString = (s: string, fieldPath: string) => {
+    HIDDEN_UNICODE_RE.lastIndex = 0;
+    let m: RegExpExecArray | null;
+    while ((m = HIDDEN_UNICODE_RE.exec(s)) !== null) {
+      fields.add(fieldPath);
+      codePoints.add(`U+${m[0].charCodeAt(0).toString(16).toUpperCase().padStart(4, '0')}`);
+    }
+  };
+  if (typeof value === 'string') {
+    scanString(value, path);
+  } else if (Array.isArray(value)) {
+    for (let i = 0; i < value.length; i++) {
+      collectHiddenUnicodeFields(value[i], `${path}[${i}]`, fields, codePoints);
+    }
+  } else if (isPlainObject(value)) {
+    for (const [k, v] of Object.entries(value)) {
+      const safeKey = escapeHiddenUnicode(k);
+      const childPath = `${path}.${safeKey}`;
+      scanString(k, childPath);
+      collectHiddenUnicodeFields(v, childPath, fields, codePoints);
+    }
+  }
+}
+
 export type DecodePartResult =
-  | { ok: true; value: unknown }
+  | { ok: true; value: unknown; text: string }
   | { ok: false; code: 'INVALID_BASE64URL' | 'INVALID_UTF8' | 'INVALID_JSON'; message: string };
 
 /**
@@ -89,7 +172,7 @@ export function decodePart(segment: string): DecodePartResult {
   }
 
   try {
-    return { ok: true, value: JSON.parse(text) as unknown };
+    return { ok: true, value: JSON.parse(text) as unknown, text };
   } catch {
     return {
       ok: false,
@@ -264,6 +347,11 @@ export function inspectJwt(input: JwtInput, options: JwtOptions = {}): ToolResul
     };
   }
 
+  const headerText = formatSegment(decodedHeader.text);
+  const claimsText = formatSegment(decodedClaims.text);
+  if (!headerText.ok) return segmentError('Header', headerText);
+  if (!claimsText.ok) return segmentError('Payload', claimsText);
+
   const header = decodedHeader.value;
   const claims = decodedClaims.value;
   const now = options.nowEpochSeconds ?? Date.now() / 1000;
@@ -304,6 +392,14 @@ export function inspectJwt(input: JwtInput, options: JwtOptions = {}): ToolResul
       message: `nbf claim is invalid: ${nbf.text}.`,
     });
   }
+  if (iat.invalid) {
+    diagnostics.push({
+      level: 'warning',
+      code: 'INVALID_NUMERIC_DATE',
+      path: 'claims.iat',
+      message: `iat claim is invalid: ${iat.text}.`,
+    });
+  }
 
   for (const [key, label] of [
     ['exp', 'expiry'],
@@ -321,12 +417,37 @@ export function inspectJwt(input: JwtInput, options: JwtOptions = {}): ToolResul
   }
 
   const alg = header.alg;
-  if (typeof alg === 'string' && alg.trim().toLowerCase() === 'none') {
+  const isAlgNone = typeof alg === 'string' && alg.trim().toLowerCase() === 'none';
+  if (isAlgNone) {
     diagnostics.push({
       level: 'warning',
       code: 'ALG_NONE',
       path: 'header.alg',
       message: `The header says alg "${alg}": this token is unsigned${parts[2].length > 0 ? ', whatever the signature segment holds' : ''}. Anyone can write one. A verifier must reject it wherever a signed token is expected.`,
+    });
+  } else if (parts[2].length === 0) {
+    diagnostics.push({
+      level: 'warning',
+      code: 'EMPTY_SIGNATURE',
+      path: 'signature',
+      message: 'Signature segment is empty even though header.alg is not "none". A signed JWS must include a non-empty signature.',
+    });
+  }
+
+  const hiddenFields = new Set<string>();
+  const hiddenCodePoints = new Set<string>();
+  collectHiddenUnicodeFields(header, 'header', hiddenFields, hiddenCodePoints);
+  collectHiddenUnicodeFields(claims, 'claims', hiddenFields, hiddenCodePoints);
+  if (hiddenFields.size > 0) {
+    const fieldList = [...hiddenFields];
+    const shownFields = fieldList.slice(0, 5).join(', ');
+    const more = fieldList.length > 5 ? ` and ${fieldList.length - 5} more` : '';
+    const codes = [...hiddenCodePoints].slice(0, 6).join(', ');
+    diagnostics.push({
+      level: 'warning',
+      code: 'HIDDEN_UNICODE_CHARS',
+      path: fieldList[0],
+      message: `Hidden direction-control or zero-width characters (${codes}) found in ${shownFields}${more}. They are shown as \\uXXXX escapes in the decoded JSON so values cannot be visually spoofed.`,
     });
   }
 
@@ -353,6 +474,8 @@ export function inspectJwt(input: JwtInput, options: JwtOptions = {}): ToolResul
       signaturePresent: parts[2].length > 0,
       header,
       claims,
+      headerJson: headerText.json,
+      claimsJson: claimsText.json,
       expiry: exp.text,
       notBefore: nbf.text,
       issuedAt: iat.text,
@@ -416,11 +539,12 @@ export function tokenLifetime(claims: Record<string, unknown>, nowSeconds: numbe
   marks.push({ key: 'now', at: nowSeconds }, { key: 'exp', at: exp });
   marks.sort((a, b) => a.at - b.at);
   const elapsed = ((nowSeconds - start) / (exp - start)) * 100;
+  const markTimes = marks.map((m) => m.at);
   return {
     start,
     end: exp,
     now: nowSeconds,
-    domain: { start: Math.min(start, nowSeconds), end: Math.max(exp, nowSeconds) },
+    domain: { start: Math.min(...markTimes), end: Math.max(...markTimes) },
     marks,
     state,
     elapsedPercent: Math.round(Math.min(100, Math.max(0, elapsed)) * 10) / 10,

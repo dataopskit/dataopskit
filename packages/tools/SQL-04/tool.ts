@@ -58,7 +58,12 @@ export const sql04Tool: ToolDef<QueryInput, ViewerOptions, QueryOutput> = {
       return { ok: false, diagnostics: [diagnostic] };
     };
     if (!ctx.engine) return fail('READER_UNAVAILABLE', 'The local engine is not available, so the query cannot run.');
-    if (!input.file) return fail('NO_FILE', 'Open a file first: the query runs on it as "input".');
+    if (!input.file) {
+      const outcome = await runQuery(ctx.engine, null, input.sql, ctx.signal);
+      return outcome.ok
+        ? { ok: true, output: outcome.output, diagnostics: outcome.diagnostics }
+        : { ok: false, diagnostics: outcome.diagnostics };
+    }
     // Import errors prevent Run; an empty valid table is queryable.
     const imported = await importFile(ctx.engine, input.file, { delimiter: options.delimiter, signal: ctx.signal });
     if (!imported.ok) return { ok: false, diagnostics: imported.diagnostics };

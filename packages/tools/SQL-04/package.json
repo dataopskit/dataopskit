@@ -15,7 +15,7 @@
     "@codemirror/lang-sql": "6.10.0",
     "@codemirror/language": "6.13.1",
     "@codemirror/state": "6.7.6",
-    "@codemirror/view": "6.44.2",
+    "@codemirror/view": "6.44.5",
     "@dataopskit/charts": "*",
     "@dataopskit/core": "*",
     "@dataopskit/tool-dat-03": "*",

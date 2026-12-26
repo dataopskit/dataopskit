@@ -16,7 +16,7 @@ flowchart LR
 1. **Discovery.** The [registry](../apps/site/src/lib/registry.ts) collects tool definitions. Search uses metadata such as names and keywords. Cards use [short descriptions](../apps/site/src/lib/catalog-copy.ts) so the full summary can stay on the tool page.
 2. **Page load.** Each [Astro route](../apps/site/src/pages/tools/) uses the [tool layout](../apps/site/src/layouts/ToolLayout.astro) for common controls, limits and help. The tool’s React interface handles interaction.
 3. **Execution.** In the [IPv4 CIDR calculator](../packages/tools/NET-01/), follow the input from `ui.tsx` to the pure calculation in `logic.ts`. Small tools can use the [live results pattern](tool-layout-guide.md#live-results). When the last valid answer is stale, users see a warning and cannot copy or send that output.
-4. **Larger workloads.** Data Studio, Data diff, Join checker, Duplicate finder and the SCD Type 2 debugger use the [DuckDB-WASM engine](../packages/engines/README.md) in a browser worker. The build verifies pinned files and serves them from the same origin. Opening a sample or shared query fills the SQL editor. Only **Run** executes the user's SQL.
+4. **Larger workloads.** SQL Studio, the file viewer, Data diff and other file tools use the [DuckDB-WASM engine](../packages/engines/README.md) in a browser worker. The build verifies pinned files and serves them from the same origin. Opening a sample or shared query fills the SQL editor. Only **Run** executes the user's SQL.
 
 ## What survives navigation?
 

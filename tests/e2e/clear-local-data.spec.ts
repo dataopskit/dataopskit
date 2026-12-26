@@ -18,9 +18,35 @@ const stored = (page: Page) => page.evaluate(() => ({ local: Object.keys(localSt
 test('clears what the site stored in both storages, and nothing else', { tag: '@smoke' }, async ({ page }) => {
   await page.goto('/', { waitUntil: 'networkidle' });
   await saveEverything(page);
-  await clear(page);
+  const btn = page.getByRole('button', { name: 'Clear preferences and offline copy' });
+  await btn.focus();
+  await page.keyboard.press('Enter');
   await expect(status(page)).toHaveText('Cleared local preferences and offline cache.');
+  await expect(btn).toBeFocused();
+  await expect(btn).not.toHaveAttribute('aria-disabled');
   expect(await stored(page)).toEqual({ local: ['unrelated'], session: ['unrelated'] });
+});
+
+test('clearing preferences reverts the active theme to the system default without reloading', async ({ page }) => {
+  for (const scheme of ['light', 'dark'] as const) {
+    const toggled = scheme === 'dark' ? 'light' : 'dark';
+    const defaultLabel = scheme === 'dark' ? 'Light theme' : 'Dark theme';
+    const toggledLabel = scheme === 'dark' ? 'Dark theme' : 'Light theme';
+
+    await page.emulateMedia({ colorScheme: scheme });
+    await page.goto('/', { waitUntil: 'networkidle' });
+    await expect(page.locator('html')).toHaveAttribute('data-theme', scheme);
+    await expect(page.locator('#theme-toggle')).toHaveAccessibleName(defaultLabel);
+
+    await page.locator('#theme-toggle').click();
+    await expect(page.locator('html')).toHaveAttribute('data-theme', toggled);
+    await expect(page.locator('#theme-toggle')).toHaveAccessibleName(toggledLabel);
+
+    await clear(page);
+    await expect(status(page)).toHaveText('Cleared local preferences and offline cache.');
+    await expect(page.locator('html')).toHaveAttribute('data-theme', scheme);
+    await expect(page.locator('#theme-toggle')).toHaveAccessibleName(defaultLabel);
+  }
 });
 
 test('an offline copy that will not go is named, and the rest is still cleared', async ({ page }) => {

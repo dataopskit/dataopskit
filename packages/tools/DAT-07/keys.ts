@@ -8,7 +8,8 @@
  */
 import type { QueryEngine } from '@dataopskit/core';
 import { rowsSql, type DataDiagnostic, type ImportedTable } from '@dataopskit/tool-dat-03/logic';
-import { decimalParams, displayType, quoteIdent, type TypeNode } from '@dataopskit/tool-dat-03/types';
+import { decimalParams, displayType, duckSql, quoteIdent, type TypeNode } from '@dataopskit/tool-dat-03/types';
+import { textSql } from '@dataopskit/engines/decimal-text';
 
 /** Generous: the largest pair DAT-07 allows groups its keys in well under this. */
 const KEY_QUERY_TIMEOUT_MS = 5 * 60_000;
@@ -46,7 +47,8 @@ const scaleOf = (type: TypeNode) => decimalParams(type)?.scale ?? 0;
  * - same: one type on both sides; compared as they are.
  * - exact: integer or DECIMAL on both sides, different types; compared as DECIMAL(38, s), exactly.
  * - double: a FLOAT or DOUBLE against another number; compared as DOUBLE (approximate).
- * - text: other different types; compared as their text (CAST AS VARCHAR).
+ * - text: other different types; compared as their text (CAST AS VARCHAR, with decimals between
+ *   -1 and 1 written with their zero: 0.25, never .25).
  */
 export type Comparison = 'same' | 'exact' | 'double' | 'text';
 
@@ -61,6 +63,8 @@ export interface ColumnPair {
   scale: number;
   /** The right file's name, when it differs from `name`: in case only from compareSchemas, or any name from pairColumns. */
   rightName?: string;
+  /** Each side's type as DuckDB SQL, for writing its values as text (textSql). */
+  sql: { left: string; right: string };
 }
 
 function pairOf(name: string, left: TypeNode, right: TypeNode): ColumnPair {
@@ -75,7 +79,7 @@ function pairOf(name: string, left: TypeNode, right: TypeNode): ColumnPair {
   else if (numeric && lc !== 'float' && rc !== 'float') comparison = 'exact';
   else if (numeric) comparison = 'double';
   else comparison = 'text';
-  return { name, left: l, right: r, comparison, numeric, scale };
+  return { name, left: l, right: r, comparison, numeric, scale, sql: { left: duckSql(left), right: duckSql(right) } };
 }
 
 export interface SchemaColumn {
@@ -155,6 +159,8 @@ export function suggestKeys(schema: SchemaDiff): string[] {
  * - stored: one type on both sides; matched as they are.
  * - integer: two integer types (INTEGER and BIGINT); matched as HUGEINT, exactly.
  * - text: any other pair of types; matched as their text (CAST AS VARCHAR), so 1 and 1.00 differ.
+ *   A decimal between -1 and 1 is written with its zero (textSql), so DECIMAL(2,2) 0.25 matches
+ *   DECIMAL(3,2) 0.25 and the text "0.25".
  */
 export type KeyMatch = 'stored' | 'integer' | 'text';
 
@@ -169,7 +175,27 @@ export function keyExpr(pair: ColumnPair, alias: 'l' | 'r'): string {
   const col = `${alias}.${quoteIdent(alias === 'l' ? pair.name : rightName(pair))}`;
   const match = keyMatch(pair);
   if (match === 'stored') return col;
-  return match === 'integer' ? `TRY_CAST(${col} AS HUGEINT)` : `CAST(${col} AS VARCHAR)`;
+  return match === 'integer' ? `TRY_CAST(${col} AS HUGEINT)` : textSql(col, alias === 'l' ? pair.sql.left : pair.sql.right);
+}
+
+/**
+ * The text of a key column's value, for examples and labels: `expr` is the column itself, or its
+ * key expression. Stored keys keep their type, so a DECIMAL(2,2) is written 0.25, never .25.
+ */
+export function keyTextSql(pair: ColumnPair, side: Side, expr: string): string {
+  return keyMatch(pair) === 'stored' ? textSql(expr, side === 'left' ? pair.sql.left : pair.sql.right) : `CAST(${expr} AS VARCHAR)`;
+}
+
+const EXACT_DISPLAY = /^(U?(TINYINT|SMALLINT|INTEGER|BIGINT|HUGEINT)|DECIMAL\(\d+,\d+\))$/;
+const displayScale = (type: string) => Number(/^DECIMAL\(\d+,(\d+)\)$/.exec(type)?.[1] ?? 0);
+
+/**
+ * True when matching a key as text is the same as matching it as a number: two integer or DECIMAL
+ * types with the same number of decimal places, such as DECIMAL(2,2) and DECIMAL(3,2), or BIGINT
+ * and DECIMAL(10,0). Each number then has one text, so the same number always matches.
+ */
+export function textMatchesNumbers(pair: ColumnPair): boolean {
+  return EXACT_DISPLAY.test(pair.left) && EXACT_DISPLAY.test(pair.right) && displayScale(pair.left) === displayScale(pair.right);
 }
 
 const NUMERIC_DISPLAY = /^(U?(TINYINT|SMALLINT|INTEGER|BIGINT|HUGEINT)|DECIMAL\(|NUMERIC\(|FLOAT|REAL|DOUBLE)/;
@@ -182,13 +208,14 @@ export function keyLabel(pair: ColumnPair): string {
 /**
  * KEY_TYPE_MISMATCH (#5, #11): one warning per key whose two types are matched as text, which is
  * every pair of different types except two integer types. The same value written two ways then
- * doesn't match: BIGINT 1 against DECIMAL 1.00, the number 42 against the text "042". Shared, so
- * DAT-07 and DAT-18 word it the same way.
+ * doesn't match: BIGINT 1 against DECIMAL 1.00, the number 42 against the text "042". Two exact
+ * numbers with the same scale get none: their text matches whenever their value does
+ * (textMatchesNumbers). Shared, so DAT-07 and DAT-18 word it the same way.
  */
 export function keyTypeDiagnostics(keys: readonly ColumnPair[]): DataDiagnostic[] {
   const out: DataDiagnostic[] = [];
   for (const k of keys) {
-    if (keyMatch(k) !== 'text') continue;
+    if (keyMatch(k) !== 'text' || textMatchesNumbers(k)) continue;
     const leftNumber = NUMERIC_DISPLAY.test(k.left);
     const rightNumber = NUMERIC_DISPLAY.test(k.right);
     const types = `The key ${keyLabel(k)} is ${k.left} on the left and ${k.right} on the right`;
@@ -244,7 +271,8 @@ export async function findDuplicateKeys(engine: QueryEngine, plan: KeyPlan, side
   const cols = plan.keys.map((k) => quoteIdent(side === 'left' ? k.name : rightName(k)));
   const where = plan.nulls === 'distinct' ? `WHERE ${cols.map((c) => `${c} IS NOT NULL`).join(' AND ')}` : '';
   const ord = quoteIdent(table.ordinal);
-  const grouped = `SELECT ${cols.map((c, i) => `CAST(${c} AS VARCHAR) AS k${i}`).join(', ')}, count(*) AS n, min(${ord}) AS f FROM ${rowsSql(table)} ${where} GROUP BY ${cols.join(', ')} HAVING count(*) > 1`;
+  const texts = plan.keys.map((k, i) => textSql(cols[i]!, side === 'left' ? k.sql.left : k.sql.right));
+  const grouped = `SELECT ${texts.map((t, i) => `${t} AS k${i}`).join(', ')}, count(*) AS n, min(${ord}) AS f FROM ${rowsSql(table)} ${where} GROUP BY ${cols.join(', ')} HAVING count(*) > 1`;
   const totals = await engine.query(`SELECT count(*) AS groups, coalesce(sum(n), 0) AS rows FROM (${grouped})`, { maxRows: 1, timeoutMs: KEY_QUERY_TIMEOUT_MS, signal });
   const groups = toNumber(totals.rows[0]?.groups);
   if (groups === 0) return { side, groups: 0, rows: 0, examples: [] };

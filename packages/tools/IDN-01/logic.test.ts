@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { decodeToolHash, encodeToolHash, executeTool } from '@dataopskit/core';
 import fixtures from './fixtures/cases.json' with { type: 'json' };
-import { IDN01_LIKELY_MS_THRESHOLD, IDN01_MAX_INPUT_BYTES, millisecondReading, segmentLengths, stripAuthorizationPrefix, tokenLifetime } from './logic.ts';
+import { decodedJson, IDN01_LIKELY_MS_THRESHOLD, IDN01_MAX_DEPTH, IDN01_MAX_INPUT_BYTES, millisecondReading, segmentLengths, stripAuthorizationPrefix, tokenLifetime } from './logic.ts';
 import { idn01Tool } from './tool.ts';
 
 describe('IDN-01 JWT inspector', () => {
@@ -219,5 +219,93 @@ describe('millisecond dates and alg "none" (#5)', () => {
   it('does not warn for a real algorithm', async () => {
     const res = await decode({ alg: 'RS256' }, { sub: 'x' });
     expect(res.diagnostics.map((d) => d.code)).toEqual(['SIGNATURE_NOT_VERIFIED']);
+  });
+
+  it('warns when iat is an unreadable NumericDate', async () => {
+    const res = await decode({ alg: 'HS256' }, { sub: 'x', iat: '2026-01-01' });
+    const d = res.diagnostics.find((x) => x.code === 'INVALID_NUMERIC_DATE');
+    expect(d).toMatchObject({ level: 'warning', path: 'claims.iat' });
+    expect(res.output.issuedAt).toContain('Invalid NumericDate');
+  });
+
+  it('warns when header.alg is not none but the signature segment is empty', async () => {
+    const res = await decode({ alg: 'HS256', typ: 'JWT' }, { sub: 'x' }, '');
+    const d = res.diagnostics.find((x) => x.code === 'EMPTY_SIGNATURE');
+    expect(d).toMatchObject({ level: 'warning', path: 'signature' });
+    expect(d!.message).not.toContain('HS256');
+  });
+
+  it('warns and escapes hidden BiDi and zero-width characters in claims and headers', async () => {
+    const spoofed = 'user\u202Eadmin\u200B';
+    const res = await decode({ alg: 'HS256', kid: 'k\u20661' }, { sub: spoofed });
+    const d = res.diagnostics.find((x) => x.code === 'HIDDEN_UNICODE_CHARS');
+    expect(d).toMatchObject({ level: 'warning', path: 'header.kid' });
+    expect(d!.message).toContain('header.kid');
+    expect(d!.message).toContain('claims.sub');
+    expect(d!.message).toContain('U+202E');
+    expect(d!.message).toContain('U+200B');
+    expect(d!.message).toContain('U+2066');
+    // Never include claim values in diagnostics.
+    expect(d!.message).not.toContain('admin');
+
+    const formatted = res.output.claimsJson;
+    expect(decodedJson(res.output)).toContain('\\u202E');
+    expect(formatted).toContain('\\u202E');
+    expect(formatted).toContain('\\u200B');
+    expect(JSON.parse(formatted)).toEqual(res.output.claims);
+  });
+
+  it('keeps all lifetime marks within domain bounds when nbf or iat is after exp', () => {
+    const nbfAfterExp = tokenLifetime({ iat: 1000, exp: 2000, nbf: 3000 }, 1500)!;
+    expect(nbfAfterExp.domain).toEqual({ start: 1000, end: 3000 });
+    for (const m of nbfAfterExp.marks) {
+      expect(m.at).toBeGreaterThanOrEqual(nbfAfterExp.domain.start);
+      expect(m.at).toBeLessThanOrEqual(nbfAfterExp.domain.end);
+    }
+
+    const iatAfterExp = tokenLifetime({ nbf: 1000, exp: 2000, iat: 3500 }, 1500)!;
+    expect(iatAfterExp.domain).toEqual({ start: 1000, end: 3500 });
+    for (const m of iatAfterExp.marks) {
+      expect(m.at).toBeGreaterThanOrEqual(iatAfterExp.domain.start);
+      expect(m.at).toBeLessThanOrEqual(iatAfterExp.domain.end);
+    }
+  });
+});
+
+describe('IDN-01 shows the token as it was written', () => {
+  const part = (json: string) => Buffer.from(json).toString('base64url');
+  const decode = (claims: string, header = '{"alg":"HS256"}') =>
+    executeTool(idn01Tool, { token: `${part(header)}.${part(claims)}.c2ln` }, { nowEpochSeconds: 1_800_000_000 });
+
+  it('keeps every digit of numbers JavaScript would round or drop', async () => {
+    const res = await decode('{"uid":9007199254740993,"big":1e400,"price":1.10,"tiny":-0.0,"in":[12345678901234567890]}', '{"alg":"HS256","kid":9007199254740993}');
+    if (!res.ok) throw new Error(JSON.stringify(res.diagnostics));
+    expect(res.output.claimsJson).toBe('{\n  "uid": 9007199254740993,\n  "big": 1e400,\n  "price": 1.10,\n  "tiny": -0.0,\n  "in": [\n    12345678901234567890\n  ]\n}');
+    expect(res.output.headerJson).toBe('{\n  "alg": "HS256",\n  "kid": 9007199254740993\n}');
+    const copied = decodedJson(res.output);
+    for (const number of ['"uid": 9007199254740993', '"big": 1e400', '"price": 1.10', '"kid": 9007199254740993']) expect(copied).toContain(number);
+  });
+
+  it('copies one valid JSON document with every field', async () => {
+    const res = await decode('{"sub":"a\\nb","list":[1,{"x":[]}]}');
+    if (!res.ok) throw new Error(JSON.stringify(res.diagnostics));
+    const { headerJson, claimsJson, ...rest } = res.output;
+    expect(JSON.parse(headerJson)).toEqual(res.output.header);
+    expect(JSON.parse(claimsJson)).toEqual(res.output.claims);
+    expect(decodedJson(res.output)).toBe(JSON.stringify(rest, null, 2));
+  });
+
+  it('reads claims nested up to the limit, and refuses deeper ones in plain words', async () => {
+    // The claims object itself is the first level.
+    const nested = (levels: number) => `{"a":${'['.repeat(levels - 1)}${']'.repeat(levels - 1)}}`;
+    expect((await decode(nested(IDN01_MAX_DEPTH))).ok).toBe(true);
+    for (const levels of [IDN01_MAX_DEPTH + 1, 6_000, 40_000]) {
+      const res = await decode(nested(levels));
+      expect(res.ok, `${levels} levels`).toBe(false);
+      expect(res.diagnostics).toMatchObject([{ code: 'NESTING_LIMIT', message: expect.stringContaining('Payload error: ') }]);
+    }
+    const header = await decode('{}', nested(6_000));
+    expect(header.diagnostics).toMatchObject([{ code: 'NESTING_LIMIT', message: expect.stringContaining('Header error: ') }]);
+    expect(idn01Tool.limits.notes?.join(' ')).toContain(`${IDN01_MAX_DEPTH} levels`);
   });
 });

@@ -16,6 +16,8 @@
  */
 import type { QueryOptions } from '@dataopskit/core';
 import { USER_DIR, sqlString } from './lockdown.ts';
+import { csvValueSql } from './decimal-text.ts';
+import { hasNestedHugeInt, isTopLevelHugeInt } from './type-parse.ts';
 
 export type ExportFormat = 'csv' | 'json' | 'ndjson' | 'parquet';
 
@@ -120,28 +122,41 @@ export function copyStatement(select: string, path: string, format: ExportFormat
   return `COPY (\n${select}\n) TO ${sqlString(path)} (${copyOptions(format, file)}, USE_TMP_FILE false)`;
 }
 
-const HUGE = /^U?HUGEINT$/;
-const HUGE_ANYWHERE = /\bU?HUGEINT\b/;
-
 /**
  * DuckDB writes HUGEINT and UHUGEINT to Parquet as DOUBLE, which rounds them. For a Parquet
  * export, top-level HUGEINT columns become DECIMAL(38,0) instead: exact, and typed. A value that
- * does not fit makes the COPY fail rather than round. A HUGEINT nested in a LIST, STRUCT or MAP
- * can't be cast this way, so that export is refused. `columns` is DESCRIBE's output for `select`.
- * Returns the SELECT to write.
+ * does not fit makes the COPY fail rather than round. A HUGEINT nested in a LIST, STRUCT, MAP,
+ * ARRAY or UNION can't be cast this way, so that export is refused. `columns` is DESCRIBE's output
+ * for `select`. Returns the SELECT to write.
  */
 export function parquetSelect(select: string, columns: ReadonlyArray<{ name: string; type: string }>): string {
-  const nested = columns.find((c) => !HUGE.test(c.type) && HUGE_ANYWHERE.test(c.type));
+  const nested = columns.find((c) => hasNestedHugeInt(c.type));
   if (nested) {
     throw new Error(
       `Column "${nested.name}" holds HUGEINT values inside ${nested.type}, which Parquet would round. Download CSV or JSON instead.`,
     );
   }
-  const huge = columns.filter((c) => HUGE.test(c.type));
+  const huge = columns.filter((c) => isTopLevelHugeInt(c.type));
   if (huge.length === 0) return select;
   const quote = (name: string) => `"${name.replaceAll('"', '""')}"`;
   const replace = huge.map((c) => `CAST(${quote(c.name)} AS DECIMAL(38,0)) AS ${quote(c.name)}`).join(', ');
   return `SELECT * REPLACE (${replace}) FROM (\n${select}\n)`;
+}
+
+/**
+ * DuckDB writes a DECIMAL(p,p) to CSV without its leading zero (`.25`), which reads back as text.
+ * For a CSV export, every column holding one, also inside a LIST, STRUCT, MAP or UNION, is written
+ * through decimal-text.ts instead: `0.25`, exactly. `columns` is DESCRIBE's output for `select`.
+ * Returns the SELECT to write; the header keeps the same names.
+ */
+export function csvSelect(select: string, columns: ReadonlyArray<{ name: string; type: string }>): string {
+  const quote = (name: string) => `"${name.replaceAll('"', '""')}"`;
+  const replace = columns.flatMap((c) => {
+    const value = csvValueSql(quote(c.name), c.type);
+    return value === null ? [] : [`${value} AS ${quote(c.name)}`];
+  });
+  if (replace.length === 0) return select;
+  return `SELECT * REPLACE (${replace.join(', ')}) FROM (\n${select}\n)`;
 }
 
 /** DESCRIBE statement for `select` (its result has column_name and column_type). */

@@ -1,0 +1,7 @@
+{
+  "id": "sql-studio-undo",
+  "published": "2026-12-26T08:28:00Z",
+  "title": "Undo in SQL Studio brings your query back",
+  "detail": "After picking a query from History, loading the sample, opening a link in the same tab or dropping a .sql file, Undo could join two queries together and lose what you had typed. Now one Undo puts back exactly what was in the editor, and Redo works too. A query opened from a link or another tool starts with nothing to undo. SQL Studio also refuses json_serialize_plan(), which could tell whether a file path exists in the browser's local engine. It never showed file contents.",
+  "tools": ["SQL-04"]
+}

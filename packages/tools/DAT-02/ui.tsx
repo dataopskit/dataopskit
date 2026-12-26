@@ -5,6 +5,7 @@ import {
   useRef,
   useState,
   type FormEvent,
+  type KeyboardEvent,
 } from 'react';
 import {
   decodeToolHash,
@@ -284,8 +285,16 @@ export function Dat02ToolUi() {
             spellCheck={false}
             autoComplete="off"
             value={text}
-            disabled={busy}
+            readOnly={busy}
             onChange={(e) => change(e.target.value)}
+            onKeyDown={(e: KeyboardEvent<HTMLTextAreaElement>) => {
+              if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
+                e.preventDefault();
+                if (!ready || busy) return;
+                cue.arm();
+                format(text, options);
+              }
+            }}
             aria-invalid={fieldErrors.length > 0 || undefined}
             aria-describedby={fieldErrors.length > 0 ? errorId : undefined}
           />

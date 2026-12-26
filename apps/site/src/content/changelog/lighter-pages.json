@@ -1,0 +1,6 @@
+{
+  "id": "lighter-pages",
+  "published": "2026-12-26T08:30:00Z",
+  "title": "Lighter pages: the tool search loads when you use it",
+  "detail": "Every page used to carry the whole tool search list and its code. Now they load the first time you open the search, or point at the Search button. A tool page's HTML is about half the size it was, and pages load less script. The search box still opens at once, keeps what you type while the list loads, and works from the offline copy. If the list can't load, it says so and lets you try again."
+}

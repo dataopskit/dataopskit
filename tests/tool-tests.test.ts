@@ -39,7 +39,7 @@ it('unions paths once, scopes parameterized tests and ignores unrelated paths', 
     'apps/site/src/scripts/mount-cld-03.ts', 'apps\\site\\src\\styles\\cld-03.css',
     'tests/e2e/snowflake.spec.ts', 'README.md',
   ])!;
-  expect(plan.ids).toEqual(['CLD-03', 'DAT-02', 'SNF-01']);
+  expect(plan.ids).toEqual(['CLD-03', 'DAT-02', 'IDN-01', 'SNF-01']); // IDN-01 formats with DAT-02.
   expect(plan.env.DOK_REFLOW_SLUGS.split(',')).toEqual(plan.slugs);
   expect(plan.playwrightArgs.filter(file => file.endsWith('/catalog.spec.ts'))).toHaveLength(1);
   const grep = new RegExp(plan.playwrightArgs.at(-1)!);

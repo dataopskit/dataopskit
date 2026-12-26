@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+import { createHash } from 'node:crypto';
 import { classifyRequests, type RecordedRequest } from '../../packages/core/src/netcheck.ts';
 import { openOfflinePanel, startOfflineCopy } from './harness/offline.ts';
 
@@ -30,7 +31,12 @@ interface OfflineManifest {
   cacheName: string;
   totalDecodedBytes: number;
   totalTransferBytes: number;
-  assets: Array<{ url: string; decodedBytes: number; transferBytes: number }>;
+  assets: Array<{ url: string; decodedBytes: number; transferBytes: number; sha256: string }>;
+}
+
+/** The home page of the simulated deploy below: the built page, marked so a test can tell it apart. */
+function deployedHome(html: string): string {
+  return html.replace('<body', '<body data-deploy="next"');
 }
 
 test.describe('Security headers and static assets', () => {
@@ -448,15 +454,21 @@ test.describe('Fresh-profile offline check and release safety (Issue #2)', () =>
       if (new URL(route.request().url()).pathname === '/offline-manifest.json') {
         const data = (await upstream.json()) as OfflineManifest;
         const version = `${data.version}-deployed`;
+        // The deployed home page has its own size and hash, as a real deploy's manifest would say.
+        const home = Buffer.from(deployedHome(await (await route.fetch({ url: new URL('/', route.request().url()).href })).text()));
+        const assets = data.assets.map((asset) =>
+          asset.url === '/'
+            ? { ...asset, decodedBytes: home.length, sha256: createHash('sha256').update(home).digest('hex') }
+            : asset,
+        );
         await route.fulfill({
           status: 200,
           headers,
-          body: JSON.stringify({ ...data, version, cacheName: `dataopskit-offline-${version}` }),
+          body: JSON.stringify({ ...data, version, cacheName: `dataopskit-offline-${version}`, assets }),
         });
         return;
       }
-      const html = await upstream.text();
-      await route.fulfill({ status: 200, headers, body: html.replace('<body', '<body data-deploy="next"') });
+      await route.fulfill({ status: 200, headers, body: deployedHome(await upstream.text()) });
     };
     await context.route(isDeployed, deployRoute);
 
@@ -502,11 +514,18 @@ test.describe('Fresh-profile offline check and release safety (Issue #2)', () =>
       timeout: 20_000,
     });
 
-    // 2. Simulate an interrupted refresh (network failure on one asset mid-staging)
+    // 2. Simulate an interrupted refresh: a deploy changed the favicon, and its download fails.
+    // (An unchanged file would come from the earlier copy, without a download that could fail.)
     const abortRoute = async (route: import('@playwright/test').Route) => {
       await route.abort('failed');
     };
+    const changedFaviconRoute = async (route: import('@playwright/test').Route) => {
+      const data = (await (await route.fetch()).json()) as OfflineManifest;
+      const assets = data.assets.map((a) => (a.url === '/favicon.svg' ? { ...a, sha256: 'f'.repeat(64) } : a));
+      await route.fulfill({ status: 200, contentType: 'application/json; charset=utf-8', body: JSON.stringify({ ...data, assets }) });
+    };
     await context.route('**/favicon.svg', abortRoute);
+    await context.route('**/offline-manifest.json', changedFaviconRoute);
 
     const interruptedResult = await page.evaluate(async () => {
       const reg = await navigator.serviceWorker.getRegistration('/');
@@ -520,8 +539,9 @@ test.describe('Fresh-profile offline check and release safety (Issue #2)', () =>
     });
     expect(interruptedResult.ok).toBe(false);
     await context.unroute('**/favicon.svg', abortRoute);
+    await context.unroute('**/offline-manifest.json', changedFaviconRoute);
 
-    // Confirm no staging caches remain and the previous release is still Ready
+    // Confirm the interrupted save left no cache behind and the previous release is still Ready
     const afterInterrupt = await page.evaluate(async () => {
       const names = await caches.keys();
       const reg = await navigator.serviceWorker.getRegistration('/');
@@ -533,6 +553,7 @@ test.describe('Fresh-profile offline check and release safety (Issue #2)', () =>
       return { names, status };
     });
     expect(afterInterrupt.names.some((n) => n.startsWith('dataopskit-staging-'))).toBe(false);
+    expect(afterInterrupt.names.filter((n) => n.startsWith('dataopskit-offline-'))).toHaveLength(1);
     expect(afterInterrupt.status.ready).toBe(true);
 
     // 3. Simulate a version change between the first and second /offline-manifest.json reads

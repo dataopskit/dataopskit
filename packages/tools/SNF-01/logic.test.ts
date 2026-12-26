@@ -367,6 +367,22 @@ describe('warehouseCredits (#140)', () => {
     expect(rows[0]!.name).toBe('WH_12');
     expect(omitted).toBe(2);
   });
+
+  it('finds the most idle warehouse across all warehouses, not only the top N by total', () => {
+    const csv = [
+      HEADER,
+      ...Array.from({ length: 10 }, (_, i) => `2026-11-01T00:00:00Z,2026-11-01T01:00:00Z,${i + 1},BIG_WH_${i + 1},100,100,0,95`),
+      '2026-11-01T00:00:00Z,2026-11-01T01:00:00Z,11,IDLE_WH_11,50,50,0,0',
+    ].join('\n');
+    const res = warehouseCredits(report(csv), 10);
+    expect(res.rows).toHaveLength(10);
+    expect(res.omitted).toBe(1);
+    expect(res.rows.some((r) => r.name === 'IDLE_WH_11')).toBe(false);
+    expect(res.mostIdle).toEqual({ id: '11', name: 'IDLE_WH_11', active: 0, idle: 50, total: 50 });
+
+    const zeroIdle = [HEADER, '2026-11-01T00:00:00Z,2026-11-01T01:00:00Z,1,WH_BUSY,10,10,0,10'].join('\n');
+    expect(warehouseCredits(report(zeroIdle), 10).mostIdle).toBeNull();
+  });
 });
 
 describe('derivations are computed once per report (#5)', () => {

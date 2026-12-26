@@ -1,4 +1,4 @@
-import { useEffect, useId, useMemo, useRef, useState, type FormEvent } from 'react';
+import { useEffect, useId, useMemo, useRef, useState, type FormEvent, type KeyboardEvent } from 'react';
 import { decodeToolHash, watchSharedLinks, encodeToolHash, executeTool, type Diagnostic, type ToolResult } from '@dataopskit/core';
 import { useLiveRun } from '@dataopskit/core/live';
 import { DiagnosticText, FieldError, LiveStatus, ResultCue, StaleNotice, useResultCue } from '@dataopskit/ui';
@@ -283,6 +283,12 @@ export function Sql13ToolUi() {
             onChange={(e) => {
               setTypes(e.target.value);
               setMessage('');
+            }}
+            onKeyDown={(e: KeyboardEvent<HTMLTextAreaElement>) => {
+              if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
+                e.preventDefault();
+                cue.arm(mapNow());
+              }
             }}
             aria-invalid={fieldErrors.length > 0 || undefined}
             aria-describedby={fieldErrors.length > 0 ? errorId : undefined}

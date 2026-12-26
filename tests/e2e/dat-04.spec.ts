@@ -66,6 +66,19 @@ test.describe('DAT-04 file converter', () => {
     expect(tsv).toMatchObject({ name: 'codes.tsv', text: '7\t1\n8\t2\n' });
   });
 
+  test('writes decimals between -1 and 1 with their zero, so the CSV opens again with the same type', async ({ page }) => {
+    // The browser engine's own CSV path: DuckDB alone writes DECIMAL(2,2) 0.25 as ".25", which reads back as text.
+    await page.goto(PAGE);
+    await chooseFile(page, 'rates.csv', Buffer.from('id,rate\n1,0.25\n2,-0.05\n3,0\n'), 'text/csv');
+    await expect(page.getByLabel('Type of rate')).toHaveValue('DECIMAL(2,2)');
+    await page.getByRole('radio', { name: 'CSV', exact: true }).check();
+    const saved = await save(page, 'CSV');
+    expect(saved.text).toBe('id,rate\n1,0.25\n2,-0.05\n3,0.00\n');
+    await chooseFile(page, 'rates-again.csv', saved.bytes, 'text/csv');
+    await expect(page.locator('.studio-status')).toContainText('rates-again.csv: 3 records, 2 columns.');
+    await expect(page.getByLabel('Type of rate')).toHaveValue('DECIMAL(2,2)');
+  });
+
   test('says what changes for this file only, and refuses a broken one', async ({ page }) => {
     await page.goto(PAGE);
     await chooseFile(page, 'orders.parquet', fixture('orders-snappy.parquet'));

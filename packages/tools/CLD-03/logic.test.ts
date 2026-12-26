@@ -45,3 +45,20 @@ it.each([
   'arn:aws:sqs:us-east-1:aws:policy/foo',
   'arn:aws:iam::aws:policy/',
 ])('rejects invalid use of the managed account field %s', (arn) => expect(parse(arn).ok).toBe(false));
+
+it('trims leading and trailing whitespace around a pasted ARN while still rejecting embedded newlines', () => {
+  const r = parse('  \t arn:aws:iam::001234567890:role/team/reader \r\n ');
+  expect(r).toMatchObject({
+    ok: true,
+    output: {
+      arn: 'arn:aws:iam::001234567890:role/team/reader',
+      partition: 'aws',
+      service: 'iam',
+      account: '001234567890',
+      resource: 'role/team/reader',
+      resourceType: 'role',
+      identifier: 'team/reader',
+    },
+  });
+  expect(parse('arn:aws:s3:::bucket\narn:aws:s3:::other').ok).toBe(false);
+});

@@ -214,8 +214,8 @@ describe('package rules', () => {
     expect(Object.keys(pkg.peerDependencies ?? {})).toEqual(['react']);
   });
 
-  // 8 KiB originally, 8.5 KiB after #163, 9 KiB after BarChart's thinned labels: gzip on Linux gives
-  // about 60 bytes more than on macOS, which took it just past.
+  // 8 KiB originally, 8.5 KiB after #163, 9 KiB after thinned labels, stale highlights and standalone
+  // SVGs. Gzip on Linux gives about 60 bytes more than on macOS, so leave some room.
   it('stays within 9 KiB gzipped, minified, React excluded', async () => {
     const out = await build({
       entryPoints: [join(dir, 'index.ts')],

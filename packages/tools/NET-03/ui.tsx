@@ -200,7 +200,8 @@ function AddressMapView({
         <p className="net03-map-note">
           {smallCount > 0 &&
             `Not to scale: ${smallCount} small ${smallCount === 1 ? 'block is' : 'blocks are'} drawn ${MIN_PX} px wide so ${smallCount === 1 ? 'it stays' : 'they stay'} visible. `}
-          {map.omitted > 0 && `${map.omitted} more ${map.omitted === 1 ? 'block is' : 'blocks are'} in the table but not drawn.`}
+          {map.omitted > 0 &&
+            `${BigInt(map.omittedCount).toLocaleString('en-US')} more ${map.omittedCount === '1' ? 'block is' : 'blocks are'}${map.omittedInTable === false ? '' : ' in the table but'} not drawn.`}
         </p>
       )}
     </div>

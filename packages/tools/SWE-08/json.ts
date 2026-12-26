@@ -187,7 +187,14 @@ export function readPages(text: string): RawPage[] {
       continue;
     }
     if (pending.headers.length === 0 && headers()) continue;
-    push(value(0));
+    const body = value(0);
+    // Numbers, booleans and null have no closing bracket or quote, so they must end at whitespace
+    // or the end of the text; otherwise "01" or "truefalse" would split into two documents.
+    if ((typeof body === 'boolean' || body === null || body instanceof JsonNumber) && at < text.length) {
+      const next = text.charCodeAt(at);
+      if (next !== 32 && next !== 9 && next !== 10 && next !== 13 && next !== 0xfeff) unexpected();
+    }
+    push(body);
   }
 
   /** Header lines up to the blank line that ends them. False when there are none. */

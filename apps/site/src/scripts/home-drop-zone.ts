@@ -14,7 +14,7 @@
 import { rememberTool } from '../lib/tool-preferences.ts';
 import { detectFile, SNIFF_BYTES, type Detection, type ToolMatch } from '@dataopskit/core/detect';
 import type { PasteCandidate, PasteKind } from '@dataopskit/core/detect-text';
-import { formatSize, IN_PLACE, multiFileNotice, offersDiagnosis, offersFlattener, type DropTool, type MultiFileNotice, type Opener } from '../lib/home-drop.ts';
+import { createMountGuard, formatSize, IN_PLACE, multiFileNotice, offersDiagnosis, offersFlattener, type DropTool, type MultiFileNotice, type Opener } from '../lib/home-drop.ts';
 import { stripJwtPaste, type PasteTool } from '../lib/paste-offers.ts';
 import { offersFor, readPasteCatalog } from './paste-offers.ts';
 
@@ -67,7 +67,7 @@ const doctor = JSON.parse(section.dataset.doctor ?? 'null') as DropTool | null;
 const flattener = JSON.parse(section.dataset.flattener ?? 'null') as DropTool | null;
 const pasteTools = readPasteCatalog(section.dataset.paste);
 let selection = 0;
-let close: Close | null = null;
+const mounted = createMountGuard<HTMLElement>();
 /** What the open tool holds, for the message when it closes. */
 let opened: 'file' | 'paste' = 'file';
 
@@ -99,12 +99,15 @@ function showExtra(notice: MultiFileNotice | null) {
 }
 
 async function closeTool() {
-  const running = close;
-  close = null;
-  workbench.hidden = true;
-  title.textContent = '';
-  if (running) await running();
-  root.replaceChildren();
+  await mounted.close(
+    () => {
+      workbench.hidden = true;
+      title.textContent = '';
+    },
+    (host) => {
+      host.remove();
+    },
+  );
 }
 
 function offerItem(file: File, match: ToolMatch, tool: DropTool, label = `Open in ${tool.name}`): HTMLLIElement {
@@ -239,6 +242,7 @@ async function openPaste(tool: PasteTool, candidate: PasteCandidate, rawText: st
 async function openTool(file: File, tool: DropTool, pasted = false, options?: Record<string, unknown>) {
   const id = ++selection;
   await closeTool();
+  if (id !== selection) return;
   // A paste's "file name" is a phrase such as "the pasted JWT"; the paste itself is never shown.
   const what = file.name;
   const What = what.charAt(0).toUpperCase() + what.slice(1);
@@ -274,7 +278,7 @@ async function openTool(file: File, tool: DropTool, pasted = false, options?: Re
     host.remove();
     return;
   }
-  close = cleanup;
+  mounted.mount({ host, close: cleanup });
   opened = pasted ? 'paste' : 'file';
   rememberTool(tool.id);
   clearOffers();
@@ -285,10 +289,12 @@ async function openTool(file: File, tool: DropTool, pasted = false, options?: Re
 }
 
 element('home-workbench-close').addEventListener('click', () => {
-  ++selection;
+  const id = ++selection;
+  const closedKind = opened;
   void closeTool().then(() => {
+    if (id !== selection) return;
     clearOffers();
-    status.textContent = `${opened === 'paste' ? 'Paste' : 'File'} closed. Nothing was kept.`;
+    status.textContent = `${closedKind === 'paste' ? 'Paste' : 'File'} closed. Nothing was kept.`;
     choose.focus();
   });
 });

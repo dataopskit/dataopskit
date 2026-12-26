@@ -253,6 +253,16 @@ describe('one source for the headers (Q-009 design rule 7)', () => {
     expect(lines.every((l) => l.length <= 2000)).toBe(true);
   });
 
+  it('keeps the offline service worker\'s list of security headers equal to these', () => {
+    // public/sw.js reuses an unchanged file from the earlier offline copy only while these headers
+    // match the live site's, so the list there has to name every one of them.
+    const sw = readFileSync(new URL('../public/sw.js', import.meta.url), 'utf8');
+    const list = sw.match(/const SECURITY_HEADER_NAMES = (\[[^\]]*\]);/)?.[1];
+    expect(list).toBeDefined();
+    const names = JSON.parse((list ?? '[]').replaceAll("'", '"')) as string[];
+    expect([...names].sort()).toEqual(Object.keys(SECURITY_HEADERS).map((name) => name.toLowerCase()).sort());
+  });
+
   it('keeps wrangler.jsonc run_worker_first equal to the Worker-first patterns', () => {
     const config = wranglerConfig();
     expect(config.assets.run_worker_first).toEqual(WORKER_FIRST_PATTERNS);

@@ -1,12 +1,9 @@
 ## How to use
 
-1. Drop a Parquet, CSV or JSON file anywhere on this page, or click **Choose a file**. To see how it works first, click **Try a sample**.
-2. The first time, wait while the page downloads its local query engine (about 6 MB, with a progress bar) and starts it. DuckDB runs in your browser, locked down, and the file never leaves it.
-3. Look at **Column shapes**: a card per column. Its strip shows present, NULL and empty-text rows. Below it, a number or date column has a histogram of its values, and a text column has its top values as bars. Hover a bar, or focus a chart and use the arrow keys, to read exact counts.
-4. Read one row per column: missing (NULL), empty text, distinct values, the top three values with their counts, min and max, and for numbers the mean, median and sample standard deviation.
-5. To keep the profile, click **CSV**, **JSON** or **NDJSON**, or **Copy as Markdown** for a ticket. Each file has one row per column. Top values are a list of `{value, count}`; in CSV they're written as JSON text.
-   For documentation, use **Data dictionary**: **CSV** or **Markdown** saves one row per column with its type, the share of NULL records, the distinct count, sample values and an empty `description` column to fill in. **Copy dictionary as Markdown** copies every column, not just the first 20. In the downloads, as on the page, numbers inside a list or object stay numbers with every digit, such as `{"n":1}`; only text is in quotes.
-6. Switch to **Preview**, **DDL** or **SQL** to keep working on the same file.
+1. Drop a Parquet, CSV or JSON file anywhere on this page, or click **Choose a file**. To see how it works first, click **Try a sample** (or **Try a Parquet sample**). The first time, the page downloads its local DuckDB engine (about 6 MB, with a progress bar) and runs it locked down in this tab; your file never leaves your browser.
+2. Check **Column shapes** for one card per column: its strip shows present, NULL and empty-text rows, with a histogram for numbers or dates and top-value bars for text. Hover a bar, or focus a chart and use the arrow keys, to read exact counts.
+3. Read the profile table, one row per column: missing (NULL), empty text, distinct values, the top three values with their counts, min and max, and for numbers the mean, median and sample standard deviation.
+4. Save the profile as **CSV**, **JSON** or **NDJSON**, or click **Copy as Markdown** for a ticket (top values are a list of `{value, count}`, written as JSON text in CSV). For documentation, use **Data dictionary** (**CSV**, **Markdown** or **Copy dictionary as Markdown**, which copies every column) for a table with an empty `description` column; numbers inside lists or objects stay numbers such as `{"n":1}`. Switch to **Preview**, **DDL** or **SQL** to keep working on the same file.
 
 ## Examples
 

@@ -24,12 +24,15 @@ function download(rows: unknown[][]) {
   setTimeout(() => URL.revokeObjectURL(a.href), 30000);
 }
 function Timeline({ versions }: { versions: Version[] }) {
-  const dates = versions.map((v) => [v.startMs, v.open ? NaN : v.endMs] as const);
+  // An open end runs to the right edge and a -infinity start from the left edge.
+  const dates = versions.map(
+    (v) => [v.openStart ? -Infinity : v.startMs, v.open ? Infinity : v.endMs] as const,
+  );
+  if (!dates.some(([start, end]) => !Number.isNaN(start) && !Number.isNaN(end))) return null;
   const finite = dates.flat().filter(Number.isFinite);
-  if (!finite.length) return null;
-  const min = Math.min(...finite),
-    span = Math.max(1, Math.max(...finite) - min);
-  const x = (t: number) => ((t - min) * 280) / span;
+  const min = finite.length ? Math.min(...finite) : 0,
+    span = finite.length ? Math.max(1, Math.max(...finite) - min) : 1;
+  const x = (t: number) => (t === -Infinity ? 0 : t === Infinity ? 300 : ((t - min) * 280) / span);
   return (
     <svg
       viewBox={'0 0 300 ' + versions.length * 10}
@@ -38,11 +41,11 @@ function Timeline({ versions }: { versions: Version[] }) {
       width="100%"
     >
       {dates.map(([start, end], i) =>
-        Number.isFinite(start) && (versions[i]?.open || Number.isFinite(end)) ? (
+        !Number.isNaN(start) && !Number.isNaN(end) ? (
           <rect
             key={i}
             x={x(start)}
-            width={Math.max(2, (versions[i]?.open ? 300 : x(end)) - x(start))}
+            width={Math.max(2, x(end) - x(start))}
             y={10 * i}
             height="6"
             fill="currentColor"
@@ -284,8 +287,11 @@ export function Dat24ToolUi() {
             </p>
             {report.mixedMarkers && (
               <p>
-                Mixed markers across the file. Both NULL and {o.sentinel} indicate an open end. This warning alone does
-                not flag rows.
+                Mixed markers across the file.{' '}
+                {report.markers.length > 2
+                  ? report.markers.slice(0, -1).join(', ') + ' and ' + report.markers.at(-1) + ' all'
+                  : 'Both ' + report.markers.join(' and ')}{' '}
+                indicate an open end. This warning alone does not flag rows.
               </p>
             )}
             <ul>
@@ -319,7 +325,8 @@ export function Dat24ToolUi() {
               <summary>Warehouse SQL draft</summary>
               <p>
                 Replace history_table and source_row_id. Adapt casts, time zone, identifier quoting and window syntax
-                for your warehouse.
+                for your warehouse. The draft compares ends with TIMESTAMP 'infinity', as PostgreSQL and DuckDB allow.
+                Without infinite timestamps, remove those comparisons.
               </p>
               <CodeBlock label="Warehouse SQL draft" text={report.draft} />
             </details>

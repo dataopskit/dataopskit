@@ -208,7 +208,9 @@ function init() {
 
   input.addEventListener('keydown', (e) => {
     if (e.key === 'Enter') {
-      const first = firstVisible();
+      const firstSuggested =
+        matchList && !matchList.hidden ? matchList.querySelector<HTMLAnchorElement>('a.home-match') : null;
+      const first = firstVisible() ?? firstSuggested;
       if (first) {
         e.preventDefault();
         window.location.assign(first.href);

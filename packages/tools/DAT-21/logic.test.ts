@@ -210,9 +210,26 @@ describe('DAT-21 buildSqlList', () => {
     }
   });
 
-  it('deduplicates SQL values using comparison keys when ignoreCase is enabled and keeps full sequence when off', () => {
-    const deduped = compareLists(
+  it('keeps paired occurrences (min of A and B counts) for "both" when duplicates are kept, and deduplicates by comparison key', () => {
+    // Neither list has duplicates: shared value appears once even when duplicates are kept.
+    const single = compareLists(
       { listA: 'Alice\n', listB: 'alice\n' },
+      opts({ ignoreCase: true, sqlGroup: 'both', sqlFormat: 'values', sqlDeduplicate: false }),
+    );
+    expect(single.ok).toBe(true);
+    if (single.ok) {
+      expect(single.output.both).toEqual(['Alice']);
+      expect(single.output.sqlResult.itemCount).toBe(1);
+      expect(single.output.sqlResult.removedDuplicates).toBe(0);
+      expect(single.output.sqlResult.sql).toContain("('Alice')");
+      expect(single.output.sqlResult.sql).not.toContain("('alice')");
+    }
+
+    // Repeated in both lists: min(3, 2) = 2 paired occurrences kept when sqlDeduplicate is false,
+    // and collapsed to 1 (with 1 duplicate removed) when sqlDeduplicate is true.
+    const repeatedInput = { listA: 'Alice\nALICE\nAlice\n', listB: 'alice\nalice\n' };
+    const deduped = compareLists(
+      repeatedInput,
       opts({ ignoreCase: true, sqlGroup: 'both', sqlFormat: 'values', sqlDeduplicate: true }),
     );
     expect(deduped.ok).toBe(true);
@@ -221,19 +238,20 @@ describe('DAT-21 buildSqlList', () => {
       expect(deduped.output.sqlResult.itemCount).toBe(1);
       expect(deduped.output.sqlResult.removedDuplicates).toBe(1);
       expect(deduped.output.sqlResult.sql).toContain("('Alice')");
-      expect(deduped.output.sqlResult.sql).not.toContain("('alice')");
+      expect(deduped.output.sqlResult.sql).not.toContain("('ALICE')");
     }
 
     const keptAll = compareLists(
-      { listA: 'Alice\n', listB: 'alice\n' },
+      repeatedInput,
       opts({ ignoreCase: true, sqlGroup: 'both', sqlFormat: 'values', sqlDeduplicate: false }),
     );
     expect(keptAll.ok).toBe(true);
     if (keptAll.ok) {
+      expect(keptAll.output.both).toEqual(['Alice']);
       expect(keptAll.output.sqlResult.itemCount).toBe(2);
       expect(keptAll.output.sqlResult.removedDuplicates).toBe(0);
       expect(keptAll.output.sqlResult.sql).toContain("('Alice')");
-      expect(keptAll.output.sqlResult.sql).toContain("('alice')");
+      expect(keptAll.output.sqlResult.sql).toContain("('ALICE')");
     }
   });
 

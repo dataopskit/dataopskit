@@ -25,7 +25,7 @@ const LONG_QUERY = 'SELECT sum(a.range * b.range) FROM range(1000000) a, range(1
 
 interface OfflineManifest {
   version: string;
-  assets: Array<{ url: string; decodedBytes: number; transferBytes: number }>;
+  assets: Array<{ url: string; decodedBytes: number; transferBytes: number; sha256: string }>;
 }
 
 type Outcome<T = unknown> =
@@ -159,6 +159,11 @@ test.describe('DuckDB engine delivery (D-024, D-025, Q-009 design rule 7)', () =
     const wasm = manifest.assets.find((a) => a.url === '/duckdb/1.32.0/duckdb-eh.wasm')!;
     expect(wasm.decodedBytes).toBe(34_242_586);
     expect(wasm.transferBytes).toBeLessThan(6 * 1024 * 1024);
+    // The service worker checks each saved file against its decoded SHA-256 (public/sw.js).
+    expect(manifest.assets.filter((a) => !/^[0-9a-f]{64}$/.test(a.sha256))).toEqual([]);
+    for (const [path, expectedSha] of PINNED) {
+      expect(manifest.assets.find((a) => a.url === path)?.sha256, path).toBe(expectedSha);
+    }
 
     for (const [path, expectedSha] of PINNED) {
       const encodings = path.endsWith('.wasm') ? ['br', 'gzip'] : [undefined];

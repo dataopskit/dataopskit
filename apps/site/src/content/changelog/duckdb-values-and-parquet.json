@@ -1,0 +1,7 @@
+{
+  "id": "duckdb-values-and-parquet",
+  "published": "2026-12-26T08:18:00Z",
+  "title": "Exact TIMETZ, BIT, ENUM and unsigned 128-bit values, and fewer false Parquet refusals",
+  "detail": "Query results now keep time-zone offsets on TIMETZ values, show BIT values as bit strings, show ENUM labels instead of NULL and display unsigned 128-bit integers as decimal digits, including inside lists, structs, maps and unions, matching CSV and JSON downloads. Parquet downloads no longer refuse structs or enums that merely have a field or label named HUGEINT. If a query hits a WebAssembly trap or memory failure, the browser query engine now restarts cleanly instead of reusing the broken worker.",
+  "tools": ["SQL-04", "DAT-03", "DAT-04"]
+}

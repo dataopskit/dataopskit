@@ -46,7 +46,8 @@ Integer sums use HUGEINT, decimals use DECIMAL at the larger scale, and only flo
 - One to 8 key columns, each in both files. A key that only one file has is refused with `KEY_MISSING`, which says which file has it.
 - **Duplicate keys are refused** (`DUPLICATE_KEYS`) before the join. The message gives, for each side, the number of repeated key values and the records holding them, plus up to 5 examples in file order (`"2" ×2; "4" ×3`). A join on a repeated key would multiply rows, and that never happens silently. The message and the page point to DAT-18, Join Checker, which analyses repeated keys (#11).
 - The join is one `FULL OUTER JOIN` with one equality per key: `IS NOT DISTINCT FROM` when NULL matches NULL, `=` when it doesn't. Each side of each equality reads only its own table, so DuckDB plans a hash join. A test checks `EXPLAIN` for `HASH_JOIN` and no nested-loop or cross product.
-- Keys of different types match as HUGEINT when both are integers, otherwise as text, with a `KEY_TYPE_MISMATCH` warning (shared with DAT-18): BIGINT `1` against DECIMAL `1.00` doesn't match, so the warning says why every row may show as removed and added (#5).
+- Keys of different types match as HUGEINT when both are integers, otherwise as text, with a `KEY_TYPE_MISMATCH` warning (shared with DAT-18): BIGINT `1` against DECIMAL `1.00` doesn't match, so the warning says why every row may show as removed and added (#5). Two integer or DECIMAL types with the same scale, such as DECIMAL(2,2) and DECIMAL(3,2), or BIGINT and DECIMAL(10,0), get no warning: each number has one text at a given scale, so their text matches exactly when their values do.
+- As text, a decimal between -1 and 1 keeps its zero: DECIMAL(2,2) `0.25` is `0.25`, though DuckDB's own cast writes `.25` (`textSql` in `@dataopskit/engines/decimal-text`, exact, never through DOUBLE). Text columns keep the text as written. The same holds for keys in the `DUPLICATE_KEYS` examples and for measure group labels.
 
 ### NULLs
 
@@ -63,7 +64,7 @@ For each column on both sides, other than the keys:
 | The same type | as stored (`IS NOT DISTINCT FROM`) |
 | Integer or DECIMAL on both sides, different types | exactly, as `DECIMAL(38, s)` with `s` the larger scale. A value too large for that can't equal one that fits, and two integers that don't fit are compared as text, which is exact for integers. |
 | FLOAT or DOUBLE against another number | as DOUBLE (`COMPARED_AS_DOUBLE` note). If that rounds a BIGINT, HUGEINT or DECIMAL value, the note is a warning with the number of values and the side: BIGINT 9007199254740993 then equals DOUBLE 9007199254740992, and neither file was rounded on import. |
-| Anything else | as text, `CAST(… AS VARCHAR)` (`COMPARED_AS_TEXT` warning) |
+| Anything else | as text, `CAST(… AS VARCHAR)` with decimals between -1 and 1 written `0.25` (`COMPARED_AS_TEXT` warning). Text is compared as written, so DECIMAL `0.25` equals the text `0.25` but not `.25` |
 
 DuckDB treats NaN as equal to NaN.
 
@@ -71,7 +72,7 @@ DuckDB treats NaN as equal to NaN.
 
 Tolerances apply to columns that are numeric on both sides, and only when both values are present and finite. Two values match when they're equal, or within **either** tolerance:
 
-- **Absolute** `|l − r| ≤ a`. Entered as decimal text, never parsed as a JS number: at most 20 digits before the point and 18 after. For integer and DECIMAL columns it is exact DECIMAL arithmetic (`TRY(abs(CAST(l AS DECIMAL(38, s)) − CAST(r AS DECIMAL(38, s)))) ≤ a`). A difference too large for DECIMAL(38, s) counts as outside. For FLOAT and DOUBLE it is computed in DOUBLE.
+- **Absolute** `|l − r| ≤ a`. Entered as decimal text, never parsed as a JS number: at most 20 digits before the point and 18 after. For integer and DECIMAL columns it is exact DECIMAL arithmetic (`TRY(abs(CAST(l AS DECIMAL(38, s)) − CAST(r AS DECIMAL(38, s)))) ≤ a`), with `s` the columns' larger scale and `a` at its own scale. A difference too large for DECIMAL(38, s), or for the tolerance's scale, is larger than any tolerance, so it counts as outside. The tolerance's decimal places never change how equality is checked, so adding a tolerance never makes equal values differ: `12345678901234567890123.5` still equals `12345678901234567890123.50` with a tolerance of `0.000000000000000001`. For FLOAT and DOUBLE it is computed in DOUBLE.
 - **Relative** `|l − r| ≤ r × max(|l|, |r|)`, computed in DOUBLE, so about 15 significant digits.
 
 Tests pin the boundary (a difference equal to the tolerance is within) and a 17-digit DECIMAL difference, where DOUBLE would be wrong.
@@ -118,7 +119,7 @@ In memory, the tables take about 1.33× the CSV bytes. 256 MiB is two-thirds of 
 | `BAD_TOLERANCE` | error | A tolerance that isn't a non-negative decimal |
 | `DUPLICATE_KEYS` | error | A key value repeated on either side |
 | `NULL_KEYS` | warning | NULL never matches, and some keys hold a NULL |
-| `KEY_TYPE_MISMATCH` | warning | A key with different types on the two sides, matched as text |
+| `KEY_TYPE_MISMATCH` | warning | A key with different types on the two sides, matched as text, unless both are integer or DECIMAL types with the same scale |
 | `COMPARED_AS_TEXT` | warning | A column with different types compared as text |
 | `COMPARED_AS_DOUBLE` | info, or warning when it rounds a value | A FLOAT/DOUBLE column compared with a different numeric type |
 | `JSON_NONFINITE`, `EXPORT_LIMIT` | error | Downloads, as in Data Studio |

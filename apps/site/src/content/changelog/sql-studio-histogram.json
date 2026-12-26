@@ -1,0 +1,7 @@
+{
+  "id": "sql-studio-histogram",
+  "published": "2026-12-26T08:32:00Z",
+  "title": "SQL Studio runs histogram() on any column",
+  "detail": "SQL Studio refused some ordinary histogram() counts, such as histogram(o.region) with a table alias or histogram(amount + 1), as if they named a file. They run now, with bins, FILTER, DISTINCT, OVER and GROUP BY too. The table form, FROM histogram('input', amount), still reads only your own tables, as before.",
+  "tools": ["SQL-04"]
+}

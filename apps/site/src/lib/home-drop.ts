@@ -202,3 +202,45 @@ export function multiFileNotice(files: readonly { name: string }[]): MultiFileNo
     compareLinks,
   };
 }
+
+export interface MountEntry<Host> {
+  host: Host;
+  close: () => Promise<void>;
+}
+
+export interface MountGuard<Host> {
+  /** Registers the currently mounted tool host and its async cleanup callback. */
+  mount(entry: MountEntry<Host>): void;
+  /**
+   * Closes the currently mounted tool, if any. Calls `onHide()` immediately, awaits cleanup,
+   * then calls `removeHost(host)` on ONLY the closed tool's host so a newer tool mounted
+   * while cleanup was pending is never wiped.
+   */
+  close(onHide: () => void, removeHost: (host: Host) => void): Promise<void>;
+  /** Returns the currently active mount entry, or null when none is mounted. */
+  current(): MountEntry<Host> | null;
+}
+
+/** Tracks the active in-place home tool mount so async close never wipes a newer mount. */
+export function createMountGuard<Host>(): MountGuard<Host> {
+  let active: MountEntry<Host> | null = null;
+  return {
+    mount(entry) {
+      active = entry;
+    },
+    async close(onHide, removeHost) {
+      const running = active;
+      active = null;
+      onHide();
+      if (!running) return;
+      try {
+        await running.close();
+      } finally {
+        removeHost(running.host);
+      }
+    },
+    current() {
+      return active;
+    },
+  };
+}

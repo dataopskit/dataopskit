@@ -132,4 +132,31 @@ test.describe('IDN-01 JWT Inspector — privacy, headers, and offline checks', (
 
     await context.close();
   });
+
+  test('long numbers are shown and copied as the token writes them, and very deep claims are refused', async ({ page }) => {
+    const part = (json: string) => Buffer.from(json).toString('base64url');
+    const token = (claims: string) => `${part('{"alg":"HS256"}')}.${part(claims)}.c2ln`;
+    // Read what the page copies without the browser's clipboard permission.
+    await page.addInitScript(() => {
+      Object.defineProperty(navigator, 'clipboard', { value: { writeText: async (text: string) => void ((window as unknown as { copied: string }).copied = text) } });
+    });
+    const copied = () => page.evaluate(() => (window as unknown as { copied: string }).copied);
+    await page.goto('/tools/jwt-inspector/', { waitUntil: 'networkidle' });
+    const field = page.getByLabel(/JWT \/ JWS token/i);
+    const claims = page.locator('[data-field="claims"]');
+
+    await field.fill(token('{"uid":9007199254740993,"big":1e400}'));
+    await page.getByRole('button', { name: 'Decode locally' }).click();
+    await expect(claims).toContainText('"uid": 9007199254740993');
+    await expect(claims).toContainText('"big": 1e400');
+    await page.getByRole('button', { name: 'Copy claims JSON' }).click();
+    await expect.poll(copied).toBe('{\n  "uid": 9007199254740993,\n  "big": 1e400\n}');
+    await page.getByRole('button', { name: 'Copy JSON', exact: true }).click();
+    await expect.poll(copied).toContain('    "uid": 9007199254740993,');
+
+    await field.fill(token(`{"a":${'['.repeat(9_500)}${']'.repeat(9_500)}}`));
+    await page.getByRole('button', { name: 'Decode locally' }).click();
+    await expect(page.getByRole('alert')).toContainText('nested more than 128 levels deep');
+    await expect(page.getByRole('alert')).toContainText('NESTING_LIMIT');
+  });
 });

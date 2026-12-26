@@ -112,17 +112,17 @@ export function FilePicker(props: FilePickerProps) {
       <div className="button-row">
         {mode !== 'folder' && (
           <>
-            <button type="button" className="btn btn-primary" disabled={disabled} aria-label={choose + ' for ' + label}
-              aria-describedby={id + '-hint'} onClick={() => files.current?.click()}>{choose}</button>
+            <button type="button" className="btn btn-primary" aria-disabled={disabled || undefined} aria-label={choose + ' for ' + label}
+              aria-describedby={id + '-hint'} onClick={() => { if (!disabled) files.current?.click(); }}>{choose}</button>
             <input hidden type="file" ref={files} aria-label={label} accept={accept} multiple={mode !== 'single'}
               disabled={disabled} onChange={e => picked(e.currentTarget)} />
           </>
         )}
         {(mode === 'folder' || mode === 'files-and-folder') && (
           <>
-            <button type="button" className={mode === 'folder' ? 'btn btn-primary' : 'btn'} disabled={disabled}
+            <button type="button" className={mode === 'folder' ? 'btn btn-primary' : 'btn'} aria-disabled={disabled || undefined}
               aria-label={'Choose folder for ' + label} aria-describedby={id + '-hint'}
-              onClick={() => folder.current?.click()}>Choose folder</button>
+              onClick={() => { if (!disabled) folder.current?.click(); }}>Choose folder</button>
             <input hidden type="file" ref={folder} aria-label={label + ' folder'} multiple {...{ webkitdirectory: '' }}
               disabled={disabled} onChange={e => picked(e.currentTarget)} />
           </>

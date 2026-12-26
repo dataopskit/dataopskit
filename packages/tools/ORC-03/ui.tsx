@@ -44,6 +44,7 @@ export function Orc03ToolUi() {
   const [includeInputInLink, setIncludeInputInLink] = useState<boolean>(false);
   /** The last run and the inputs it was for. */
   const [run, setRun] = useState<{ key: string; result: ToolResult<TimezoneOutput> } | null>(null);
+  const [resultStatus, setResultStatus] = useState<string>('');
   const [copyMessage, setCopyMessage] = useState<string>('');
   /** What opening a #state= link did: filled the form (info), or could not be read (error). */
   const [linkNotice, setLinkNotice] = useState<{ kind: 'info' | 'error'; text: string } | null>(null);
@@ -99,6 +100,11 @@ export function Orc03ToolUi() {
     }
     setFieldErrors([]);
     setRun({ key: conversionKey(nextInstant, options), result: res });
+    if (res.ok) {
+      setResultStatus(`Converted to ${res.output.localIso ?? res.output.localTime} (${res.output.timezone}).`);
+    } else {
+      setResultStatus('');
+    }
   }
 
   /** Fills the form from a #state= link and returns true, or returns false when there is none. Never runs. */
@@ -151,6 +157,7 @@ export function Orc03ToolUi() {
     // Another link pasted into this tab changes only the fragment, so the page doesn't reload (#172).
     return watchSharedLinks((hash) => {
       setRun(null);
+      setResultStatus('');
       setCopyMessage('');
       restoreLink(hash);
     });
@@ -178,6 +185,7 @@ export function Orc03ToolUi() {
     setFieldErrors([]);
     setInstant('');
     setRun(null);
+    setResultStatus('');
     setCopyMessage('');
     setLinkNotice(null);
   }
@@ -418,7 +426,7 @@ export function Orc03ToolUi() {
 
         <StaleNotice stale={invalidKept} />
         {result && result.ok && (
-          <div className="result-content" role="status" aria-live="polite">
+          <div className="result-content">
             {result.diagnostics.length > 0 && (
               <div className="diagnostic-list">
                 {result.diagnostics.map((d, idx) => (
@@ -482,6 +490,10 @@ export function Orc03ToolUi() {
             </details>
           </div>
         )}
+
+        <p className="visually-hidden" role="status" data-field="resultStatus">
+          {resultStatus}
+        </p>
 
         <p className="toast-status" role="status" aria-live="polite">
           {copyMessage}

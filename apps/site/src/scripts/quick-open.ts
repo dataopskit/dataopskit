@@ -1,27 +1,28 @@
 /**
  * Quick-open tool search on every page (issue #69): `/` or ⌘K / Ctrl+K, or the header's Search
- * button, opens a modal dialog. Typing ranks the server-rendered tool list (BaseLayout.astro) by
- * ID, name, category, summary and keywords, allows one typo when nothing matches exactly, and
- * offers "Did you mean" tools after that (#187). Arrow keys move the selection, Enter opens the
- * selected tool, and Esc closes and returns focus. A search about drawing SQL also offers SQL Crack,
- * as the home page does (#33, #58): a fixed external link that never carries the search.
- * No network and no storage: the list is built from the registry at build time, and the query
- * lives only in the input.
+ * button, opens a modal dialog with a search field; Esc closes it and returns focus.
  *
- * Paste anything (issue #7): pasting a snippet a tool reads (a JWT, cron expression, Unix time, IP
- * address or CIDR, JSON or SQL) into the field offers those tools instead of searching for the text.
- * The paste never lands in the field; a click passes it to the tool's page through the
- * sessionStorage hand-off (scripts/paste-offers.ts), never in the URL. Other pastes search as usual.
+ * This part is all every page loads. The tool list and the search and paste code
+ * (scripts/quick-open-panel.ts) load on first use, or as soon as the pointer or focus reaches the
+ * Search button: two same-origin files with fixed, hashed addresses, the code chunk and the
+ * catalog file (lib/quick-open-catalog.ts), whose address the page carries. No request is built
+ * from input. The dialog opens and takes focus at once; what is typed while the list loads goes
+ * into the field, and Enter, the arrow keys and a paste made meanwhile are kept, in order, and
+ * applied when it arrives. A paste is read once, from its own event, and stays in the page.
+ * If loading fails, the dialog says so, and Try again (or opening it again) loads it afresh.
  */
-import { quickOpenResults, resultLabel, suggestionLabel, type RankableTool } from '../lib/tool-filter.ts';
-import { homeResultLabel, wantsSpreadsheetWorkbook, wantsSqlVisualization } from '../lib/home-search.ts';
-import { offersFor, readPasteCatalog } from './paste-offers.ts';
 
 /**
  * The home page's own tool filter (pages/index.astro). When it is on screen, the shortcuts focus
  * it instead of opening the dialog: it filters the same tools in place, with category and role chips.
  */
 const PAGE_FILTER_ID = 'tool-filter';
+
+/** The catalog file's address, as lib/quick-open-catalog.ts names it. */
+const CATALOG_PATH = /^\/_astro\/quick-open\.[0-9a-f]{12}\.json$/;
+
+export const LOADING_MESSAGE = 'Loading the tool list…';
+export const FAILED_MESSAGE = 'The tool list didn’t load. Check your connection, then try again.';
 
 /**
  * True when the key press happens where typing goes: a field, a contenteditable (the SQL Studio
@@ -33,12 +34,66 @@ export function isTypingTarget(path: readonly EventTarget[]): boolean {
   );
 }
 
+/** The dialog's parts in the page's HTML (layouts/BaseLayout.astro). */
+export interface QuickOpenShell {
+  dialog: HTMLDialogElement;
+  input: HTMLInputElement;
+  list: HTMLElement;
+  status: HTMLElement;
+  empty: HTMLElement;
+  close: HTMLElement | null;
+  suggest: HTMLElement | null;
+  emptyText: HTMLElement | null;
+  suggestTool: HTMLElement | null;
+  sqlCrack: HTMLElement | null;
+  sqlCrackLink: HTMLElement | null;
+  excelHint: HTMLElement | null;
+  excelLink: HTMLElement | null;
+  pasteList: HTMLElement | null;
+}
+
+export type QueuedKey = 'Enter' | 'ArrowDown' | 'ArrowUp' | 'Backspace';
+
+/** What the loaded list does for the dialog. */
+export interface QuickOpenPanel {
+  /** Ranks the list for the field's text. */
+  update(): void;
+  /** An edit made while the list loaded, measured from the end of the field so earlier pastes stay put. */
+  replayEdit(deleted: number, fromEnd: number, insert: string): void;
+  /** A key pressed while the list loaded. Returns true when Enter opened a tool. */
+  replayKey(key: QueuedKey, fromEnd?: number): boolean;
+  /** A paste made while the list loaded, with the text read from its event and selection measured from the end. */
+  replayPaste(text: string, fromEndStart: number, fromEndEnd: number): void;
+  /** The Tab stops it adds: paste offers after the field, suggestion links after Close. */
+  tabStops(): { afterInput: HTMLElement[]; afterClose: HTMLElement[] };
+}
+
+type Queued =
+  | { kind: 'edit'; deleted: number; fromEnd: number; insert: string }
+  | { kind: 'key'; key: QueuedKey; fromEnd?: number }
+  | { kind: 'paste'; text: string; fromEndStart: number; fromEndEnd: number };
+
+interface Catalog {
+  tools: unknown[];
+  paste: unknown[];
+}
+
+async function fetchCatalog(path: string): Promise<Catalog> {
+  if (!CATALOG_PATH.test(path)) throw new Error('No tool list for this page.');
+  const res = await fetch(path, { credentials: 'same-origin' });
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  const catalog = (await res.json()) as Catalog;
+  if (!Array.isArray(catalog?.tools) || !Array.isArray(catalog?.paste)) throw new Error('Unexpected tool list.');
+  return catalog;
+}
+
 export function initQuickOpen() {
-  const dialogEl = document.getElementById('quick-open');
-  const inputEl = document.getElementById('quick-open-input');
-  const listEl = document.getElementById('quick-open-list');
-  const statusEl = document.getElementById('quick-open-status');
-  const emptyEl = document.getElementById('quick-open-empty');
+  const byId = (id: string) => document.getElementById(id);
+  const dialogEl = byId('quick-open');
+  const inputEl = byId('quick-open-input');
+  const listEl = byId('quick-open-list');
+  const statusEl = byId('quick-open-status');
+  const emptyEl = byId('quick-open-empty');
   if (
     !(dialogEl instanceof HTMLDialogElement) ||
     !(inputEl instanceof HTMLInputElement) ||
@@ -48,106 +103,94 @@ export function initQuickOpen() {
   ) {
     return;
   }
-  const dialog: HTMLDialogElement = dialogEl;
-  const input: HTMLInputElement = inputEl;
-  const list: HTMLElement = listEl;
-  const status: HTMLElement = statusEl;
-  const empty: HTMLElement = emptyEl;
-  const toggle = document.getElementById('quick-open-toggle');
-  const suggest = document.getElementById('quick-open-suggest');
-  const emptyText = document.getElementById('quick-open-empty-text');
-  const suggestTool = document.getElementById('quick-open-suggest-tool');
-  const sqlCrack = document.getElementById('quick-open-sql-crack');
-  const sqlCrackLink = document.getElementById('quick-open-sql-crack-link');
-  const excelHint = document.getElementById('quick-open-excel-hint');
-  const excelLink = document.getElementById('quick-open-excel-paste-link');
-  const pasteList = document.getElementById('quick-open-paste-offers');
-  const pasteTools = readPasteCatalog(dialog.dataset.paste);
+  const shell: QuickOpenShell = {
+    dialog: dialogEl,
+    input: inputEl,
+    list: listEl,
+    status: statusEl,
+    empty: emptyEl,
+    close: byId('quick-open-close'),
+    suggest: byId('quick-open-suggest'),
+    emptyText: byId('quick-open-empty-text'),
+    suggestTool: byId('quick-open-suggest-tool'),
+    sqlCrack: byId('quick-open-sql-crack'),
+    sqlCrackLink: byId('quick-open-sql-crack-link'),
+    excelHint: byId('quick-open-excel-hint'),
+    excelLink: byId('quick-open-excel-paste-link'),
+    pasteList: byId('quick-open-paste-offers'),
+  };
+  const { dialog, input, status, close } = shell;
+  const toggle = byId('quick-open-toggle');
+  const failed = byId('quick-open-failed');
+  const retry = byId('quick-open-retry');
+  const allTools = byId('quick-open-all-tools');
+  const catalogPath = dialog.dataset.catalog ?? '';
 
-  const options = [...list.querySelectorAll<HTMLAnchorElement>('a[role="option"]')];
-  // Each option renders its ID, name and category label, in that order, as three spans, and
-  // carries its whole search text (summary and keywords too) in data-search, and its keywords
-  // alone in data-keywords, which rank above a summary match.
-  const tools: RankableTool[] = options.map((a) => {
-    const [id = '', name = '', category = ''] = [...a.children].map((span) => span.textContent ?? '');
-    return {
-      id,
-      name,
-      search: a.dataset.search ?? `${id} ${name} ${category}`.toLowerCase(),
-      keywords: a.dataset.keywords ?? '',
-    };
-  });
-  let shown = options;
-  let active = -1;
+  let panel: QuickOpenPanel | null = null;
+  let loading: Promise<void> | null = null;
+  let failedOnce = false;
   let returnTo: HTMLElement | null = null;
+  /** Edits, keys and pastes made while the list loads, applied in order when it arrives. */
+  const queue: Queued[] = [];
+  /** What the field held after the last queued edit, so later edits record only what changed. */
+  let field = '';
 
-  function select(index: number) {
-    shown[active]?.setAttribute('aria-selected', 'false');
-    active = shown.length ? (index + shown.length) % shown.length : -1;
-    const option = shown[active];
-    if (option) {
-      option.setAttribute('aria-selected', 'true');
-      input.setAttribute('aria-activedescendant', option.id);
-      option.scrollIntoView({ block: 'nearest' });
-    } else {
-      input.removeAttribute('aria-activedescendant');
+  function showLoading() {
+    if (failed) failed.hidden = true;
+    status.textContent = LOADING_MESSAGE;
+  }
+
+  function showFailed() {
+    if (failed) failed.hidden = false;
+    status.textContent = FAILED_MESSAGE;
+  }
+
+  function ready(loaded: QuickOpenPanel) {
+    panel = loaded;
+    if (failed) failed.hidden = true;
+    if (!dialog.open) return;
+    // Replay edits, pastes and keys in order from an empty field, stopping as soon as Enter opens a tool.
+    const items = queue.splice(0);
+    field = '';
+    if (items.length > 0) input.value = '';
+    loaded.update();
+    for (const item of items) {
+      if (item.kind === 'edit') loaded.replayEdit(item.deleted, item.fromEnd, item.insert);
+      else if (item.kind === 'paste') loaded.replayPaste(item.text, item.fromEndStart, item.fromEndEnd);
+      else if (loaded.replayKey(item.key, item.fromEnd)) break;
     }
   }
 
-  /** The controls of the paste offers while they show, in order. */
-  function pasteControls(): HTMLElement[] {
-    return pasteList && !pasteList.hidden ? [...pasteList.querySelectorAll<HTMLElement>('button, a')] : [];
-  }
-
-  function clearPaste() {
-    if (!pasteList) return;
-    pasteList.replaceChildren();
-    pasteList.hidden = true;
-    list.hidden = false;
-  }
-
-  function update() {
-    clearPaste();
-    const result = quickOpenResults(tools, input.value);
-    shown = result.shown.map((i) => options[i]!);
-    for (const option of options) {
-      option.setAttribute('aria-selected', 'false');
-      option.parentElement!.hidden = true;
-    }
-    // Appending moves each match, best first, to the end of the list in rank order.
-    for (const option of shown) {
-      option.parentElement!.hidden = false;
-      list.append(option.parentElement!);
-    }
-    active = -1;
-    select(0);
-    const crack = Boolean(sqlCrack) && wantsSqlVisualization(input.value);
-    const excel = Boolean(excelHint) && wantsSpreadsheetWorkbook(input.value);
-    const extraSuggestions = (crack ? 1 : 0) + (excel ? 1 : 0);
-    if (sqlCrack) sqlCrack.hidden = !crack;
-    if (excelHint) excelHint.hidden = !excel;
-    if (suggest) suggest.hidden = !result.suggested;
-    // When a suggestion under the search is the only result, the search hasn't failed (#33, #58).
-    empty.hidden = (shown.length > 0 && !result.suggested) || (extraSuggestions > 0 && shown.length === 0);
-    if (emptyText) emptyText.textContent = result.suggested ? 'Not these?' : 'No tools match.';
-    input.setAttribute('aria-expanded', String(shown.length > 0));
-    status.textContent = result.suggested
-      ? suggestionLabel(result.shown.map((i) => tools[i]!.name))
-      : extraSuggestions > 0
-        ? homeResultLabel(shown.length, options.length, extraSuggestions)
-        : resultLabel(shown.length, options.length);
+  /** Loads the list once; after a failure the next call tries again. */
+  function load(): Promise<void> {
+    if (panel) return Promise.resolve();
+    loading ??= Promise.all([import('./quick-open-panel.ts'), fetchCatalog(catalogPath)]).then(
+      ([mod, catalog]) => ready(mod.mountQuickOpen(shell, catalog as Parameters<typeof mod.mountQuickOpen>[1])),
+      () => {
+        loading = null;
+        failedOnce = true;
+        if (dialog.open) showFailed();
+      },
+    );
+    return loading;
   }
 
   function open() {
     if (dialog.open) return;
     returnTo = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     input.value = '';
-    update();
+    field = '';
+    queue.length = 0;
+    if (panel) panel.update();
+    else showLoading();
     dialog.showModal();
     input.focus();
+    void load();
   }
 
   dialog.addEventListener('close', () => {
+    field = '';
+    queue.length = 0;
     returnTo?.focus();
     returnTo = null;
   });
@@ -156,91 +199,90 @@ export function initQuickOpen() {
   dialog.addEventListener('click', (e) => {
     if (e.target === dialog) dialog.close();
   });
-  const close = document.getElementById('quick-open-close');
   close?.addEventListener('click', () => dialog.close());
+  retry?.addEventListener('click', () => {
+    showLoading();
+    input.focus();
+    void load();
+  });
   // Keep Tab inside the dialog (the APG dialog pattern): its tab stops are the field, any visible
-  // paste offers, Close, any suggestion links under the search and, when nothing matches, "Suggest a tool".
+  // paste offers, Close, any suggestion links under the search and, when nothing matches, "Suggest a
+  // tool"; or, when the list didn't load, Try again and the link to all tools.
   dialog.addEventListener('keydown', (e) => {
     if (e.key !== 'Tab' || !close) return;
     e.preventDefault();
-    const stops: HTMLElement[] = [input, ...pasteControls(), close];
-    if (sqlCrackLink && sqlCrack && !sqlCrack.hidden) stops.push(sqlCrackLink);
-    if (excelLink && excelHint && !excelHint.hidden) stops.push(excelLink);
-    if (suggestTool && !empty.hidden) stops.push(suggestTool);
+    const extra = panel?.tabStops() ?? { afterInput: [], afterClose: [] };
+    const stops: HTMLElement[] = [input, ...extra.afterInput, close, ...extra.afterClose];
+    if (failed && !failed.hidden) stops.push(...[retry, allTools].filter((el): el is HTMLElement => el !== null));
     const at = stops.indexOf(document.activeElement as HTMLElement);
     stops[(Math.max(at, 0) + (e.shiftKey ? stops.length - 1 : 1)) % stops.length]!.focus();
   });
   toggle?.addEventListener('click', open);
-
-  input.addEventListener('input', update);
-  input.addEventListener('paste', (e) => {
-    if (!pasteList) return;
-    const text = e.clipboardData?.getData('text/plain') ?? '';
-    const view = offersFor(text, pasteTools, {
-      report: (message) => {
-        status.textContent = message;
+  // Start loading as soon as someone heads for the button, so the list is usually there on click.
+  for (const type of ['pointerenter', 'focus', 'touchstart'] as const) {
+    toggle?.addEventListener(
+      type,
+      () => {
+        // After a failure, only an open (or Try again) starts the next load.
+        if (!failedOnce) void load();
       },
-    });
-    // Text no tool reads is a search, pasted into the field as usual.
-    if (!view || view.items.length === 0) return;
-    e.preventDefault();
-    input.value = '';
-    // The offers take the list's place until the field is edited or dismissed.
-    shown[active]?.setAttribute('aria-selected', 'false');
-    active = -1;
-    list.hidden = true;
-    for (const el of [empty, suggest, sqlCrack, excelHint]) el?.setAttribute('hidden', '');
-    input.setAttribute('aria-expanded', 'false');
-    input.removeAttribute('aria-activedescendant');
-    pasteList.replaceChildren(...view.items);
-    pasteList.hidden = false;
-    status.textContent = view.status;
-  });
-  pasteList?.addEventListener('keydown', (e) => {
-    const pasted = pasteControls();
-    if (pasted.length === 0) return;
-    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
-      e.preventDefault();
-      const at = pasted.indexOf(document.activeElement as HTMLElement);
-      const next = (Math.max(at, 0) + (e.key === 'ArrowDown' ? 1 : pasted.length - 1)) % pasted.length;
-      pasted[next]!.focus();
-    } else if (e.key === 'Backspace') {
-      e.preventDefault();
-      update();
-      input.focus();
+      { passive: true },
+    );
+  }
+
+  // While the list loads: record edits, Enter, arrow keys and pastes in order so replay matches what was done.
+  input.addEventListener('input', () => {
+    if (panel) return;
+    const next = input.value;
+    let start = 0;
+    while (start < field.length && start < next.length && field[start] === next[start]) start++;
+    let endOld = field.length;
+    let endNew = next.length;
+    while (endOld > start && endNew > start && field[endOld - 1] === next[endNew - 1]) {
+      endOld--;
+      endNew--;
     }
+    queue.push({ kind: 'edit', deleted: endOld - start, fromEnd: field.length - endOld, insert: next.slice(start, endNew) });
+    field = next;
   });
   input.addEventListener('keydown', (e) => {
-    const pasted = pasteControls();
-    if (pasted.length > 0) {
-      if (e.key === 'Enter' && !e.isComposing) {
-        // Enter takes the best offer, as it opens the best match after a search.
-        e.preventDefault();
-        pasted[0]!.click();
-      } else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
-        e.preventDefault();
-        // Move real focus onto the visible paste offers instead of mutating the hidden tool listbox.
-        pasted[e.key === 'ArrowDown' ? 0 : pasted.length - 1]!.focus();
-      } else if (e.key === 'Backspace' && input.value === '') {
-        e.preventDefault();
-        update();
-      }
-      return;
-    }
-    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+    if (panel || e.isComposing) return;
+    if (e.key === 'Enter' || e.key === 'ArrowDown' || e.key === 'ArrowUp') {
       e.preventDefault();
-      select(active + (e.key === 'ArrowDown' ? 1 : -1));
-    } else if (e.key === 'Enter' && !e.isComposing) {
-      const option = shown[active];
-      if (option) {
-        e.preventDefault();
-        dialog.close();
-        window.location.assign(option.href);
-      }
+      queue.push({ kind: 'key', key: e.key });
+    } else if (
+      e.key === 'Backspace' &&
+      !e.metaKey &&
+      !e.ctrlKey &&
+      !e.altKey &&
+      (input.selectionStart ?? 0) === 0 &&
+      (input.selectionEnd ?? 0) === 0
+    ) {
+      // When the native field has nothing before the caret, Backspace emits no input event,
+      // even though a queued paste may have populated offers or text ahead of it.
+      e.preventDefault();
+      queue.push({ kind: 'key', key: 'Backspace', fromEnd: input.value.length });
+    }
+  });
+  // A paste while the list loads is read now, from this event, and offered or searched once it arrives.
+  input.addEventListener('paste', (e) => {
+    if (panel) return;
+    const text = e.clipboardData?.getData('text/plain') ?? '';
+    if (!text) return;
+    e.preventDefault();
+    const len = input.value.length;
+    const start = input.selectionStart ?? len;
+    const end = input.selectionEnd ?? len;
+    queue.push({ kind: 'paste', text, fromEndStart: len - start, fromEndEnd: len - end });
+    // Remove any selected text the paste replaces (without inserting the pasted text) so later
+    // typing diffs from the collapsed caret rather than replacing the old selection a second time.
+    if (start !== end) {
+      input.setRangeText('', start, end, 'end');
+      field = input.value;
     }
   });
 
-  const pageFilter = document.getElementById(PAGE_FILTER_ID);
+  const pageFilter = byId(PAGE_FILTER_ID);
   // On the home page the shortcuts belong to the in-page filter, which declares them itself.
   if (pageFilter) toggle?.removeAttribute('aria-keyshortcuts');
 

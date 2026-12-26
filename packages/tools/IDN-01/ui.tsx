@@ -3,7 +3,7 @@ import { executeTool, sendHandoff, sessionStore, type Diagnostic, type ToolResul
 import { useLiveRun } from '@dataopskit/core/live';
 import { ChartFrame, colorClass } from '@dataopskit/charts';
 import { layoutSegments } from '@dataopskit/charts/geometry';
-import { segmentLengths, tokenLifetime, type Lifetime, type SegmentLengths } from './logic.ts';
+import { decodedJson, segmentLengths, tokenLifetime, type Lifetime, type SegmentLengths } from './logic.ts';
 import type { JwtOutput } from './logic.ts';
 import { idn01Tool } from './tool.ts';
 import { CodeBlock, DiagnosticText, FieldError, LiveStatus, ResultCue, StaleNotice, useResultCue } from '@dataopskit/ui';
@@ -149,6 +149,7 @@ export function Idn01ToolUi({ initialToken, pasted = false }: { initialToken?: s
   const [copyMessage, setCopyMessage] = useState<string>(
     pasted ? 'Filled in with the pasted JWT. Select Decode locally to inspect it.' : '',
   );
+  const [resultStatus, setResultStatus] = useState<string>('');
   /** Segment lengths and the decode time, kept with the result. The token text is not copied. */
   const [shape, setShape] = useState<{ lengths: SegmentLengths | null; now: number }>({ lengths: null, now: 0 });
 
@@ -180,6 +181,12 @@ export function Idn01ToolUi({ initialToken, pasted = false }: { initialToken?: s
     setFieldErrors([]);
     setShape({ lengths: segmentLengths(nextToken), now: Date.now() / 1000 });
     setResult(res);
+    if (res.ok) {
+      const count = Object.keys(res.output.claims).length;
+      setResultStatus(`Decoded JWT: ${count} ${count === 1 ? 'claim' : 'claims'}, signature not verified.`);
+    } else {
+      setResultStatus('');
+    }
   }
 
   useEffect(() => {
@@ -211,6 +218,7 @@ export function Idn01ToolUi({ initialToken, pasted = false }: { initialToken?: s
     setFieldErrors([]);
     setToken('');
     setResult(null);
+    setResultStatus('');
     setCopyMessage('');
   }
 
@@ -227,7 +235,7 @@ export function Idn01ToolUi({ initialToken, pasted = false }: { initialToken?: s
   async function handleCopyJson() {
     if (!result || !result.ok) return;
     try {
-      await navigator.clipboard.writeText(JSON.stringify(result.output, null, 2));
+      await navigator.clipboard.writeText(decodedJson(result.output));
       setCopyMessage('Copied decoded JSON to clipboard.');
     } catch {
       setCopyMessage('Clipboard unavailable. Select and copy the JSON output manually.');
@@ -329,7 +337,7 @@ export function Idn01ToolUi({ initialToken, pasted = false }: { initialToken?: s
 
         <StaleNotice stale={stale} />
         {result && result.ok && (
-          <div className="result-content" role="status" aria-live="polite">
+          <div className="result-content">
             <div className="diagnostic-list">
               {result.diagnostics.map((d, idx) => (
                 <div key={`${d.code}-${idx}`} className={`diagnostic diagnostic-${d.level}`}>
@@ -379,15 +387,19 @@ export function Idn01ToolUi({ initialToken, pasted = false }: { initialToken?: s
 
             <div>
               <h3 className="panel-title">Header</h3>
-              <CodeBlock className="mono" data-field="header" id="idn01-header" tabIndex={-1} label="Header" copyLabel="Copy header JSON" disabled={locked} text={JSON.stringify(result.output.header, null, 2)} />
+              <CodeBlock className="mono" data-field="header" id="idn01-header" tabIndex={-1} label="Header" copyLabel="Copy header JSON" disabled={locked} text={result.output.headerJson} />
             </div>
 
             <div>
               <h3 className="panel-title">Claims</h3>
-              <CodeBlock className="mono" data-field="claims" id="idn01-claims" tabIndex={-1} label="Claims" copyLabel="Copy claims JSON" disabled={locked} text={JSON.stringify(result.output.claims, null, 2)} />
+              <CodeBlock className="mono" data-field="claims" id="idn01-claims" tabIndex={-1} label="Claims" copyLabel="Copy claims JSON" disabled={locked} text={result.output.claimsJson} />
             </div>
           </div>
         )}
+
+        <p className="visually-hidden" role="status" data-field="resultStatus">
+          {resultStatus}
+        </p>
 
         <p className="toast-status" role="status" aria-live="polite">
           {copyMessage}

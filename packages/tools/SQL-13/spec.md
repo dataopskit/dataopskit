@@ -4,7 +4,7 @@ Map column types between Snowflake, Databricks Delta, BigQuery, PostgreSQL, Tera
 
 ## Model
 
-1. **Parse** each line in the source platform's grammar (`parseType()`): words and bracketed numbers up to a delimiter, matched against that platform's alias table; `ARRAY<…>`, `STRUCT<…>`, `MAP<…>`, `STRUCT(…)`, `OBJECT(…)` and `type[]` recurse. Teradata `CHARACTER SET` and `[NOT] CASESPECIFIC` are read and dropped. Precision is checked against the platform's maximum.
+1. **Parse** each line in the source platform's grammar (`parseType()`): words and bracketed numbers up to a delimiter, matched against that platform's alias table; `ARRAY<…>`, `STRUCT<…>`, `MAP<…>`, `STRUCT(…)`, `OBJECT(…)` and `type[]` recurse up to `MAX_NESTING_DEPTH` (64 levels). Teradata `CHARACTER SET` and `[NOT] CASESPECIFIC` are read and dropped. Precision and declared character lengths (including PostgreSQL `varchar(n)` and `char(n)` up to 10,485,760) are checked against the platform's maximum.
 2. The result is a neutral `TypeSpec`: integer (bits, signed), decimal (precision and scale, or unconstrained), float (32 or 64), boolean, string and binary (length, fixed), date, time (precision, zone), timestamp (precision; `none`, `instant` or `offset`), interval (year-month, day-time or mixed), JSON, array, struct, map, UUID. Source-side notes (bare `DECIMAL` defaults, Snowflake `INT` = `NUMBER(38,0)`, `TIMESTAMP_TYPE_MAPPING`, Teradata case) travel with it.
 3. **Render** it for the target (`mapSpec()`). Every loss adds a note with a level; the line's rating is the worst level: `exact` < `precision-check` < `behavior-diff` < `unsupported`. `info` notes never change the rating.
 4. `mapTypes()` reads a list, or a `CREATE TABLE`. Columns are split at commas outside brackets, quotes and comments, so line breaks do not matter (#128); outside a `CREATE TABLE`, a line break also ends a type. If a comma is missing between two lines that each read as a column, they stay two columns. It skips `CREATE`, constraint and table-clause lines, drops comments, `DEFAULT`, `COLLATE`, `NOT NULL` and similar trailing clauses, and reads `name TYPE` when the whole line is not a type. A line that is not a column and starts a table-level `CHECK (…)`, `OPTIONS (…)`, `COMMENT '…'`, `COMMENT = '…'`, `COMMENT ON …` or `TABLESPACE name` is skipped rather than reported, so a column named `comment` or `options` still maps. It returns one row per column or type, with the line it starts on, and a column list.
@@ -43,4 +43,4 @@ Checked against the vendor documentation on 2026-12-06 (links in `guide.md`):
 
 ## Limits
 
-See `tool.ts`: 200 lines, 16 KiB; types only; spatial, range, enum, domain, PERIOD and user-defined types are not covered.
+See `tool.ts`: 200 lines, 16 KiB, 64 nesting levels; types only; spatial, range, enum, domain, PERIOD and user-defined types are not covered.

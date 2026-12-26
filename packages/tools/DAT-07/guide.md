@@ -2,11 +2,10 @@
 
 Open the <a href="/tools/data-diff/#sample" target="_blank" rel="noopener noreferrer">built-in example</a> in a new tab to see the result without choosing a file.
 
-1. Click **Choose the left file** and pick the older dataset: a Parquet, CSV or JSON file. Then click **Choose the right file** and pick the newer one. To see how it works first, click **Try a sample**.
-2. Read the **Schema** section. It lists columns only in the left file (removed), only in the right file (added), and columns whose type changed.
-3. Tick the **Key columns** that identify the same record in both files, such as `order_id`, or `region` plus `id`. Choose whether **NULL matches NULL**. Optionally, set an **absolute** or **relative tolerance** for numbers.
-4. Click **Compare**. The result shows the changed, removed, added and unchanged rows, and how many rows changed in each column. A strip shows the share of keys in each group, and a bar chart ranks the columns by the share of matched rows that differ: one tall bar points at one broken column, many bars at wider drift. Then come the first 50 of each kind, with `left → right` in every cell that differs.
-5. To get every differing row, not just the first 50, click **CSV**, **JSON**, **NDJSON** or **Parquet**. Each row has `diff_status`, the keys, `changed_columns`, and each column's left and right values.
+1. Click **Choose the left file** for the older Parquet, CSV or JSON dataset, then **Choose the right file** for the newer one, or click **Try a sample**.
+2. Check **Schema** for removed, added or retyped columns, then tick the **Key columns** that identify the same record in both files (such as `order_id`, or `region` plus `id`). Choose whether **NULL matches NULL**, and optionally set an **Absolute tolerance** or **Relative tolerance** for numbers.
+3. Click **Compare**. Review the changed, removed, added and unchanged counts, the key-share strip, the column-drift bar chart, and the first 50 rows of each kind (with `left → right` in every cell that differs).
+4. To get every differing row, not just the first 50, click **CSV**, **JSON**, **NDJSON** or **Parquet**. Each row has `diff_status`, the keys, `changed_columns`, and each column's left and right values.
 
 ## Compare totals by group
 
@@ -39,7 +38,7 @@ With the sample, choose **amount**, group by **customer** and compare. The overa
 
 - **Keys must be unique.** If a key value appears twice in either file, only the row comparison stops: a join would pair every copy with every match and multiply rows. The message shows the repeated keys. Add a key column, or remove the duplicates first. To see what a join on those keys would do, use [Join Checker](/tools/join-checker/).
 - **NULL rules apply to keys too.** With **NULL never matches**, a record whose key holds a NULL can't match anything. It shows as removed on the left and added on the right.
-- **Different types are compared carefully.** Integer against DECIMAL is exact. FLOAT or DOUBLE against any number is compared as DOUBLE. Text against a number, or a date against a timestamp, is compared as text, so `2026-11-02` and `2026-11-02 00:00:00` differ. The result lists the columns compared this way.
+- **Different types are compared carefully.** Integer against DECIMAL is exact. FLOAT or DOUBLE against any number is compared as DOUBLE. Text against a number, or a date against a timestamp, is compared as text, so `2026-11-02` and `2026-11-02 00:00:00` differ. A number compared as text is written with every decimal place and a zero before the point, such as `0.25` or `1.50`: it matches text written that way, but not `.25` or `1.5`. The result lists the columns compared this way.
 - **Long numbers in JSON can be rounded.** A JSON column with any fraction is read as DOUBLE, so `9007199254740993` beside `1.25` becomes 9007199254740992, and two different values can count as the same. A `PRECISION_LOSS` warning names the column and the file. If only the comparison rounds, because one file has BIGINT and the other DOUBLE, the `COMPARED_AS_DOUBLE` warning counts the values. To compare every digit, export those columns as text or use CSV or Parquet for both files.
 - **CSV DECIMAL precision follows the data.** A CSV column holding up to `999.99` is read as DECIMAL(5,2), and one holding `1000.00` as DECIMAL(6,2). The schema section lists that as a type change; the values are still compared exactly.
 - **Relative tolerance is approximate.** It is computed in DOUBLE, to about 15 significant digits. The absolute tolerance is exact for integer and DECIMAL columns. Tolerances apply only to finite values. NaN still matches NaN, and infinities match only when their signs agree.

@@ -7,6 +7,7 @@ import {
   copyText,
   COPY_MESSAGES,
   FieldError,
+  FilePicker,
   isSelectAll,
   keepSelectAllInside,
   LiveStatus,
@@ -158,5 +159,23 @@ describe('ResultCue markup (#220)', () => {
     expect(html).toContain('data-field="result-cue-status">Result ready.</span>');
     expect(html).toContain('<span aria-hidden="true">Result ready</span>');
     expect(html).toContain('<button type="button" class="btn btn-primary">View result</button>');
+  });
+});
+
+describe('FilePicker disabled state', () => {
+  it('uses aria-disabled on the visible buttons so keyboard focus is not dropped while busy', () => {
+    const html = renderToStaticMarkup(
+      createElement(FilePicker, {
+        label: 'History file',
+        mode: 'files-and-folder',
+        disabled: true,
+        onFiles: () => undefined,
+        onReject: () => undefined,
+      }),
+    );
+    expect(html).toContain('aria-disabled="true" aria-label="Choose files for History file"');
+    expect(html).toContain('aria-disabled="true" aria-label="Choose folder for History file"');
+    expect(html).not.toMatch(/<button[^>]*\bdisabled=""/);
+    expect(html).toMatch(/<input hidden="" type="file"[^>]*\bdisabled=""/);
   });
 });

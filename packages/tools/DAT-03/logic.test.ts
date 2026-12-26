@@ -620,4 +620,30 @@ describe('DAT-03 formats and limits', () => {
     const parquet = await view(SAMPLE_FILES.parquet().name, SAMPLE_FILES.parquet().bytes);
     expect(parquet.ok && parquet.output.format.kind).toBe('Parquet');
   });
+
+  it('rejects NUL bytes in CSV headers and JSON keys cleanly without a raw DuckDB parser error', async () => {
+    const csvRes = await importFile(engine, { name: 'nul-header.csv', bytes: enc.encode('a\0b,c\n1,2\n') });
+    expect(csvRes.ok).toBe(false);
+    if (!csvRes.ok) {
+      expect(csvRes.diagnostics[0]?.code).toBe('INVALID_FORMAT');
+      expect(csvRes.diagnostics[0]?.message).toMatch(/NUL/i);
+      expect(csvRes.diagnostics[0]?.message).not.toMatch(/Parser Error/i);
+    }
+
+    const jsonRes = await importFile(engine, { name: 'nul-key.json', bytes: enc.encode('[{"a\\u0000b": 1, "c": 2}]') });
+    expect(jsonRes.ok).toBe(false);
+    if (!jsonRes.ok) {
+      expect(jsonRes.diagnostics[0]?.code).toBe('INVALID_FORMAT');
+      expect(jsonRes.diagnostics[0]?.message).toMatch(/NUL/i);
+      expect(jsonRes.diagnostics[0]?.message).not.toMatch(/Parser Error/i);
+    }
+
+    const nestedRes = await importFile(engine, { name: 'nul-nested.json', bytes: enc.encode('[{"a": {"x\\u0000y": 1}}]') });
+    expect(nestedRes.ok).toBe(false);
+    if (!nestedRes.ok) {
+      expect(nestedRes.diagnostics[0]?.code).toBe('INVALID_FORMAT');
+      expect(nestedRes.diagnostics[0]?.message).toMatch(/NUL/i);
+      expect(nestedRes.diagnostics[0]?.message).not.toMatch(/Parser Error/i);
+    }
+  });
 });

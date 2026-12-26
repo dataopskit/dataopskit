@@ -5,6 +5,7 @@
  */
 import { expect, test, type Page } from '@playwright/test';
 import { cspViolations, expectCleanNetwork, watch } from './data-studio.ts';
+import { pasteText } from './paste.ts';
 
 const dialog = (page: Page) => page.getByRole('dialog', { name: 'Search tools' });
 const search = (page: Page) => dialog(page).getByRole('combobox', { name: 'Search tools' });
@@ -28,6 +29,8 @@ test.describe('Quick-open tool search (issue #69)', () => {
     await expect(dialog(page)).toBeVisible();
     await expect(search(page)).toBeFocused();
     await expect(search(page)).toHaveValue('');
+    // The list loads on first use, so wait for it before counting.
+    await expect(options(page).first()).toBeVisible();
     const total = await options(page).count();
     expect(total).toBeGreaterThanOrEqual(16);
     await expect(dialog(page).getByRole('status')).toHaveText(`Showing all ${total} tools`);
@@ -40,8 +43,9 @@ test.describe('Quick-open tool search (issue #69)', () => {
     const activeId = await selected(page).getAttribute('id');
     await expect(search(page)).toHaveAttribute('aria-activedescendant', activeId!);
 
-    // Opening and filtering made no request at all; audit before Enter loads the next page.
-    expect(w.requests.filter((r) => r.afterInput)).toEqual([]);
+    // Opening loaded only the list's own files, from this site's /_astro/ with fixed addresses
+    // (quick-open-on-demand.spec.ts); filtering made no request. Audit before Enter loads the next page.
+    for (const r of w.requests.filter((r) => r.afterInput)) expect(new URL(r.url).pathname, r.url).toMatch(/^\/_astro\/[^?]+$/);
     await expectCleanNetwork(request, baseURL, w, ['SQL-04']);
     expect(await cspViolations(page)).toEqual([]);
 
@@ -336,12 +340,8 @@ test.describe('Quick-open offers SQL Crack, as the home page does (#58)', () => 
     // Paste a cron expression that produces multiple paste offers; list hides and aria-activedescendant clears.
     const pasteOffers = dialog(page).locator('#quick-open-paste-offers');
     const offerControls = pasteOffers.locator('button, a');
-    const pasteCron = () =>
-      search(page).evaluate((el) => {
-        const dt = new DataTransfer();
-        dt.setData('text/plain', '0 9 * * MON-FRI');
-        el.dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true }));
-      });
+    // pasteText works around Firefox ignoring clipboardData in the ClipboardEvent constructor (#167).
+    const pasteCron = () => pasteText(page, '0 9 * * MON-FRI', '#quick-open-input');
     await pasteCron();
     await expect(pasteOffers).toBeVisible();
     expect(await offerControls.count()).toBeGreaterThan(1);

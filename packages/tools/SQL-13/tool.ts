@@ -1,6 +1,6 @@
 import { z } from '@dataopskit/core/zod';
 import type { ToolDef } from '@dataopskit/core';
-import { MAX_INPUT_BYTES, MAX_LINES, mapTypes, PLATFORMS, type MapperInput, type MapperOptions, type MapperOutput, type Platform } from './logic.ts';
+import { MAX_INPUT_BYTES, MAX_LINES, MAX_NESTING_DEPTH, mapTypes, PLATFORMS, type MapperInput, type MapperOptions, type MapperOutput, type Platform } from './logic.ts';
 
 const platform = z.enum(PLATFORMS as unknown as [Platform, ...Platform[]]);
 
@@ -35,7 +35,7 @@ export const sql13Tool: ToolDef<MapperInput, MapperOptions, MapperOutput> = {
   limits: {
     maxInputBytes: MAX_INPUT_BYTES,
     notes: [
-      `Up to ${MAX_LINES} types or column lines, 16 KiB in all. One type per line, or a CREATE TABLE column list; constraints, defaults and comments are dropped.`,
+      `Up to ${MAX_LINES} types or column lines, 16 KiB in all, and up to ${MAX_NESTING_DEPTH} levels of type nesting. One type per line, or a CREATE TABLE column list; constraints, defaults and comments are dropped.`,
       'Types only: no data is read, so value ranges, text lengths and time zones in the data are not checked. Ratings say what to check, not what the data holds.',
       'Mappings follow each vendor’s documentation as checked on 2026-12-06 (sources in the guide). Teradata defaults are unverified. Account settings, such as Snowflake TIMESTAMP_TYPE_MAPPING, can change what a type means.',
       'Not covered: spatial types, ranges, PostgreSQL enums and domains, Teradata PERIOD and user-defined types, and collations.',

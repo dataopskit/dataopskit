@@ -4,7 +4,7 @@ import { detectFile, SNIFF_BYTES, type FileSample } from '@dataopskit/core';
 import { idn01Tool } from '@dataopskit/tool-idn-01';
 import { snf01Tool } from '@dataopskit/tool-snf-01';
 import { LIVE_TOOLS } from './registry.ts';
-import { doctorTool, dropCatalog, flattenerTool, formatSize, IN_PLACE, isCompareDataFile, looksNested, multiFileNotice, offersDiagnosis, offersFlattener } from './home-drop.ts';
+import { createMountGuard, doctorTool, dropCatalog, flattenerTool, formatSize, IN_PLACE, isCompareDataFile, looksNested, multiFileNotice, offersDiagnosis, offersFlattener } from './home-drop.ts';
 import { dat19Tool } from '@dataopskit/tool-dat-19';
 import { STUDIO_PANELS } from './data-studio.ts';
 import { FILE_LIMITS } from '@dataopskit/tool-dat-03/logic';
@@ -283,5 +283,43 @@ describe('multi-file drop notice (#217)', () => {
     for (const name of ['a.sql', 'b.yml', 'c.txt', 'd.png']) {
       expect(isCompareDataFile(name), name).toBe(false);
     }
+  });
+});
+
+describe('createMountGuard', () => {
+  it('removes only the closed tool host when a new tool mounts during async close', async () => {
+    const guard = createMountGuard<string>();
+    const hosts = new Set<string>();
+    let resolveFirstClose!: () => void;
+    const firstCloseDone = new Promise<void>((r) => {
+      resolveFirstClose = r;
+    });
+
+    hosts.add('host-1');
+    guard.mount({ host: 'host-1', close: () => firstCloseDone });
+
+    let hiddenCount = 0;
+    const closing = guard.close(
+      () => {
+        hiddenCount += 1;
+      },
+      (host) => {
+        hosts.delete(host);
+      },
+    );
+    expect(hiddenCount).toBe(1);
+    expect(guard.current()).toBeNull();
+
+    // While host-1's async close() is still awaiting engine teardown, a second tool mounts.
+    hosts.add('host-2');
+    guard.mount({ host: 'host-2', close: async () => {} });
+
+    // Now host-1 finishes closing: only host-1 is removed; host-2 stays intact.
+    resolveFirstClose();
+    await closing;
+
+    expect(hosts.has('host-1')).toBe(false);
+    expect(hosts.has('host-2')).toBe(true);
+    expect(guard.current()?.host).toBe('host-2');
   });
 });

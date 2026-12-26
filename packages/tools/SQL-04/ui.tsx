@@ -1,6 +1,6 @@
 /** SQL-04 · the SQL panel of Data Studio: one read-only query per Run, on "input" and any tables opened beside it. */
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
-import { decodeToolHash, isSampleHash, watchSharedLinks, encodeToolHash, sessionStore, takeHandoff } from '@dataopskit/core';
+import { decodeToolHash, isSampleHash, watchSharedLinks, encodeToolHash, sessionStore, takeHandoff, type QueryEngine } from '@dataopskit/core';
 import { rowsWithinCells, type DataDiagnostic, type ImportedTable } from '@dataopskit/tool-dat-03/logic';
 import { DiagnosticList, ResultTable, type DownloadSource, type StudioPanel, type StudioPanelProps } from '@dataopskit/tool-dat-03/studio';
 import { tryParseDuckType } from '@dataopskit/tool-dat-03/types';
@@ -15,6 +15,7 @@ import {
   MAX_SQL_CHARS,
   mayTakeFocus,
   outOfView,
+  queryDiagnostic,
   queryFits,
   RESULT_CELLS,
   RESULT_START_PX,
@@ -59,10 +60,13 @@ function bringIntoView(start: HTMLElement | null, end: HTMLElement | null = star
 type RunState =
   | { phase: 'idle' }
   | { phase: 'running' }
-  | { phase: 'done'; id: number; sql: string; scope: RunScope['scope']; doc: string; table: ImportedTable; extras: ImportedTable[]; output: QueryOutput | null; diagnostics: DataDiagnostic[]; ms: number };
+  | { phase: 'done'; id: number; sql: string; scope: RunScope['scope']; doc: string; table: ImportedTable | null; extras: ImportedTable[]; output: QueryOutput | null; diagnostics: DataDiagnostic[]; ms: number };
 
-export function SqlPanel({ engine, table, importId, active, incoming, runSample, reading, loadSample, sampleClicks = 0, startPanel, reserveBytes, session }: StudioPanelProps) {
+export function SqlPanel({ engine, ensureEngine, table, importId, active, incoming, runSample, reading, loadSample, sampleClicks = 0, startPanel, reserveBytes, session }: StudioPanelProps) {
   const [sql, setSql] = useState(DEFAULT_QUERY);
+  // Each setSql below is one undo step in the editor. This goes up once, as the page opens, so the
+  // query a link, #sample or a hand-off puts there starts a clean undo history.
+  const [historyStart, setHistoryStart] = useState(0);
   const [run, setRun] = useState<RunState>({ phase: 'idle' });
   const [note, setNote] = useState('');
   const [linkError, setLinkError] = useState('');
@@ -159,6 +163,8 @@ export function SqlPanel({ engine, table, importId, active, incoming, runSample,
     }
   }
   useEffect(() => {
+    // Undo never goes back past the query this page opened with: not to the default it replaced.
+    setHistoryStart(1);
     // #sample (the home page's handoff) loads the sample and fills its query; Run stays a click.
     // Only on SQL Studio's own page, so a #sample left on another studio page never replaces a file.
     if (startPanel && isSampleHash(location.hash) && loadSampleRef.current) {
@@ -174,7 +180,7 @@ export function SqlPanel({ engine, table, importId, active, incoming, runSample,
       if (!handoff.ok) sayNote(`${handoff.message} Nothing was loaded from it, and nothing ran. (${handoff.code})`);
       else if (handoff.handoff) {
         setSql(handoff.handoff.input.sql);
-        sayNote(`Filled in with ${handoff.handoff.what ?? 'a query from another tool'}. Open a file or the sample, review the query, then press Run.`);
+        sayNote(`Filled in with ${handoff.handoff.what ?? 'a query from another tool'}. Review the query, then press Run.`);
       }
     }
     // Another link pasted into this tab changes only the fragment, so the page doesn't reload (#172).
@@ -243,7 +249,7 @@ export function SqlPanel({ engine, table, importId, active, incoming, runSample,
     startWithSample();
   }, [sampleClicks]);
 
-  const hasTable = Boolean(engine && table) && tables.reading === '';
+  const canRun = Boolean(engine || ensureEngine) && !reading && tables.reading === '' && sampleClicks === handledClicks.current;
   const result = run.phase === 'done' && run.table === table ? run : null;
   // A wide result draws fewer rows, so the page stays quick (RESULT_CELLS). The chart and downloads use them all.
   const returned = result?.output?.rows ?? [];
@@ -255,7 +261,7 @@ export function SqlPanel({ engine, table, importId, active, incoming, runSample,
       ? {
           scope: `Save the full result (up to ${EXPORT_ROW_CAP.toLocaleString('en-US')} rows) as`,
           formats: ENGINE_FORMATS,
-          fileName: (format) => downloadName(result.table.file.name, '-query', format),
+          fileName: (format) => downloadName(result.table?.file.name ?? 'query', result.table ? '-query' : '', format),
           build: (format, signal) => exportQuery(engine, result.table, result.sql, format, { signal, extras: result.extras }),
         }
       : undefined;
@@ -265,7 +271,7 @@ export function SqlPanel({ engine, table, importId, active, incoming, runSample,
    * check. `scope` says whether it is the editor's selection; `doc` is the whole editor text then.
    */
   const execute = useCallback(async (query: string, scope: RunScope['scope'] = 'all', doc = query) => {
-    if (!engine || !table || controller.current) return;
+    if ((!engine && !ensureEngine) || reading || tables.reading !== '' || controller.current) return;
     setHistory((list) => pushHistory(list, query));
     const id = ++runId.current;
     const abort = new AbortController();
@@ -274,10 +280,55 @@ export function SqlPanel({ engine, table, importId, active, incoming, runSample,
     setLinkError('');
     setRun({ phase: 'running' }); // clears the previous result and errors
     const started = performance.now();
+    let activeEngine = engine;
+    if (!activeEngine) {
+      try {
+        activeEngine = await new Promise<QueryEngine>((resolve, reject) => {
+          const onAbort = () => reject({ code: 'CANCELLED' });
+          if (abort.signal.aborted) return onAbort();
+          abort.signal.addEventListener('abort', onAbort, { once: true });
+          ensureEngine!().then(
+            (ready) => {
+              abort.signal.removeEventListener('abort', onAbort);
+              resolve(ready);
+            },
+            (err) => {
+              abort.signal.removeEventListener('abort', onAbort);
+              reject(err);
+            },
+          );
+        });
+      } catch (failure) {
+        if (id !== runId.current) return;
+        controller.current = null;
+        const diagnostic: DataDiagnostic =
+          (failure as { code?: string })?.code === 'CANCELLED'
+            ? queryDiagnostic(failure)
+            : {
+                level: 'error',
+                code: 'ENGINE_ERROR',
+                message: `The local engine could not start: ${failure instanceof Error ? failure.message : String(failure)}`,
+              };
+        setRun({
+          phase: 'done',
+          id,
+          sql: query,
+          scope,
+          doc,
+          table,
+          extras: [],
+          output: null,
+          diagnostics: [diagnostic],
+          ms: Math.round(performance.now() - started),
+        });
+        return;
+      }
+      if (id !== runId.current) return;
+    }
     // After any table step still finishing, with the tables open now.
     await tables.settled();
-    const extras = extrasRef.current.map((e) => e.table);
-    const outcome = await runQuery(engine, table, query, abort.signal, extras);
+    const extras = table ? extrasRef.current.map((e) => e.table) : [];
+    const outcome = await runQuery(activeEngine, table, query, abort.signal, extras);
     if (id !== runId.current) return; // a newer Run or a new file: discard late output
     controller.current = null;
     setRun({
@@ -292,7 +343,7 @@ export function SqlPanel({ engine, table, importId, active, incoming, runSample,
       diagnostics: outcome.diagnostics,
       ms: Math.round(performance.now() - started),
     });
-  }, [engine, table, tables.settled]);
+  }, [engine, ensureEngine, reading, table, tables.reading, tables.settled]);
 
   useEffect(() => {
     if (!runSample || !table) return;
@@ -359,7 +410,7 @@ export function SqlPanel({ engine, table, importId, active, incoming, runSample,
       {/* No file and none being read (the studio's status line reports a read). */}
       {table || reading ? null : (
         <p className="muted-copy" data-field="sql-empty-state">
-          <strong>No file is open yet.</strong> Choose a file or the sample above. It becomes the table <code>"input"</code>, and it stays in this browser.
+          <strong>No file is open yet.</strong> Choose a file or the sample above to query it as <code>"input"</code>, or run a standalone query directly. Everything stays in this browser.
         </p>
       )}
       <div className={`sql04-workspace${table || history.length > 0 ? ' sql04-workspace-split' : ''}`}>
@@ -370,6 +421,7 @@ export function SqlPanel({ engine, table, importId, active, incoming, runSample,
               id={editorId}
               handle={editor}
               value={sql}
+              historyStart={historyStart}
               columns={schema}
               change={(text) => {
                 setSql(text);
@@ -388,7 +440,7 @@ export function SqlPanel({ engine, table, importId, active, incoming, runSample,
           )}
           <div className="button-row sql04-run-row" ref={runRowRef}>
             {/* While running, aria-disabled rather than disabled, which would drop focus from Run (#220). */}
-            <button type="button" className="btn btn-primary" onClick={runEditor} disabled={!hasTable} aria-disabled={run.phase === 'running' || undefined}>
+            <button type="button" className="btn btn-primary" onClick={runEditor} disabled={!canRun} aria-disabled={run.phase === 'running' || undefined}>
               {run.phase === 'running' ? 'Running…' : selected ? 'Run selection' : 'Run'}
             </button>
             <button type="button" className="btn" onClick={() => controller.current?.abort()} disabled={run.phase !== 'running'}>
@@ -405,7 +457,7 @@ export function SqlPanel({ engine, table, importId, active, incoming, runSample,
           <p className="muted-copy" role="status" aria-live="polite">
             {[note, linkMessage].filter(Boolean).join(' ')}
           </p>
-          {table && run.phase === 'running' ? (
+          {run.phase === 'running' ? (
             <p className="muted-copy">Running… stops after {TIME_LIMIT_MS / 1000} seconds.</p>
           ) : null}
         </div>

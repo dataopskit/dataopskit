@@ -1,0 +1,7 @@
+{
+  "id": "clear-preferences-resets-theme",
+  "published": "2026-12-26T08:23:00Z",
+  "title": "Clearing preferences resets the page theme straight away",
+  "detail": "Selecting \"Clear preferences and offline copy\" in the footer used to clear your saved theme while leaving the open page in light or dark mode until you reloaded. It now switches the page back to your device's theme immediately.",
+  "tools": []
+}
