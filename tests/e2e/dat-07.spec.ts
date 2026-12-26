@@ -65,14 +65,21 @@ test.describe('DAT-07 data diff', () => {
     // #142: the composition strip and the drift chart, with the sentinel column as text.
     const composition = page.getByRole('img', { name: 'Composition of 4 distinct keys' });
     await expect(page.locator('.diff-composition .dok-viz-legend li')).toHaveText(['Unchanged', 'Changed', 'Removed', 'Added']);
+    await expect(page.getByRole('heading', { name: 'Columns that differ (% of 2 matched rows)' })).toBeVisible();
+    const ticks = page.locator('.diff-drift .dok-viz-tick');
+    await expect(ticks.first()).toHaveText('0%');
+    expect((await ticks.allTextContents()).every((label) => label.endsWith('%'))).toBe(true);
+    await expect(page.locator('.diff-visuals .dok-viz-hint:visible')).toHaveCount(1);
     await composition.focus();
     await page.keyboard.press('ArrowRight');
     await page.keyboard.press('ArrowRight');
     await expect(page.locator('.diff-composition .dok-viz-readout')).toHaveText('Changed: 1 row (25%)');
     const drift = page.getByRole('img', { name: 'Columns that differ, by share of 2 matched rows' });
+    await expect(page.locator('.diff-drift .dok-viz-hint')).toBeHidden();
     await drift.focus();
     await page.keyboard.press('ArrowRight');
     await expect(page.locator('.diff-drift .dok-viz-readout')).toHaveText('PRIVATE_COL: 50%, 1 row');
+    await expect(page.locator('.diff-drift .dok-viz-readout')).toBeVisible();
     expect(await page.locator('.diff-visuals [style]').count()).toBe(0);
 
     expect(page.url()).toBe(new URL(PAGE, baseURL).href);
@@ -318,5 +325,22 @@ test.describe('DAT-07 data diff', () => {
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), theme).toBe(true);
     }
     expect(w.consoleErrors).toEqual([]);
+  });
+});
+
+test.describe('Data Diff charts on a phone', () => {
+  test.use({ viewport: { width: 320, height: 720 }, hasTouch: true });
+
+  test('one tap hint and a persistent percentage readout on the second chart', async ({ page }, info) => {
+    await page.goto(PAGE, { waitUntil: 'networkidle' });
+    await page.getByRole('button', { name: 'Try a sample', exact: true }).click();
+    const charts = page.locator('.diff-visuals');
+    await expect(charts.locator('.dok-viz-tap:visible')).toHaveCount(1, { timeout: 15_000 });
+    await expect(charts.locator('.dok-viz-hover:visible')).toHaveCount(0);
+    const drift = charts.locator('.diff-drift');
+    await drift.locator('rect.dok-viz-mark').first().tap();
+    await expect(drift.locator('.dok-viz-readout')).toHaveText(/: 14\.3%, 1 row$/);
+    await expect(drift.locator('.dok-viz-readout')).toBeVisible();
+    await charts.screenshot({ path: info.outputPath('diff-phone.png') });
   });
 });

@@ -88,6 +88,14 @@ export interface LegendItem {
   color: number;
 }
 
+export function ChartHint() {
+  return (
+    <span className="dok-viz-hint">
+      <span className="dok-viz-hover">Hover</span><span className="dok-viz-tap">Tap</span> or use the arrow keys to read values.
+    </span>
+  );
+}
+
 export interface FrameProps {
   title: string;
   desc?: string;
@@ -161,11 +169,9 @@ export function ChartFrame({ title, desc, width, height, items = [], legend, gri
   };
   const point = (e: PointerEvent<SVGSVGElement>) => {
     touched.current = e.pointerType === 'touch';
-    if (!touched.current) setActive(near(e, false) ?? current); // A touch may be a scroll, so it waits for the tap.
+    if (pick && !touched.current) setActive(near(e, false) ?? current); // A touch may be a scroll, so it waits for the tap.
   };
   const picking = pick && {
-    onPointerDown: point,
-    onPointerMove: point,
     onClick: (e: MouseEvent<SVGSVGElement>) => {
       const i = near(e, !onActivate);
       setActive(i);
@@ -185,6 +191,9 @@ export function ChartFrame({ title, desc, width, height, items = [], legend, gri
         aria-describedby={desc ? `${id}d` : undefined}
         tabIndex={n ? 0 : undefined}
         onKeyDown={onKey}
+        onPointerDown={point}
+        onPointerMove={pick ? point : undefined}
+        onPointerEnter={(e) => { touched.current = e.pointerType === 'touch'; }}
         onPointerLeave={leave}
         onBlur={leave}
         {...picking}
@@ -207,7 +216,7 @@ export function ChartFrame({ title, desc, width, height, items = [], legend, gri
         <div className="dok-viz-bar">
           {n > 0 && (
             <p className="dok-viz-readout" aria-live="polite">
-              {current === null ? `Hover, or focus the chart and use the arrow keys, to read ${n === 1 ? 'the value' : `each of ${n} values`}.` : items[current]}
+              {current === null ? <ChartHint /> : items[current]}
             </p>
           )}
           {download && (
@@ -262,7 +271,7 @@ const M = { top: 8, right: 8, bottom: 22, left: 44 };
 const xTickLabels = (ticks: readonly { value: number }[], format: (v: number) => string) =>
   format === formatNumber ? formatTicks(ticks.map((t) => t.value)) : ticks.map((t) => format(t.value));
 
-function ValueTicks({ ticks, vertical, length, offset }: { ticks: { value: number; pos: number }[]; vertical: boolean; length: number; offset: number; }) {
+function ValueTicks({ ticks, vertical, length, offset, suffix }: { suffix?: string; ticks: { value: number; pos: number }[]; vertical: boolean; length: number; offset: number; }) {
   const labels = formatTicks(ticks.map((t) => t.value));
   return (
     <g className="dok-viz-axis">
@@ -271,14 +280,14 @@ function ValueTicks({ ticks, vertical, length, offset }: { ticks: { value: numbe
           <g key={t.value}>
             <line className="dok-viz-gridline" x1={offset} x2={offset + length} y1={t.pos + M.top} y2={t.pos + M.top} />
             <text className="dok-viz-tick" x={offset - 4} y={t.pos + M.top} textAnchor="end" dominantBaseline="middle">
-              {labels[i]}
+              {labels[i]}{suffix}
             </text>
           </g>
         ) : (
           <g key={t.value}>
             <line className="dok-viz-gridline" x1={t.pos + offset} x2={t.pos + offset} y1={M.top} y2={M.top + length} />
             <text className="dok-viz-tick" x={t.pos + offset} y={M.top + length + 14} textAnchor="middle">
-              {labels[i]}
+              {labels[i]}{suffix}
             </text>
           </g>
         ),
@@ -294,6 +303,7 @@ export function BarChart({
   orientation = 'vertical',
   sort,
   format = formatNumber,
+  tickSuffix,
   partLabels,
   readout,
   labelRoom,
@@ -306,6 +316,7 @@ export function BarChart({
   orientation?: 'vertical' | 'horizontal';
   sort?: 'none' | 'asc' | 'desc';
   format?: (v: number) => string;
+  tickSuffix?: string;
   partLabels?: readonly string[];
   /** The readout line for a bar, in place of "label: value", such as an exact value from the source. */
   readout?: (bar: { key: string; label: string; value: number | null }) => string;
@@ -321,7 +332,8 @@ export function BarChart({
   const left = vertical ? M.left : 110;
   const room = labelRoom !== undefined && Number.isFinite(labelRoom) && labelRoom > 0 ? labelRoom : 0;
   const thinned = vertical && room > 0 && (width - left - M.right) / Math.max(1, data.length) < room;
-  const right = thinned ? Math.max(M.right, room / 2) : M.right;
+  // Keep the last percentage label inside the horizontal chart on narrow screens.
+  const right = Math.max(M.right, !vertical && tickSuffix ? 24 : 0, thinned ? room / 2 : 0);
   const w = width - left - right;
   const h = height - M.top - M.bottom;
   const l = layoutBars(data, { width: w, height: h, orientation, sort, labelMax: vertical ? 10 : 16, labelRoom: room });
@@ -332,7 +344,7 @@ export function BarChart({
     <ChartFrame {...frame} width={width} height={height} items={items} legend={legend} onActivate={act}>
       {(active, set) => (
         <>
-          <ValueTicks ticks={l.ticks} vertical={vertical} length={vertical ? w : h} offset={left} />
+          <ValueTicks ticks={l.ticks} suffix={tickSuffix} vertical={vertical} length={vertical ? w : h} offset={left} />
           <g transform={`translate(${left} ${M.top})`}>
             {l.bars.map((b, i) => (
               <g key={b.key} className={`dok-viz-bargroup${on(active, i)}`} {...hover(set, i, act)}>
@@ -401,6 +413,7 @@ export function LineChart({
   zero,
   formatX = formatNumber,
   formatY = formatNumber,
+  tickSuffix,
   readout,
   onActivate,
   ...frame
@@ -413,6 +426,7 @@ export function LineChart({
   zero?: boolean;
   formatX?: (v: number) => string;
   formatY?: (v: number) => string;
+  tickSuffix?: string;
   /** The readout line for a point, by its series and its index in that series' input points. */
   readout?: (series: { key: string; label: string }, i: number) => string;
 }) {
@@ -439,7 +453,7 @@ export function LineChart({
     <ChartFrame {...frame} width={width} height={height} items={items} onActivate={act} pick={(x, y, ...rest) => nearestPoint(places, x - M.left, y - M.top, ...rest)} legend={series.length > 1 ? series.map((s, color) => ({ label: s.label, color })) : undefined}>
       {(active) => (
         <>
-          <ValueTicks ticks={l.yTicks} vertical length={w} offset={M.left} />
+          <ValueTicks ticks={l.yTicks} suffix={tickSuffix} vertical length={w} offset={M.left} />
           <g transform={`translate(${M.left} ${M.top})`}>
             {l.xTicks.map((t, i) => (
               <text key={t.value} className="dok-viz-tick" x={t.pos} y={h + 14} textAnchor="middle">

@@ -1,5 +1,5 @@
 /** DAT-01 column shapes (#142): completeness, and a histogram or the top values, for each column. */
-import { BarChart, colorClass, Histogram, ProportionStrip } from '@dataopskit/charts';
+import { BarChart, ChartHint, colorClass, Histogram, ProportionStrip } from '@dataopskit/charts';
 import { displayType, type TypeNode } from '@dataopskit/tool-dat-03/types';
 import { cellText, type ImportedTable } from '@dataopskit/tool-dat-03/logic';
 import { completeness, formatShapeValue, MAX_SHAPE_COLUMNS, type ColumnHistogram, type ProfileOutput } from './logic.ts';
@@ -35,7 +35,7 @@ export function ColumnShapes({
           </li>
         ))}
       </ul>
-      <p className="muted-copy dat01-shape-hint">Hover a bar, or focus a chart and use the arrow keys, to read its values.</p>
+      <p className="muted-copy dat01-shape-hint"><ChartHint /></p>
       {table.columns.length > MAX_SHAPE_COLUMNS ? (
         <p className="muted-copy">
           Shapes for the first {n(MAX_SHAPE_COLUMNS)} of {n(table.columns.length)} columns. The table below covers them all.

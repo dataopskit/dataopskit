@@ -1,0 +1,7 @@
+{
+  "id": "chart-units",
+  "published": "2026-12-26T10:00:00Z",
+  "title": "Clearer chart units and touch instructions",
+  "detail": "Data Diff shows the percentage of matched rows that changed in each column. The SLO calculator labels percentages and minutes, and dbt Analyzer labels seconds. Chart instructions appear once per page and explain how to tap for a value on touch screens.",
+  "tools": ["DAT-07", "OBS-03", "ORC-11"]
+}
