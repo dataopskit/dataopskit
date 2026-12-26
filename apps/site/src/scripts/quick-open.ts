@@ -61,7 +61,7 @@ export interface QuickOpenPanel {
   /** An edit made while the list loaded, measured from the end of the field so earlier pastes stay put. */
   replayEdit(deleted: number, fromEnd: number, insert: string): void;
   /** A key pressed while the list loaded. Returns true when Enter opened a tool. */
-  replayKey(key: QueuedKey): boolean;
+  replayKey(key: QueuedKey, fromEnd?: number): boolean;
   /** A paste made while the list loaded, with the text read from its event and selection measured from the end. */
   replayPaste(text: string, fromEndStart: number, fromEndEnd: number): void;
   /** The Tab stops it adds: paste offers after the field, suggestion links after Close. */
@@ -70,7 +70,7 @@ export interface QuickOpenPanel {
 
 type Queued =
   | { kind: 'edit'; deleted: number; fromEnd: number; insert: string }
-  | { kind: 'key'; key: QueuedKey }
+  | { kind: 'key'; key: QueuedKey; fromEnd?: number }
   | { kind: 'paste'; text: string; fromEndStart: number; fromEndEnd: number };
 
 interface Catalog {
@@ -157,7 +157,7 @@ export function initQuickOpen() {
     for (const item of items) {
       if (item.kind === 'edit') loaded.replayEdit(item.deleted, item.fromEnd, item.insert);
       else if (item.kind === 'paste') loaded.replayPaste(item.text, item.fromEndStart, item.fromEndEnd);
-      else if (loaded.replayKey(item.key)) break;
+      else if (loaded.replayKey(item.key, item.fromEnd)) break;
     }
   }
 
@@ -261,7 +261,7 @@ export function initQuickOpen() {
       // When the native field has nothing before the caret, Backspace emits no input event,
       // even though a queued paste may have populated offers or text ahead of it.
       e.preventDefault();
-      queue.push({ kind: 'key', key: 'Backspace' });
+      queue.push({ kind: 'key', key: 'Backspace', fromEnd: input.value.length });
     }
   });
   // A paste while the list loads is read now, from this event, and offered or searched once it arrives.

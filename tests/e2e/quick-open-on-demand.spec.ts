@@ -363,6 +363,43 @@ test.describe('Quick-open loads its list on first use', () => {
       }
       await expect(page).toHaveURL(/\/tools\/yaml-json-toml-converter\/$/);
     }
+
+    // 4. Backspace at the start of the field deletes only text pasted at the caret, and does nothing at position 0.
+    for (const delayed of [false, true]) {
+      await page.unroute(CATALOG);
+      await page.goto('/tools/jwt-inspector/', { waitUntil: 'networkidle' });
+      const slow = delayed ? await holdCatalog(page) : null;
+      await page.locator('body').press('/');
+      await expect(search(page)).toBeFocused();
+      if (!delayed) await expect(options(page).first()).toBeVisible();
+      await page.keyboard.type('yaml');
+      await search(page).evaluate((el: HTMLInputElement) => el.setSelectionRange(0, 0));
+      await browserPaste('x');
+      await page.keyboard.press('Backspace');
+      await page.keyboard.press('Enter');
+      if (slow) {
+        await slow.requested;
+        slow.release();
+      }
+      await expect(page).toHaveURL(/\/tools\/yaml-json-toml-converter\/$/);
+
+      // Without a paste: Backspace at position 0 leaves "yaml" untouched.
+      await page.unroute(CATALOG);
+      await page.goto('/tools/jwt-inspector/', { waitUntil: 'networkidle' });
+      const slowNoPaste = delayed ? await holdCatalog(page) : null;
+      await page.locator('body').press('/');
+      await expect(search(page)).toBeFocused();
+      if (!delayed) await expect(options(page).first()).toBeVisible();
+      await page.keyboard.type('yaml');
+      await search(page).evaluate((el: HTMLInputElement) => el.setSelectionRange(0, 0));
+      await page.keyboard.press('Backspace');
+      if (slowNoPaste) {
+        await slowNoPaste.requested;
+        slowNoPaste.release();
+      }
+      await expect(search(page)).toHaveValue('yaml');
+      await expect(selected(page)).toContainText('YAML, JSON & TOML Converter');
+    }
   });
 
   test('a failed load says so in plain words, and Try again loads it', { tag: '@smoke' }, async ({ page, context }) => {

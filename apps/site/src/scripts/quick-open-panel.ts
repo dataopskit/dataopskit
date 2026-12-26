@@ -189,7 +189,7 @@ export function mountQuickOpen(shell: QuickOpenShell, catalog: QuickOpenCatalog)
       input.setRangeText(insert, start, end, 'end');
       update();
     },
-    replayKey(key: QueuedKey): boolean {
+    replayKey(key: QueuedKey, fromEnd = 0): boolean {
       const pasted = pasteControls();
       if (key === 'Enter') {
         if (pasted.length > 0) {
@@ -205,9 +205,12 @@ export function mountQuickOpen(shell: QuickOpenShell, catalog: QuickOpenCatalog)
         if (pasted.length > 0) {
           update();
           input.focus();
-        } else if (input.value.length > 0) {
-          input.setRangeText('', input.value.length - 1, input.value.length, 'end');
-          update();
+        } else {
+          const caret = input.value.length - fromEnd;
+          if (caret > 0) {
+            input.setRangeText('', caret - 1, caret, 'end');
+            update();
+          }
         }
         return false;
       }
