@@ -90,7 +90,11 @@ function errorHints(e: unknown, sql: string, tables: readonly string[]): string[
   const hints: string[] = [];
   if (/^Catalog Error: Table with name .* does not exist/.test(first)) {
     // DuckDB's own suggestion here is often one of its internal tables.
-    hints.push(`${tables.length > 1 ? 'Your files are' : 'Your file is'} ${tables.map((t) => `"${t}"`).join(', ')}.`);
+    if (tables.length === 0) {
+      hints.push('No file is open yet. Open a file or load sample data above to query it as "input".');
+    } else {
+      hints.push(`${tables.length > 1 ? 'Your files are' : 'Your file is'} ${tables.map((t) => `"${t}"`).join(', ')}.`);
+    }
   } else {
     const missing = /^Binder Error: Referenced column "([^"']+)" not found/.exec(first)?.[1];
     if (missing && sql.includes(`"${missing}"`)) hints.push(`If "${missing}" is text, not a column, use single quotes: '${missing}'.`);
@@ -128,6 +132,12 @@ export function queryDiagnostic(e: unknown, ran?: { sql: string; tables: readonl
     return error('ACCESS_DENIED', `Only the file you opened can be read. Network reads and other paths are disabled. (${message})`);
   }
   if (code === 'QUERY_FAILED' || code === undefined) {
+    if (ran && ran.tables.length === 0 && /^Catalog Error: Table with name "?input"? does not exist/i.test(message)) {
+      return error(
+        'NO_FILE',
+        'No file is open, so there is no "input" table yet. Open a file or load sample data above, or run a query that does not need a file.',
+      );
+    }
     const hints = ran ? errorHints(e, ran.sql, ran.tables) : [];
     return error('QUERY_ERROR', hints.length ? [sentence(message), ...hints].join(' ') : message);
   }
@@ -313,12 +323,12 @@ async function columnTypes(engine: QueryEngine, sql: string, result: QueryResult
 }
 
 /**
- * One Run: check the statement, recreate "input" if the engine restarted, run with the row cap
- * and deadline, and return the capped rows. Errors never carry partial output.
+ * One Run: check the statement, recreate "input" if a file is open and the engine restarted, run
+ * with the row cap and deadline, and return the capped rows. Errors never carry partial output.
  */
 export async function runQuery(
   engine: QueryEngine,
-  table: ImportedTable,
+  table: ImportedTable | null,
   sql: string,
   signal?: AbortSignal,
   extras: readonly ImportedTable[] = [],
@@ -326,7 +336,7 @@ export async function runQuery(
   try {
     const blocked = await checkStatement(engine, sql, signal);
     if (blocked) return { ok: false, diagnostics: [blocked] };
-    await ensureTables(engine, table, extras, signal);
+    if (table) await ensureTables(engine, table, extras, signal);
     const result = await engine.query(sql, { maxRows: MAX_ROWS + 1, timeoutMs: TIME_LIMIT_MS, signal });
     const types = await columnTypes(engine, sql, result, signal);
     if (signal?.aborted) return { ok: false, diagnostics: [queryDiagnostic({ code: 'CANCELLED' })] };
@@ -342,7 +352,9 @@ export async function runQuery(
     }
     return { ok: true, output: { schema: result.columns.map((c, i) => [c.name, types[i]!]), rows }, diagnostics };
   } catch (e) {
-    const tables = ['input', ...extras.map((t) => (t.relation ?? '').replace(/^"|"$/g, '').replace(/""/g, '"')).filter(Boolean)];
+    const tables = table
+      ? ['input', ...extras.map((t) => (t.relation ?? '').replace(/^"|"$/g, '').replace(/""/g, '"')).filter(Boolean)]
+      : [];
     return { ok: false, diagnostics: [queryDiagnostic(e, { sql, tables })] };
   }
 }
@@ -413,7 +425,7 @@ export const scrollBehavior = (reducedMotion: boolean): 'auto' | 'smooth' => (re
  */
 export async function exportQuery(
   engine: ExportEngine,
-  table: ImportedTable,
+  table: ImportedTable | null,
   sql: string,
   format: ExportFormat,
   options: { signal?: AbortSignal; cap?: number; extras?: readonly ImportedTable[] } = {},
@@ -426,7 +438,7 @@ export async function exportQuery(
     if (await checkStatement(engine, capped, signal)) {
       return { ok: false, diagnostics: [error('EXPORT_UNAVAILABLE', 'This query runs, but it cannot be wrapped for a download. Rewrite it as a plain SELECT.')] };
     }
-    await ensureTables(engine, table, options.extras ?? [], signal);
+    if (table) await ensureTables(engine, table, options.extras ?? [], signal);
     return await exportChecked(engine, capped, format, options);
   } catch (e) {
     return { ok: false, diagnostics: [exportDiagnostic(e)] };
