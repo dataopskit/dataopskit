@@ -1,4 +1,5 @@
-import type { ToolResult } from '@dataopskit/core';
+import type { Diagnostic, ToolResult } from '@dataopskit/core';
+import { DocumentLimit, lineAt, NumberText, pathText, readDocument, repeatsIn, shortPath, type JsonValue } from '@dataopskit/tool-dat-02/logic';
 
 export const MAX_BYTES = 2 * 1024 * 1024;
 export const MAX_ROWS = 50_000;
@@ -25,14 +26,15 @@ export interface Table {
   csv: string;
 }
 
-// Index numeric tokens before parsing so even browsers without reviver source
-// support can preserve large IDs and trailing decimal zeros. Validate first.
-class Numeric {
-  constructor(readonly raw: string) {}
-}
-type Value = Numeric | string | boolean | null | Value[] | { [name: string]: Value };
+const MAX_TOKENS = 300_000;
+/** How many repeated names the warning lists; it counts them all. */
+const NAMED_REPEATS = 3;
 
-function records(text: string): Value[] {
+/**
+ * The records of a JSON document or of NDJSON lines. JSON.parse checks the text, and JSON Formatter's
+ * reader keeps what it drops: every digit, the order of names such as "2024", and repeated names.
+ */
+function records(text: string): { values: JsonValue[]; diagnostics: Diagnostic[] } {
   if (text.length > MAX_BYTES || encoder.encode(text).length > MAX_BYTES) throw Error('Input exceeds 2 MiB.');
   if (!text.trim()) throw Error('Enter JSON or one JSON record per line.');
   let lines = false;
@@ -51,40 +53,52 @@ function records(text: string): Value[] {
     lines = true;
   }
   let tokens = 0;
-  function parse(source: string, line: number): Value {
+  let repeats = 0;
+  const named: string[] = [];
+  function read(source: string, firstLine: number): JsonValue {
+    const document = readDocument(source, MAX_TOKENS);
+    tokens += document.tokens;
+    if (tokens > MAX_TOKENS) throw new DocumentLimit('NODE_LIMIT', '');
+    const { count, first } = repeatsIn(document, NAMED_REPEATS);
+    repeats += count;
+    for (const { path, offset } of first)
+      if (named.length < NAMED_REPEATS) named.push(`${shortPath(pathText(path))} (line ${firstLine - 1 + lineAt(source, offset)})`);
+    return document.value;
+  }
+  let values: JsonValue[];
+  try {
     if (lines) {
-      try { JSON.parse(source); }
-      catch { throw Error('Invalid JSON. For NDJSON, check line ' + line + '.'); }
+      values = text.split(/\r\n?|\n/).flatMap((line, i) => {
+        if (!line.trim()) return [];
+        try { JSON.parse(line); }
+        catch { throw Error('Invalid JSON. For NDJSON, check line ' + (i + 1) + '.'); }
+        return [read(line, i + 1)];
+      });
+    } else {
+      const value = read(text, 1);
+      values = Array.isArray(value) ? value : [value];
     }
-    const numbers: string[] = [];
-    let depth = 0;
-    const indexed = source.replace(/"(?:[^"\\]|\\.)*"|-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?|[\[\]{}]|true|false|null/g, (token) => {
-      if (++tokens > 300_000) throw Error('Input exceeds 300,000 JSON tokens.');
-      if (token === '[' || token === '{') depth++;
-      if (token === ']' || token === '}') depth--;
-      if (depth > 128) throw Error('Input exceeds 128 levels of nesting.');
-      return /^[-0-9]/.test(token) ? String(numbers.push(token) - 1) : token;
-    });
-    return JSON.parse(indexed, (_, value) => typeof value === 'number' ? new Numeric(numbers[value]!) : value);
+  } catch (failure) {
+    if (!(failure instanceof DocumentLimit)) throw failure;
+    throw Error(failure.code === 'NESTING_LIMIT' ? 'Input exceeds 128 levels of nesting.' : 'Input exceeds 300,000 JSON tokens.');
   }
-  if (!lines) {
-    const value = parse(text, 1);
-    return Array.isArray(value) ? value : [value];
-  }
-  return text.split(/\r\n?|\n/).flatMap((line, i) => line.trim() ? [parse(line, i + 1)] : []);
+  if (!repeats) return { values, diagnostics: [] };
+  const more = repeats > named.length ? ` and ${(repeats - named.length).toLocaleString('en-US')} more` : '';
+  const message = `${repeats === 1 ? '1 name is' : `${repeats.toLocaleString('en-US')} names are`} repeated in the same object: ${named.join(', ')}${more}. Only the last value of a repeated name is kept.`;
+  return { values, diagnostics: [{ level: 'warning', code: 'REPEATED_NAME', message }] };
 }
 
-function compact(value: Value): string {
-  if (value instanceof Numeric) return value.raw;
+function compact(value: JsonValue): string {
+  if (value instanceof NumberText) return value.text;
   if (Array.isArray(value)) return '[' + value.map(compact).join(',') + ']';
-  if (value && typeof value === 'object') {
-    return '{' + Object.entries(value).map(([k, v]) => JSON.stringify(k) + ':' + compact(v)).join(',') + '}';
+  if (value instanceof Map) {
+    return '{' + [...value].map(([k, v]) => JSON.stringify(k) + ':' + compact(v)).join(',') + '}';
   }
   return JSON.stringify(value);
 }
 
-function cell(value: Value): Cell {
-  if (value instanceof Numeric) return { kind: 'number', text: value.raw };
+function cell(value: JsonValue): Cell {
+  if (value instanceof NumberText) return { kind: 'number', text: value.text };
   if (value === null) return { kind: 'null', text: 'null' };
   if (typeof value === 'string') return { kind: 'string', text: value };
   if (typeof value === 'boolean') return { kind: 'boolean', text: String(value) };
@@ -98,7 +112,7 @@ type Plan =
   | { kind: 'field'; column: number; value: Cell; count: number }
   | { kind: 'product' | 'choices'; parts: Plan[]; count: number };
 
-function buildPlan(values: Value[], options: Options) {
+function buildPlan(values: JsonValue[], options: Options) {
   const headers: string[] = [];
   const paths = new Map<string, number>();
   let collisions = 0;
@@ -126,15 +140,15 @@ function buildPlan(values: Value[], options: Options) {
   // Discarded subtrees contribute one empty combination. Keep each
   // top-level record, even if all its fields drop.
   const dropped: Plan = { kind: 'dropped', count: 1 };
-  function plan(value: Value, path: string[], depth: number): Plan {
-    if (depth < options.depth && value && typeof value === 'object' && !(value instanceof Numeric)) {
+  function plan(value: JsonValue, path: string[], depth: number): Plan {
+    if (depth < options.depth && (Array.isArray(value) || value instanceof Map)) {
       const array = Array.isArray(value);
       if (array && value.length && options.arrays === 'explode') {
         const parts = value.map((item) => plan(item, path, depth + 1));
         return parts.every((part) => part.kind === 'dropped') ? dropped : choices(parts);
       }
       if (!array || options.arrays === 'index') {
-        const entries = Object.entries(value);
+        const entries: [string, JsonValue][] = array ? value.map((item, i) => [String(i), item]) : [...value];
         if (entries.length) {
           const parts = entries.map(([key, item]) => plan(item, [...path, key], depth + 1))
             .filter((part) => part.kind !== 'dropped');
@@ -195,7 +209,8 @@ function csvField(text: string) {
  */
 export function flatten(text: string, options: Options): ToolResult<Table> {
   try {
-    const { root, headers, collisions } = buildPlan(records(text), options);
+    const { values, diagnostics } = records(text);
+    const { root, headers, collisions } = buildPlan(values, options);
     const lines = [headers.map(csvField).join(',')];
     let bytes = encoder.encode(lines[0]).length + 2;
     const preview: (Cell | null)[][] = [];
@@ -208,7 +223,7 @@ export function flatten(text: string, options: Options): ToolResult<Table> {
       if (preview.length < 25) preview.push(row.slice());
     }
     const output: Table = { headers, collisions, count: root.count, preview, csv: lines.join('\r\n') + '\r\n' };
-    return { ok: true, output, diagnostics: [] };
+    return { ok: true, output, diagnostics };
   } catch (failure) {
     const message = failure instanceof Error ? failure.message : 'Could not flatten the document.';
     return { ok: false, diagnostics: [{ level: 'error', code: 'FLATTEN', message }] };

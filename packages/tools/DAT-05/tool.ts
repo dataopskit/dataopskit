@@ -25,7 +25,7 @@ export const dat05Tool: ToolDef<{ text: string }, Options, Table> = {
   limits: {
     maxInputBytes: MAX_BYTES, maxRows: MAX_ROWS, maxColumns: MAX_COLUMNS, timeoutMs: TIMEOUT_MS,
     notes: [
-      'UTF-8 JSON or NDJSON up to 2 MiB, 128 nested levels and 300,000 tokens. Each step stops after 8 seconds. Duplicate keys in one object keep the last value.',
+      'UTF-8 JSON or NDJSON up to 2 MiB, 128 nested levels and 300,000 tokens. Each step stops after 8 seconds. A name repeated in one object keeps its last value, with a warning.',
       'Up to 50,000 rows, 200 columns, 500,000 cells and 8 MiB of CSV. Preview shows the first 25 rows. Array expansion multiplies sibling lengths.',
       'CSV loses types. Missing, null and empty strings all become blank. Import untrusted CSV as text to avoid running spreadsheet formulas.',
     ],
