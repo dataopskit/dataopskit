@@ -69,7 +69,7 @@ test.describe('DAT-01 column profiler', () => {
     });
   });
 
-  test('profiles 1,500 columns with progress; Cancel keeps the file, and Profile again finishes', async ({ page }) => {
+  test('profiles 1,500 columns with progress; Cancel keeps the file, and Profile again finishes', { tag: '@smoke' }, async ({ page }) => {
     test.setTimeout(120_000);
     await page.setViewportSize({ width: 320, height: 760 });
     await page.goto(PAGE, { waitUntil: 'networkidle' });

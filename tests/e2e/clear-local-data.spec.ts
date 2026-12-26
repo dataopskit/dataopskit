@@ -27,7 +27,7 @@ test('clears what the site stored in both storages, and nothing else', { tag: '@
   expect(await stored(page)).toEqual({ local: ['unrelated'], session: ['unrelated'] });
 });
 
-test('clearing preferences reverts the active theme to the system default without reloading', async ({ page }) => {
+test('clearing preferences reverts the active theme to the system default without reloading', { tag: '@smoke' }, async ({ page }) => {
   for (const scheme of ['light', 'dark'] as const) {
     const toggled = scheme === 'dark' ? 'light' : 'dark';
     const defaultLabel = scheme === 'dark' ? 'Light theme' : 'Dark theme';

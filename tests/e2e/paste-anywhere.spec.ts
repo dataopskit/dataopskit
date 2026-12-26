@@ -159,8 +159,8 @@ test('Quick-Open offers the tools for a pasted instant and Enter opens the best 
   await page.keyboard.press('Enter');
   await page.waitForURL('**/tools/utc-timezone-converter/');
   expect(new URL(page.url()).search + new URL(page.url()).hash).toBe('');
-  expect(await pending(page)).toBeNull();
   await expect(page.getByLabel('Date and time: an ISO 8601 instant, or a wall time')).toHaveValue(INSTANT);
+  expect(await pending(page)).toBeNull();
   await expect(page.getByText('Filled in with the pasted time. Select Convert locally to run it.')).toBeVisible();
   expectNoPasteInRequests(w.requests, ['2031-07-09']);
   expect(await cspViolations(page)).toEqual([]);
@@ -282,8 +282,8 @@ test('a cron expression pasted on Home is offered to Cron Lab and the Airflow ex
   await homeOffers(page).getByRole('button', { name: 'Open in Scheduler-aware Cron Lab' }).click();
   await page.waitForURL('**/tools/scheduler-cron-lab/');
   expect(new URL(page.url()).search + new URL(page.url()).hash).toBe('');
-  expect(await pending(page)).toBeNull();
   await expect(page.getByLabel('Cron expression', { exact: true })).toHaveValue('*/7 4 * * MON-FRI');
+  expect(await pending(page)).toBeNull();
   await expect(page.getByLabel('Scheduler profile')).toHaveValue('unix');
   await expect(page.getByText('Filled in with the pasted cron expression. Select Explain and preview to run it.')).toBeVisible();
   await expect(page.locator('[data-field="cadence"]')).toHaveCount(0);
@@ -308,8 +308,8 @@ test('JSON pasted into Quick-Open opens the formatter filled in, not run', async
   await page.keyboard.press('Enter');
   await page.waitForURL('**/tools/json-formatter/');
   expect(new URL(page.url()).hash).toBe('');
-  expect(await pending(page)).toBeNull();
   await expect(page.getByLabel('JSON document', { exact: true })).toHaveValue(json);
+  expect(await pending(page)).toBeNull();
   await expect(page.getByText('Filled in with the pasted JSON. Select Format JSON to run it.')).toBeVisible();
   await expect(page.getByLabel('Formatted JSON', { exact: true })).toHaveCount(0);
 });
@@ -323,9 +323,9 @@ test('SQL pasted on Home opens SQL Studio with the query in the editor, and the 
   await homeOffers(page).getByRole('button', { name: 'Open in SQL Studio' }).click();
   await page.waitForURL('**/tools/sql-studio/');
   expect(new URL(page.url()).search + new URL(page.url()).hash).toBe('');
-  expect(await pending(page)).toBeNull();
   const editor = page.locator('.cm-content').and(page.getByRole('textbox', { name: 'SQL query' }));
   await expect(editor).toHaveText(`-- weekly report${sql}`);
+  expect(await pending(page)).toBeNull();
   await expect(page.getByRole('status').filter({ hasText: 'Filled in with the pasted SQL.' })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Run', exact: true })).toBeEnabled();
   await expect(page.locator('.studio-sql .studio-table-wrap')).toHaveCount(0);
@@ -339,6 +339,7 @@ test('large spreadsheet TSV (> 16 KiB) opens in Paste to Table in place with exa
   context,
   request,
   baseURL,
+  browserName,
 }) => {
   const w = await watch(page, context);
   await gotoHome(page);
@@ -394,7 +395,25 @@ test('large spreadsheet TSV (> 16 KiB) opens in Paste to Table in place with exa
   await expect(homeOffers(page).getByRole('listitem')).toContainText('256.0 KiB');
 
   // Share links copied from Home's in-place DAT-20 point to /tools/paste-to-table/ and restore in a fresh tab.
-  await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+  // Firefox and WebKit reject Playwright's clipboard-read/write permissions; intercept writeText there so the full URL and tab checks still run.
+  if (browserName === 'chromium') {
+    await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+  } else {
+    await page.evaluate(() => {
+      const store = { text: '' };
+      (window as unknown as { __copiedText?: { text: string } }).__copiedText = store;
+      Object.defineProperty(navigator, 'clipboard', {
+        configurable: true,
+        value: {
+          writeText: async (value: string) => {
+            store.text = value;
+          },
+          readText: async () => store.text,
+        },
+      });
+    });
+  }
+  const readClipboard = () => page.evaluate(() => navigator.clipboard.readText());
   const smallTsv = 'id\tname\n1\tAbby\n2\tEve';
   expect(await paste(page, smallTsv)).toBe(true);
   await homeOffers(page).getByRole('button', { name: 'Open in Paste to Table' }).click();
@@ -402,7 +421,8 @@ test('large spreadsheet TSV (> 16 KiB) opens in Paste to Table in place with exa
   await workbench.getByLabel('Output format').selectOption('markdown');
 
   await workbench.getByRole('button', { name: 'Copy share link' }).click();
-  const settingsOnlyUrl = await page.evaluate(() => navigator.clipboard.readText());
+  await expect(workbench.locator('.toast-status')).toContainText(/Copied|Link copied/);
+  const settingsOnlyUrl = await readClipboard();
   expect(new URL(settingsOnlyUrl).pathname).toBe('/tools/paste-to-table/');
   expect(new URL(settingsOnlyUrl).hash).toMatch(/^#state=/);
   const settingsTab = await context.newPage();
@@ -413,7 +433,8 @@ test('large spreadsheet TSV (> 16 KiB) opens in Paste to Table in place with exa
 
   await workbench.getByLabel('Include input in link').check();
   await workbench.getByRole('button', { name: 'Copy share link' }).click();
-  const withInputUrl = await page.evaluate(() => navigator.clipboard.readText());
+  await expect(workbench.locator('.toast-status')).toContainText(/Copied|Link copied/);
+  const withInputUrl = await readClipboard();
   expect(new URL(withInputUrl).pathname).toBe('/tools/paste-to-table/');
   const inputTab = await context.newPage();
   await inputTab.goto(withInputUrl, { waitUntil: 'networkidle' });
@@ -436,8 +457,8 @@ test('large spreadsheet TSV (> 16 KiB) opens in Paste to Table in place with exa
   expect(await paste(page, smallTsv, '#quick-open-input')).toBe(true);
   await page.getByRole('list', { name: 'Tools that can open this paste' }).getByRole('button', { name: 'Open in Paste to Table' }).click();
   await page.waitForURL('**/tools/paste-to-table/');
-  expect(await pending(page)).toBeNull();
   await expect(page.getByLabel('Pasted table', { exact: true })).toHaveValue(smallTsv);
+  expect(await pending(page)).toBeNull();
   await expect(page.getByRole('status').filter({ hasText: 'Pasted table loaded.' })).toBeVisible();
 
   // Quick-Open also transfers a small TSV whose first cell has a quoted line break (fallback scanner path).
@@ -447,8 +468,8 @@ test('large spreadsheet TSV (> 16 KiB) opens in Paste to Table in place with exa
   expect(await paste(page, multilineFirstCell, '#quick-open-input')).toBe(true);
   await page.getByRole('list', { name: 'Tools that can open this paste' }).getByRole('button', { name: 'Open in Paste to Table' }).click();
   await page.waitForURL('**/tools/paste-to-table/');
-  expect(await pending(page)).toBeNull();
   await expect(page.getByLabel('Pasted table', { exact: true })).toHaveValue(multilineFirstCell);
+  expect(await pending(page)).toBeNull();
   await expect(page.getByRole('status').filter({ hasText: 'Pasted table loaded.' })).toBeVisible();
   expect(await cspViolations(page)).toEqual([]);
 });
