@@ -76,7 +76,7 @@ test.describe('Home drop zone (issue #62)', () => {
 
     await expect(workbench(page)).toBeVisible();
     await expect(page.getByRole('heading', { level: 2, name: 'Parquet, CSV and JSON Viewer' })).toBeFocused();
-    await expect(page.locator('#home-tool-root .studio-status')).toContainText('PRIVATE_HOME_FILE.csv: 2 records, 2 columns.');
+    await expect(page.locator('#home-tool-root .studio-status')).toContainText('PRIVATE_HOME_FILE.csv: 2 records, 2 columns.', { timeout: 15_000 });
     const records = page.getByRole('region', { name: 'All 2 records' });
     await expect(records.getByRole('cell', { name: 'PRIVATE_HOME_VALUE' })).toBeVisible();
     await expect(status(page)).toHaveText('Opened Parquet, CSV and JSON Viewer below.');

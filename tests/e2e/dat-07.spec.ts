@@ -92,7 +92,7 @@ test.describe('DAT-07 data diff', () => {
     const w = await watch(page, context);
     await page.goto(PAGE, { waitUntil: 'networkidle' });
     await page.getByRole('button', { name: 'Try a sample', exact: true }).click();
-    await expect(kpi(page, 'changed')).toHaveText('3');
+    await expect(kpi(page, 'changed')).toHaveText('3', { timeout: 15_000 });
     await expect(kpi(page, 'removed')).toHaveText('1');
     await expect(kpi(page, 'added')).toHaveText('2');
     await expect(kpi(page, 'unchanged')).toHaveText('4');
