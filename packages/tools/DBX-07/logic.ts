@@ -145,6 +145,45 @@ const str = (v: unknown): string | null => (typeof v === 'string' && v !== '' ? 
 const num = (v: unknown): number | null => (typeof v === 'number' && Number.isFinite(v) ? v : null);
 /** A number of rows or bytes: a whole number from 0 up. Anything else is unknown, not a count. */
 const whole = (v: unknown): number | null => (typeof v === 'number' && Number.isSafeInteger(v) && v >= 0 ? v : null);
+
+/** A validated JSON number is integral if the exponent shifts every nonzero digit out of the fraction. */
+function integralToken(token: string): boolean {
+  const [mantissa = '', exponent = '0'] = token.split(/[eE]/);
+  const point = mantissa.indexOf('.');
+  const places = point < 0 ? 0 : mantissa.length - point - 1;
+  const digits = mantissa.replace('-', '').replace('.', '');
+  let end = digits.length;
+  while (end && digits[end - 1] === '0') end--;
+  return end === 0 || Number(exponent) >= places - (digits.length - end);
+}
+
+/**
+ * JSON.parse can round a fraction to a safe integer (even zero). Ordinary integer counts
+ * need no extra work. For decimals, exponents or escaped keys, scan the validated text,
+ * skipping strings intact, and read it again only if a count must be marked unknown.
+ * This also works in browsers without the JSON reviver's source argument.
+ */
+function parseLogJson(text: string): unknown {
+  const parsed: unknown = JSON.parse(text);
+  if (!/"(?:size|numRecords|cardinality)"\s*:\s*-?\d+[.eE]|\\u/.test(text)) return parsed;
+
+  const value = /\s*:\s*(-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?)/y;
+  let start = 0;
+  let corrected = '';
+  for (let i = text.indexOf('"'); i >= 0; i = text.indexOf('"', i + 1)) {
+    const keyStart = i;
+    while (text[++i] !== '"') if (text[i] === '\\') i++;
+    value.lastIndex = i + 1;
+    const token = value.exec(text)?.[1];
+    if (!token || !Number.isSafeInteger(Number(token)) || integralToken(token)) continue;
+    const key: string = JSON.parse(text.slice(keyStart, i + 1));
+    if (key !== 'size' && key !== 'numRecords' && key !== 'cardinality') continue;
+    corrected += text.slice(start, value.lastIndex - token.length) + 'null';
+    start = value.lastIndex;
+  }
+  return start ? JSON.parse(corrected + text.slice(start)) : parsed;
+}
+
 const diag = (level: Diagnostic['level'], code: string, message: string, path?: string): Diagnostic =>
   path === undefined ? { level, code, message } : { level, code, message, path };
 
@@ -400,7 +439,7 @@ export function exploreDeltaLog(input: Dbx07Input, options: Dbx07Options): ToolR
       if (!line) continue;
       let parsed: unknown;
       try {
-        parsed = JSON.parse(line);
+        parsed = parseLogJson(line);
       } catch {
         malformed++;
         if (problems.length < MAX_LISTED_PROBLEMS) problems.push(`${name} line ${index + 1}`);
@@ -436,7 +475,7 @@ export function exploreDeltaLog(input: Dbx07Input, options: Dbx07Options): ToolR
           const statsText = str(body.stats);
           if (statsText) {
             try {
-              const stats: unknown = JSON.parse(statsText);
+              const stats: unknown = parseLogJson(statsText);
               records = isObject(stats) ? whole(stats.numRecords) : null;
             } catch {
               records = null;

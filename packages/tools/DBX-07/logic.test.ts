@@ -142,6 +142,35 @@ describe('history that is not complete', () => {
     expect(r.output).toMatchObject({ complete: false, firstVersion: 0, lastVersion: 9_000_000_000 });
   });
 
+  it.each(['1.5', '1.0000000000000001', '1e-400', '4503599627370496.5', '-1e-400'])(
+    'never rounds %s to a whole file size, row count or deletion count',
+    (raw) => {
+      const log = commit(0, info('WRITE'));
+      log.text += `{"add":{"path":"bad","size":${raw}}}\n{"remove":{"path":"old","size":${raw}}}`;
+      const bad = run([log]).output;
+      expect(bad.complete).toBe(false);
+      expect(bad.files.activeFiles).toBe(0);
+      expect(bad.commits[0]!.removedBytes).toBeNull();
+
+      const stats = `{"numRecords":${raw}}`;
+      const counts = run([commit(0, add('a', 4, { stats }))]).output;
+      expect(counts.files.totalRecords).toBeNull();
+      expect(counts.commits[0]!.addedRecords).toBeNull();
+      const dv = `{"add":{"path":"b","size":5,"stats":"{\\"numRecords\\":10}","deletionVector":{"cardinality":${raw}}}}`;
+      expect(run([{ name: name(0), text: dv }]).output.files.liveRecords).toBeNull();
+    },
+  );
+
+  it('accepts whole decimal and exponent counts and respects strings and escaped keys', () => {
+    const log = String.raw`{"add":{"path":"a\"size\":1e-400","size":1.0,"stats":"{\"numRecords\":1e3}"}}
+{"add":{"path":"b","\u0073ize":100e-2,"stats":"{\"numRecords\":1.2300e2}"}}
+{"add":{"path":"c","size":0e-9999,"stats":"{\"numRecords\":0.00}"}}`;
+    expect(run([{ name: name(0), text: log }]).output).toMatchObject({
+      complete: true, files: { activeFiles: 3, totalBytes: 2n, totalRecords: 1123n },
+    });
+    expect(run([{ name: name(0), text: log.replace('100e-2', '1e-400') }]).output.complete).toBe(false);
+  });
+
   it('leaves out a file whose size is impossible, and says the history is partial', () => {
     for (const size of [-1, 1.25, 2 ** 53, '5', null]) {
       const r = run([commit(0, info('WRITE'), add('a', 5)), commit(1, info('WRITE'), add('b', size as number))]);
