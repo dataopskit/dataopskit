@@ -1,6 +1,9 @@
 import type { Diagnostic, ToolResult } from '@dataopskit/core';
+import { formatJson, MAX_DEPTH } from '@dataopskit/tool-dat-02/logic';
 
 export const IDN01_MAX_INPUT_BYTES = 128 * 1024;
+/** How deeply the header or the claims may nest, counting the object itself: JSON Formatter's limit. */
+export const IDN01_MAX_DEPTH = MAX_DEPTH;
 
 export interface JwtInput {
   token: string;
@@ -18,8 +21,14 @@ export interface JwtOutput {
   warning: string;
   signatureVerified: false;
   signaturePresent: boolean;
+  /** As JavaScript reads it, for the checks. Long numbers are rounded, so show `headerJson` instead. */
   header: Record<string, unknown>;
+  /** As JavaScript reads it, for the checks. Long numbers are rounded, so show `claimsJson` instead. */
   claims: Record<string, unknown>;
+  /** The header to show and copy: every number as the token writes it, hidden characters escaped. */
+  headerJson: string;
+  /** The claims to show and copy: every number as the token writes it, hidden characters escaped. */
+  claimsJson: string;
   expiry: string;
   notBefore: string;
   issuedAt: string;
@@ -60,11 +69,34 @@ function escapeHiddenUnicode(text: string): string {
 }
 
 /**
- * Formats decoded JWT JSON for display, escaping hidden BiDi and zero-width characters as
- * valid JSON `\uXXXX` sequences so visually spoofed claims are unmistakable.
+ * Indents a decoded segment for display from its own text, so every number keeps its digits: a
+ * JavaScript number would turn 9007199254740993 into 9007199254740992 and 1e400 into null. Hidden
+ * BiDi and zero-width characters become valid JSON `\uXXXX` escapes, so visually spoofed claims are
+ * unmistakable. It also refuses nesting that the checks below, which call themselves, can't take.
  */
-export function formatJwtJson(value: unknown): string {
-  return escapeHiddenUnicode(JSON.stringify(value, null, 2));
+function formatSegment(text: string): { ok: true; json: string } | { ok: false; code: string; message: string } {
+  const res = formatJson({ text }, { mode: 'pretty', indent: '2', sortKeys: false });
+  if (res.ok) return { ok: true, json: escapeHiddenUnicode(res.output.formatted) };
+  const { code, message } = res.diagnostics[0]!;
+  return {
+    ok: false,
+    code,
+    message: code === 'NESTING_LIMIT' ? `Its JSON is nested more than ${IDN01_MAX_DEPTH} levels deep, which is more than this tool reads.` : message,
+  };
+}
+
+const segmentError = (part: 'Header' | 'Payload', { code, message }: { code: string; message: string }): ToolResult<JwtOutput> => ({
+  ok: false,
+  diagnostics: [{ level: 'error', code, path: 'token', message: `${part} error: ${message}` }],
+});
+
+/** The whole decoded result as one JSON document to copy, with the header and claims as shown. */
+export function decodedJson(output: JwtOutput): string {
+  const { headerJson, claimsJson, ...rest } = output;
+  const shown: Record<string, string> = { header: headerJson, claims: claimsJson };
+  // A line break in JSON text is always layout (inside a string it is written \n), so it can be indented.
+  const fields = Object.entries(rest).map(([key, value]) => `  ${JSON.stringify(key)}: ${(shown[key] ?? JSON.stringify(value)).replaceAll('\n', '\n  ')}`);
+  return `{\n${fields.join(',\n')}\n}`;
 }
 
 function collectHiddenUnicodeFields(
@@ -98,7 +130,7 @@ function collectHiddenUnicodeFields(
 }
 
 export type DecodePartResult =
-  | { ok: true; value: unknown }
+  | { ok: true; value: unknown; text: string }
   | { ok: false; code: 'INVALID_BASE64URL' | 'INVALID_UTF8' | 'INVALID_JSON'; message: string };
 
 /**
@@ -140,7 +172,7 @@ export function decodePart(segment: string): DecodePartResult {
   }
 
   try {
-    return { ok: true, value: JSON.parse(text) as unknown };
+    return { ok: true, value: JSON.parse(text) as unknown, text };
   } catch {
     return {
       ok: false,
@@ -315,6 +347,11 @@ export function inspectJwt(input: JwtInput, options: JwtOptions = {}): ToolResul
     };
   }
 
+  const headerText = formatSegment(decodedHeader.text);
+  const claimsText = formatSegment(decodedClaims.text);
+  if (!headerText.ok) return segmentError('Header', headerText);
+  if (!claimsText.ok) return segmentError('Payload', claimsText);
+
   const header = decodedHeader.value;
   const claims = decodedClaims.value;
   const now = options.nowEpochSeconds ?? Date.now() / 1000;
@@ -437,6 +474,8 @@ export function inspectJwt(input: JwtInput, options: JwtOptions = {}): ToolResul
       signaturePresent: parts[2].length > 0,
       header,
       claims,
+      headerJson: headerText.json,
+      claimsJson: claimsText.json,
       expiry: exp.text,
       notBefore: nbf.text,
       issuedAt: iat.text,
