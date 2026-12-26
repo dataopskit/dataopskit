@@ -4,6 +4,7 @@ import fixtures from './fixtures.json';
 import {
   findSecretHints,
   formatJson,
+  repeatedKeys,
   LIVE_MAX_BYTES,
   liveSized,
   MAX_DEPTH,
@@ -155,6 +156,12 @@ describe('repeated and number-like keys (#218)', () => {
   });
   it('is quiet when a key is used in different objects', () =>
     expect(warnings('[{"a":1},{"a":{"a":2}}]')).toEqual([]));
+  it('gives the path of each repeated key, once per object, for tools that show it (IDN-01)', () => {
+    const text = '{"a":1,"b":[0,{"c":1,"c":2,"c":3}],"a":2,"d":{"e":{"\\u0066":1,"f":2}}}';
+    expect(repeatedKeys(text, 9)).toEqual({ count: 3, first: [['b', 1, 'c'], ['a'], ['d', 'e', 'f']] });
+    expect(repeatedKeys(text, 1)).toEqual({ count: 3, first: [['b', 1, 'c']] });
+    expect(repeatedKeys('[{"a":1},{"a":{"a":2}}]', 9)).toEqual({ count: 0, first: [] });
+  });
   it('keeps number-like keys in the order they were written', () => {
     const result = run('{"b":1,"2":2,"1":3}');
     expect(result.ok && result.output.formatted).toBe('{"b":1,"2":2,"1":3}');

@@ -1,0 +1,7 @@
+{
+  "id": "jwt-repeated-names",
+  "published": "2026-12-26T14:48:00Z",
+  "title": "JWT Inspector warns when a token repeats a name",
+  "detail": "If a token's header or claims give the same name twice in one object, such as two admin claims, only the last value is shown. A warning above the decoded token now names each repeated one with its full path, nested ones included, because another program may read a different value or reject the token.",
+  "tools": ["IDN-01"]
+}

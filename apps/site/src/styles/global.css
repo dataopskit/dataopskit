@@ -1403,6 +1403,8 @@ main {
   border-radius: 8px;
   font-size: 13px;
   border: 1px solid transparent;
+  /* A long name from the input wraps inside the box on a phone. */
+  overflow-wrap: break-word;
 }
 
 .diagnostic-code {
