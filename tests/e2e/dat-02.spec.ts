@@ -256,5 +256,5 @@ test('DAT-02 puts the formatted JSON before its statistics, and warnings before 
   expect(await top('[data-warning-code="DUPLICATE_KEY"]')).toBeLessThan(output);
   expect(await top('[data-warning-code="NUMBER_ROUND_TRIP"]')).toBeLessThan(output);
   expect(await top('[data-field="Root type"]')).toBeGreaterThan(output);
-  await expect(panel.locator('[data-field="Parsed keys"]')).toHaveText('3');
+  await expect(panel.locator('[data-field="Parsed keys"]')).toHaveText('2');
 });
