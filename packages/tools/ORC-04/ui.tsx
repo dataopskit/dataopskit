@@ -30,10 +30,13 @@ export function Orc04ToolUi() {
   /** Errors from a live run, shown under the field while the last valid result stays (#6). */
   const [fieldErrors, setFieldErrors] = useState<Diagnostic[]>([]);
   const runId = useRef(0);
-  // Live results (#6): convert once typing pauses. A blank field just clears its errors.
+  // Live results (#6): convert once typing pauses. A blank field clears the result.
   const live = useLiveRun(() => {
-    if (!value.trim()) setFieldErrors([]);
-    else void convert(value, options, 'live');
+    if (!value.trim()) {
+      runId.current++;
+      setFieldErrors([]);
+      setResult(null);
+    } else void convert(value, options, 'live');
   }, [value, options.direction, options.unit]);
   /** Fills the form without a live run: a link or a handoff waits for one explicit run (D-012, #6). */
   function holdForExplicitRun() {

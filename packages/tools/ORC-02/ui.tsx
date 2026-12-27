@@ -243,11 +243,14 @@ export function Orc02ToolUi() {
   /** A live run is in the worker: the runs shown are about to be replaced. */
   const [updating, setUpdating] = useState(false);
   const liveValues = (i: ScheduleInput, o: ScheduleOptions, runs: string) => [i.schedule, i.startDate, o.timetable, o.timezone, o.now, runs, o.catchup];
-  // Live results (#6): explain in the worker once typing pauses. A blank schedule just clears the
-  // errors.
+  // Live results (#6): explain in the worker once typing pauses. A blank schedule clears the
+  // result.
   const live = useLiveRun(() => {
-    if (!input.schedule.trim()) setFieldErrors([]);
-    else explain(input, withRuns(options, runsText), 'live');
+    if (!input.schedule.trim()) {
+      stop();
+      setFieldErrors([]);
+      setResult(null);
+    } else explain(input, withRuns(options, runsText), 'live');
   }, liveValues(input, options, runsText));
   const errorsFor = (field: Field) => fieldErrors.filter((d) => fieldOf(d) === field);
   /** The props that tie a field to its live-run errors. */

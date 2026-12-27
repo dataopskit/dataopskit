@@ -27,10 +27,13 @@ export function Net02ToolUi() {
   /** Errors from a live run, shown under the field while the last valid result stays (#6). */
   const [fieldErrors, setFieldErrors] = useState<Diagnostic[]>([]);
   const runId = useRef(0);
-  // Live results (#6): classify once typing pauses. A blank field just clears its errors.
+  // Live results (#6): classify once typing pauses. A blank field clears the result.
   const live = useLiveRun(() => {
-    if (!address.trim()) setFieldErrors([]);
-    else void classify(address, 'live');
+    if (!address.trim()) {
+      runId.current++;
+      setFieldErrors([]);
+      setResult(null);
+    } else void classify(address, 'live');
   }, [address]);
   /**
    * Fills the form from a #state= link. Never runs the tool (D-012). A link that can't be read

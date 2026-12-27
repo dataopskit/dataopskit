@@ -157,10 +157,14 @@ export function Idn01ToolUi({ initialToken, pasted = false }: { initialToken?: s
   const [fieldErrors, setFieldErrors] = useState<Diagnostic[]>([]);
   const runId = useRef(0);
 
-  // Live results (#6): decode once typing pauses. A blank field just clears its errors.
+  // Live results (#6): decode once typing pauses. A blank field clears the result.
   const live = useLiveRun(() => {
-    if (!token.trim()) setFieldErrors([]);
-    else void runDecode(token, 'live');
+    if (!token.trim()) {
+      runId.current++;
+      setFieldErrors([]);
+      setResult(null);
+      setResultStatus('');
+    } else void runDecode(token, 'live');
   }, [token]);
 
   /**
