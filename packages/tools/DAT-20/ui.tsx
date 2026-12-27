@@ -7,6 +7,7 @@ import {
   sessionStore,
   takeHandoff,
 } from '@dataopskit/core';
+import { replaceFieldText } from '@dataopskit/core/replace-field-text';
 import { CodeBlock, DiagnosticText, ResultCue, useResultCue } from '@dataopskit/ui';
 import { SQL_LIST_DIALECTS, SQL_LIST_DIALECT_LABELS, SQL_VALUE_TYPES } from '@dataopskit/sql-list';
 import { dat20Tool } from './tool.ts';
@@ -277,6 +278,7 @@ export function Dat20ToolUi({ initialPaste }: Dat20ToolUiProps) {
             className="btn"
             type="button"
             onClick={() => {
+              replaceFieldText(id, sample.input.text);
               setInclude(false);
               setInput(sample.input);
               setOptions(sample.options);
@@ -290,6 +292,7 @@ export function Dat20ToolUi({ initialPaste }: Dat20ToolUiProps) {
             className="btn"
             type="button"
             onClick={() => {
+              replaceFieldText(id, '');
               enter('');
               setInput({ text: '', table: '' });
             }}

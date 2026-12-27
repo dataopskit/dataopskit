@@ -11,6 +11,7 @@ import {
 } from '@dataopskit/core';
 import { useLiveRun } from '@dataopskit/core/live';
 import { useShareConsent } from '@dataopskit/core/share-consent';
+import { replaceFieldText } from '@dataopskit/core/replace-field-text';
 import { DiagnosticText, FieldError, LiveStatus, StaleNotice } from '@dataopskit/ui';
 import { type EpochOptions, type EpochOutput } from './logic.ts';
 import { orc04Tool } from './tool.ts';
@@ -231,6 +232,7 @@ export function Orc04ToolUi() {
             type="button"
             className="btn"
             onClick={() => {
+              replaceFieldText(inputId, orc04Tool.sample.input.value);
               setValue(orc04Tool.sample.input.value);
               consent.reset();
               setOptions(orc04Tool.sample.options);
@@ -246,6 +248,7 @@ export function Orc04ToolUi() {
             type="button"
             className="btn"
             onClick={() => {
+              replaceFieldText(inputId, '');
               live.handled(['', options.direction, options.unit]);
               runId.current++;
               setFieldErrors([]);

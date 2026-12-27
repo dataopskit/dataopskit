@@ -1,6 +1,7 @@
 import { FilePicker, ResultCue, useFileDrop, useResultCue, type FileDropOptions } from '@dataopskit/ui';
 import { useId, useEffect, useState, useRef } from 'react';
 import { isSampleHash } from '@dataopskit/core';
+import { replaceFieldText } from '@dataopskit/core/replace-field-text';
 import { sample, defaults } from './tool.ts';
 import { check, MAX, type Entry } from './logic.ts';
 const plural = (n: number, noun: string) => `${n} ${noun}${n === 1 ? '' : 's'}`;
@@ -194,6 +195,7 @@ export function Dat23ToolUi() {
             className="btn"
             type="button"
             onClick={() => {
+              replaceFieldText(id, sample);
               cue.arm();
               demo();
             }}
@@ -204,6 +206,7 @@ export function Dat23ToolUi() {
             className="btn"
             type="button"
             onClick={() => {
+              replaceFieldText(id, '');
               reset();
               setInput('');
               setOpts(defaults);

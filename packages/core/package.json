@@ -12,6 +12,7 @@
     "./handoff": "./src/handoff.ts",
     "./trusted-types": "./src/trusted-types.ts",
     "./live": "./src/live.ts",
+    "./replace-field-text": "./src/replace-field-text.ts",
     "./share-consent": "./src/share-consent.ts",
     "./zod": "./src/zod.ts"
   },

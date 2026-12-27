@@ -4,6 +4,7 @@ import { MAX_HANDOFF_BYTES, sendHandoff, sessionStore, type Diagnostic, type Too
 import { useLiveRun } from '@dataopskit/core/live';
 import { trustedWorker } from '@dataopskit/core/trusted-types';
 import { CodeBlock, copyText, COPY_MESSAGES, FieldError, LiveStatus, ResultCue, StaleNotice, useResultCue } from '@dataopskit/ui';
+import { replaceFieldText } from '@dataopskit/core/replace-field-text';
 import { liveSized, MAX_BYTES, pageRange, TIMEOUT_MS, tooLarge, type Inspection, type InspectOptions, type NextPage, type PageReport, type Paging } from './logic.ts';
 import { AUTO, GRAPHQL_SAMPLE, swe08Tool } from './tool.ts';
 import type { WorkerReply } from './worker.ts';
@@ -362,12 +363,13 @@ export function Swe08ToolUi() {
         />
         <div className="button-row">
           <button type="submit" className="btn btn-primary" aria-disabled={busy || undefined}>Inspect responses</button>
-          <button type="button" className="btn" onClick={() => { requestResult(); replace(swe08Tool.sample.input.text); }}>Try a sample</button>
-          <button type="button" className="btn" onClick={() => { requestResult(); replace(GRAPHQL_SAMPLE); }}>Try a GraphQL sample</button>
+          <button type="button" className="btn" onClick={() => { replaceFieldText(`${id}text`, swe08Tool.sample.input.text); requestResult(); replace(swe08Tool.sample.input.text); }}>Try a sample</button>
+          <button type="button" className="btn" onClick={() => { replaceFieldText(`${id}text`, GRAPHQL_SAMPLE); requestResult(); replace(GRAPHQL_SAMPLE); }}>Try a GraphQL sample</button>
           <button
             type="button"
             className="btn"
             onClick={() => {
+              replaceFieldText(`${id}text`, '');
               stop();
               live.handled(values('', AUTO));
               setSelection([]);

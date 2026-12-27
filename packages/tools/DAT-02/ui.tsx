@@ -28,6 +28,7 @@ import {
   type JsonOutput,
 } from './logic.ts';
 import { trustedWorker } from '@dataopskit/core/trusted-types';
+import { replaceFieldText } from '@dataopskit/core/replace-field-text';
 import { dat02Tool } from './tool.ts';
 // Vite builds the worker and gives its hashed /_astro/ URL; new Worker goes through the
 // Trusted Types policy (#115), so the literal new Worker(new URL(…)) pattern can't be used.
@@ -397,6 +398,7 @@ export function Dat02ToolUi() {
             onClick={() => {
               if (busy) return;
               const { input, options } = dat02Tool.sample;
+              replaceFieldText(inputId, input.text);
               setText(input.text);
               consent.reset();
               setOptions(options);
@@ -410,6 +412,7 @@ export function Dat02ToolUi() {
             type="button"
             className="btn"
             onClick={() => {
+              replaceFieldText(inputId, '');
               if (busy) stop('');
               live.handled(liveValues('', options));
               dropRequest();

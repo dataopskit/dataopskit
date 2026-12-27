@@ -22,6 +22,7 @@ import {
   type Profile,
 } from './logic.ts';
 import { trustedWorker } from '@dataopskit/core/trusted-types';
+import { replaceFieldText } from '@dataopskit/core/replace-field-text';
 import { orc01Tool } from './tool.ts';
 // Vite builds the worker and gives its hashed /_astro/ URL; new Worker goes through the
 // Trusted Types policy (#115), so the literal new Worker(new URL(…)) pattern can't be used.
@@ -429,6 +430,7 @@ export function Orc01ToolUi() {
               // Airflow preview supports UTC only.
               if (next.profile === 'airflow') next.timezone = 'UTC';
               const example = examples[next.profile];
+              replaceFieldText(`${ids}-expression`, example);
               setExpression(example);
               consent.reset();
               setOptions(next);
@@ -441,6 +443,7 @@ export function Orc01ToolUi() {
             type="button"
             className="btn"
             onClick={() => {
+              replaceFieldText(`${ids}-expression`, '');
               live.handled(['', options.profile, options.timezone, options.after]);
               cancel();
               setFieldErrors([]);

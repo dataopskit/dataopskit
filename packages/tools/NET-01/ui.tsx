@@ -13,6 +13,7 @@ import {
 } from '@dataopskit/core';
 import { useLiveRun } from '@dataopskit/core/live';
 import { useShareConsent } from '@dataopskit/core/share-consent';
+import { replaceFieldText } from '@dataopskit/core/replace-field-text';
 import { net01Tool } from './tool.ts';
 import { bitmaskView, type BitmaskView, type CidrOutput } from './logic.ts';
 import type { AddressType } from './ranges.ts';
@@ -386,6 +387,7 @@ export function Net01ToolUi() {
   function handleTrySample() {
     const sampleCidr = net01Tool.sample.input.cidr;
     const sampleBinary = net01Tool.sample.options.includeBinary ?? false;
+    replaceFieldText(inputId, sampleCidr);
     setCidr(sampleCidr);
     consent.reset();
     setIncludeBinary(sampleBinary);
@@ -393,6 +395,7 @@ export function Net01ToolUi() {
   }
 
   function handleClear() {
+    replaceFieldText(inputId, '');
     live.handled(['', includeBinary]);
     runId.current++;
     setFieldErrors([]);

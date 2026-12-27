@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef, useState, type FormEvent, type KeyboardEvent } from 'react';
 import { decodeToolHash, encodeToolHash, executeTool, watchSharedLinks, type ToolResult } from '@dataopskit/core';
 import { CodeBlock, DiagnosticText, FilePicker, ResultCue, useResultCue } from '@dataopskit/ui';
+import { replaceFieldText } from '@dataopskit/core/replace-field-text';
 import {
   hashBytes,
   MAX_COUNT,
@@ -361,8 +362,16 @@ export function Swe04ToolUi({ initialPaste }: Swe04ToolUiProps) {
     if (!busy) requestResult(runNow());
   }
 
+  /** Only the fields of the current mode are on the page, so undo covers those. */
+  function replaceFields(nextText: string, nextExpected: string, nextId: string) {
+    replaceFieldText(id('text'), nextText);
+    replaceFieldText(id('expected'), nextExpected);
+    replaceFieldText(id('id'), nextId);
+  }
+
   function trySample() {
     const s = MODE_SAMPLES[options.mode];
+    replaceFields(s.input.text, s.input.expected, s.input.id);
     setOptions(s.options);
     setCountText(String(s.options.count));
     if (options.mode === 'hash') {
@@ -376,6 +385,7 @@ export function Swe04ToolUi({ initialPaste }: Swe04ToolUiProps) {
   }
 
   function clear() {
+    replaceFields('', '', '');
     setText('');
     setExpected('');
     setIdText('');

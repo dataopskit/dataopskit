@@ -2,6 +2,7 @@ import { DiagnosticText, FilePicker, ResultCue, useResultCue } from '@dataopskit
 import { useEffect, useId, useRef, useState } from 'react';
 import { decodeToolHash, encodeToolHash, sessionStore, takeHandoff, watchSharedLinks, type Diagnostic, type ToolResult } from '@dataopskit/core';
 import { trustedWorker } from '@dataopskit/core/trusted-types';
+import { replaceFieldText } from '@dataopskit/core/replace-field-text';
 import { MAX_BYTES, TIMEOUT_MS, type Cell, type Options, type Table } from './logic.ts';
 import { dat05Tool } from './tool.ts';
 import workerUrl from './worker.ts?worker&url';
@@ -214,8 +215,8 @@ export function Dat05ToolUi({ initialFile }: { initialFile?: File }) {
       {/* While busy, aria-disabled rather than disabled, which would drop focus from the button just used (#220). */}
       <div className="button-row">
         <button className="btn btn-primary" type="submit" aria-disabled={busy || undefined}>Flatten</button>
-        <button className="btn" type="button" onClick={() => { cue.arm(); run(true); }}>Try a sample</button>
-        <button className="btn" type="button" onClick={() => { reset(); replaceText(''); }}>Clear</button>
+        <button className="btn" type="button" onClick={() => { replaceFieldText(id + 'text', dat05Tool.sample.input.text); cue.arm(); run(true); }}>Try a sample</button>
+        <button className="btn" type="button" onClick={() => { replaceFieldText(id + 'text', ''); reset(); replaceText(''); }}>Clear</button>
         {busy && <button className="btn" type="button" onClick={() => reset()}>Cancel</button>}
       </div>
       <ResultCue cue={cue} />
