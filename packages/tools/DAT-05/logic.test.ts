@@ -120,4 +120,51 @@ describe('DAT-05', () => {
     expect(() => table(JSON.stringify({ a: items, b: 'x'.repeat(40000) }))).toThrow(/8 MiB/);
     expect(table(JSON.stringify(items)).preview).toHaveLength(25);
   });
+
+  it('treats an array index and a numeric object name as distinct paths under Index into columns', () => {
+    const mixed = '[{"a":["x"]},{"a":{"0":"y"}}]';
+    const suffixed = table(mixed, { arrays: 'index' });
+    expect(suffixed.headers).toEqual(['a.0', 'a.0_2']);
+    expect(suffixed.collisions).toBe(1);
+    expect(suffixed.csv).toBe('a.0,a.0_2\r\nx,\r\n,y\r\n');
+
+    const keptFirst = table(mixed, { arrays: 'index', collisions: 'first' });
+    expect(keptFirst.headers).toEqual(['a.0']);
+    expect(keptFirst.collisions).toBe(1);
+    expect(keptFirst.csv).toBe('a.0\r\nx\r\n""\r\n');
+
+    const errored = flatten(mixed, { ...defaults, arrays: 'index', collisions: 'error' });
+    expect(errored.ok).toBe(false);
+    if (!errored.ok) expect(errored.diagnostics[0]?.message).toContain('Two paths produce “a.0”');
+
+    // Top-level and deeper nesting behave the same way.
+    const top = '[["x"],{"0":"y"}]';
+    expect(table(top, { arrays: 'index' }).headers).toEqual(['0', '0_2']);
+    expect(flatten(top, { ...defaults, arrays: 'index', collisions: 'error' }).ok).toBe(false);
+
+    const deep = '[{"a":{"b":[["x"]]}},{"a":{"b":[{"0":"y"}]}}]';
+    expect(table(deep, { arrays: 'index', depth: 5 }).headers).toEqual(['a.b.0.0', 'a.b.0.0_2']);
+    expect(table(deep, { arrays: 'index', depth: 5, separator: '_' }).headers).toEqual(['a_b_0_0', 'a_b_0_0_2']);
+    expect(flatten(deep, { ...defaults, arrays: 'index', depth: 5, collisions: 'error' }).ok).toBe(false);
+
+    // Non-mixed data and the other array modes stay unchanged.
+    expect(table('[{"a":["x"]},{"a":["y"]}]', { arrays: 'index' })).toMatchObject({
+      headers: ['a.0'],
+      collisions: 0,
+      csv: 'a.0\r\nx\r\ny\r\n',
+    });
+    expect(table(mixed, { arrays: 'keep' })).toMatchObject({
+      headers: ['a', 'a.0'],
+      collisions: 0,
+    });
+    expect(table(mixed, { arrays: 'explode' })).toMatchObject({
+      headers: ['a', 'a.0'],
+      collisions: 0,
+    });
+
+    // Separate paths can push column count past the 200-column limit.
+    const arr = Array.from({ length: 101 }, (_, i) => i);
+    const obj = Object.fromEntries(arr.map((i) => [String(i), i]));
+    expect(() => table(JSON.stringify([{ a: arr }, { a: obj }]), { arrays: 'index' })).toThrow(/200 columns/);
+  });
 });
