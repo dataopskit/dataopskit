@@ -1,0 +1,7 @@
+{
+  "id": "data-diff-wide-summary",
+  "published": "2026-12-27T01:04:00Z",
+  "title": "Data Diff compares wide files faster",
+  "detail": "Comparing files with hundreds of columns is faster. A comparison that used to run out of memory with 1,500 columns and just 60 rows now finishes, with every column included in the counts and downloads.",
+  "tools": ["DAT-07"]
+}
