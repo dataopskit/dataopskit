@@ -30,7 +30,7 @@ export const dat24Tool: ToolDef<FileInput, Options, Awaited<ReturnType<typeof an
   outputs: ['Table', 'File'],
   network: 'assets-only',
   shareInput: 'never',
-  status: 'beta',
+  status: 'stable',
   related: ['DAT-03', 'DAT-07', 'DAT-18'],
   inputSchema: z.object({ name: z.string(), bytes: z.instanceof(Uint8Array) }),
   optionsSchema: z.object({

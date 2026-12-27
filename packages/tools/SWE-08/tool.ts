@@ -64,7 +64,7 @@ export const swe08Tool: ToolDef<InspectInput, InspectOptions, Inspection> = {
   outputs: ['Table', 'JSON'],
   network: 'assets-only',
   shareInput: 'never',
-  status: 'beta',
+  status: 'stable',
   inputSchema: z.object({ text: z.string() }),
   optionsSchema: z.object({ recordsPath: z.string().nullable(), key: z.string().nullable() }),
   limits: {

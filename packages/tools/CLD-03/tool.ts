@@ -7,7 +7,7 @@ export const cld03Tool: ToolDef<Input, Options, Output> = {
   slug: 'aws-arn-builder',
   name: 'AWS ARN Builder and Parser',
   category: 'cloud',
-  status: 'beta',
+  status: 'stable',
   roles: ['P', 'S', 'D'],
   inputs: ['Text'],
   outputs: ['Text'],

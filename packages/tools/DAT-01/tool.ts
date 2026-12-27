@@ -26,7 +26,7 @@ export const dat01Tool: ToolDef<FileInput, ViewerOptions, ProfileOutput> = {
   detects: DATA_FILE_DETECTS,
   network: 'assets-only',
   shareInput: 'never',
-  status: 'beta',
+  status: 'stable',
   inputSchema: z.object({ name: z.string(), bytes: z.instanceof(Uint8Array) }),
   optionsSchema: z.object({ delimiter: z.enum(['auto', ',', ';', '\t']) }).strict(),
   limits: { maxInputBytes: MAX_FILE_BYTES, notes: DAT01_LIMITS },

@@ -37,7 +37,7 @@ export const sql04Tool: ToolDef<QueryInput, ViewerOptions, QueryOutput> = {
   detects: [{ extensions: ['.sql'], maxInputBytes: MAX_CLAIMED_BYTES }, ...DATA_FILE_DETECTS],
   network: 'assets-only',
   shareInput: 'opt-in',
-  status: 'beta',
+  status: 'stable',
   inputSchema: z
     .object({
       sql: z.string().max(MAX_SQL_CHARS),
