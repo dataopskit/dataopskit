@@ -188,20 +188,22 @@ export function Cld03ToolUi() {
           </button>
         </div>
         <div className="share-box">
-          <button className="btn btn-subtle" type="button" onClick={share}>
-            Copy share link
-          </button>
-          <label>
-            <input
-              type="checkbox"
-              checked={consent.included}
-              onChange={(e) => {
-                consent.set(e.target.checked);
-                say('');
-              }}
-            />{' '}
-            Include input in link
-          </label>
+          <div className="share-row">
+            <button className="btn btn-subtle" type="button" onClick={share}>
+              Copy share link
+            </button>
+            <label>
+              <input
+                type="checkbox"
+                checked={consent.included}
+                onChange={(e) => {
+                  consent.set(e.target.checked);
+                  say('');
+                }}
+              />{' '}
+              Include input in link
+            </label>
+          </div>
           <p className="field-hint">
             {consent.included
               ? 'Anyone with the link can see the ARN fields, including account IDs.'

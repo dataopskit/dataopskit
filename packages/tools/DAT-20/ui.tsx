@@ -302,20 +302,22 @@ export function Dat20ToolUi({ initialPaste }: Dat20ToolUiProps) {
         </div>
         <ResultCue cue={cue} />
         <div className="share-box">
-          <button type="button" className="btn btn-subtle" onClick={share}>
-            Copy share link
-          </button>
-          <label>
-            <input
-              type="checkbox"
-              checked={include}
-              onChange={(e) => {
-                setInclude(e.target.checked);
-                say('');
-              }}
-            />{' '}
-            Include input in link
-          </label>
+          <div className="share-row">
+            <button type="button" className="btn btn-subtle" onClick={share}>
+              Copy share link
+            </button>
+            <label>
+              <input
+                type="checkbox"
+                checked={include}
+                onChange={(e) => {
+                  setInclude(e.target.checked);
+                  say('');
+                }}
+              />{' '}
+              Include input in link
+            </label>
+          </div>
           <p className="field-hint">
             {include
               ? 'Anyone with this link can read the full paste, including HTML source.'

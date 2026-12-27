@@ -430,7 +430,7 @@ export function Snf01ToolUi({ initialFile }: { initialFile?: File }) {
         <h2>Import metering history</h2>
         <p><strong>Drop a CSV file here</strong> or choose one from your device.</p>
         <div className="button-row">
-          <button type="button" className="btn" onClick={() => fileInput.current?.click()}>
+          <button type="button" className={text ? 'btn' : 'btn btn-primary'} onClick={() => fileInput.current?.click()}>
             Choose a file
           </button>
           <button
@@ -480,7 +480,7 @@ export function Snf01ToolUi({ initialFile }: { initialFile?: File }) {
         <div className="button-row">
           <button
             type="button"
-            className="btn btn-primary"
+            className={text ? 'btn btn-primary' : 'btn'}
             disabled={!text}
             onClick={() => {
               reset();
