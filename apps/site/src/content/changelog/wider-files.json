@@ -1,0 +1,11 @@
+{
+  "id": "wider-files",
+  "published": "2026-12-26T23:46:00Z",
+  "title": "Work with wider files in Data Diff, File Viewer and Converter",
+  "detail": "When two files share more than 20 columns, Data Diff lets you find key columns by name and keeps the ones you picked in view. Its previews show up to 32 columns, so files with hundreds of columns no longer freeze the page, while counts and downloads still cover every column. File Viewer and Converter show long schemas 25 rows at a time, with a name filter, a link to skip past them and an Undo button for each type you change.",
+  "tools": [
+    "DAT-07",
+    "DAT-03",
+    "DAT-04"
+  ]
+}

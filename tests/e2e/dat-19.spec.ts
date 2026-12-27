@@ -99,7 +99,7 @@ test.describe('DAT-19 CSV file load doctor', () => {
     await expect(page.getByRole('region', { name: 'Ragged records' })).toContainText('1005;Björk');
     await page.getByLabel('Short records').selectOption('pad');
     await page.getByLabel('Long records').selectOption('truncate');
-    await expect(field(page, 'cleaned')).toHaveText('UTF-8, 6 records, 327 bytes. Built in this tab.');
+    await expect(field(page, 'cleaned')).toHaveText('UTF-8, 6 records, 327 bytes.');
     await expect(page.getByText('Import untrusted CSV as text. Spreadsheet apps can interpret values as formulas.')).toBeVisible();
     expect(await cspViolations(page)).toEqual([]);
     expect(w.consoleErrors).toEqual([]);

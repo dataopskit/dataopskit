@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { cspViolations, watch, dropFile, expectCleanNetwork } from './data-studio.ts';
+import { trackCsp, cspViolations, watch, dropFile, expectCleanNetwork } from './data-studio.ts';
 import { DUCKDB_WASM_PATH } from '../../packages/engines/src/duckdb/pins.ts';
 test('DAT-24 checks history locally', async ({ page, context, request, baseURL }) => {
   const w = await watch(page, context);
@@ -34,6 +34,50 @@ test('DAT-24 checks history locally', async ({ page, context, request, baseURL }
   await expect(page.getByRole('alert')).toContainText('distinct');
   await expectCleanNetwork(request, baseURL, w, ['PRIVATE_KEY', 'PRIVATE_FILE']);
 });
+test('DAT-24 keeps each key checkbox beside its column name on a phone', async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 812 });
+  await page.goto('/tools/scd-type-2-debugger/', { waitUntil: 'networkidle' });
+  const keys = page.getByRole('group', { name: 'Business key columns' });
+  const choices = keys.locator('label');
+  /** Names of the columns whose checkbox is not on the first line of its name, just left of it. */
+  const parted = () =>
+    choices.evaluateAll((labels) =>
+      labels.flatMap((label) => {
+        const box = label.querySelector('input')!.getBoundingClientRect();
+        const text = document.createRange();
+        const walker = document.createTreeWalker(label, NodeFilter.SHOW_TEXT);
+        text.selectNodeContents(walker.nextNode()!);
+        const lines = [...text.getClientRects()].filter((r) => r.width > 1);
+        const top = Math.min(...lines.map((r) => r.top));
+        const bottom = Math.max(...lines.map((r) => r.bottom));
+        const left = Math.min(...lines.map((r) => r.left));
+        const middle = box.top + box.height / 2;
+        const gap = left - box.right;
+        return gap >= 0 && gap <= 16 && middle > top && middle < bottom ? [] : [label.textContent!.trim()];
+      }),
+    );
+  const fits = () => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth);
+
+  await page.getByRole('button', { name: 'Try a sample' }).click();
+  await expect(page.locator('.dat24-results')).toBeVisible({ timeout: 20_000 });
+  for (const width of [375, 320]) {
+    await page.setViewportSize({ width, height: 812 });
+    expect(await parted(), `sample at ${width}px`).toEqual([]);
+    expect(await fits(), `sample at ${width}px`).toBe(true);
+  }
+
+  const long = `customer_${'identifier_'.repeat(9)}key`;
+  await dropFile(page, '.dat24 .file-picker', 'long.csv',
+    Buffer.from(`id,${long},valid_from,valid_to\n1,2,2025-01-01,\n`), 'text/csv');
+  await expect(choices).toHaveCount(4, { timeout: 15_000 });
+  await expect(keys.getByLabel(long)).toBeVisible();
+  for (const width of [320, 375]) {
+    await page.setViewportSize({ width, height: 812 });
+    expect(await parted(), `long name at ${width}px`).toEqual([]);
+    expect(await fits(), `long name at ${width}px`).toBe(true);
+  }
+});
+
 test('DAT-24 normalizes timestamp offsets before comparing boundaries', async ({ page }) => {
   await page.goto('/tools/scd-type-2-debugger/', { waitUntil: 'networkidle' });
   await page.locator('input[type=file]').setInputFiles({
@@ -72,6 +116,35 @@ test('DAT-24 advances closed timestamps by exactly the selected tick', async ({ 
   await mode.selectOption('false');
   await page.getByRole('button', { name: 'Check history' }).click();
   await expect(page.locator('.dat24-results')).toContainText('Gap: 4');
+});
+test('DAT-24 says that text holding only dates counts in days, instead of offering a timestamp precision', async ({ page }) => {
+  await page.goto('/tools/scd-type-2-debugger/', { waitUntil: 'networkidle' });
+  const pick = (name: string, time: string) =>
+    page.locator('input[type=file]').setInputFiles({
+      name,
+      mimeType: 'text/csv',
+      // One unreadable date keeps both columns as text.
+      buffer: Buffer.from(`id,valid_from,valid_to\na,2025-01-01${time},2025-01-31${time}\na,2025-02-01${time},\nb,unknown,unknown\n`),
+    });
+  const mode = page.getByLabel('Window convention');
+  const precision = page.getByLabel('Inclusive timestamp precision');
+  const days = page.getByText('These columns hold only dates, so consecutive dates are adjacent.');
+  const check = page.getByRole('button', { name: 'Check history' });
+
+  await pick('dates.csv', '');
+  await mode.selectOption('true', { timeout: 25_000 });
+  // Before the check, the page can't know yet, so it says when the choice counts.
+  await expect(precision).toHaveAccessibleDescription('Only for values with a time. Dates count in days.');
+  await check.click();
+  await expect(days).toBeVisible();
+  await expect(precision).toHaveCount(0);
+
+  await pick('times.csv', ' 08:00:00');
+  await mode.selectOption('true', { timeout: 25_000 });
+  await check.click();
+  await expect(page.locator('.dat24-results')).toContainText('Gap: 1');
+  await expect(precision).toBeVisible();
+  await expect(days).toHaveCount(0);
 });
 test("DAT-24 reads PostgreSQL's infinity dates as open ends", async ({ page }) => {
   await page.goto('/tools/scd-type-2-debugger/', { waitUntil: 'networkidle' });
@@ -236,6 +309,7 @@ test('DAT-24 Cancel ends a running check at once, Clear leaves no engine, and th
 
 test('DAT-24 shows the first engine download, which Cancel stops', async ({ page, context }) => {
   await recordEngines(page);
+  await trackCsp(page);
   // Hold the engine file, as a slow connection would.
   let release = () => {};
   const held = new Promise<void>((resolve) => (release = resolve));

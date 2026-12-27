@@ -22,7 +22,7 @@ export function Diagnostics({ items, alert }: { items: Diagnostic[]; alert?: boo
     <div className="diagnostic-list" role={alert ? 'alert' : undefined} data-field="diagnostics">
       {items.map((d, i) => (
         <p key={`${d.code}-${i}`} className={`diagnostic diagnostic-${d.level}`} data-code={d.code}>
-          <DiagnosticText code={d.code} message={d.message} />
+          <DiagnosticText code={d.code} message={d.message} level={d.level} />
         </p>
       ))}
     </div>

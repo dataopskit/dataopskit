@@ -23,7 +23,7 @@ The CSV includes the source row number, findings and imported values as text. NU
 
 ## Gotchas
 
-For inclusive timestamps, select the smallest unit the source records. Seconds allow a version ending at 23:59:59 to meet the next version at midnight. Select milliseconds or microseconds for finer histories so shorter gaps remain visible. The precision setting never changes overlap detection or half-open windows.
+For inclusive timestamps, select the smallest unit the source records. Seconds allow a version ending at 23:59:59 to meet the next version at midnight. Select milliseconds or microseconds for finer histories so shorter gaps remain visible. The precision setting never changes overlap detection or half-open windows. It isn't used for columns that hold only dates: those count in days.
 
 ## FAQ
 

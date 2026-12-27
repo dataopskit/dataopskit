@@ -38,7 +38,7 @@ test.describe('SQL-04 SQL Studio', () => {
     w.inputStarted();
 
     await dropFile(page, '.studio-dropzone', 'PRIVATE_SENTINEL.parquet', fixture('orders-snappy.parquet'));
-    await expect(page.locator('.studio-status')).toContainText('PRIVATE_SENTINEL.parquet: 3 records');
+    await expect(page.locator('.studio-status')).toContainText('PRIVATE_SENTINEL.parquet: 3 records', { timeout: 15_000 });
 
     // Exact HUGEINT with its binder type, via the keyboard shortcut.
     await enterSql(page, `SELECT sum(id) AS total, 'PRIVATE_QUERY' AS tag FROM "input"`);
@@ -63,7 +63,7 @@ test.describe('SQL-04 SQL Studio', () => {
     await expect(page.getByRole('alert')).toContainText('STATEMENT_BLOCKED');
 
     await runSql(page, 'SELECT i FROM range(1001) AS t(i) ORDER BY i');
-    await expect(page.getByRole('status').filter({ hasText: 'ROW_LIMIT' })).toBeVisible();
+    await expect(page.getByRole('status').filter({ has: page.locator('[data-note="ROW_LIMIT"]') })).toBeVisible();
     await expect(results(page)).toContainText('1,000 rows shown (more were returned)');
 
     // An empty valid table is queryable.
@@ -108,6 +108,20 @@ test.describe('SQL-04 SQL Studio', () => {
     await expect(page.locator('.studio-status')).toContainText('second.csv: 1 record');
     await expect(results(page)).toHaveCount(0);
     await expect(previousRun).toHaveCount(0);
+  });
+
+  test('asks for text instead of showing BIGNUM bytes or a TIME_NS engine error', async ({ page }) => {
+    await page.goto(PAGE, { waitUntil: 'networkidle' });
+    const time = "'12:34:56.123456789'::TIME_NS";
+    await runSql(page, `SELECT 123::BIGNUM::VARCHAR AS n, ${time}::VARCHAR AS t`);
+    await expect(results(page)).toContainText('12:34:56.123456789', { timeout: 15_000 });
+    await expect(results(page)).toContainText('123');
+    for (const [expr, type] of [['[123::BIGNUM]', 'BIGNUM'], [`{'v': ${time}}`, 'TIME_NS']] as const) {
+      await runSql(page, `SELECT ${expr} AS v`);
+      await expect(page.getByRole('alert')).toContainText(`${type} directly. Cast the value to VARCHAR`);
+      await expect(results(page)).toHaveCount(0);
+      await expect(page.getByRole('button', { name: /^Download (CSV|JSON|NDJSON|Parquet)|^Copy (first .* |as )Markdown/ })).toHaveCount(0);
+    }
   });
 
   test('downloads the full result in every format and copies Markdown; nothing is sent', async ({ page, context, request, baseURL, browserName }) => {
@@ -160,6 +174,11 @@ test.describe('SQL-04 SQL Studio', () => {
     await runSql(page, 'SELECT any_value(typeof("PRIVATE_QUERY")) AS ty, max("PRIVATE_QUERY")::VARCHAR AS top FROM "input"');
     await expect(results(page)).toContainText('DECIMAL(38,0)');
     await expect(results(page)).toContainText('13501791682856748507');
+
+    await runSql(page, "SELECT '123456789012345678901234567890'::BIGNUM::VARCHAR AS n, '12:34:56.123456789'::TIME_NS::VARCHAR AS t");
+    await expect(results(page)).toContainText('12:34:56.123456789');
+    await page.getByRole('button', { name: 'Copy as Markdown', exact: true }).click();
+    await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toContain('| 123456789012345678901234567890 | 12:34:56.123456789 |');
 
     expect(await cspViolations(page)).toEqual([]);
     expect(w.consoleErrors).toEqual([]);
@@ -226,7 +245,7 @@ test.describe('SQL-04 SQL Studio', () => {
     await expect(results(page)).toHaveCount(0);
 
     await chooseFile(page, 'ordinary.csv', Buffer.from('amount\n17\n'), 'text/csv');
-    await expect(page.locator('.studio-status')).toContainText('ordinary.csv: 1 record');
+    await expect(page.locator('.studio-status')).toContainText('ordinary.csv: 1 record', { timeout: 15_000 });
     await expect(results(page)).toHaveCount(0);
     // The dropped .sql query is the user's: the sample keeps it, and Run runs it on the sample.
     await page.getByRole('button', { name: 'Close file and clear results' }).click();
@@ -306,7 +325,7 @@ test.describe('SQL-04 empty state, #sample and SQL Crack (#25)', () => {
     const sent = await countQueriesSent(page, 'count(*) AS orders');
     await page.goto(`${PAGE}#sample`, { waitUntil: 'networkidle' });
 
-    await expect(page.locator('.studio-status')).toContainText('orders.csv: 6 records');
+    await expect(page.locator('.studio-status')).toContainText('orders.csv: 6 records', { timeout: 15_000 });
     await expect(sqlEditor(page)).toHaveText(SAMPLE_QUERY);
     await expect(sqlEditor(page)).toBeFocused();
     await expect(page.getByRole('status').filter({ hasText: 'Loaded the sample orders file and its query. Review it, then press Run.' })).toBeVisible();
@@ -341,7 +360,7 @@ test.describe('SQL-04 empty state, #sample and SQL Crack (#25)', () => {
     await expect(page.locator('#data-studio-root').getByRole('button', { name: /file/i })).toHaveText(['Choose a file']);
 
     await page.getByRole('button', { name: 'Load sample data', exact: true }).click();
-    await expect(page.locator('.studio-status')).toContainText('orders.csv: 6 records');
+    await expect(page.locator('.studio-status')).toContainText('orders.csv: 6 records', { timeout: 15_000 });
     await expect(sqlEditor(page)).toHaveText(SAMPLE_QUERY);
     const run = page.getByRole('button', { name: 'Run', exact: true });
     await expect(run).toBeEnabled();

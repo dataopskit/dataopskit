@@ -521,7 +521,7 @@ export function Sql24ToolUi() {
         data-live={updating ? 'updating' : stale ? 'stale' : undefined}
       >
         <div className="result-header">
-          <h2 className="panel-title">Local result</h2>
+          <h2 className="panel-title">Result</h2>
           <LiveStatus updating={updating} stale={stale} />
         </div>
 
@@ -537,7 +537,7 @@ export function Sql24ToolUi() {
           <div className="diagnostic-list" role="alert">
             {manualErrors.map((d) => (
               <p key={`${d.code}-${d.path ?? ''}`} className="diagnostic diagnostic-error">
-                <DiagnosticText code={d.code} message={d.message} />
+                <DiagnosticText code={d.code} message={d.message} level={d.level} />
               </p>
             ))}
           </div>
@@ -593,7 +593,7 @@ export function Sql24ToolUi() {
 
             {warningNotes.map((w) => (
               <p key={w.code} className="diagnostic diagnostic-warning">
-                <DiagnosticText code={w.code} message={w.message} />
+                <DiagnosticText code={w.code} message={w.message} level={w.level} />
               </p>
             ))}
 

@@ -589,4 +589,23 @@ describe('search over the live registry (#187)', () => {
   it('labels suggestions for screen readers', () => {
     expect(suggestionLabel(['Scheduler-aware Cron Lab'])).toBe('No tools match. Did you mean Scheduler-aware Cron Lab?');
   });
+
+  it('filters by status when set', () => {
+    const withStatus = LIVE_TOOLS.map((t) => ({
+      id: t.id,
+      name: t.name,
+      keywords: t.keywords ? t.keywords.join(' ') : '',
+      search: searchText({ ...t, categoryLabel: CATEGORY_LABELS[t.category] }),
+      category: t.category,
+      roles: t.roles,
+      status: t.status,
+    }));
+    const stableIdx = homeSearchResults(withStatus, { query: '', category: '', role: '', status: 'stable' }).matches;
+    const betaIdx = homeSearchResults(withStatus, { query: '', category: '', role: '', status: 'beta' }).matches;
+    expect(stableIdx.length).toBeGreaterThan(0);
+    expect(betaIdx.length).toBeGreaterThan(0);
+    expect(stableIdx.length + betaIdx.length).toBe(LIVE_TOOLS.length);
+    expect(stableIdx.every((i) => LIVE_TOOLS[i]!.status === 'stable')).toBe(true);
+    expect(betaIdx.every((i) => LIVE_TOOLS[i]!.status === 'beta')).toBe(true);
+  });
 });

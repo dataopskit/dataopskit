@@ -10,6 +10,7 @@
  */
 import { useCallback, useEffect, useId, useReducer, useRef, useState, type DragEvent, type KeyboardEvent, type ReactNode } from 'react';
 import type { QueryEngine } from '@dataopskit/core';
+import { planTwoFileDrop, type DropSide, type DropTarget } from './two-file-drop.ts';
 import { downloadPercent, progressMessage, type EngineProgress } from '@dataopskit/engines';
 import { DiagnosticText } from '@dataopskit/ui';
 import {
@@ -214,7 +215,7 @@ export function DiagnosticList({ diagnostics }: { diagnostics: readonly DataDiag
     <ul className="diagnostic-list" role={errors ? 'alert' : 'status'}>
       {diagnostics.map((d, i) => (
         <li key={`${d.code}-${i}`} className={`diagnostic diagnostic-${d.level}`}>
-          <DiagnosticText code={d.code} message={d.message} />
+          <DiagnosticText code={d.code} message={d.message} level={d.level} />
           {d.doctor ? (
             <>
               {' '}
@@ -593,6 +594,8 @@ export function DataStudio({
   const loadSample = useCallback(() => load(SAMPLE_FILES.csv(), 'auto'), [load]);
   const [sampleClicks, setSampleClicks] = useState(0);
   const panelOwnsSample = panels.some((p) => p.id === initialPanel && p.ownsSample);
+  // SQL Studio runs queries with or without a file, so Run leads there; other studio panels lead with choosing a file whenever no file is open (empty or failed).
+  const chooseLeads = (phase === 'empty' || phase === 'failed') && activeId !== 'SQL-04';
   const isCsv = table?.format.kind === 'CSV' || diagnostics.some((d) => d.code === 'AMBIGUOUS_DIALECT');
   const delimiterId = `${ids}-delimiter`;
 
@@ -608,10 +611,10 @@ export function DataStudio({
         }}
       >
         <p className="studio-drop-title">
-          <strong>Drop a Parquet, CSV or JSON file</strong> anywhere on this page, or choose one. It stays in this browser.
+          <strong>Drop a Parquet, CSV or JSON file</strong> anywhere on this page, or choose one.
         </p>
         <div className="button-row">
-          <button ref={chooseButton} type="button" className="btn btn-primary" onClick={() => fileInput.current?.click()}>
+          <button ref={chooseButton} type="button" className={chooseLeads ? 'btn btn-primary' : 'btn'} onClick={() => fileInput.current?.click()}>
             Choose a file
           </button>
           {panelOwnsSample ? (
@@ -844,7 +847,7 @@ export function DownloadBar({
     }
     const name = source.fileName(format);
     saveFile(outcome.file, name);
-    setMessage(`Saved ${name}: ${plural(outcome.file.rows, 'row')}, ${formatBytes(outcome.file.bytes.byteLength)}. Built in this tab; nothing was uploaded.`);
+    setMessage(`Saved ${name}: ${plural(outcome.file.rows, 'row')}, ${formatBytes(outcome.file.bytes.byteLength)}.`);
   }
 
   async function copyMarkdown() {
@@ -1015,4 +1018,118 @@ export function useOncePerImport<T>(
     // compute is a stable module function in every panel.
   }, [engine, table, importId, active]);
   return computation.current.view(importId, table, Boolean(active && engine && table));
+}
+
+export { planTwoFileDrop, type DropSide, type DropTarget } from './two-file-drop.ts';
+
+/**
+ * Drag-and-drop wiring for two-file tools (DAT-07 Data Diff and DAT-18 Join Checker).
+ * Highlights the hovered side, prevents the browser from opening files dropped beside the targets,
+ * and delegates routing/refusal rules to pure `planTwoFileDrop`.
+ */
+export function useTwoFileDrop(opts: {
+  currentNames: () => { left: string; right: string };
+  onLoad: (assignments: Array<{ side: DropSide; file: File; otherBytesHint?: number; replaced: string }>, notice: string) => void;
+  onReject: (code: 'TOO_MANY_FILES' | 'UNSUPPORTED_FILE' | 'BOTH_SIDES_FILLED', message: string) => void;
+  onOutsideDrop: () => void;
+}) {
+  const zoneRef = useRef<HTMLDivElement>(null);
+  const [dragTarget, setDragTarget] = useState<DropTarget | null>(null);
+  const optsRef = useRef(opts);
+  optsRef.current = opts;
+
+  useEffect(() => {
+    const over = (e: globalThis.DragEvent) => {
+      if (e.dataTransfer?.types.includes('Files')) e.preventDefault();
+    };
+    const drop = (e: globalThis.DragEvent) => {
+      if (!e.dataTransfer?.files?.length) return;
+      e.preventDefault();
+      setDragTarget(null);
+      if (zoneRef.current?.contains(e.target as Node)) return;
+      optsRef.current.onOutsideDrop();
+    };
+    const leaveWindow = (e: globalThis.DragEvent) => {
+      if (e.relatedTarget === null) setDragTarget(null);
+    };
+    window.addEventListener('dragover', over);
+    window.addEventListener('drop', drop);
+    window.addEventListener('dragleave', leaveWindow);
+    return () => {
+      window.removeEventListener('dragover', over);
+      window.removeEventListener('drop', drop);
+      window.removeEventListener('dragleave', leaveWindow);
+    };
+  }, []);
+
+  const handleFiles = useCallback((list: FileList | null | undefined, target: DropTarget) => {
+    setDragTarget(null);
+    if (!list || list.length === 0) return;
+    const files = Array.from(list);
+    const plan = planTwoFileDrop(
+      files.map((f) => ({ name: f.name, size: f.size })),
+      target,
+      optsRef.current.currentNames(),
+    );
+    if (!plan) return;
+    if (!plan.ok) {
+      optsRef.current.onReject(plan.code, plan.message);
+      return;
+    }
+    const assignments = plan.assignments.map((a) => ({
+      side: a.side,
+      file: files[a.index]!,
+      otherBytesHint: files.length === 2 ? files[1 - a.index]!.size : undefined,
+      replaced: a.replaced,
+    }));
+    optsRef.current.onLoad(assignments, plan.notice);
+  }, []);
+
+  const zoneProps = {
+    ref: zoneRef,
+    onDragOver: (e: DragEvent) => {
+      if (!e.dataTransfer.types.includes('Files')) return;
+      e.preventDefault();
+      if (dragTarget === null) setDragTarget('zone');
+    },
+    onDragLeave: (e: DragEvent) => {
+      if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setDragTarget(null);
+    },
+    onDrop: (e: DragEvent) => {
+      if (!e.dataTransfer.files.length) return;
+      e.preventDefault();
+      e.stopPropagation();
+      handleFiles(e.dataTransfer.files, 'zone');
+    },
+  };
+
+  const sideProps = (side: DropSide) => ({
+    'data-drop-target': side,
+    'data-drop-active': dragTarget === side ? 'true' : undefined,
+    onDragEnter: (e: DragEvent) => {
+      if (!e.dataTransfer.types.includes('Files')) return;
+      e.preventDefault();
+      e.stopPropagation();
+      setDragTarget(side);
+    },
+    onDragOver: (e: DragEvent) => {
+      if (!e.dataTransfer.types.includes('Files')) return;
+      e.preventDefault();
+      e.stopPropagation();
+      if (dragTarget !== side) setDragTarget(side);
+    },
+    onDragLeave: (e: DragEvent) => {
+      if (!e.currentTarget.contains(e.relatedTarget as Node | null)) {
+        setDragTarget((prev) => (prev === side ? 'zone' : prev));
+      }
+    },
+    onDrop: (e: DragEvent) => {
+      if (!e.dataTransfer.files.length) return;
+      e.preventDefault();
+      e.stopPropagation();
+      handleFiles(e.dataTransfer.files, side);
+    },
+  });
+
+  return { dragTarget, zoneProps, sideProps };
 }

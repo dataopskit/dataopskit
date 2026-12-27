@@ -3,17 +3,12 @@
  * CREATE TABLE with a private column name, swap, errors, and the reference matrix search.
  */
 import { expect, test, type Page } from '@playwright/test';
-import { cspViolations } from './data-studio.ts';
+import { trackCsp, cspViolations } from './data-studio.ts';
 
 const PATH = '/tools/data-type-mapper/';
 
 test.beforeEach(async ({ page }) => {
-  await page.addInitScript(() => {
-    document.addEventListener('securitypolicyviolation', (e) => {
-      const w = window as unknown as { __cspViolations?: string[] };
-      (w.__cspViolations ??= []).push(`${e.violatedDirective} ${e.blockedURI}`);
-    });
-  });
+  await trackCsp(page);
 });
 
 /** Every request after the page settles: there should be none. */

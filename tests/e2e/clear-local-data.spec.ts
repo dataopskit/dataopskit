@@ -98,8 +98,11 @@ test('Home and a tool page log no error in Chrome, its own messages included', a
   test.skip(browserName !== 'chromium', 'Reads the log through the Chrome debugger.');
   // Messages about the response headers come from the browser, not the page, so page.on('console') misses some.
   const logged: string[] = [];
+  // Chrome on Linux doesn't know this feature, which the header denies on purpose for the browsers that do.
+  const knownOnLinux = "Error with Permissions-Policy header: Unrecognized feature: 'bluetooth'.";
   const session = await page.context().newCDPSession(page);
   session.on('Log.entryAdded', ({ entry }) => {
+    if (process.platform === 'linux' && entry.source === 'security' && entry.text === knownOnLinux) return;
     if (entry.level === 'error' || entry.level === 'warning') logged.push(`${entry.source}: ${entry.text}`);
   });
   await session.send('Log.enable');

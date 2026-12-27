@@ -4,17 +4,12 @@
  * a request. The target fills its form and waits for the user to run it.
  */
 import { expect, test, type Page } from '@playwright/test';
-import { cspViolations } from './data-studio.ts';
+import { trackCsp, cspViolations } from './data-studio.ts';
 
 const KEY = 'dok:handoff';
 
 test.beforeEach(async ({ page }) => {
-  await page.addInitScript(() => {
-    document.addEventListener('securitypolicyviolation', (e) => {
-      const w = window as unknown as { __cspViolations?: string[] };
-      (w.__cspViolations ??= []).push(`${e.violatedDirective} ${e.blockedURI}`);
-    });
-  });
+  await trackCsp(page);
 });
 
 /** Every request from here on, to check none carries the value in its URL or body. */

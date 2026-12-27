@@ -1,0 +1,10 @@
+{
+  "id": "drop-files-diff-and-join",
+  "published": "2026-12-26T23:45:00Z",
+  "title": "Drop files directly into Data Diff and Join Checker",
+  "detail": "Data Diff and Join Checker now accept dragged files. Drop one on Left or Right, or two together to fill Left, then Right. Other file types and more than two files are refused with a reason, and dropping beside the targets no longer opens the file in the browser.",
+  "tools": [
+    "DAT-07",
+    "DAT-18"
+  ]
+}

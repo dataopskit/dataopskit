@@ -34,6 +34,7 @@ function BudgetCharts({ out }: { out: SloOutput }) {
         title={`Error budget left over ${out.windowDays} days at constant burn rates`}
         desc={`Each line starts from a full budget. ${zeroText}.`}
         className="obs03-burn"
+        tickSuffix="%"
         frameRef={burnRef}
         width={burnWidth}
         height={230}
@@ -46,7 +47,7 @@ function BudgetCharts({ out }: { out: SloOutput }) {
       <p className="field-hint" data-field="exhaustion-days">
         Budget gone: {zeroText}.
       </p>
-      <h3>Downtime per 30 days by target</h3>
+      <h3>Downtime in minutes per 30 days by target</h3>
       <BarChart
         title="Allowed downtime per 30 days at common SLO targets"
         desc={`Your target, ${out.targetPercent}%, is the highlighted bar.`}
@@ -387,7 +388,7 @@ export function Obs03ToolUi() {
         data-live={live.pending ? 'updating' : stale ? 'stale' : undefined}
       >
         <div className="result-header obs03-header">
-          <h2 className="panel-title">Local result</h2>
+          <h2 className="panel-title">Result</h2>
           <LiveStatus updating={live.pending} stale={stale} />
           <div className="button-row">
             <button
@@ -420,7 +421,7 @@ export function Obs03ToolUi() {
           <div className="diagnostic-list" role="alert">
             {result.diagnostics.map((d) => (
               <p className="diagnostic diagnostic-error" key={d.code}>
-                <DiagnosticText code={d.code} message={d.message} />
+                <DiagnosticText code={d.code} message={d.message} level={d.level} />
               </p>
             ))}
           </div>
@@ -522,7 +523,7 @@ export function Obs03ToolUi() {
             </p>
             {result?.diagnostics.map((d) => (
               <p className="result-note" key={d.code}>
-                <DiagnosticText code={d.code} message={d.message} />
+                <DiagnosticText code={d.code} message={d.message} level={d.level} />
               </p>
             ))}
           </>

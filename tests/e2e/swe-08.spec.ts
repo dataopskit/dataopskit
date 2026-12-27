@@ -387,6 +387,8 @@ test('SWE-08 says at once when an answer from its worker cannot be read, and rec
   await recordWorkers(page);
   await slowCurrencyKey(page, 12_000);
   await page.goto(path);
+  // Before the first run ends, the next sample would replace its worker and add a second one.
+  await expect(field(page, 'summary')).toBeVisible();
   await button(page, 'Try a GraphQL sample').click();
   const key = page.getByLabel('Key for duplicates');
   await expect(key).toHaveValue('id');

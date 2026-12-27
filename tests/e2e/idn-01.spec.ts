@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+import { trackCsp, cspViolations } from './data-studio.ts';
 import { classifyRequests, type RecordedRequest } from '../../packages/core/src/netcheck.ts';
 import { startOfflineCopy } from './harness/offline.ts';
 
@@ -42,14 +43,7 @@ test.describe('IDN-01 JWT Inspector — privacy, headers, and offline checks', (
     });
     page.on('pageerror', (err) => consoleErrors.push(err.message));
 
-    await page.addInitScript(() => {
-      document.addEventListener('securitypolicyviolation', (e) => {
-        (window as unknown as { __cspViolations?: string[] }).__cspViolations ??= [];
-        (window as unknown as { __cspViolations: string[] }).__cspViolations.push(
-          `${e.violatedDirective} ${e.blockedURI}`,
-        );
-      });
-    });
+    await trackCsp(page);
 
     await page.goto('/tools/jwt-inspector/', { waitUntil: 'networkidle' });
 
@@ -70,7 +64,14 @@ test.describe('IDN-01 JWT Inspector — privacy, headers, and offline checks', (
     // 1. Sample run
     await page.getByRole('button', { name: 'Try a sample' }).click();
     await expect(page.locator('[data-field="claims"]')).toContainText('synthetic-user-001');
-    await expect(page.locator('[data-field="signatureVerified"]')).toContainText('NOT VERIFIED');
+    // The result says once that nothing was verified, above what it decoded.
+    const panel = page.getByRole('region', { name: 'Decoded JWT result' });
+    // The other mention is the announcement, which only screen readers get.
+    await expect(panel.locator('[data-field="resultStatus"]')).toContainText('signature not verified');
+    expect((await panel.innerText()).match(/not verified|unverified/gi)).toHaveLength(2);
+    const warning = (await panel.locator('[data-note="SIGNATURE_NOT_VERIFIED"]').boundingBox())!;
+    expect(warning.y).toBeLessThan((await panel.locator('[data-field="claims"]').boundingBox())!.y);
+    await expect(panel.locator('[data-field="signatureSegment"]')).toHaveText('Present');
 
     // 2. Sentinel synthetic JWT
     await textarea.fill(SYNTHETIC_SENTINEL_JWT);
@@ -88,13 +89,12 @@ test.describe('IDN-01 JWT Inspector — privacy, headers, and offline checks', (
       hash: window.location.hash,
       local: JSON.stringify(window.localStorage),
       session: JSON.stringify(window.sessionStorage),
-      cspViolations: (window as unknown as { __cspViolations?: string[] }).__cspViolations ?? [],
     }));
 
     expect(storageCheck.hash).toBe('');
     expect(storageCheck.local).not.toContain('sentinel-user-98765');
     expect(storageCheck.session).not.toContain('sentinel-user-98765');
-    expect(storageCheck.cspViolations).toEqual([]);
+    expect(await cspViolations(page)).toEqual([]);
     expect(consoleErrors).toEqual([]);
 
     const audit = classifyRequests({
@@ -158,5 +158,32 @@ test.describe('IDN-01 JWT Inspector — privacy, headers, and offline checks', (
     await page.getByRole('button', { name: 'Decode locally' }).click();
     await expect(page.getByRole('alert')).toContainText('nested more than 128 levels deep');
     await expect(page.getByRole('alert')).toContainText('NESTING_LIMIT');
+  });
+
+  test('a name used twice gives a warning with its path, above the decoded token', async ({ page }) => {
+    const part = (json: string) => Buffer.from(json).toString('base64url');
+    await page.goto('/tools/jwt-inspector/', { waitUntil: 'networkidle' });
+    const panel = page.getByRole('region', { name: 'Decoded JWT result' });
+    const repeats = panel.locator('[data-note="REPEATED_NAME"]');
+    // The sample is decoded, and repeats nothing.
+    await expect(panel.locator('[data-field="claims"]')).toContainText('synthetic-user-001');
+    await expect(repeats).toHaveCount(0);
+
+    await page
+      .getByLabel(/JWT \/ JWS token/i)
+      .fill(`${part('{"alg":"none","alg":"HS256"}')}.${part('{"admin":false,"\\u0061dmin":true,"x":{"sub":"A","sub":"B"}}')}.c2ln`);
+    await expect(repeats).toHaveCount(2);
+    await expect(repeats.nth(0)).toContainText('header.alg');
+    await expect(repeats.nth(1)).toContainText('claims.admin, claims.x.sub');
+    const last = (await repeats.nth(1).boundingBox())!;
+    expect(last.y + last.height).toBeLessThan((await panel.locator('[data-field="header"]').boundingBox())!.y);
+
+    // A long name wraps inside the warning on a phone.
+    await page.setViewportSize({ width: 320, height: 700 });
+    const long = 'k'.repeat(200);
+    await page.getByLabel(/JWT \/ JWS token/i).fill(`${part('{"alg":"HS256"}')}.${part(`{"${long}":1,"${long}":2}`)}.c2ln`);
+    await expect(repeats).toHaveCount(1);
+    await expect(repeats).toContainText('claims.kkk');
+    expect(await panel.locator('.diagnostic', { has: page.locator('[data-note="REPEATED_NAME"]') }).evaluate((box) => box.scrollWidth - box.clientWidth)).toBeLessThanOrEqual(0);
   });
 });

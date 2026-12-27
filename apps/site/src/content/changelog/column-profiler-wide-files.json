@@ -1,10 +1,12 @@
 {
   "id": "column-profiler-wide-files",
   "published": "2026-12-26T07:21:00Z",
-  "title": "Column Profiler opens files with thousands of columns",
-  "detail": "A file with about 500 columns used to run out of memory, even with a few rows. The profile now works through the columns in small batches, with the same exact numbers, and is tested up to 5,000 columns. For wide files, Column Profiler shows a progress bar and a Cancel button, and Profile again starts over without choosing the file again. Data Quality Rule Generator uses the same profile, so it handles them too.",
+  "title": "Open and profile files with hundreds or thousands of columns",
+  "detail": "A file with about 500 columns used to run Column Profiler out of memory. It now works through the columns in small batches, with the same exact numbers, a progress bar and a Cancel button, and is tested up to 5,000 columns. Data Quality Rule Generator uses the same profile. The Parquet, CSV and JSON Viewer and SQL Studio show fewer rows at once for wide files, so the page no longer freezes, and still use every record for profiles, queries and downloads.",
   "tools": [
     "DAT-01",
-    "DAT-12"
+    "DAT-12",
+    "DAT-03",
+    "SQL-04"
   ]
 }

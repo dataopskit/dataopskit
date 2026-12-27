@@ -29,6 +29,14 @@ export function sizeSummary(sizes: ReleaseSizes, about = false): string {
   return about ? `About ${text}` : text;
 }
 
+/**
+ * An update loads only the files that changed. Which ones is known only while it saves (sw.js), so
+ * this gives the most it can load.
+ */
+export function updateSummary(sizes: ReleaseSizes): string {
+  return `Update: up to ${formatBytes(sizes.totalTransferBytes)} download · about ${formatBytes(sizes.totalDecodedBytes)} on disk`;
+}
+
 /** Fraction done for the <progress> bar, by estimated download size (one engine file dominates). */
 export function progressFraction(p: CacheProgress): number {
   if (p.totalTransferBytes > 0) return clamp01(p.transferBytes / p.totalTransferBytes);

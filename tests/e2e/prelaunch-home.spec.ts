@@ -7,20 +7,11 @@
 import { readFileSync } from 'node:fs';
 import { expect, test, type Page } from '@playwright/test';
 import { extractFaq } from '../../apps/site/src/lib/seo.ts';
-import { cspViolations } from './data-studio.ts';
+import { trackCsp, cspViolations } from './data-studio.ts';
 
 async function sitemapToolPaths(page: Page): Promise<string[]> {
   const xml = await (await page.request.get('/sitemap-0.xml')).text();
   return [...xml.matchAll(/<loc>https:\/\/dataopskit\.com(\/tools\/[^<]+)<\/loc>/g)].map((m) => m[1]!);
-}
-
-async function trackCsp(page: Page) {
-  await page.addInitScript(() => {
-    document.addEventListener('securitypolicyviolation', (e) => {
-      const w = window as unknown as { __cspViolations?: string[] };
-      (w.__cspViolations ??= []).push(`${e.violatedDirective} ${e.blockedURI}`);
-    });
-  });
 }
 
 const inFirstScreen = (page: Page, selector: string) =>

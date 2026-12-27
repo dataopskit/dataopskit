@@ -13,6 +13,7 @@ import { fileURLToPath } from 'node:url';
 import { brotliDecompressSync, gunzipSync } from 'node:zlib';
 import { build } from 'esbuild';
 import { expect, test, type APIResponse, type BrowserContext, type Page } from '@playwright/test';
+import { trackCsp, cspViolations } from './data-studio.ts';
 import { startOfflineCopy } from './harness/offline.ts';
 import { classifyRequests, type RecordedRequest } from '../../packages/core/src/netcheck.ts';
 import { DUCKDB_PINS, DUCKDB_WORKER_PATH, engineAssetPaths, extensionPath } from '../../packages/engines/src/duckdb/pins.ts';
@@ -311,12 +312,7 @@ test.describe('DuckDB engine in the browser (system Chrome locally)', () => {
       if (msg.type() === 'error') consoleErrors.push(msg.text());
     });
     page.on('pageerror', (err) => consoleErrors.push(err.message));
-    await page.addInitScript(() => {
-      document.addEventListener('securitypolicyviolation', (e) => {
-        const w = window as unknown as { __csp?: string[] };
-        (w.__csp ??= []).push(`${e.violatedDirective} ${e.blockedURI}`);
-      });
-    });
+    await trackCsp(page);
     await openHarness(page);
 
     // 1. Start: nothing is offered before the lock (ready() resolves only after the read-back).
@@ -511,7 +507,7 @@ test.describe('DuckDB engine in the browser (system Chrome locally)', () => {
     await dok(page, 'closeAll');
 
     // 7. Network check: exact allowlist, nothing cross-origin, nothing from input.
-    const violations = await page.evaluate(() => (window as unknown as { __csp?: string[] }).__csp ?? []);
+    const violations = await cspViolations(page);
     const audit = classifyRequests({
       origin,
       requests,

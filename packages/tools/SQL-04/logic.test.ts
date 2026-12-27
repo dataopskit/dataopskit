@@ -391,6 +391,51 @@ describe('SQL-04 downloads (issue #58)', () => {
     return outcome.file;
   }
 
+  for (const [type, value] of [['BIGNUM', '123::VARINT'], ['TIME_NS', "'12:34:56.123456789'::TIME_NS"]] as const) {
+    it(`gives the same cast advice for ${type} in results and downloads, including nested values`, async () => {
+      for (const expr of [value, `[${value}]`, `{'v': ${value}}`, `row(${value}, 1)`, `map(['k'], [${value}])`,
+        `map([${value}], [1])`, `union_value(v := ${value})`, `NULL::${type}[2]`]) {
+        const sql = `SELECT ${expr} AS v`;
+        const outcome = await runQuery(engine, table, sql);
+        expect(outcome, sql).toMatchObject({ ok: false, diagnostics: [{ message: expect.stringMatching(new RegExp(type + '.*VARCHAR')) }] });
+        for (const format of ['csv', 'json', 'ndjson', 'parquet'] as const) {
+          expect(await exportQuery(engine, table, sql, format), sql).toEqual(outcome);
+        }
+      }
+    });
+  }
+
+  it('checks the real result even after empty statements and nested comments', async () => {
+    const prefix = '-- ;\n; /* outer /* ; */ end */ ; ';
+    const sql = prefix + 'SELECT 123::BIGNUM AS v';
+    const outcome = await runQuery(engine, table, sql);
+    expect(outcome).toMatchObject({ ok: false, diagnostics: [{ message: expect.stringMatching(/BIGNUM.*VARCHAR/) }] });
+    expect(await exportQuery(engine, table, sql, 'csv')).toEqual(outcome);
+    expect((await runQuery(engine, table, prefix + 'DESCRIBE SELECT 1')).ok).toBe(true);
+    expect((await runQuery(engine, table, prefix + 'SELECT 1; SELECT 2')).diagnostics[0]?.code).toBe('MULTIPLE_STATEMENTS');
+  });
+
+  it('recognizes types only, leaving actual bytes, field names and enum labels alone', async () => {
+    const sql = `SELECT from_hex('8000017B') AS "BIGNUM", {'TIME_NS': 1, 'v BIGNUM, x': 2} AS s, 'BIGNUM'::ENUM('BIGNUM') AS e`;
+    const result = await runQuery(engine, table, sql);
+    expect(result.ok && result.output.rows[0]![0]).toBe('\\x80\\x00\\x01{');
+    expect((await download(sql)).rows).toBe(1);
+  });
+
+  it('preserves exact text after the suggested cast in the table and every download', async () => {
+    const n = '12345678901234567890123456789012345678901234567890';
+    const t = '12:34:56.123456789';
+    const sql = `SELECT '${n}'::BIGNUM::VARCHAR AS n, '${t}'::TIME_NS::VARCHAR AS t`;
+    const result = await runQuery(engine, table, sql);
+    expect(result.ok && result.output.rows).toEqual([[n, t]]);
+    expect(text((await download(sql)).bytes)).toBe(`n,t\n${n},${t}\n`);
+    for (const format of ['json', 'ndjson'] as const) {
+      expect(JSON.parse(text((await download(sql, format)).bytes))).toEqual(format === 'json' ? [{ n, t }] : { n, t });
+    }
+    const back = await engine.registerFile('exact.parquet', (await download(sql, 'parquet')).bytes);
+    expect((await engine.query(`SELECT * FROM read_parquet('${back.path}')`)).rows).toEqual([{ n, t }]);
+  });
+
   it('writes the full result, beyond the 1,000 rows shown, in query order', async () => {
     const file = await download('SELECT i FROM range(2500) t(i) ORDER BY i DESC');
     expect(file.rows).toBe(2500);

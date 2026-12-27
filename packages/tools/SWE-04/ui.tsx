@@ -475,7 +475,7 @@ export function Swe04ToolUi({ initialPaste }: Swe04ToolUiProps) {
               </div>
             ) : (
               <FilePicker label="File to hash" selection={file ? [file] : []}
-                hint={`Up to ${MAX_FILE_BYTES / MiB} MiB. Read in this tab, never uploaded.`}
+                hint={`Up to ${MAX_FILE_BYTES / MiB} MiB.`}
                 onFiles={files => { reset(); setFile(files[0]!); }}
                 onReject={message => {
                   reset();
@@ -601,7 +601,7 @@ export function Swe04ToolUi({ initialPaste }: Swe04ToolUiProps) {
       </form>
 
       <section ref={cue.resultRef} className="tool-panel result-panel" aria-label="Hash and ID result" aria-busy={busy}>
-        <h2 className="panel-title">Local result</h2>
+        <h2 className="panel-title">Result</h2>
         {!result && !busy && (
           <p className="muted-copy">
             {mode === 'hash'
@@ -611,12 +611,12 @@ export function Swe04ToolUi({ initialPaste }: Swe04ToolUiProps) {
                 : 'Paste a UUID or ULID to see its version, variant and embedded time.'}
           </p>
         )}
-        {busy && <p className="muted-copy">Reading and hashing the file in this tab…</p>}
+        {busy && <p className="muted-copy">Reading and hashing the file…</p>}
         {result && !result.ok && (
           <div className="diagnostic-list" role="alert">
             {result.diagnostics.map((d) => (
               <p className="diagnostic diagnostic-error" key={d.code}>
-                <DiagnosticText code={d.code} message={d.message} />
+                <DiagnosticText code={d.code} message={d.message} level={d.level} />
               </p>
             ))}
           </div>

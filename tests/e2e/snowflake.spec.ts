@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+import { trackCsp, cspViolations } from './data-studio.ts';
 import { readFileSync } from 'node:fs';
 
 import {
@@ -20,15 +21,7 @@ test('SNF-01 analyzes files locally, draws the daily chart, copies SQL, and stay
   });
   page.on('pageerror', (err) => consoleErrors.push(err.message));
 
-  await page.addInitScript(() => {
-    document.addEventListener('securitypolicyviolation', (e) => {
-      (window as unknown as { __cspViolations?: string[] }).__cspViolations ??=
-        [];
-      (window as unknown as { __cspViolations: string[] }).__cspViolations.push(
-        `${e.violatedDirective} ${e.blockedURI}`,
-      );
-    });
-  });
+  await trackCsp(page);
 
   await page.goto('/');
   await startOfflineCopy(page);
@@ -66,7 +59,10 @@ test('SNF-01 analyzes files locally, draws the daily chart, copies SQL, and stay
   // Sample run draws the daily idle-credits chart with zero CSP violations
   await page.getByRole('button', { name: 'Try a sample' }).click();
   await expect(page.getByText('Partial idle credits: 428.5')).toBeVisible();
-  await expect(page.getByText('Coverage: 490 of 492 warehouse-hours.')).toBeVisible();
+  const coverageCard = page.locator('.kpi-card', { hasText: 'Coverage' });
+  await expect(coverageCard).toContainText('490 of 492');
+  await expect(coverageCard).toContainText('warehouse-hours');
+  await expect(coverageCard).not.toContainText('Coverage: 490 of 492');
   await expect(page.getByText('38.33%')).toBeVisible();
   for (const name of ['ANALYTICS_WH', 'NIGHTLY_ETL_WH', 'SANDBOX_WH']) {
     await expect(page.getByRole('cell', { name })).toBeVisible();
@@ -93,9 +89,9 @@ test('SNF-01 analyzes files locally, draws the daily chart, copies SQL, and stay
   await expect(
     page.getByRole('cell', { name: 'PRIVATE_SENTINEL' }),
   ).toBeVisible();
-  await expect(
-    page.getByText('Coverage: 1 of 2 warehouse-hours.'),
-  ).toBeVisible();
+  await expect(coverageCard).toContainText('1 of 2');
+  await expect(coverageCard).toContainText('warehouse-hours');
+  await expect(coverageCard).not.toContainText('Coverage: 1 of 2');
   await expect(rate).toHaveValue('');
   // Its one day is partial, so the legend names only that.
   await expect(daily.getByRole('group', { name: 'Chart coverage legend' }).locator('.snf-legend-item')).toHaveText(['Partial coverage']);
@@ -120,12 +116,7 @@ test('SNF-01 analyzes files locally, draws the daily chart, copies SQL, and stay
   await expect(alert).toContainText('Missing START_TIME');
   await expect(alert).toContainText('CREDITS_ATTRIBUTED_COMPUTE_QUERIES');
 
-  const cspViolations = await page.evaluate(
-    () =>
-      (window as unknown as { __cspViolations?: string[] }).__cspViolations ??
-      [],
-  );
-  expect(cspViolations).toEqual([]);
+  expect(await cspViolations(page)).toEqual([]);
   expect(consoleErrors).toEqual([]);
   expect(requests).toEqual([]);
 });
@@ -157,15 +148,7 @@ test('SNF-01 loads only listed assets and makes no requests from input', { tag: 
   });
   page.on('pageerror', (err) => consoleErrors.push(err.message));
 
-  await page.addInitScript(() => {
-    document.addEventListener('securitypolicyviolation', (e) => {
-      (window as unknown as { __cspViolations?: string[] }).__cspViolations ??=
-        [];
-      (window as unknown as { __cspViolations: string[] }).__cspViolations.push(
-        `${e.violatedDirective} ${e.blockedURI}`,
-      );
-    });
-  });
+  await trackCsp(page);
 
   await page.goto('/tools/snowflake-warehouse-idle-credits/', {
     waitUntil: 'networkidle',
@@ -186,12 +169,7 @@ test('SNF-01 loads only listed assets and makes no requests from input', { tag: 
   await page.getByLabel('Your price per credit').fill('12345.67');
   await expect(page.getByText('Estimated idle cost: $5290119.60')).toBeVisible();
 
-  const cspViolations = await page.evaluate(
-    () =>
-      (window as unknown as { __cspViolations?: string[] }).__cspViolations ??
-      [],
-  );
-  expect(cspViolations).toEqual([]);
+  expect(await cspViolations(page)).toEqual([]);
   expect(consoleErrors).toEqual([]);
 
   const audit = classifyRequests({

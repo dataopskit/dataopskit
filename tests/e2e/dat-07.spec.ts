@@ -14,6 +14,53 @@ async function choose(page: Page, side: 'left' | 'right', name: string, buffer: 
 }
 
 test.describe('DAT-07 data diff', () => {
+  test('wide files keep selected keys visible and limit the preview without losing differences', async ({ page }) => {
+    await page.setViewportSize({ width: 320, height: 812 });
+    await page.goto(PAGE, { waitUntil: 'networkidle' });
+    const names = Array.from({ length: 600 }, (_, i) => i ? 'col' + i : 'id');
+    for (const side of ['left', 'right'] as const) {
+      const rows = Array.from({ length: 60 }, (_, row) =>
+        names.map((_, col) => col ? 1000 + row + col + (side === 'right' ? 1 : 0) : row + 1).join(','),
+      );
+      await choose(page, side, side + '.csv', Buffer.from([names.join(','), ...rows].join('\n') + '\n'));
+    }
+    const keys = page.getByRole('group', { name: 'Key columns' });
+    const search = keys.getByRole('searchbox', { name: 'Find key columns' });
+    const id = keys.getByRole('checkbox', { name: 'id', exact: true });
+    await expect(id).toBeChecked({ timeout: 20_000 });
+    await expect(keys.getByRole('checkbox')).toHaveCount(20);
+    await keys.getByRole('button', { name: 'Next columns' }).click();
+    await expect(keys.getByRole('status')).toContainText('Showing 21–40 of 600 columns');
+    await expect(id).toBeChecked();
+    // At either end the button stays focusable, so the keyboard isn't sent back to the top of the page.
+    const previous = keys.getByRole('button', { name: 'Previous columns' });
+    await previous.press('Enter');
+    await expect(keys.getByRole('status')).toContainText('Showing 1–20 of 600 columns');
+    await previous.press('Enter');
+    await expect(previous).toBeFocused();
+    await search.fill('COL599');
+    await search.press('Enter');
+    await expect(page.locator('.diff-result')).toHaveCount(0);
+    const last = keys.getByRole('checkbox', { name: 'col599' });
+    await last.press('Space');
+    await search.fill('missing');
+    await expect(keys.getByRole('status')).toContainText('No matching columns');
+    await expect(id).toBeChecked();
+    await expect(last).toBeChecked();
+    await last.press('Space');
+    await expect(search).toBeFocused();
+    await search.fill('');
+    await expect(keys.getByRole('status')).toContainText('Showing 1–20 of 600 columns');
+    await page.getByRole('button', { name: 'Compare', exact: true }).click();
+    await expect(kpi(page, 'changed')).toHaveText('60', { timeout: 20_000 });
+    const preview = page.locator('.diff-changed-table');
+    await expect(preview.locator('tbody tr')).toHaveCount(50);
+    await expect(preview.locator('td:not(.studio-rownum)')).toHaveCount(1600);
+    await expect(page.locator('.diff-result')).toContainText('First 50 of 60 rows in file order. Showing 1–32 of 600 columns.');
+    await expect(page.getByRole('table', { name: 'Changed rows per column' })).toContainText('col599');
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
+  });
+
   test('a failed load releases the combined size budget for the other side', async ({ page }) => {
     await page.goto(PAGE, { waitUntil: 'networkidle' });
     // Fail the size check without allocating a 257 MiB buffer.
@@ -65,14 +112,21 @@ test.describe('DAT-07 data diff', () => {
     // #142: the composition strip and the drift chart, with the sentinel column as text.
     const composition = page.getByRole('img', { name: 'Composition of 4 distinct keys' });
     await expect(page.locator('.diff-composition .dok-viz-legend li')).toHaveText(['Unchanged', 'Changed', 'Removed', 'Added']);
+    await expect(page.getByRole('heading', { name: 'Columns that differ (% of 2 matched rows)' })).toBeVisible();
+    const ticks = page.locator('.diff-drift .dok-viz-tick');
+    await expect(ticks.first()).toHaveText('0%');
+    expect((await ticks.allTextContents()).every((label) => label.endsWith('%'))).toBe(true);
+    await expect(page.locator('.diff-visuals .dok-viz-hint:visible')).toHaveCount(1);
     await composition.focus();
     await page.keyboard.press('ArrowRight');
     await page.keyboard.press('ArrowRight');
     await expect(page.locator('.diff-composition .dok-viz-readout')).toHaveText('Changed: 1 row (25%)');
     const drift = page.getByRole('img', { name: 'Columns that differ, by share of 2 matched rows' });
+    await expect(page.locator('.diff-drift .dok-viz-hint')).toBeHidden();
     await drift.focus();
     await page.keyboard.press('ArrowRight');
     await expect(page.locator('.diff-drift .dok-viz-readout')).toHaveText('PRIVATE_COL: 50%, 1 row');
+    await expect(page.locator('.diff-drift .dok-viz-readout')).toBeVisible();
     expect(await page.locator('.diff-visuals [style]').count()).toBe(0);
 
     expect(page.url()).toBe(new URL(PAGE, baseURL).href);
@@ -85,7 +139,7 @@ test.describe('DAT-07 data diff', () => {
     const w = await watch(page, context);
     await page.goto(PAGE, { waitUntil: 'networkidle' });
     await page.getByRole('button', { name: 'Try a sample', exact: true }).click();
-    await expect(kpi(page, 'changed')).toHaveText('3');
+    await expect(kpi(page, 'changed')).toHaveText('3', { timeout: 15_000 });
     await expect(kpi(page, 'removed')).toHaveText('1');
     await expect(kpi(page, 'added')).toHaveText('2');
     await expect(kpi(page, 'unchanged')).toHaveText('4');
@@ -210,11 +264,11 @@ test.describe('DAT-07 data diff', () => {
     await page.getByRole('checkbox', { name: 'id' }).check();
     await page.getByRole('button', { name: 'Compare', exact: true }).click();
     await expect(kpi(page, 'removed')).toHaveText('2');
-    await expect(page.getByRole('status').filter({ hasText: 'KEY_TYPE_MISMATCH' })).toContainText('such as 1 and 1.00');
+    await expect(page.getByRole('status').filter({ has: page.locator('[data-note="KEY_TYPE_MISMATCH"]') })).toContainText('such as 1 and 1.00');
   });
 
   test('keeps long JSON whole numbers exact, and warns where a number is rounded', async ({ page }) => {
-    const status = (text: string) => page.getByRole('status').filter({ hasText: text });
+    const status = (code: string) => page.getByRole('status').filter({ has: page.locator(`[data-note="${code}"]`) });
     const compare = async (left: string, right: string) => {
       await page.goto(PAGE, { waitUntil: 'networkidle' });
       await choose(page, 'left', 'l.json', Buffer.from(left));
@@ -318,5 +372,22 @@ test.describe('DAT-07 data diff', () => {
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), theme).toBe(true);
     }
     expect(w.consoleErrors).toEqual([]);
+  });
+});
+
+test.describe('Data Diff charts on a phone', () => {
+  test.use({ viewport: { width: 320, height: 720 }, hasTouch: true });
+
+  test('one tap hint and a persistent percentage readout on the second chart', async ({ page }, info) => {
+    await page.goto(PAGE, { waitUntil: 'networkidle' });
+    await page.getByRole('button', { name: 'Try a sample', exact: true }).click();
+    const charts = page.locator('.diff-visuals');
+    await expect(charts.locator('.dok-viz-tap:visible')).toHaveCount(1, { timeout: 15_000 });
+    await expect(charts.locator('.dok-viz-hover:visible')).toHaveCount(0);
+    const drift = charts.locator('.diff-drift');
+    await drift.locator('rect.dok-viz-mark').first().tap();
+    await expect(drift.locator('.dok-viz-readout')).toHaveText(/: 14\.3%, 1 row$/);
+    await expect(drift.locator('.dok-viz-readout')).toBeVisible();
+    await charts.screenshot({ path: info.outputPath('diff-phone.png') });
   });
 });

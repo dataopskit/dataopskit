@@ -218,4 +218,127 @@ test.describe('Messages while a file opens', () => {
       if (name !== 'SQL') await expect(panel(page).locator('[data-field="studio-no-file"]')).toHaveText(/^No file is open\. Choose another file or try a sample to .+\.$/);
     }
   });
+
+  test('wide schema can be filtered, skipped in one step, keeps tab stops bounded, and keeps changed types undoable', async ({ page }) => {
+    test.setTimeout(60_000);
+    await page.goto(VIEWER, { waitUntil: 'networkidle' });
+
+    // Ordinary file (<= 25 columns) renders directly without filter, skip link, or pager.
+    await open(page, 'ordinary.csv', wideCsv(10, 3));
+    await expect(status(page)).toContainText('ordinary.csv: 3 records, 10 columns.', { timeout: 20_000 });
+    await expect(page.locator('.studio-schema-section')).toHaveCount(0);
+    await expect(page.locator('.studio-schema tbody tr')).toHaveCount(10);
+
+    // Wide file (400 columns): bounded tab stops, skip link, filter, pager, and persistent Undo.
+    await open(page, 'wide-400.csv', wideCsv(400, 3));
+    await expect(status(page)).toContainText('wide-400.csv: 3 records, 400 columns.', { timeout: 25_000 });
+    await expect(page.locator('.studio-schema tbody tr')).toHaveCount(25);
+    const countTabStops = () =>
+      page.evaluate(() => {
+        const root = document.querySelector('.studio-schema-section');
+        if (!root) return 0;
+        const sel = 'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), [tabindex]:not([tabindex="-1"])';
+        return root.querySelectorAll(sel).length;
+      });
+    const stops400 = await countTabStops();
+    expect(stops400).toBeLessThanOrEqual(30);
+
+    // One step skips the entire schema by keyboard.
+    const skip = page.getByRole('link', { name: 'Skip schema (400 columns)' });
+    await skip.focus();
+    await page.keyboard.press('Enter');
+    const focusedAfterSkip = await page.evaluate(() => document.activeElement?.className ?? '');
+    expect(focusedAfterSkip).toContain('studio-schema-end');
+    await page.keyboard.press('Tab');
+    const insideSchema = await page.evaluate(() => !!document.activeElement?.closest('.studio-schema-section'));
+    expect(insideSchema).toBe(false);
+
+    // Find a column by name (col_387), change its type: search stays in place after re-import.
+    const search = page.getByLabel('Find column');
+    await search.fill('col_38');
+    await expect(page.locator('.studio-schema tbody tr')).toHaveCount(11);
+    await page.getByLabel('Type of col_387').selectOption('VARCHAR');
+    await expect(page.getByRole('region', { name: 'Changed column types' })).toContainText('col_387: DECIMAL(2,1) → VARCHAR', { timeout: 25_000 });
+    await expect(search).toHaveValue('col_38');
+    await expect(page.locator('.studio-schema tbody tr')).toHaveCount(11);
+
+    // Clear filter (page 1 shows col_1..col_25, so col_387 is off-page) and filter to col_10: changed type stays visible.
+    await search.fill('');
+    await expect(page.locator('.studio-schema tbody tr')).toHaveCount(25);
+    await expect(page.getByRole('region', { name: 'Changed column types' })).toContainText('col_387: DECIMAL(2,1) → VARCHAR');
+    await search.fill('col_10');
+    await expect(page.getByRole('region', { name: 'Changed column types' })).toContainText('col_387: DECIMAL(2,1) → VARCHAR');
+
+    // Undo via keyboard restores the inferred type, keeps the filter, and moves focus to Find column (never to body).
+    const undoBtn = page.getByRole('button', { name: 'Undo type change for col_387' });
+    await undoBtn.focus();
+    await page.keyboard.press('Enter');
+    await expect(page.getByRole('region', { name: 'Changed column types' })).toHaveCount(0, { timeout: 25_000 });
+    await expect(search).toBeFocused();
+    await expect(search).toHaveValue('col_10');
+
+    // Changing a type on page 2 keeps the user on page 2 after re-import.
+    await search.fill('');
+    await page.getByRole('button', { name: 'Next', exact: true }).click();
+    await expect(page.locator('.studio-schema-pager')).toContainText('Page 2 of 16');
+    await page.getByLabel('Type of col_27').selectOption('VARCHAR');
+    await expect(page.getByRole('region', { name: 'Changed column types' })).toContainText('col_27:', { timeout: 25_000 });
+    await expect(page.locator('.studio-schema-pager')).toContainText('Page 2 of 16');
+
+    // Paging via keyboard keeps focus on Next/Previous at the last/first page (never drops to body).
+    await open(page, 'wide-60.csv', wideCsv(60, 3));
+    await expect(status(page)).toContainText('wide-60.csv: 3 records, 60 columns.', { timeout: 25_000 });
+    const nextBtn = page.getByRole('button', { name: 'Next', exact: true });
+    const prevBtn = page.getByRole('button', { name: 'Previous', exact: true });
+    await nextBtn.focus();
+    await page.keyboard.press('Enter');
+    await page.keyboard.press('Enter');
+    await expect(page.locator('.studio-schema-pager')).toContainText('Page 3 of 3');
+    await expect(nextBtn).toHaveAttribute('aria-disabled', 'true');
+    await expect(nextBtn).toBeFocused();
+    await prevBtn.focus();
+    await page.keyboard.press('Enter');
+    await page.keyboard.press('Enter');
+    await expect(page.locator('.studio-schema-pager')).toContainText('Page 1 of 3');
+    await expect(prevBtn).toHaveAttribute('aria-disabled', 'true');
+    await expect(prevBtn).toBeFocused();
+
+    // Convert tab (DAT-04) shares the same bounded controls and keeps Undo keyboard focus even after Preview was open.
+    await page.getByRole('tab', { name: 'Convert', exact: true }).click();
+    await expect(panel(page).locator('.studio-schema tbody tr')).toHaveCount(25);
+    const convertSearch = panel(page).getByLabel('Find column');
+    await expect(convertSearch).toBeVisible();
+    await panel(page).getByLabel('Type of col_3').selectOption('VARCHAR');
+    const convertUndo = panel(page).getByRole('button', { name: 'Undo type change for col_3' });
+    await expect(convertUndo).toBeVisible({ timeout: 25_000 });
+    await convertUndo.focus();
+    await page.keyboard.press('Enter');
+    await expect(panel(page).getByRole('region', { name: 'Changed column types' })).toHaveCount(0, { timeout: 25_000 });
+    await expect(convertSearch).toBeFocused();
+
+    // 1,500 columns: tab stop count does NOT grow beyond 400 columns.
+    await page.getByRole('tab', { name: 'Preview', exact: true }).click();
+    await open(page, 'wide-1500.csv', wideCsv(1500, 3));
+    await expect(status(page)).toContainText('wide-1500.csv: 3 records, 1,500 columns.', { timeout: 30_000 });
+    expect(await countTabStops()).toBe(stops400);
+
+    // Fits at 320 px without horizontal overflow.
+    await page.setViewportSize({ width: 320, height: 800 });
+    const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+    expect(overflow).toBe(0);
+  });
+
+  test('wide schema skip link meets touch target height on coarse pointers', async ({ browser }) => {
+    const context = await browser.newContext({ hasTouch: true, viewport: { width: 390, height: 844 } });
+    const page = await context.newPage();
+    try {
+      await page.goto(VIEWER, { waitUntil: 'networkidle' });
+      await open(page, 'wide-60.csv', wideCsv(60, 2));
+      await expect(status(page)).toContainText('wide-60.csv: 2 records, 60 columns.', { timeout: 25_000 });
+      const box = await page.getByRole('link', { name: 'Skip schema (60 columns)' }).boundingBox();
+      expect(box?.height ?? 0).toBeGreaterThanOrEqual(32);
+    } finally {
+      await context.close();
+    }
+  });
 });

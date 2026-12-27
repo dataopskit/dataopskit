@@ -33,6 +33,7 @@ import {
   ResultTable,
   useEngineOwner,
   useEngineProgress,
+  useTwoFileDrop,
   ValueText,
   type DownloadSource,
   type EngineFactory as StudioEngineFactory,
@@ -155,7 +156,11 @@ export function Dat07ToolUi({ createEngine = defaultEngine }: { createEngine?: E
     return task;
   }, []);
 
-  const patchSide = (side: Side, patch: Partial<SideState>) => setSides((prev) => ({ ...prev, [side]: { ...prev[side], ...patch } }));
+  const patchSide = useCallback((side: Side, patch: Partial<SideState>) => {
+    const next = { ...sidesRef.current, [side]: { ...sidesRef.current[side], ...patch } };
+    sidesRef.current = next;
+    setSides(next);
+  }, []);
 
   const clearResult = useCallback(() => {
     runAbort.current?.abort();
@@ -168,7 +173,7 @@ export function Dat07ToolUi({ createEngine = defaultEngine }: { createEngine?: E
 
   /** Reads one file into its side. Returns the table, or null when it failed or was superseded. */
   const loadSide = useCallback(
-    async (side: Side, input: InputFile, otherBytesHint?: number): Promise<ImportedTable | null> => {
+    async (side: Side, input: InputFile, otherBytesHint?: number, replaced = ''): Promise<ImportedTable | null> => {
       setChoice({ measure: '', group: '' });
       const id = ++sideSeq.current[side];
       sideAbort.current[side]?.abort();
@@ -177,18 +182,33 @@ export function Dat07ToolUi({ createEngine = defaultEngine }: { createEngine?: E
       clearResult();
       setDiagnostics([]);
       const previous = sidesRef.current[side].table;
+      const removed = replaced || (previous ? sidesRef.current[side].name : '');
       const size = inputSize(input);
+      const sideLabel = side === 'left' ? 'Left' : 'Right';
       patchSide(side, { name: input.name, bytes: size, table: null, busy: true, diagnostics: [] });
-      setStatus(size >= LARGE_FILE_BYTES ? `Reading ${input.name} (${formatSize(size)}). A file this large takes a while.` : `Reading ${input.name}…`);
+      setStatus(
+        replaced
+          ? `Replaced ${sideLabel} (${replaced}) with ${input.name}. Reading…`
+          : size >= LARGE_FILE_BYTES
+            ? `Reading ${input.name} (${formatSize(size)}). A file this large takes a while.`
+            : `Reading ${input.name}…`,
+      );
       const started = engineRef.current;
       if (previous && started) void serial(async () => releaseTable(await started, previous));
 
       const other = sidesRef.current[side === 'left' ? 'right' : 'left'];
-      const otherBytes = otherBytesHint ?? (other.table?.dataBytes ?? other.bytes);
+      const otherBytes = otherBytesHint ?? (other.table ? (other.table.dataBytes ?? other.bytes) : other.busy ? other.bytes : 0);
       const fail = (errors: DataDiagnostic[]) => {
         if (id !== sideSeq.current[side]) return null;
-        patchSide(side, { busy: false, bytes: 0, diagnostics: tag(errors, side) });
-        setStatus(`Could not open ${input.name}.`);
+        const removalNote: DataDiagnostic[] = removed
+          ? [{ level: 'info', code: 'PREVIOUS_REMOVED', message: `Removed previous ${sideLabel} file (${removed}).` }]
+          : [];
+        patchSide(side, { busy: false, bytes: 0, table: null, diagnostics: tag([...errors, ...removalNote], side) });
+        setStatus(
+          removed
+            ? `Could not open ${input.name}. Removed previous ${sideLabel} file (${removed}).`
+            : `Could not open ${input.name}.`,
+        );
         return null;
       };
 
@@ -214,7 +234,11 @@ export function Dat07ToolUi({ createEngine = defaultEngine }: { createEngine?: E
         if (id !== sideSeq.current[side]) return null;
         setStatus(`Reading ${input.name} into the local engine…`);
         const latestOther = sidesRef.current[side === 'left' ? 'right' : 'left'];
-        const room = otherBytesHint ?? (latestOther.table?.dataBytes ?? latestOther.bytes);
+        const room = latestOther.table
+          ? (latestOther.table.dataBytes ?? latestOther.bytes)
+          : latestOther.busy
+            ? Math.max(latestOther.bytes, otherBytesHint ?? 0)
+            : 0;
         const outcome = await importSide(ready, side, input, room, { signal: controller.signal, prepared });
         if (id !== sideSeq.current[side]) {
           if (outcome.ok) await releaseTable(ready, outcome.table);
@@ -224,7 +248,11 @@ export function Dat07ToolUi({ createEngine = defaultEngine }: { createEngine?: E
         const table = outcome.table;
         setEngine(ready);
         patchSide(side, { busy: false, table, bytes: table.dataBytes ?? size, diagnostics: tag(table.diagnostics, side) });
-        setStatus(`${input.name}: ${plural(table.rowCount, 'record')}, ${plural(table.columns.length, 'column')}.`);
+        setStatus(
+          replaced
+            ? `Replaced ${sideLabel} (${replaced}) with ${input.name}: ${plural(table.rowCount, 'record')}, ${plural(table.columns.length, 'column')}.`
+            : `${input.name}: ${plural(table.rowCount, 'record')}, ${plural(table.columns.length, 'column')}.`,
+        );
         return table;
       }).catch((failure: unknown) => fail([readingDiagnostic(failure)]));
     },
@@ -327,7 +355,8 @@ export function Dat07ToolUi({ createEngine = defaultEngine }: { createEngine?: E
       const started = engineRef.current;
       if (table && started) void serial(async () => releaseTable(await started, table));
     }
-    setSides({ left: EMPTY_SIDE, right: EMPTY_SIDE });
+    sidesRef.current = { left: EMPTY_SIDE, right: EMPTY_SIDE };
+    setSides(sidesRef.current);
     setOptions(DEFAULT_OPTIONS);
     setDiagnostics([]);
     setStatus('Files closed. Results cleared.');
@@ -341,12 +370,57 @@ export function Dat07ToolUi({ createEngine = defaultEngine }: { createEngine?: E
   const anyBusy = sides.left.busy || sides.right.busy || running;
   const cue = useResultCue({ ready: !!(result || totals), busy: anyBusy });
   const nullsName = `${ids}-nulls`;
+  const { dragTarget, zoneProps, sideProps } = useTwoFileDrop({
+    currentNames: () => ({
+      left: sidesRef.current.left.table ? sidesRef.current.left.name : '',
+      right: sidesRef.current.right.table ? sidesRef.current.right.name : '',
+    }),
+    onLoad: (assignments, notice) => {
+      if (assignments.length === 2) {
+        const [a, b] = assignments as [typeof assignments[0], typeof assignments[0]];
+        const pA = loadSide(a.side, { name: a.file.name, file: a.file }, a.otherBytesHint, a.replaced);
+        const pB = loadSide(b.side, { name: b.file.name, file: b.file }, b.otherBytesHint, b.replaced);
+        const seqA = sideSeq.current[a.side];
+        const seqB = sideSeq.current[b.side];
+        void Promise.all([pA, pB]).then(([lt, rt]) => {
+          if (sideSeq.current[a.side] !== seqA || sideSeq.current[b.side] !== seqB) return;
+          if (lt && rt) {
+            if (notice) setStatus(notice);
+            return;
+          }
+          if (lt || rt) {
+            const okSide = lt ? a : b;
+            const badSide = lt ? b : a;
+            const okLabel = okSide.side === 'left' ? 'Left' : 'Right';
+            const badLabel = badSide.side === 'left' ? 'Left' : 'Right';
+            const okPart = okSide.replaced
+              ? `Replaced ${okLabel} (${okSide.replaced}) with ${okSide.file.name}.`
+              : `Loaded ${okLabel}: ${okSide.file.name}.`;
+            const badPart = badSide.replaced
+              ? `Could not open ${badSide.file.name} (removed previous ${badLabel} file ${badSide.replaced}).`
+              : `Could not open ${badSide.file.name}.`;
+            setStatus(`${badPart} ${okPart}`);
+          }
+        });
+      } else {
+        const [a] = assignments as [typeof assignments[0]];
+        void loadSide(a.side, { name: a.file.name, file: a.file }, a.otherBytesHint, a.replaced);
+      }
+    },
+    onReject: (code, message) => {
+      setDiagnostics([{ level: 'error', code, message }]);
+      setStatus(message);
+    },
+    onOutsideDrop: () => {
+      setStatus('Drop files onto Left or Right to open them.');
+    },
+  });
 
   return (
     <div className="data-studio diff-tool" data-phase={running ? 'comparing' : result || totals ? 'ready' : 'idle'}>
-      <div className="studio-dropzone">
+      <div className={`studio-dropzone${dragTarget === 'zone' ? ' studio-dropzone-active' : ''}`} {...zoneProps}>
         <p className="studio-drop-title">
-          <strong>Choose two Parquet, CSV or JSON files</strong> to compare by key. They stay in this browser.
+          <strong>Drop Parquet, CSV or JSON files onto Left or Right</strong> (two files fill Left, then Right), or choose them.
         </p>
         {/* While busy, aria-disabled rather than disabled, which would drop focus from the button just used (#220). */}
         <div className="button-row">
@@ -364,13 +438,14 @@ export function Dat07ToolUi({ createEngine = defaultEngine }: { createEngine?: E
           {(['left', 'right'] as const).map((side) => {
             const state = sides[side];
             const labelId = `${ids}-${side}-label`;
+            const nextSide = !left ? 'left' : !right ? 'right' : null;
             return (
-              <section key={side} className="diff-side" aria-labelledby={labelId} data-side={side}>
+              <section key={side} className="diff-side" aria-labelledby={labelId} data-side={side} {...sideProps(side)}>
                 <h2 id={labelId} className="diff-side-title">
                   {SIDE_LABELS[side].title}
                 </h2>
-                <p className="field-hint">{SIDE_LABELS[side].hint}</p>
-                <button type="button" className="btn btn-primary" onClick={() => fileInputs.current[side]?.click()}>
+                <p className="field-hint">{SIDE_LABELS[side].hint} Drop a file here or choose one.</p>
+                <button type="button" className={nextSide === side ? 'btn btn-primary' : 'btn'} onClick={() => fileInputs.current[side]?.click()}>
                   {state.name ? `Choose another ${side} file` : `Choose the ${side} file`}
                 </button>
                 <input
@@ -427,27 +502,7 @@ export function Dat07ToolUi({ createEngine = defaultEngine }: { createEngine?: E
             if (left && right && !anyBusy) cue.arm(compare(left, right, options, choice));
           }}
         >
-          <fieldset className="diff-keys">
-            <legend className="field-label">Key columns</legend>
-            <p className="field-hint">The columns that identify the same record in both files. Only columns of both files can be keys.</p>
-            {schema.common.length === 0 ? <p className="muted-copy">The files share no column, so there is no key to compare by.</p> : null}
-            <div className="diff-key-list">
-              {schema.common.map((c) => (
-                <label key={c.name} className="diff-key">
-                  <input
-                    type="checkbox"
-                    checked={options.keys.includes(c.name)}
-                    onChange={(e) =>
-                      setOption({
-                        keys: e.target.checked ? schema.common.map((x) => x.name).filter((n) => n === c.name || options.keys.includes(n)) : options.keys.filter((k) => k !== c.name),
-                      })
-                    }
-                  />{' '}
-                  <span className="mono">{c.name}</span>
-                </label>
-              ))}
-            </div>
-          </fieldset>
+          <KeyColumns key={pairKey} names={schema.common.map((c) => c.name)} selected={options.keys} onChange={(keys) => setOption({ keys })} />
           <fieldset className="diff-nulls">
             <legend className="field-label">NULLs</legend>
             <label>
@@ -735,19 +790,23 @@ function DiffVisuals({ summary }: { summary: DiffResult['summary'] }) {
         />
       ) : null}
       {drift.length > 0 ? (
-        <BarChart
-          title={`Columns that differ, by share of ${plural(matched, 'matched row')}`}
-          className="diff-drift"
-          orientation="horizontal"
-          data={drift.map((d) => ({ key: d.name, label: d.name, value: d.share * 100 }))}
-          frameRef={driftRef}
-          width={driftWidth}
-          height={drift.length * 22 + 40}
-          format={(v) => {
-            const d = drift.find((x) => x.share * 100 === v);
-            return d ? `${percent(d.share)}, ${plural(d.changed, 'row')}` : `${v}%`;
-          }}
-        />
+        <>
+          <h3>Columns that differ (% of {plural(matched, 'matched row')})</h3>
+          <BarChart
+            title={`Columns that differ, by share of ${plural(matched, 'matched row')}`}
+            className="diff-drift"
+            tickSuffix="%"
+            orientation="horizontal"
+            data={drift.map((d) => ({ key: d.name, label: d.name, value: d.share * 100 }))}
+            frameRef={driftRef}
+            width={driftWidth}
+            height={drift.length * 22 + 40}
+            format={(v) => {
+              const d = drift.find((x) => x.share * 100 === v);
+              return d ? `${percent(d.share)}, ${plural(d.changed, 'row')}` : `${v}%`;
+            }}
+          />
+        </>
       ) : null}
       {all.length > drift.length ? (
         <p className="muted-copy">
@@ -758,15 +817,86 @@ function DiffVisuals({ summary }: { summary: DiffResult['summary'] }) {
   );
 }
 
-function shownNote(total: number, shown: number): string {
-  return total > shown ? `The first ${count(shown)} of ${count(total)}, in file order. Downloads hold all of them.` : '';
+const KEY_PAGE_SIZE = 20;
+
+function KeyColumns({ names, selected, onChange }: { names: string[]; selected: readonly string[]; onChange: (keys: string[]) => void }) {
+  const [filter, setFilter] = useState('');
+  const [start, setStart] = useState(0);
+  const search = useRef<HTMLInputElement>(null);
+  const wide = names.length > KEY_PAGE_SIZE;
+  const query = filter.trim().toLowerCase();
+  const matches = query ? names.filter((name) => name.toLowerCase().includes(query)) : names;
+  const page = matches.slice(start, start + KEY_PAGE_SIZE);
+  const pinned = wide ? selected.filter((name) => names.includes(name) && !page.includes(name)) : [];
+  const hasNext = start + page.length < matches.length;
+  return (
+    <fieldset className="diff-keys">
+      <legend className="field-label">Key columns</legend>
+      <p className="field-hint">The columns that identify the same record in both files. Only columns of both files can be keys.</p>
+      {names.length === 0 ? <p className="muted-copy">The files share no column, so there is no key to compare by.</p> : null}
+      {wide ? (
+        <>
+          <label className="field-group">
+            <span className="field-label">Find key columns</span>
+            <input
+              ref={search}
+              className="text-input"
+              type="search"
+              value={filter}
+              onChange={(e) => { setFilter(e.target.value); setStart(0); }}
+              onKeyDown={(e) => { if (e.key === 'Enter') e.preventDefault(); }}
+            />
+          </label>
+          <p className="field-hint" role="status">
+            {matches.length === 0
+              ? 'No matching columns.'
+              : `Showing ${count(start + 1)}–${count(start + page.length)} of ${plural(matches.length, query ? 'matching column' : 'column')}.`}
+            {pinned.length ? ' Selected keys outside this list appear first.' : ''}
+          </p>
+        </>
+      ) : null}
+      <div className="diff-key-list">
+        {[...pinned, ...page].map((name) => (
+          <label key={name} className="diff-key">
+            <input
+              type="checkbox"
+              checked={selected.includes(name)}
+              onChange={(e) => {
+                if (pinned.includes(name)) search.current?.focus();
+                onChange(e.target.checked ? names.filter((n) => n === name || selected.includes(n)) : selected.filter((n) => n !== name));
+              }}
+            />{' '}
+            <span className="mono">{name}</span>
+          </label>
+        ))}
+      </div>
+      {matches.length > KEY_PAGE_SIZE ? (
+        <div className="button-row">
+          <button type="button" className="btn btn-subtle" aria-disabled={start === 0} onClick={() => start > 0 && setStart(start - KEY_PAGE_SIZE)}>
+            Previous columns
+          </button>
+          <button type="button" className="btn btn-subtle" aria-disabled={!hasNext} onClick={() => hasNext && setStart(start + KEY_PAGE_SIZE)}>
+            Next columns
+          </button>
+        </div>
+      ) : null}
+    </fieldset>
+  );
+}
+
+function shownNote(total: number, table: PreviewTable): string {
+  const rows = total > table.rows.length;
+  const columns = table.totalColumns > table.columns.length;
+  if (!columns) return rows ? `The first ${count(table.rows.length)} of ${count(total)}, in file order. Downloads hold all of them.` : '';
+  const rowNote = rows ? `First ${count(table.rows.length)} of ${count(total)} rows in file order. ` : '';
+  return `${rowNote}Showing 1–${count(table.columns.length)} of ${count(table.totalColumns)} columns. Downloads include all differing rows and all columns.`;
 }
 
 function PreviewBlock({ table, total, what }: { table: PreviewTable; total: number; what: string }) {
   if (total === 0) return <p className="muted-copy">No {what} rows.</p>;
   return (
     <>
-      <p className="muted-copy">{shownNote(total, table.rows.length)}</p>
+      <p className="muted-copy">{shownNote(total, table)}</p>
       <ResultTable caption={`${what[0]!.toUpperCase()}${what.slice(1)} rows, first ${DIFF_PREVIEW_ROWS}`} columns={table.columns} valueTypes={table.types} rows={table.rows} />
     </>
   );
@@ -777,7 +907,8 @@ function ChangedTable({ table, total }: { table: PreviewTable; total: number }) 
   return (
     <>
       <p className="muted-copy">
-        Each differing value shows left → right. Only columns that differ somewhere are shown. {shownNote(total, table.rows.length)}
+        Each differing value shows left → right. Only columns that differ somewhere are shown. {shownNote(total, table)}{' '}
+        {table.totalColumns > table.columns.length ? 'Some rows may differ only in columns outside this preview.' : ''}
       </p>
       <div className="studio-table-wrap" tabIndex={0} role="region" aria-label="Changed rows">
         <table className="studio-table diff-changed-table">

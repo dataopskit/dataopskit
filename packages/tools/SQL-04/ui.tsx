@@ -417,7 +417,7 @@ export function SqlPanel({ engine, ensureEngine, table, importId, active, incomi
       {/* No file and none being read (the studio's status line reports a read). */}
       {table || reading ? null : (
         <p className="muted-copy" data-field="sql-empty-state">
-          <strong>No file is open yet.</strong> Choose a file or the sample above to query it as <code>"input"</code>, or run a standalone query directly. Everything stays in this browser.
+          <strong>No file is open yet.</strong> Choose a file or the sample above to query it as <code>"input"</code>, or run a standalone query directly.
         </p>
       )}
       <div className={`sql04-workspace${table || history.length > 0 ? ' sql04-workspace-split' : ''}`}>

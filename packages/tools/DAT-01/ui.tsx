@@ -47,7 +47,7 @@ function DictionaryBar({ fileName, rows, types }: { fileName: string; rows: read
     const name = downloadName(fileName, '-dictionary', 'csv').replace(/\.csv$/, `.${kind}`);
     const text = kind === 'csv' ? dictionaryCsv(rows, types) : dictionaryMarkdown(rows, types);
     saveBytes(new TextEncoder().encode(text), kind === 'csv' ? 'text/csv' : 'text/markdown', name);
-    setMessage(`Saved ${name}: ${columns}. Built in this tab; nothing was uploaded.`);
+    setMessage(`Saved ${name}: ${columns}.`);
   }
 
   async function copy() {

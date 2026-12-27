@@ -5,7 +5,7 @@ import { expect, test, type Page } from '@playwright/test';
 
 const chart = (page: Page) => page.locator('.obs03-burn');
 const readout = (page: Page) => chart(page).locator('.dok-viz-readout');
-const HINT = /^Hover, or focus the chart/;
+const HINT = /use the arrow keys to read values/;
 
 async function openChart(page: Page) {
   await page.goto('/tools/slo-error-budget-calculator/', { waitUntil: 'networkidle' });
@@ -46,6 +46,8 @@ for (const width of [320, 390]) {
 
     test('a tap near a point reads it and keeps it', async ({ page }) => {
       await openChart(page);
+      await expect(readout(page).locator('.dok-viz-tap')).toBeVisible();
+      await expect(readout(page).locator('.dok-viz-hover')).toBeHidden();
       const lines = await keyboardLines(page);
       for (const i of [1, 3, 5, 7]) {
         const at = await middle(page, i);

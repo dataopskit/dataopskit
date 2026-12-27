@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+import { trackCsp, cspViolations } from './data-studio.ts';
 import { createHash } from 'node:crypto';
 import { classifyRequests, type RecordedRequest } from '../../packages/core/src/netcheck.ts';
 import { openOfflinePanel, startOfflineCopy } from './harness/offline.ts';
@@ -225,7 +226,6 @@ test.describe('Network check on NET-01', () => {
     const context = await browser.newContext();
     const requests: RecordedRequest[] = [];
     const consoleErrors: string[] = [];
-    const cspViolations: string[] = [];
     let inputStarted = false;
 
     context.on('request', (req) => {
@@ -244,14 +244,7 @@ test.describe('Network check on NET-01', () => {
     });
     page.on('pageerror', (err) => consoleErrors.push(err.message));
 
-    await page.addInitScript(() => {
-      document.addEventListener('securitypolicyviolation', (e) => {
-        (window as unknown as { __cspViolations?: string[] }).__cspViolations ??= [];
-        (window as unknown as { __cspViolations: string[] }).__cspViolations.push(
-          `${e.violatedDirective} ${e.blockedURI}`,
-        );
-      });
-    });
+    await trackCsp(page);
 
     await page.goto('/tools/ipv4-cidr-calculator/', { waitUntil: 'networkidle' });
 
@@ -314,10 +307,7 @@ test.describe('Network check on NET-01', () => {
     await page.locator('#theme-toggle').click();
     await expect(page.locator('html')).toHaveAttribute('data-theme', /dark|light/);
 
-    const pageViolations = await page.evaluate(
-      () => (window as unknown as { __cspViolations?: string[] }).__cspViolations ?? [],
-    );
-    cspViolations.push(...pageViolations);
+    const pageViolations = await cspViolations(page);
 
     const audit = classifyRequests({
       origin,
@@ -328,7 +318,7 @@ test.describe('Network check on NET-01', () => {
       inputTokens: [sentinelValid, sentinelInvalid],
     });
 
-    expect(cspViolations, `Unexpected CSP violations: ${cspViolations.join(', ')}`).toEqual([]);
+    expect(pageViolations, `Unexpected CSP violations: ${pageViolations.join(', ')}`).toEqual([]);
     expect(consoleErrors, `Unexpected console errors: ${consoleErrors.join('\n')}`).toEqual([]);
     expect(audit.unexpectedCrossOrigin).toEqual([]);
     expect(audit.nonGetRequests).toEqual([]);
@@ -479,6 +469,7 @@ test.describe('Fresh-profile offline check and release safety (Issue #2)', () =>
     await expect(page.locator('.offline-badge[data-state="ready"]')).toHaveCount(0);
 
     await openOfflinePanel(page);
+    await expect(page.locator('.offline-meta')).toHaveText(/^Update: up to \d+\.\d MB download · about \d+\.\d MB on disk$/);
     await page.getByRole('button', { name: 'Update offline copy' }).click();
     await expect(page.locator('.offline-badge[data-state="ready"]')).toHaveText('Ready', {
       timeout: 20_000,
@@ -597,4 +588,23 @@ test.describe('Fresh-profile offline check and release safety (Issue #2)', () =>
 
     await context.close();
   });
+});
+
+test('the CSP check rejects a page opened before monitoring began', async ({ page }) => {
+  await page.goto('/');
+  await trackCsp(page);
+  await expect(cspViolations(page)).rejects.toThrow(/CSP monitoring/);
+});
+
+test('the CSP check captures a real blocked inline style', async ({ page }) => {
+  await trackCsp(page);
+  await page.goto('/');
+  expect(await cspViolations(page)).toEqual([]);
+  await page.evaluate(() => {
+    const style = document.createElement('style');
+    style.textContent = ':root { --csp-test: blocked; }';
+    document.head.append(style);
+  });
+  await expect.poll(() => cspViolations(page)).toContainEqual(expect.stringMatching(/style-src(?:-elem)? inline/));
+  expect(await page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--csp-test'))).toBe('');
 });

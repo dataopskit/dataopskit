@@ -90,6 +90,24 @@ test('DAT-05 keeps one Flatten button in place, sizes the result and stops large
   await expect(page.getByRole('alert')).not.toContainText('line 1');
 });
 
+test('DAT-05 keeps number-like columns in place and warns about a repeated name', async ({ page }) => {
+  await page.goto(path, { waitUntil: 'networkidle' });
+  const editor = page.getByLabel('JSON or NDJSON', { exact: true });
+  const flatten = page.getByRole('button', { name: 'Flatten', exact: true });
+  const warning = page.locator('.result-panel [data-note="REPEATED_NAME"]');
+  await editor.fill('[{"name":"x","2025":1,"2024":2}]');
+  await flatten.click();
+  await expect(page.locator('.studio-table thead th')).toHaveText(['name', '2025', '2024']);
+  await expect(warning).toHaveCount(0);
+  await editor.fill('[{"id":1},\n{"id":2,"id":3}]');
+  await flatten.click();
+  await expect(warning).toContainText('[1].id (line 2)');
+  await expect(page.locator('.studio-table tbody tr').nth(1)).toHaveText('3');
+  // Editing clears it with the result.
+  await editor.fill('{"id":1}');
+  await expect(warning).toHaveCount(0);
+});
+
 test('DAT-05 wraps a 70-letter file name in its status line at 320 px (#148)', async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 800 });
   await page.goto(path, { waitUntil: 'networkidle' });

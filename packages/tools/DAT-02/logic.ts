@@ -36,13 +36,13 @@ export interface JsonOutput {
   maxDepth: number;
 }
 /** A number exactly as the document writes it: a JavaScript number would round long ones (#218). */
-class NumberText {
+export class NumberText {
   readonly text: string;
   constructor(text: string) {
     this.text = text;
   }
 }
-type JsonValue =
+export type JsonValue =
   null | boolean | string | NumberText | JsonValue[] | Map<string, JsonValue>;
 const encoder = new TextEncoder();
 const error = (code: string, message: string): ToolResult<JsonOutput> => ({
@@ -79,7 +79,7 @@ export function syntaxDiagnostic(text: string, message: string): Diagnostic {
 }
 
 /** Thrown by readDocument() when the document is over a limit. */
-class DocumentLimit extends Error {
+export class DocumentLimit extends Error {
   readonly code: string;
   constructor(code: string, message: string) {
     super(message);
@@ -87,12 +87,20 @@ class DocumentLimit extends Error {
   }
 }
 
+/** Where a container sits: its own key or index, and the container around it (null for the root). */
+interface Place {
+  parent: Place | null;
+  key: string | number;
+}
+
 interface JsonDocument {
   value: JsonValue;
   /** Keys written again in the same object, in document order. `offset` is the later one's. */
-  repeated: { key: string; offset: number }[];
+  repeated: { key: string; offset: number; object: Place }[];
   /** The first number whose value JavaScript changes when it reads and rewrites it, or null. */
   changed: { text: string; offset: number } | null;
+  /** Strings, numbers, literals and brackets. */
+  tokens: number;
 }
 
 /**
@@ -130,22 +138,23 @@ function changesInJavaScript(text: string): boolean {
  * Reads a document that JSON.parse has already accepted, keeping what JSON.parse drops: each
  * number's own text, the order of number-like keys, and which keys repeat. It relies on the text
  * being valid, so it checks only the size limits. One pass with its own stack, so deep nesting
- * can't overflow the call stack.
+ * can't overflow the call stack. JSON Flattener (DAT-05) reads with it too.
  */
-function readDocument(text: string): JsonDocument {
+export function readDocument(text: string, maxNodes = MAX_NODES): JsonDocument {
   const repeated: JsonDocument['repeated'] = [];
   let changed: JsonDocument['changed'] = null;
-  const open: Array<{ container: JsonValue[] | Map<string, JsonValue>; key: string }> = [];
+  const open: Array<{ container: JsonValue[] | Map<string, JsonValue>; key: string; at: Place }> = [];
   let root: JsonValue = null;
   let nodes = 0;
+  let tokens = 0;
   let expectKey = false;
   let i = 0;
 
   const place = (value: JsonValue) => {
-    if (++nodes > MAX_NODES)
+    if (++nodes > maxNodes)
       throw new DocumentLimit(
         'NODE_LIMIT',
-        `The document exceeds ${MAX_NODES.toLocaleString('en-US')} values.`,
+        `The document exceeds ${maxNodes.toLocaleString('en-US')} values.`,
       );
     const parent = open.at(-1);
     if (!parent) root = value;
@@ -154,7 +163,9 @@ function readDocument(text: string): JsonDocument {
   };
   const enter = (container: JsonValue[] | Map<string, JsonValue>) => {
     place(container);
-    open.push({ container, key: '' });
+    const parent = open.at(-1);
+    const key = !parent ? '' : Array.isArray(parent.container) ? parent.container.length - 1 : parent.key;
+    open.push({ container, key: '', at: { parent: parent?.at ?? null, key } });
     if (open.length > MAX_DEPTH)
       throw new DocumentLimit(
         'NESTING_LIMIT',
@@ -164,6 +175,7 @@ function readDocument(text: string): JsonDocument {
   };
 
   while (i < text.length) {
+    tokens++;
     const start = i;
     const ch = text[i]!;
     if (ch === '{' || ch === '[') {
@@ -175,6 +187,7 @@ function readDocument(text: string): JsonDocument {
       i++;
     } else if (ch === ',') {
       expectKey = !Array.isArray(open.at(-1)!.container);
+      tokens--;
       i++;
     } else if (ch === '"') {
       i++;
@@ -184,7 +197,7 @@ function readDocument(text: string): JsonDocument {
       if (expectKey) {
         const parent = open.at(-1)!;
         if ((parent.container as Map<string, JsonValue>).has(value))
-          repeated.push({ key: value, offset: start });
+          repeated.push({ key: value, offset: start, object: parent.at });
         parent.key = value;
         expectKey = false;
       } else place(value);
@@ -202,12 +215,55 @@ function readDocument(text: string): JsonDocument {
     } else if (ch === 'n') {
       place(null);
       i += 4;
-    } else i++; // Whitespace, or the colon after a key.
+    } else {
+      tokens--;
+      i++; // Whitespace, or the colon after a key.
+    }
   }
-  return { value: root, repeated, changed };
+  return { value: root, repeated, changed, tokens };
 }
 
-const lineAt = (text: string, offset: number): number =>
+export type JsonPath = (string | number)[];
+
+/**
+ * The keys that repeat an earlier key in the same object, each counted once per object, with the full
+ * path of the first `limit` of them and where the repeat is written.
+ */
+export function repeatsIn(document: JsonDocument, limit: number): { count: number; first: { path: JsonPath; offset: number }[] } {
+  const seen = new Map<Place, Set<string>>();
+  const first: { path: JsonPath; offset: number }[] = [];
+  let count = 0;
+  for (const { key, offset, object } of document.repeated) {
+    const keys = seen.get(object) ?? new Set();
+    if (keys.has(key)) continue;
+    seen.set(object, keys.add(key));
+    if (++count > limit) continue;
+    const path: JsonPath = [key];
+    for (let at = object; at.parent; at = at.parent) path.unshift(at.key);
+    first.push({ path, offset });
+  }
+  return { count, first };
+}
+
+/** repeatsIn for text that formatJson has already accepted: paths only. */
+export function repeatedKeys(text: string, limit: number): { count: number; first: JsonPath[] } {
+  const { count, first } = repeatsIn(readDocument(text), limit);
+  return { count, first: first.map(({ path }) => path) };
+}
+
+/** `x[2].sub`, or `["https://…"]` for a name that isn't a plain word. A root such as `claims` goes in front. */
+export function pathText(path: JsonPath, root = ''): string {
+  const text = path.map((step) => (typeof step === 'number' ? `[${step}]` : /^[A-Za-z_$][\w$-]*$/.test(step) ? `.${step}` : `[${JSON.stringify(step)}]`)).join('');
+  return root ? root + text : text.replace(/^\./, '');
+}
+
+/** A longer path loses its middle, so its start and the name at its end stay readable. */
+export function shortPath(text: string): string {
+  const chars = [...text];
+  return chars.length > 60 ? `${chars.slice(0, 35).join('')}…${chars.slice(-24).join('')}` : text;
+}
+
+export const lineAt = (text: string, offset: number): number =>
   text.slice(0, offset).split(/\r\n|\r|\n/).length;
 
 const shorten = (text: string, max = 60): string =>

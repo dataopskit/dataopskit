@@ -2,6 +2,7 @@ import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it, vi } from 'vitest';
 import {
+  DiagnosticText,
   CodeBlock,
   CopyButton,
   copyText,
@@ -115,6 +116,15 @@ describe('live results pieces (#6)', () => {
     expect(renderToStaticMarkup(createElement(FieldError, { id: 'x', problems: [] }))).toBe(
       '<div id="x" class="field-error" role="status" data-field="field-error"></div>',
     );
+  });
+
+  it('DiagnosticText shows a code on an error only, and marks a note with it', () => {
+    const show = (level?: 'error' | 'warning' | 'info') =>
+      renderToStaticMarkup(createElement(DiagnosticText, { code: 'ROW_LIMIT', message: 'Cut short.', level }));
+    expect(show()).toBe('Cut short. <code class="diagnostic-code">ROW_LIMIT</code>');
+    expect(show('error')).toBe(show());
+    expect(show('warning')).toBe('<span data-note="ROW_LIMIT">Cut short.</span>');
+    expect(show('info')).toBe('<span data-note="ROW_LIMIT">Cut short.</span>');
   });
 
   it('FieldError escapes user text in messages', () => {

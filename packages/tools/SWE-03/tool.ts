@@ -12,7 +12,7 @@ export const swe03Tool: ToolDef<Input, Options, Output> = {
   inputs: ['Text'],
   outputs: ['Text'],
   summary:
-    'Compare two versions of a config by key path, or review inserted and removed text lines. See value and type changes locally.',
+    'Compare two versions of a config by key path, or review inserted and removed text lines. See value and type changes.',
   keywords: ['diff', 'compare configs', 'line differences', 'json diff', 'yaml diff', 'key paths', 'compare text'],
   detects: [{ extensions: ['.yaml', '.yml'], label: 'YAML' }],
   network: 'assets-only',

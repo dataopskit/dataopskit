@@ -60,7 +60,7 @@ test.describe('NET-03 CIDR overlap and subnet planner', () => {
     await page.getByRole('button', { name: 'Plan subnets', exact: true }).click();
     await expect(field(page, 'subnetCount')).toHaveText('3 × /18');
     await expect(field(page, 'unused')).toHaveText('10.20.192.0/18');
-    await expect(field(page, 'diagnostics')).toContainText('COUNT_ROUNDED');
+    await expect(field(page, 'diagnostics').locator('[data-note="COUNT_ROUNDED"]')).toBeVisible();
     await page.getByLabel('Block to split').fill('2001:DB8::/32');
     await page.getByLabel('Split by').selectOption('prefix');
     await page.getByLabel('Subnet prefix length').fill('64');

@@ -405,7 +405,7 @@ export function Swe08ToolUi() {
         data-live={pendingRun ? 'updating' : stale ? 'stale' : undefined}
       >
         <div className="result-header">
-          <h2 className="panel-title">Local result</h2>
+          <h2 className="panel-title">Result</h2>
           <LiveStatus updating={pendingRun} stale={stale} />
         </div>
         {!result && <p className="muted-copy">{busy ? 'Reading the responses…' : 'Paste one or more API responses to see where their records are and how they page.'}</p>}
@@ -413,7 +413,7 @@ export function Swe08ToolUi() {
           <div role="alert" className="diagnostic-list">
             {result.diagnostics.map((d) => (
               <p className="diagnostic diagnostic-error" key={d.code}>
-                <DiagnosticText code={d.code} message={d.message} />
+                <DiagnosticText code={d.code} message={d.message} level={d.level} />
               </p>
             ))}
           </div>
@@ -477,7 +477,7 @@ function Report({ out, notes, id, stale, locked, typedPath, onTypePath, onChoose
       </dl>
       {notes.map((d) => (
         <p className="result-note" key={d.code} data-code={d.code}>
-          <DiagnosticText code={d.code} message={d.message} />
+          <DiagnosticText code={d.code} message={d.message} level={d.level} />
         </p>
       ))}
 

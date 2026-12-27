@@ -15,6 +15,22 @@
   border-color: var(--focus);
   background: var(--info-bg);
 }
+[data-drop-target] {
+  border-style: dashed;
+  border-color: var(--field-border);
+  transition: border-color 120ms ease, background-color 120ms ease;
+}
+[data-drop-target][data-drop-active='true'] {
+  border-color: var(--focus);
+  background: var(--info-bg);
+  outline: 2px solid var(--focus);
+  outline-offset: -2px;
+}
+@media (forced-colors: active) {
+  [data-drop-target][data-drop-active='true'] {
+    outline-color: Highlight;
+  }
+}
 .studio-drop-title {
   margin: 0 0 10px;
 }
@@ -40,6 +56,95 @@
 .studio-type-changed {
   color: var(--muted);
   font-size: 12px;
+}
+.studio-schema-section {
+  display: grid;
+  gap: 10px;
+}
+.studio-schema-skip-row {
+  display: flex;
+  justify-content: flex-start;
+}
+.studio-schema-skip {
+  display: inline-flex;
+  align-items: center;
+  font-size: 13px;
+  color: var(--accent);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+@media (pointer: coarse) {
+  .studio-schema-skip {
+    min-height: 36px;
+    padding-block: 6px;
+  }
+}
+.studio-schema-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 10px 14px;
+}
+.studio-schema-filter {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+  flex: 1 1 220px;
+  max-width: 340px;
+}
+.studio-schema-search {
+  width: 100%;
+  min-width: 0;
+}
+.studio-schema-summary {
+  margin: 0;
+}
+.studio-schema-changed {
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--surface-alt);
+  padding: 10px 12px;
+  display: grid;
+  gap: 6px;
+}
+.studio-schema-changed-title {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 600;
+}
+.studio-schema-changed-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.studio-schema-changed-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 8px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--surface);
+  font-size: 13px;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+.studio-schema-undo {
+  padding: 2px 8px;
+  font-size: 12px;
+}
+.studio-schema-pager {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+.studio-schema-end {
+  outline: none;
 }
 .studio-status {
   margin: 0;
@@ -490,7 +595,7 @@
 .dat01-shape .dok-viz-legend {
   display: none;
 }
-/* One hint for the section; a card's readout shows only while its chart is hovered or focused. */
+/* One hint for the section. Keep a line available for each selected value. */
 .dat01-shape .dok-viz-readout {
   min-width: 0;
   max-width: 100%;
@@ -498,9 +603,6 @@
   font-size: 12px;
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-.dat01-shape .dok-viz-frame:not(:hover, :focus-within) .dok-viz-readout {
-  visibility: hidden;
 }
 .dat01-shape .dok-viz-frame {
   gap: 2px;
@@ -528,6 +630,9 @@
   display: grid;
   gap: 12px;
   margin: 12px 0;
+}
+.diff-visuals h3 {
+  margin: 4px 0 0;
 }
 .diff-composition .dok-viz-c1 {
   --dok-viz-color: var(--viz-muted);

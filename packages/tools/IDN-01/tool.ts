@@ -47,7 +47,7 @@ export const idn01Tool: ToolDef<JwtInput, JwtOptions, JwtOutput> = {
   id: 'IDN-01',
   slug: 'jwt-inspector',
   name: 'JWT Inspector',
-  summary: 'Decode 3-part JWS/JWT headers, claims, and expiry timestamps locally in your browser. Decode only — no signature verification.',
+  summary: 'Decode 3-part JWS/JWT headers, claims, and expiry timestamps.',
   keywords: ['jwt decode', 'json web token', 'bearer token', 'oauth', 'oidc', 'id token', 'access token', 'claims'],
   category: 'identity',
   roles: ['D', 'P', 'S'],

@@ -127,9 +127,11 @@ const relatedTools = [...new Set(tool.related ?? [])]
       <div class="card-grid">
         {relatedTools.map((rel) => (
           <article class="tool-card" data-tool-id={rel.id}>
-            <div class="tool-card-top">
-              <StatusBadge status={rel.status} />
-            </div>
+            {rel.status === 'beta' && (
+              <div class="tool-card-top">
+                <StatusBadge status={rel.status} />
+              </div>
+            )}
             <h3>{rel.name}</h3>
             <p>{rel.summary}</p>
             <div class="tool-card-foot">

@@ -29,7 +29,7 @@ Backward compatible; Data Studio doesn't pass the new option and sees no change.
 1. **Choose two files**, left (before) and right (after). Each runs `prepareSide`: the combined limit by file size, then DAT-03's `prepareImport` with the scan worker. Then `importSide`: `importFile` with `relation: "left"` or `"right"`. A Parquet file may hold at most what the combined limit leaves, checked from its footer before any record is read.
 2. **Schema comparison** (`compareSchemas`). Columns are matched by name, exactly, then case-insensitively, as DuckDB resolves names. The result lists the columns only on the left (removed), only on the right (added), and on both sides with different types (type changed).
 3. **Options.** The key columns are chosen from the columns both files have. The suggested key is the first column named like `id`, `*_id`, `key` or `*_key`, else the first common column. Then the NULL rule, and the tolerances.
-4. **Compare** (`runDiff`): `checkOptions`, then duplicate keys, then one summary query and three bounded previews.
+4. **Compare** (`runDiff`): `checkOptions`, then duplicate keys, then one summary query and three bounded previews. With more than 20 shared columns the key picker filters names and pages through 20 at a time, keeping selected keys visible.
 
 The page keeps file contents and options out of the URL. Only the exact opening fragment `#sample` starts the bundled example (#104). **Try a sample** loads both sample files and compares them at once (#126).
 
@@ -80,7 +80,7 @@ Tests pin the boundary (a difference equal to the tolerance is within) and a 17-
 ## Output
 
 - **Summary**: left and right record counts. Then: **removed** (rows only on the left), **added** (only on the right), **changed** (matched, with at least one differing column), **unchanged** (matched, no difference), and per compared column the matched rows where it differs.
-- **Previews**: the first 50 changed rows in the left file's order. These show the keys and each column that differs somewhere, with `left → right` in the cells that differ. Then the first 50 removed rows (left order) and the first 50 added rows (right order), with every column. Values come from the engine as it returns them, so BIGINT, HUGEINT and DECIMAL arrive as exact decimal strings (D-016). The page renders them with React text only. Each preview carries its columns' types (`types`, and `beforeTypes` for the left values of changed rows, since a column's type can differ by side), so a LIST, STRUCT or MAP is written as on the Viewer (#133, #146): numbers unquoted with every digit (`{"n":1}`), and only text in quotes. The downloads are written by DuckDB, which keeps nested numbers as numbers.
+- **Previews**: the first 50 changed rows in the left file's order. These show keys first, then columns that differ somewhere, with `left → right` in the cells that differ. Then the first 50 removed rows (left order) and the first 50 added rows (right order). Each preview projects at most 32 columns including keys. Row selection and counts still use all columns. When columns are omitted the page shows how many are visible and where to get the rest. Values come from the engine as it returns them, so BIGINT, HUGEINT and DECIMAL arrive as exact decimal strings (D-016). The page renders them with React text only. Each preview carries its columns' types (`types`, and `beforeTypes` for the left values of changed rows, since a column's type can differ by side), so a LIST, STRUCT or MAP is written as on the Viewer (#133, #146): numbers unquoted with every digit (`{"n":1}`), and only text in quotes. The downloads are written by DuckDB, which keeps nested numbers as numbers.
 - **Downloads** (CSV, JSON, NDJSON, Parquet) hold every differing row, not just the preview:
   - `diff_status` (`removed`, `added`, `changed`);
   - the keys;
@@ -140,7 +140,7 @@ In memory, the tables take about 1.33× the CSV bytes. 256 MiB is two-thirds of 
 - Compares two files by up to 8 key columns. Keys must be unique on each side: a repeated key stops the row comparison to avoid multiplying rows.
 - Measure totals include all records, even for repeated keys. Up to 50 groups are shown by absolute change. Floating-point measures use approximate DOUBLE arithmetic. Downloads include row differences only.
 - Each file has a size limit (Parquet up to 512 MiB, CSV and JSON up to 256 MiB), and the two together may hold up to 256 MiB of data: CSV and JSON by file size, Parquet by its data uncompressed. Both files and the comparison share the engine's 1 GB of memory, so a larger pair is refused before it is compared.
-- Shows the first 50 changed, removed and added rows. Downloads hold every differing row as CSV, JSON, NDJSON or Parquet, up to 1,000,000 rows; JSON and NDJSON refuse NaN and Infinity. Files are built in this browser and never uploaded.
+- Each preview shows up to 50 rows and 32 columns, with keys first. Downloads hold every differing row as CSV, JSON, NDJSON or Parquet, up to 1,000,000 rows; JSON and NDJSON refuse NaN and Infinity.
 - Absolute tolerance is exact for integer and DECIMAL columns; relative tolerance, and any FLOAT or DOUBLE column, is compared as DOUBLE. Columns whose types differ are compared as numbers when both are numeric, otherwise as text. Nested values are compared whole.
 
 ## Not in this release

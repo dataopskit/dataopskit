@@ -1403,6 +1403,8 @@ main {
   border-radius: 8px;
   font-size: 13px;
   border: 1px solid transparent;
+  /* A long name from the input wraps inside the box on a phone. */
+  overflow-wrap: break-word;
 }
 
 .diagnostic-code {
@@ -1463,6 +1465,27 @@ main {
 /* A per-item action (ORC-04 copy) sits in its own <dd>, since a <dl> group holds only <dt> and <dd>. */
 .kv-item dd.kv-action {
   font-weight: inherit;
+}
+
+/* Facts about a result that nobody came for, as one small wrapping line below it (DAT-02). */
+.kv-line {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+  margin: 0;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.kv-line > div {
+  display: flex;
+  gap: 5px;
+}
+
+.kv-line dd {
+  margin: 0;
+  color: var(--ink);
+  font-weight: 600;
 }
 
 /* Secondary key-value fields as one list with hairline dividers, not a box per field (#30).

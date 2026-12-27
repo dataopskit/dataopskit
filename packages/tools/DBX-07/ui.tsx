@@ -23,7 +23,7 @@ function Diagnostics({ items, alert }: { items: Diagnostic[]; alert?: boolean })
     <div className="diagnostic-list" role={alert ? 'alert' : undefined} data-field="diagnostics">
       {items.map((d, i) => (
         <p key={`${d.code}-${i}`} className={`diagnostic diagnostic-${d.level}`} data-code={d.code}>
-          <DiagnosticText code={d.code} message={d.message} />
+          <DiagnosticText code={d.code} message={d.message} level={d.level} />
         </p>
       ))}
     </div>
@@ -629,8 +629,8 @@ export function Dbx07ToolUi({ initialFile }: { initialFile?: File }) {
       </form>
 
       <section ref={cue.resultRef} className="tool-panel result-panel dbx07-results" aria-label="Delta log report">
-        <h2 className="panel-title">Local result</h2>
-        {!result && !busy && <p className="muted-copy">Open commit files or try the sample. Files are read in this tab: nothing is uploaded or stored.</p>}
+        <h2 className="panel-title">Result</h2>
+        {!result && !busy && <p className="muted-copy">Open commit files or try the sample. Files are not stored.</p>}
         {result && <Diagnostics items={result.diagnostics} alert={!result.ok} />}
         {out && (
           <>

@@ -594,7 +594,7 @@ export function Orc02ToolUi() {
         data-live={pendingRun ? 'updating' : stale ? 'stale' : undefined}
       >
         <div className="result-header">
-          <h2 className="panel-title">Local result</h2>
+          <h2 className="panel-title">Result</h2>
           <LiveStatus updating={pendingRun} stale={stale} />
         </div>
         {linkError && (
@@ -614,7 +614,7 @@ export function Orc02ToolUi() {
           <div role="alert" className="diagnostic-list">
             {result.diagnostics.map((d) => (
               <p key={d.code} className="diagnostic diagnostic-error">
-                <DiagnosticText code={d.code} message={d.message} />
+                <DiagnosticText code={d.code} message={d.message} level={d.level} />
               </p>
             ))}
           </div>
@@ -626,7 +626,7 @@ export function Orc02ToolUi() {
               <div className="diagnostic-list">
                 {result.diagnostics.map((d) => (
                   <p key={d.code} className={`diagnostic diagnostic-${d.level}`}>
-                    <DiagnosticText code={d.code} message={d.message} />
+                    <DiagnosticText code={d.code} message={d.message} level={d.level} />
                   </p>
                 ))}
               </div>

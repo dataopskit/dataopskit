@@ -12,7 +12,7 @@
  * run SQL from a string or change the engine's state, and for file paths used as tables, because
  * DuckDB's allowed_directories check can be stepped around with /user/./../ (issue #145).
  */
-import type { QueryEngine, QueryResult } from '@dataopskit/core';
+import type { QueryEngine } from '@dataopskit/core';
 import { rowArrays, type DataDiagnostic, type ImportedTable } from '@dataopskit/tool-dat-03/logic';
 import { sqlString } from '@dataopskit/tool-dat-03/types';
 import { ensureTables } from './tables.ts';
@@ -272,10 +272,43 @@ export function blockedReference(node: unknown, inExpression = false): BlockedRe
   return null;
 }
 
-/** The statement's first word, after any leading comments. */
+/**
+ * A leading empty statement would turn DESCRIBE ; SELECT into two commands.
+ * Blank only leading separators before the parser checks the query, preserving
+ * line numbers and semicolons in comments, literals and quoted identifiers.
+ */
+function statementStart(sql: string, i = 0): number {
+  while (i < sql.length) {
+    if (/\s/.test(sql[i]!)) i++;
+    else if (sql.startsWith('--', i)) {
+      while (i < sql.length && sql[i] !== '\n' && sql[i] !== '\r') i++;
+    } else if (sql.startsWith('/*', i)) {
+      i += 2;
+      let depth = 1;
+      while (i < sql.length && depth) {
+        if (sql.startsWith('/*', i)) { depth++; i += 2; }
+        else if (sql.startsWith('*/', i)) { depth--; i += 2; }
+        else i++;
+      }
+    } else break;
+  }
+  return i;
+}
+
+function withoutEmptyStatements(sql: string): string {
+  if (sql.length > MAX_SQL_CHARS) return sql; // checkStatement reports the length before parsing.
+  let start = statementStart(sql);
+  if (sql[start] !== ';') return sql;
+  const chars = sql.split('');
+  while (sql[start] === ';') {
+    chars[start] = ' ';
+    start = statementStart(sql, start + 1);
+  }
+  return chars.join('');
+}
+
 function firstKeyword(sql: string): string {
-  const body = sql.replace(/^(?:\s+|--[^\n]*(?:\n|$)|\/\*[\s\S]*?\*\/)*/, '');
-  return /^[A-Za-z]+/.exec(body)?.[0]?.toUpperCase() ?? '';
+  return /^[A-Za-z]+/.exec(sql.slice(statementStart(sql)))?.[0]?.toUpperCase() ?? '';
 }
 
 interface Serialized {
@@ -345,18 +378,34 @@ export async function checkStatement(engine: QueryEngine, sql: string, signal?: 
   return null;
 }
 
-/** Column types from the binder (DESCRIBE), falling back to the result's own types. */
-async function columnTypes(engine: QueryEngine, sql: string, result: QueryResult, signal?: AbortSignal): Promise<string[]> {
-  const fallback = result.columns.map((c) => c.type);
+/**
+ * Check the bound result before Arrow reduces BIGNUM to BLOB or rejects TIME_NS.
+ * Match scalar type positions in DESCRIBE output, never SQL text. Skip quoted field
+ * names and enum labels. A bare field name precedes its type, never a delimiter.
+ * This also covers unnamed ROW fields such as STRUCT(BIGNUM, INTEGER).
+ */
+function unsupportedType(type: string): string | undefined {
+  if (!type.includes('BIGNUM') && !type.includes('TIME_NS')) return undefined;
+  const unquoted = type.replace(/"(?:[^"]|"")*"|'(?:[^']|'')*'/g, '_');
+  return /(?:^|[\s,(])(BIGNUM|TIME_NS)(?=\s*(?:$|,|\)|\[))/.exec(unquoted)?.[1];
+}
+
+async function columnTypes(engine: QueryEngine, sql: string, signal?: AbortSignal): Promise<string[] | DataDiagnostic> {
+  // DESCRIBE and SUMMARIZE return metadata and cannot themselves be described.
+  let described;
   try {
-    const described = await engine.query(`DESCRIBE ${sql}`, { maxRows: 10_000, timeoutMs: 10_000, signal });
-    const types = described.rows.map((r) => String(r.column_type));
-    return types.length === fallback.length ? types : fallback;
+    described = await engine.query(`DESCRIBE ${sql}`, { maxRows: 1_000_000, timeoutMs: TIME_LIMIT_MS, signal });
   } catch (e) {
-    if ((e as { code?: string }).code === 'CANCELLED') throw e;
-    // DESCRIBE of DESCRIBE or SUMMARIZE is not valid SQL; their result types are plain.
-    return fallback;
+    if ((e as { code?: string }).code === 'QUERY_FAILED' && ['DESCRIBE', 'DESC', 'SHOW', 'SUMMARIZE'].includes(firstKeyword(sql))) return [];
+    throw e;
   }
+  if (described.truncated) return error('QUERY_ERROR', 'Too many columns to check the result types. Select fewer columns.');
+  const types = described.rows.map((r) => String(r.column_type));
+  for (const type of types) {
+    const name = unsupportedType(type);
+    if (name) return error('QUERY_ERROR', `SQL Studio cannot display or download ${name} directly. Cast the value to VARCHAR before returning it, even inside a nested result.`);
+  }
+  return types;
 }
 
 /**
@@ -371,11 +420,13 @@ export async function runQuery(
   extras: readonly ImportedTable[] = [],
 ): Promise<RunOutcome> {
   try {
+    sql = withoutEmptyStatements(sql);
     const blocked = await checkStatement(engine, sql, signal);
     if (blocked) return { ok: false, diagnostics: [blocked] };
     if (table) await ensureTables(engine, table, extras, signal);
+    const types = await columnTypes(engine, sql, signal);
+    if (!Array.isArray(types)) return { ok: false, diagnostics: [types] };
     const result = await engine.query(sql, { maxRows: MAX_ROWS + 1, timeoutMs: TIME_LIMIT_MS, signal });
-    const types = await columnTypes(engine, sql, result, signal);
     if (signal?.aborted) return { ok: false, diagnostics: [queryDiagnostic({ code: 'CANCELLED' })] };
     const rows = rowArrays(result);
     const diagnostics: DataDiagnostic[] = [];
@@ -387,7 +438,7 @@ export async function runQuery(
         message: `The query returned more than ${MAX_ROWS.toLocaleString('en-US')} rows. This page keeps the first ${MAX_ROWS.toLocaleString('en-US')}; add LIMIT or an aggregate to see the rest.`,
       });
     }
-    return { ok: true, output: { schema: result.columns.map((c, i) => [c.name, types[i]!]), rows }, diagnostics };
+    return { ok: true, output: { schema: result.columns.map((c, i) => [c.name, types[i] ?? c.type]), rows }, diagnostics };
   } catch (e) {
     const tables = table
       ? ['input', ...extras.map((t) => (t.relation ?? '').replace(/^"|"$/g, '').replace(/""/g, '"')).filter(Boolean)]
@@ -469,6 +520,7 @@ export async function exportQuery(
 ): Promise<ExportOutcome> {
   const { signal } = options;
   try {
+    sql = withoutEmptyStatements(sql);
     const blocked = await checkStatement(engine, sql, signal);
     if (blocked) return { ok: false, diagnostics: [blocked] };
     const capped = cappedSelect(trimStatementEnd(sql), options.cap ?? EXPORT_ROW_CAP);
@@ -476,6 +528,8 @@ export async function exportQuery(
       return { ok: false, diagnostics: [error('EXPORT_UNAVAILABLE', 'This query runs, but it cannot be wrapped for a download. Rewrite it as a plain SELECT.')] };
     }
     if (table) await ensureTables(engine, table, options.extras ?? [], signal);
+    const types = await columnTypes(engine, capped, signal);
+    if (!Array.isArray(types)) return { ok: false, diagnostics: [types] };
     return await exportChecked(engine, capped, format, options);
   } catch (e) {
     return { ok: false, diagnostics: [exportDiagnostic(e)] };

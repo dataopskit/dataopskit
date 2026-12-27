@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
+import { trackCsp, cspViolations } from './data-studio.ts';
 
 // #26: the NET-01 result leads with Network, Usable hosts and Full block range (#35); the normalization note
 // sits with Network; raw JSON and sharing sit one level quieter, and lime stays on the run action,
@@ -8,12 +9,7 @@ const PATH = '/tools/ipv4-cidr-calculator/';
 const field = (page: Page, name: string) => page.locator(`[data-field="${name}"]`);
 
 async function open(page: Page) {
-  await page.addInitScript(() => {
-    document.addEventListener('securitypolicyviolation', (e) => {
-      const w = window as unknown as { __csp?: string[] };
-      (w.__csp ??= []).push(`${e.violatedDirective} ${e.blockedURI}`);
-    });
-  });
+  await trackCsp(page);
   await page.goto(PATH, { waitUntil: 'networkidle' });
   await expect(field(page, 'network')).toHaveText('10.42.5.0/24');
 }
@@ -66,7 +62,7 @@ test('NET-01 leads with Network, Usable hosts and Full block range, and pairs th
   await expect(page.getByRole('alert')).toContainText('INVALID_CIDR_FORMAT');
   await expect(headline).toHaveCount(0);
 
-  expect(await page.evaluate(() => (window as unknown as { __csp?: string[] }).__csp ?? [])).toEqual([]);
+  expect(await cspViolations(page)).toEqual([]);
   expect(await page.locator('#net-01-root [style]').count()).toBe(0);
 });
 

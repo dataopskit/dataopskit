@@ -62,6 +62,41 @@ describe('DAT-05', () => {
     expect(() => table('\n{"a":1}\n\n{"b":}')).toThrow(/NDJSON.*line 4/);
   });
 
+  it('keeps names that are whole numbers where the document has them', () => {
+    expect(table('[{"name":"x","2025":1,"2024":2}]').csv).toBe('name,2025,2024\r\nx,1,2\r\n');
+    expect(table('{"a":{"b":1,"10":2,"9":3}}', { depth: 1 }).csv).toBe('a\r\n"{""b"":1,""10"":2,""9"":3}"\r\n');
+    const clash = '{"1.2":"first","1":{"2":"second"}}';
+    expect(table(clash, { collisions: 'first' }).csv).toBe('1.2\r\nfirst\r\n');
+    expect(table(clash).csv).toBe('1.2,1.2_2\r\nfirst,second\r\n');
+  });
+
+  it('warns about repeated names, with the path and line, and keeps the last value', () => {
+    const warn = (text: string) => flatten(text, defaults).diagnostics;
+    expect(table('{"id":1,"id":2}').csv).toBe('id\r\n2\r\n');
+    expect(warn('{"id":1,"id":2}')).toEqual([
+      { level: 'warning', code: 'REPEATED_NAME', message: '1 name is repeated in the same object: id (line 1). Only the last value of a repeated name is kept.' },
+    ]);
+    expect(warn('[{"a":1},\n{"x":{"a":1,\n"\\u0061":2}}]')[0]!.message).toContain(': [1].x.a (line 3). Only');
+    // In NDJSON the line is the record's own, blank lines counted.
+    expect(warn('{"a":1}\n\n{"b":1,"b":2,"c":1,"c":2}\n{"d d":1,"d d":2,"e":1,"e":2}')[0]!.message).toBe(
+      '4 names are repeated in the same object: b (line 3), c (line 3), ["d d"] (line 4) and 1 more. Only the last value of a repeated name is kept.',
+    );
+    expect(warn('[{"a":1},{"a":{"a":2}}]')).toEqual([]);
+    expect(warn(dat05Tool.sample.input.text)).toEqual([]);
+  });
+
+  it('keeps its limits on tokens and nesting, over all NDJSON lines together', () => {
+    // The two brackets are tokens too.
+    const numbers = (n: number) => '[' + Array(n).fill('1').join(',') + ']';
+    expect(() => table(numbers(299_998), { arrays: 'keep', depth: 1 })).toThrow(/50,000 rows/);
+    expect(() => table(numbers(299_999), { arrays: 'keep', depth: 1 })).toThrow('Input exceeds 300,000 JSON tokens.');
+    const line = numbers(99_998);
+    expect(table([line, line, line].join('\n'), { arrays: 'keep', depth: 1 }).count).toBe(3);
+    expect(() => table([line, line, line, '1'].join('\n'), { arrays: 'keep' })).toThrow('Input exceeds 300,000 JSON tokens.');
+    expect(table('['.repeat(128) + ']'.repeat(128), { depth: 1 }).count).toBe(1);
+    expect(() => table('['.repeat(129) + ']'.repeat(129), { depth: 1 })).toThrow('Input exceeds 128 levels of nesting.');
+  });
+
   it('quotes empty single-column fields so records survive CSV readers', () => {
     expect(table('[null,"",1]').csv).toBe('value\r\n""\r\n""\r\n1\r\n');
   });

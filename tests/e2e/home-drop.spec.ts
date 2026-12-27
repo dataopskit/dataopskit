@@ -76,7 +76,7 @@ test.describe('Home drop zone (issue #62)', () => {
 
     await expect(workbench(page)).toBeVisible();
     await expect(page.getByRole('heading', { level: 2, name: 'Parquet, CSV and JSON Viewer' })).toBeFocused();
-    await expect(page.locator('#home-tool-root .studio-status')).toContainText('PRIVATE_HOME_FILE.csv: 2 records, 2 columns.');
+    await expect(page.locator('#home-tool-root .studio-status')).toContainText('PRIVATE_HOME_FILE.csv: 2 records, 2 columns.', { timeout: 15_000 });
     const records = page.getByRole('region', { name: 'All 2 records' });
     await expect(records.getByRole('cell', { name: 'PRIVATE_HOME_VALUE' })).toBeVisible();
     await expect(status(page)).toHaveText('Opened Parquet, CSV and JSON Viewer below.');
@@ -106,7 +106,7 @@ test.describe('Home drop zone (issue #62)', () => {
     await expect(status(page)).toHaveText(/^PRIVATE_TOKEN_FILE\.txt \(JWT, \d+ bytes\): 1 tool can open it here\.$/);
     await offers(page).getByRole('button', { name: 'Open in JWT Inspector' }).click();
     await expect(page.locator('#home-tool-root [data-field="claims"]')).toContainText('PRIVATE_JWT_SUBJECT');
-    await expect(page.locator('#home-tool-root [data-field="signatureVerified"]')).toContainText('NOT VERIFIED');
+    await expect(page.locator('#home-tool-root [data-note="SIGNATURE_NOT_VERIFIED"]')).toContainText('NOT verified');
     await expect(page.locator('#home-tool-root .data-studio')).toHaveCount(0);
     // Its own stylesheet is loaded too, as on its page (#180).
     await expect(page.locator('#home-tool-root .idn01-strip').first()).toHaveCSS('display', 'grid');

@@ -176,7 +176,7 @@ function Timing({ run, nodes, hasLineage, onFocus }: { run: RunSummary; nodes: G
       </p>
       {t.slowest.length > 0 && (
         <>
-          <h3 className="orc11-subheading">Slowest models, seeds and snapshots</h3>
+          <h3 className="orc11-subheading">Slowest models, seeds and snapshots (seconds)</h3>
           <SlowestChart slowest={t.slowest} run={run} hasLineage={hasLineage} onFocus={onFocus} />
           <Paged
             label="Slowest resources table"
@@ -258,7 +258,7 @@ function DictionaryBar({ cov }: { cov: Coverage }) {
   function save(kind: 'csv' | 'md') {
     const name = `${base}.${kind}`;
     saveText(kind === 'csv' ? dictionaryCsv(rows) : dictionaryMarkdown(rows), kind === 'csv' ? 'text/csv' : 'text/markdown', name);
-    setSaved({ cov, text: `Saved ${name}: ${count}. Built in this tab; nothing was uploaded.` });
+    setSaved({ cov, text: `Saved ${name}: ${count}.` });
   }
 
   async function copy() {
@@ -927,7 +927,7 @@ export function Orc11ToolUi({ initialFile }: { initialFile?: File }) {
           <Diagnostics items={readErrors} alert />
         </section>
 
-        {!result && !busy && <p className="muted-copy orc11-empty">Nothing is analyzed yet. The files stay in this tab: nothing is uploaded or stored.</p>}
+        {!result && !busy && <p className="muted-copy orc11-empty">Nothing is analyzed yet. Files are not stored.</p>}
 
         {result && !result.ok && (
           <section className="tool-panel" aria-label="Analysis errors">

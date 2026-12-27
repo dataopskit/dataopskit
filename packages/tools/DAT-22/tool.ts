@@ -72,7 +72,7 @@ export const dat22Tool: ToolDef<{ fileName: string }, DuplicateOptions, { status
       'JSON and NDJSON downloads are refused when a floating-point column holds NaN or Infinity, which JSON has no form for. CSV and Parquet keep them.',
       'Keys match exactly by default (letter case and surrounding spaces matter). Near-matches on text key columns are flagged as a warning.',
       'Deduplication never chooses a surviving row silently: you choose first in file, last in file, or largest/smallest value in a column, and ties are reported before download.',
-      'Everything runs locally in DuckDB-WASM. No file data leaves this browser tab, and no share links are created.',
+      'No share links are created.',
     ],
   },
   sample: {

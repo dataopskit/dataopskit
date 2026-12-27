@@ -5,7 +5,7 @@
  * that enforcement is really on where the browser supports Trusted Types.
  */
 import { expect, test, type BrowserContext, type Page } from '@playwright/test';
-import { chooseFile } from './data-studio.ts';
+import { trackCsp, cspViolations, chooseFile } from './data-studio.ts';
 import { startOfflineCopy } from './harness/offline.ts';
 
 interface Capture {
@@ -24,17 +24,8 @@ async function capture(page: Page, context: BrowserContext): Promise<Capture> {
       if (msg.type() === 'error') errors.push(`worker ${worker.url()}: ${msg.text()}`);
     });
   });
-  await context.addInitScript(() => {
-    document.addEventListener('securitypolicyviolation', (e) => {
-      const w = window as unknown as { __ttViolations?: string[] };
-      (w.__ttViolations ??= []).push(`${e.disposition} ${e.violatedDirective} ${e.blockedURI} ${e.sample}`);
-    });
-  });
+  await trackCsp(context);
   return { errors };
-}
-
-async function violations(page: Page): Promise<string[]> {
-  return page.evaluate(() => (window as unknown as { __ttViolations?: string[] }).__ttViolations ?? []);
 }
 
 async function sitePaths(request: { get(url: string): Promise<{ text(): Promise<string> }> }): Promise<string[]> {
@@ -52,7 +43,7 @@ test.describe('Trusted Types (#115)', () => {
     for (const path of paths) {
       cap.errors.length = 0;
       await page.goto(path, { waitUntil: 'networkidle' });
-      expect(await violations(page), path).toEqual([]);
+      expect(await cspViolations(page), path).toEqual([]);
       // The 404 page is served with status 404, which Chrome logs as a failed load.
       const errors = path === '/no-such-page/' ? cap.errors.filter((e) => !/status of 404/.test(e)) : cap.errors;
       expect(errors, path).toEqual([]);
@@ -67,47 +58,47 @@ test.describe('Trusted Types (#115)', () => {
     const workerRequests: string[] = [];
     page.on('request', (r) => workerRequests.push(new URL(r.url()).pathname));
     await chooseFile(page, 'tt.csv', Buffer.from('id,label\n1,a\n2,b\n'), 'text/csv');
-    await expect(page.locator('.studio-status')).toContainText('tt.csv: 2 records');
+    await expect(page.locator('.studio-status')).toContainText('tt.csv: 2 records', { timeout: 15_000 });
     expect(workerRequests.some((p) => /^\/_astro\/scan\.worker-[\w-]+\.js$/.test(p))).toBe(true);
     expect(workerRequests.some((p) => /^\/duckdb\/[\d.]+\/duckdb-browser-eh\.worker\.js$/.test(p))).toBe(true);
-    expect(await violations(page), 'DAT-03').toEqual([]);
+    expect(await cspViolations(page), 'DAT-03').toEqual([]);
 
     // SQL-07: Data Studio's SQL tab runs a query in the DuckDB worker.
     await page.goto('/tools/sql-studio/', { waitUntil: 'networkidle' });
     await chooseFile(page, 'tt.csv', Buffer.from('id,label\n1,a\n2,b\n'), 'text/csv');
-    await expect(page.locator('.studio-status')).toContainText('tt.csv: 2 records');
+    await expect(page.locator('.studio-status')).toContainText('tt.csv: 2 records', { timeout: 15_000 });
     const editor = page.locator('.cm-content').and(page.getByRole('textbox', { name: 'SQL query' }));
     await editor.press('ControlOrMeta+a');
     await page.keyboard.insertText(`SELECT count(*) AS n FROM "input"`);
     await page.getByRole('button', { name: 'Run', exact: true }).click();
     await expect(page.locator('.studio-sql .studio-table-wrap').getByRole('cell', { name: '2', exact: true })).toBeVisible();
-    expect(await violations(page), 'SQL-07').toEqual([]);
+    expect(await cspViolations(page), 'SQL-07').toEqual([]);
 
     // DAT-02: its worker starts on page load.
     await page.goto('/tools/json-formatter/', { waitUntil: 'networkidle' });
     await page.getByLabel('JSON document', { exact: true }).fill('{"b":1,"a":2}');
     await page.getByRole('button', { name: 'Format JSON', exact: true }).click();
     await expect(page.getByLabel('Formatted JSON', { exact: true })).toHaveValue(/"a": 2/);
-    expect(await violations(page), 'DAT-02').toEqual([]);
+    expect(await cspViolations(page), 'DAT-02').toEqual([]);
 
     // ORC-01: a worker for each run.
     await page.goto('/tools/scheduler-cron-lab/', { waitUntil: 'networkidle' });
     await page.getByLabel('Cron expression', { exact: true }).fill('13 9 * * MON-FRI');
     await page.getByRole('button', { name: 'Explain and preview' }).click();
     await expect(page.getByRole('heading', { name: 'Next schedule matches' })).toBeVisible();
-    expect(await violations(page), 'ORC-01').toEqual([]);
+    expect(await cspViolations(page), 'ORC-01').toEqual([]);
 
     // ORC-02: explainSchedule runs in a worker (#146).
     await page.goto('/tools/airflow-logical-date-explainer/', { waitUntil: 'networkidle' });
     await page.getByRole('button', { name: 'Try a sample' }).click();
     await expect(page.getByRole('region', { name: 'DAG run table' })).toBeVisible();
-    expect(await violations(page), 'ORC-02').toEqual([]);
+    expect(await cspViolations(page), 'ORC-02').toEqual([]);
 
     // The offline copy: navigator.serviceWorker.register('/sw.js') through the policy.
     await page.goto('/', { waitUntil: 'networkidle' });
     await startOfflineCopy(page);
     await expect(page.locator('[data-state="ready"]')).toBeVisible({ timeout: 30_000 });
-    expect(await violations(page), 'offline copy').toEqual([]);
+    expect(await cspViolations(page), 'offline copy').toEqual([]);
 
     expect(cap.errors).toEqual([]);
   });

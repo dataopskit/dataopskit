@@ -6,7 +6,7 @@
  * adds no CSP violation (no inline style).
  */
 import { expect, test } from '@playwright/test';
-import { cspViolations, expectCleanNetwork, watch } from './data-studio.ts';
+import { trackCsp, cspViolations, expectCleanNetwork, watch } from './data-studio.ts';
 import { DUCKDB_WASM_PATH, DUCKDB_WORKER_PATH } from '../../packages/engines/src/duckdb/pins.ts';
 
 test.describe('Engine download progress (#188)', () => {
@@ -84,6 +84,7 @@ test.describe('A failed engine download (#129)', () => {
         hits += 1;
         return how === 'blocked' ? route.abort('failed') : route.fulfill({ status: 404, contentType: 'text/html', body: 'Not found' });
       });
+      await trackCsp(page);
       await page.goto('/tools/sql-studio/', { waitUntil: 'networkidle' });
       const load = page.getByRole('button', { name: 'Load sample data', exact: true });
       await load.click();

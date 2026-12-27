@@ -146,6 +146,7 @@ it('keeps day steps when the open end is written as a timestamp on the sentinel 
     if (!r.ok) throw Error(JSON.stringify(r.diagnostics));
     expect(Object.fromEntries(r.output.counts)).toEqual({ 'Invalid date': 1 });
     expect(r.output.sql).toContain("INTERVAL '1' DAY");
+    expect(r.output.countsDays).toBe(true);
   } finally {
     await engine.close();
   }
@@ -172,6 +173,7 @@ it('still uses timestamp precision when a VARCHAR column contains timestamps plu
     expect(r.output.counts.get('Invalid date')).toBe(1);
     expect(r.output.counts.get('Gap')).toBe(1);
     expect(r.output.sql).toContain("INTERVAL '1' SECOND");
+    expect(r.output.countsDays).toBe(false);
   } finally {
     await engine.close();
   }

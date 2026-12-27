@@ -4,7 +4,7 @@
  * SQL tools sit on the SQL hub; and the status badge explains beta and stable.
  */
 import { expect, test, type Locator, type Page } from '@playwright/test';
-import { cspViolations } from './data-studio.ts';
+import { trackCsp, cspViolations } from './data-studio.ts';
 
 const BACKLOG_ID = /\b[A-Z]{3}-\d{2}\b/;
 
@@ -58,6 +58,7 @@ test.describe('Pre-launch catalog (#124)', () => {
   });
 
   test('Data Studio tabs are labelled by name only, and keep the ID in data-tool-id', async ({ page }) => {
+    await trackCsp(page);
     await page.goto('/tools/parquet-csv-json-viewer/', { waitUntil: 'networkidle' });
     const tabs = page.getByRole('tab');
     await expect(tabs.first()).toBeVisible();
@@ -68,6 +69,7 @@ test.describe('Pre-launch catalog (#124)', () => {
   });
 
   test('quick-open and the home filter still find tools by ID', async ({ page }) => {
+    await trackCsp(page);
     await page.goto('/categories/networking/', { waitUntil: 'networkidle' });
     await page.getByRole('button', { name: 'Search tools' }).click();
     const input = dialog(page).getByRole('combobox', { name: 'Search tools' });
@@ -82,6 +84,7 @@ test.describe('Pre-launch catalog (#124)', () => {
       await expect(dialog(page).getByRole('option', { selected: true }), query).toContainText(name);
     }
     await page.keyboard.press('Escape');
+    expect(await cspViolations(page)).toEqual([]);
 
     await page.goto('/', { waitUntil: 'networkidle' });
     await page.getByLabel('Find a tool').fill('sql-07');

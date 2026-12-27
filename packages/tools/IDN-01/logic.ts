@@ -1,5 +1,5 @@
 import type { Diagnostic, ToolResult } from '@dataopskit/core';
-import { formatJson, MAX_DEPTH } from '@dataopskit/tool-dat-02/logic';
+import { formatJson, MAX_DEPTH, pathText, repeatedKeys, shortPath } from '@dataopskit/tool-dat-02/logic';
 
 export const IDN01_MAX_INPUT_BYTES = 128 * 1024;
 /** How deeply the header or the claims may nest, counting the object itself: JSON Formatter's limit. */
@@ -83,6 +83,27 @@ function formatSegment(text: string): { ok: true; json: string } | { ok: false; 
     code,
     message: code === 'NESTING_LIMIT' ? `Its JSON is nested more than ${IDN01_MAX_DEPTH} levels deep, which is more than this tool reads.` : message,
   };
+}
+
+/** How many repeated names one warning lists; it counts them all. */
+const NAMED_REPEATS = 5;
+/**
+ * RFC 7519 §4 and RFC 7515 §4 say names must be unique, and let a reader reject a repeat or keep the
+ * last one. Programs differ, so the warning doesn't say which value a verifier would use.
+ */
+function repeatedNames(part: 'header' | 'claims', text: string): Diagnostic[] {
+  const { count, first } = repeatedKeys(text, NAMED_REPEATS);
+  if (!count) return [];
+  const paths = first.map((path) => shortPath(escapeHiddenUnicode(pathText(path, part))));
+  const more = count > paths.length ? ` and ${(count - paths.length).toLocaleString('en-US')} more` : '';
+  return [
+    {
+      level: 'warning',
+      code: 'REPEATED_NAME',
+      path: paths[0],
+      message: `The ${part} ${part === 'claims' ? 'use' : 'uses'} the same name more than once in one object: ${paths.join(', ')}${more}. Only the last value is shown here. Another program may read a different one or reject the token.`,
+    },
+  ];
 }
 
 const segmentError = (part: 'Header' | 'Payload', { code, message }: { code: string; message: string }): ToolResult<JwtOutput> => ({
@@ -366,6 +387,8 @@ export function inspectJwt(input: JwtInput, options: JwtOptions = {}): ToolResul
       code: 'SIGNATURE_NOT_VERIFIED',
       message: 'Signature, issuer, audience, nonce and authorization are NOT verified.',
     },
+    ...repeatedNames('header', decodedHeader.text),
+    ...repeatedNames('claims', decodedClaims.text),
   ];
   if (prefixRemoved) {
     diagnostics.push({

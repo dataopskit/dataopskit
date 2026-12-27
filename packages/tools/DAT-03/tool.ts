@@ -53,8 +53,8 @@ export const DAT03_LIMITS = [
   `Preview shows the first 100 records. A file with more than 100 columns shows fewer, so that the preview holds at most 10,000 values, but always at least one record. ${STUDIO_SIZE_LIMITS}`,
   "CSV infers integer, decimal, approximate floating-point, date, timestamp and Boolean columns from every record; a column whose values don't all fit one type stays text, and the Preview lets you change any column's type. Parquet preserves its declared types.",
   'JSON whole numbers are exact up to 38 digits, and longer ones become text. A JSON number with a fraction or exponent is approximate floating-point, and the page warns when that rounded a value.',
-  'CSV, Parquet and JSON files are read in this browser. Avro files are not supported.',
-  'Downloads save every record as CSV, JSON, NDJSON or Parquet, up to 1,000,000 rows. JSON and NDJSON downloads refuse NaN and Infinity, which JSON cannot hold; CSV and Parquet keep them. Files are built in this browser and never uploaded.',
+  'Reads CSV, Parquet and JSON files. Avro files are not supported.',
+  'Downloads save every record as CSV, JSON, NDJSON or Parquet, up to 1,000,000 rows. JSON and NDJSON downloads refuse NaN and Infinity, which JSON cannot hold; CSV and Parquet keep them.',
 ] as const;
 
 export const dat03Tool: ToolDef<FileInput, ViewerOptions, ViewerOutput> = {

@@ -259,7 +259,7 @@
 .orc11-coverage-strip .dok-viz-c2 {
   --dok-viz-color: var(--viz-muted);
 }
-/* Each strip's readout shows only while it is hovered or focused, on one line. */
+/* Keep the selected value on one line. */
 .orc11-coverage-strip .dok-viz-readout {
   min-width: 0;
   max-width: 100%;
@@ -267,9 +267,6 @@
   font-size: 12px;
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-.orc11-coverage-strip:not(:hover, :focus-within) .dok-viz-readout {
-  visibility: hidden;
 }
 
 /* #70: Analyze / Compare, and the comparison's two file slots. */

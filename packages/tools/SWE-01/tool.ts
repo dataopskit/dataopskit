@@ -12,7 +12,7 @@ export const swe01Tool: ToolDef<CodecInput, CodecOptions, CodecOutput> = {
   slug: 'base64-url-encoder',
   name: 'Base64 & URL Encoder / Decoder',
   summary:
-    'Encode and strictly decode UTF-8 text as Base64, Base64URL, URL component or form data without uploading it.',
+    'Encode and strictly decode UTF-8 text as Base64, Base64URL, URL component or form data.',
   keywords: ['base64', 'base 64', 'url encode', 'percent encoding', 'url decode', 'base64url', 'encoding', 'decode'],
   category: 'software',
   roles: ['S', 'D', 'P'],

@@ -14,6 +14,9 @@ guide covers layout and markup.
 1. Breadcrumb, then the `<h1>` with the tool name, its status badge, the "Local only" pill and the star.
 2. The tool itself (your `ui.tsx`), inside a section named "<tool name> workbench".
 3. The privacy strip with "How to verify".
+   The pill and the strip make the promise for every tool, so don't repeat "stays in this browser" or
+   "never uploaded" in drop areas, hints, summaries, messages or Limits. Do say what a share link
+   contains and what is kept in memory or stored.
 4. **Limits**, from `limits.notes` in `tool.ts`. Don't repeat them in the UI.
 5. Your `guide.md`, then Related tools (the tool's own `related` list of one to four live tools, checked by `tool-contract.test.ts`, with a link to the full catalog), then the feedback links.
 
@@ -167,7 +170,7 @@ checks this.
 
 ```tsx
 <section className="tool-panel result-panel" aria-label="Epoch conversion result">
-  <h2 className="panel-title">Local result</h2>
+  <h2 className="panel-title">Result</h2>
   …
 </section>
 ```
@@ -177,7 +180,12 @@ checks this.
   `<p className="diagnostic diagnostic-error"><DiagnosticText code={code} message={message} /></p>`,
   from `@dataopskit/ui`: the plain sentence first, then the code from `logic.ts`, so users can
   search for it.
-- **Warnings and notes on a good result:** `.result-note`, without an alert role.
+- **Warnings and notes on a good result:** `.result-note` or `.diagnostic`, without an alert role.
+  Give `DiagnosticText` the `level`. Only an error shows its code: on a good result a code such as
+  `ROW_LIMIT` means nothing to a visitor, so it stays in `logic.ts` and in the `data-note`
+  attribute, which tests use. A warning that changes how to read the result goes above it.
+- **The answer first:** what people came for leads the result. Statistics about it go below, in
+  `<dl className="kv-line">` of plain `<div>`s (DAT-02).
 - **Headline numbers:** `<dl className="kpi-grid">` of `<div className="kpi-card">`, each holding
   only `<dt className="kpi-label">` and `<dd className="kpi-value">`. A second line goes in a
   second `<dd className="kpi-sub">`, never a `<p>` (OBS-03).
