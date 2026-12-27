@@ -99,25 +99,13 @@ test('sql-studio: Run leads from the start, after a failed file, and after a fil
   await expect.poll(() => mainButtons(page)).toEqual(['Run']);
 });
 
-test('snowflake-warehouse-idle-credits: Analyze CSV leads when empty, typed, cleared, and sampled', async ({ page }) => {
-  await page.goto('/tools/snowflake-warehouse-idle-credits/', { waitUntil: 'networkidle' });
-  await expect.poll(() => mainButtons(page)).toEqual(['Analyze CSV']);
-  const paste = page.getByLabel('Paste CSV');
-  await paste.fill('a,b\n1,2\n');
-  await expect.poll(() => mainButtons(page)).toEqual(['Analyze CSV']);
-  await paste.clear();
-  await expect.poll(() => mainButtons(page)).toEqual(['Analyze CSV']);
-  await page.getByRole('button', { name: 'Try a sample', exact: true }).click();
-  await expect.poll(() => mainButtons(page)).toEqual(['Analyze CSV']);
-});
-
 test('csv-json-parquet-converter: Choose a file leads when empty or failed, then Convert leads', async ({ page }) => {
   await page.goto('/tools/csv-json-parquet-converter/', { waitUntil: 'networkidle' });
   await expect.poll(() => mainButtons(page)).toEqual(['Choose a file']);
   await page.locator('.studio-file-input').setInputFiles(file('empty.csv', ''));
   await expect(page.locator('.data-studio')).toHaveAttribute('data-phase', 'failed', { timeout: 20_000 });
   await expect.poll(() => mainButtons(page)).toEqual(['Choose a file']);
-  await page.getByRole('button', { name: 'Try a sample', exact: true }).click();
+  await page.getByRole('button', { name: 'Try a CSV sample', exact: true }).click();
   await expect.poll(() => mainButtons(page), { timeout: 20_000 }).toEqual([expect.stringMatching(/^Convert/)]);
 });
 
@@ -130,7 +118,24 @@ for (const slug of ['parquet-csv-json-viewer', 'column-profiler', 'schema-to-ddl
       await expect(page.locator('.data-studio')).toHaveAttribute('data-phase', 'failed', { timeout: 20_000 });
       await expect.poll(() => mainButtons(page)).toEqual(['Choose a file']);
     }
-    await page.getByRole('button', { name: 'Try a sample', exact: true }).click();
+    await page.getByRole('button', { name: 'Try a CSV sample', exact: true }).click();
     await expect.poll(() => mainButtons(page), { timeout: 20_000 }).toEqual([]);
   });
 }
+
+test('Snowflake highlights file selection unless pasted CSV can be analyzed', async ({ page }) => {
+  await page.goto('/tools/snowflake-warehouse-idle-credits/', { waitUntil: 'networkidle' });
+  await expect.poll(() => mainButtons(page)).toEqual(['Choose a file']);
+  await page.getByLabel('Paste CSV').fill('warehouse,credits\nexample,1');
+  await expect.poll(() => mainButtons(page)).toEqual(['Analyze CSV']);
+  await page.getByLabel('Paste CSV').clear();
+  await expect.poll(() => mainButtons(page)).toEqual(['Choose a file']);
+  await page.getByRole('button', { name: 'Try a sample', exact: true }).click();
+  await expect.poll(() => mainButtons(page)).toEqual(['Analyze CSV']);
+  await page.getByRole('button', { name: 'Clear', exact: true }).click();
+  await expect.poll(() => mainButtons(page)).toEqual(['Choose a file']);
+  await page.locator('main input[type=file]').setInputFiles('packages/tools/SNF-01/fixtures/partial.csv');
+  await expect(page.getByRole('region', { name: 'Report' })).toBeVisible();
+  await expect.poll(() => mainButtons(page)).toEqual(['Choose a file']);
+  await expect(page.getByRole('button', { name: 'Analyze CSV' })).toBeDisabled();
+});

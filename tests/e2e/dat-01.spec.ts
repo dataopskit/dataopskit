@@ -17,7 +17,7 @@ test.describe('DAT-01 column profiler', () => {
     await expect(page.getByRole('tab', { name: 'Profile' })).toHaveAttribute('aria-selected', 'true');
     w.inputStarted();
 
-    await page.getByRole('button', { name: 'Try a sample', exact: true }).click();
+    await page.getByRole('button', { name: 'Try a CSV sample', exact: true }).click();
     const profile = page.getByRole('region', { name: 'Column profile', exact: true });
     await expect(profile).toContainText('Profile of all 6 records');
 
@@ -190,7 +190,7 @@ test.describe('DAT-01 column profiler', () => {
       await page.emulateMedia({ colorScheme });
       await page.setViewportSize({ width: 320, height: 900 });
       await page.goto(PAGE, { waitUntil: 'networkidle' });
-      await page.getByRole('button', { name: 'Try a sample', exact: true }).click();
+      await page.getByRole('button', { name: 'Try a CSV sample', exact: true }).click();
       await expect(page.locator('.dat01-histogram').first()).toBeVisible();
       await noOverflow(page);
       await page.locator('.dat01-shapes').screenshot({ path: info.outputPath(`dat01-shapes-${colorScheme}.png`) });

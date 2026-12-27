@@ -425,3 +425,15 @@ test.describe('Data Diff charts on a phone', () => {
     await charts.screenshot({ path: info.outputPath('diff-phone.png') });
   });
 });
+
+test('DAT-07 file buttons align even when one hint wraps', async ({ page }) => {
+  await page.goto(PAGE, { waitUntil: 'networkidle' });
+  for (const width of [1440, 1366, 1024]) {
+    await page.setViewportSize({ width, height: 800 });
+    const tops = await page.locator('.diff-side button').evaluateAll((buttons) =>
+      buttons.map((button) => Math.round(button.getBoundingClientRect().top)),
+    );
+    expect(tops).toHaveLength(2);
+    expect(tops[0]).toBe(tops[1]);
+  }
+});
