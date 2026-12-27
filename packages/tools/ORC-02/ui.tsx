@@ -5,6 +5,7 @@
 import { useEffect, useId, useRef, useState, type FormEvent, type KeyboardEvent } from 'react';
 import { decodeToolHash, watchSharedLinks, encodeToolHash, sessionStore, takeHandoff, type Diagnostic, type ToolResult } from '@dataopskit/core';
 import { useLiveRun } from '@dataopskit/core/live';
+import { useShareConsent } from '@dataopskit/core/share-consent';
 import { DiagnosticText, FieldError, LiveStatus, ResultCue, StaleNotice, useResultCue } from '@dataopskit/ui';
 import { trustedWorker } from '@dataopskit/core/trusted-types';
 // Vite builds the worker and gives its hashed /_astro/ URL; new Worker goes through the Trusted
@@ -231,7 +232,7 @@ export function Orc02ToolUi() {
   const [result, setResult] = useState<ToolResult<ScheduleReport> | null>(null);
   const [shown, setShown] = useState<{ input: ScheduleInput; options: ScheduleOptions }>({ input: sample.input, options: sample.options });
   const [selected, setSelected] = useState(0);
-  const [shareInput, setShareInput] = useState(false);
+  const consent = useShareConsent();
   const [message, setMessage] = useState('');
   const [linkError, setLinkError] = useState('');
   const [busy, setBusy] = useState(false);
@@ -288,7 +289,10 @@ export function Orc02ToolUi() {
     onValid?.();
     if (!restored.input && !restored.options) return false;
     holdForExplicitRun();
-    if (restored.input) setInput(restored.input);
+    if (restored.input) {
+      setInput(restored.input);
+      consent.reset();
+    }
     if (restored.options) {
       setOptions(restored.options);
       setRunsText(String(restored.options.runs));
@@ -378,6 +382,7 @@ export function Orc02ToolUi() {
 
   function applyScenario(scenario: typeof sample) {
     setInput(scenario.input);
+    consent.reset();
     setOptions(scenario.options);
     setRunsText(String(scenario.options.runs));
     explain(scenario.input, scenario.options);
@@ -401,12 +406,12 @@ export function Orc02ToolUi() {
     setSelected(0);
     setMessage('');
     setLinkError('');
-    setShareInput(false);
+    consent.reset();
   }
 
   async function copyLink() {
     const runs = Number(runsText);
-    const state = encodeToolHash(orc02Tool, { input, options: { ...options, runs: Number.isInteger(runs) ? runs : options.runs } }, { includeInput: shareInput });
+    const state = encodeToolHash(orc02Tool, { input, options: { ...options, runs: Number.isInteger(runs) ? runs : options.runs } }, { includeInput: consent.included });
     if (!state.ok) {
       setMessage(state.message);
       return;
@@ -452,6 +457,7 @@ export function Orc02ToolUi() {
             </label>
             <input
               id={`${ids}-schedule`}
+              ref={consent.field}
               className="text-input mono"
               value={input.schedule}
               maxLength={256}
@@ -485,6 +491,7 @@ export function Orc02ToolUi() {
             </label>
             <input
               id={`${ids}-start`}
+              ref={consent.field}
               className="text-input mono"
               value={input.startDate}
               maxLength={80}
@@ -578,12 +585,12 @@ export function Orc02ToolUi() {
               Copy share link
             </button>
             <label className="checkbox-row checkbox-small" htmlFor={`${ids}-share`}>
-              <input id={`${ids}-share`} type="checkbox" checked={shareInput} onChange={(e) => setShareInput(e.target.checked)} />
+              <input id={`${ids}-share`} type="checkbox" checked={consent.included} onChange={(e) => consent.set(e.target.checked)} />
               Include schedule and start_date in link
             </label>
           </div>
           <p className="field-hint">
-            {shareInput
+            {consent.included
               ? 'Anyone with the link can read the schedule and start_date, including in history or chat logs.'
               : 'Links contain the timetable, time zone, now, runs and catchup only. Opening a link fills the form; it never runs.'}
           </p>

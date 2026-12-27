@@ -17,6 +17,7 @@ import {
   type ToolResult,
 } from '@dataopskit/core';
 import { useLiveRun } from '@dataopskit/core/live';
+import { useShareConsent } from '@dataopskit/core/share-consent';
 import { DiagnosticText, FieldError, LiveStatus, ResultCue, StaleNotice, useResultCue } from '@dataopskit/ui';
 import {
   findSecretHints,
@@ -48,7 +49,7 @@ export function Dat02ToolUi() {
   const [text, setText] = useState(dat02Tool.sample.input.text);
   const [options, setOptions] = useState<JsonOptions>(dat02Tool.sample.options);
   const [result, setResult] = useState<ToolResult<JsonOutput> | null>(null);
-  const [includeInput, setIncludeInput] = useState(false);
+  const consent = useShareConsent();
   const [message, setMessage] = useState('');
   const [linkError, setLinkError] = useState('');
   const [ready, setReady] = useState(false);
@@ -100,7 +101,10 @@ export function Dat02ToolUi() {
       dropRequest();
       setFieldErrors([]);
     }
-    if (decoded.input) setText(decoded.input.text);
+    if (decoded.input) {
+      setText(decoded.input.text);
+      consent.reset();
+    }
     if (decoded.options) setOptions(decoded.options);
     if (decoded.input)
       setMessage('Loaded JSON from the link. Select Format JSON to run.');
@@ -246,7 +250,7 @@ export function Dat02ToolUi() {
     const encoded = encodeToolHash(
       dat02Tool,
       { input: { text }, options },
-      { includeInput },
+      { includeInput: consent.included },
     );
     if (!encoded.ok) {
       setMessage(encoded.message);
@@ -289,6 +293,7 @@ export function Dat02ToolUi() {
           </label>
           <textarea
             id={inputId}
+            ref={consent.field}
             className="text-input mono"
             rows={14}
             spellCheck={false}
@@ -393,6 +398,7 @@ export function Dat02ToolUi() {
               if (busy) return;
               const { input, options } = dat02Tool.sample;
               setText(input.text);
+              consent.reset();
               setOptions(options);
               cue.arm();
               format(input.text, options);
@@ -410,7 +416,7 @@ export function Dat02ToolUi() {
               setFieldErrors([]);
               setResult(null);
               change('');
-              setIncludeInput(false);
+              consent.reset();
             }}
           >
             Clear
@@ -437,9 +443,9 @@ export function Dat02ToolUi() {
               <input
                 id={shareId}
                 type="checkbox"
-                checked={includeInput}
+                checked={consent.included}
                 aria-describedby={secrets ? secretId : undefined}
-                onChange={(e) => setIncludeInput(e.target.checked)}
+                onChange={(e) => consent.set(e.target.checked)}
               />
               Include my JSON in link
             </label>
@@ -461,7 +467,7 @@ export function Dat02ToolUi() {
             </p>
           )}
           <p className="field-hint">
-            {includeInput
+            {consent.included
               ? 'Anyone with the link can read the JSON. Links may appear in history or chat logs.'
               : 'Links include formatting options only by default. Opened links wait for Run.'}
           </p>

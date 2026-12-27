@@ -10,6 +10,7 @@ import {
   type ToolResult,
 } from '@dataopskit/core';
 import { useLiveRun } from '@dataopskit/core/live';
+import { useShareConsent } from '@dataopskit/core/share-consent';
 import { DiagnosticText, FieldError, LiveStatus, StaleNotice } from '@dataopskit/ui';
 import { type EpochOptions, type EpochOutput } from './logic.ts';
 import { orc04Tool } from './tool.ts';
@@ -24,8 +25,8 @@ export function Orc04ToolUi() {
     orc04Tool.sample.options,
   );
   const [result, setResult] = useState<ToolResult<EpochOutput> | null>(null);
-  const [includeInput, setIncludeInput] = useState(false),
-    [message, setMessage] = useState('');
+  const consent = useShareConsent();
+  const [message, setMessage] = useState('');
   const [linkError, setLinkError] = useState('');
   /** Errors from a live run, shown under the field while the last valid result stays (#6). */
   const [fieldErrors, setFieldErrors] = useState<Diagnostic[]>([]);
@@ -57,7 +58,10 @@ export function Orc04ToolUi() {
     onValid?.();
     if (decoded.input || decoded.options) {
       holdForExplicitRun();
-      if (decoded.input) setValue(decoded.input.value);
+      if (decoded.input) {
+        setValue(decoded.input.value);
+        consent.reset();
+      }
       if (decoded.options) setOptions(decoded.options);
     } else return false;
     return true;
@@ -123,7 +127,7 @@ export function Orc04ToolUi() {
     const state = encodeToolHash(
       orc04Tool,
       { input: { value }, options },
-      { includeInput },
+      { includeInput: consent.included },
     );
     if (!state.ok) {
       setMessage(state.message);
@@ -170,6 +174,7 @@ export function Orc04ToolUi() {
           </label>
           <input
             id={inputId}
+            ref={consent.field}
             className="text-input mono"
             type="text"
             value={value}
@@ -227,6 +232,7 @@ export function Orc04ToolUi() {
             className="btn"
             onClick={() => {
               setValue(orc04Tool.sample.input.value);
+              consent.reset();
               setOptions(orc04Tool.sample.options);
               void convert(
                 orc04Tool.sample.input.value,
@@ -246,7 +252,7 @@ export function Orc04ToolUi() {
               setValue('');
               setResult(null);
               setMessage('');
-              setIncludeInput(false);
+              consent.reset();
             }}
           >
             Clear
@@ -265,14 +271,14 @@ export function Orc04ToolUi() {
               <input
                 id={shareId}
                 type="checkbox"
-                checked={includeInput}
-                onChange={(e) => setIncludeInput(e.target.checked)}
+                checked={consent.included}
+                onChange={(e) => consent.set(e.target.checked)}
               />
               Include input in link
             </label>
           </div>
           <p className="field-hint">
-            {includeInput
+            {consent.included
               ? 'Anyone with the link can read the input, including in history or chat logs.'
               : 'Links contain options only by default. Opening a link never runs it.'}
           </p>

@@ -169,6 +169,9 @@ test('DAT-02 copies output and shares only with explicit opt-in, without auto-ru
   await expect(
     page.getByRole('note').filter({ hasText: '“api_key”' }),
   ).toBeVisible();
+  // Another document needs its own tick.
+  await expect(page.getByLabel('Include my JSON in link')).not.toBeChecked();
+  await page.getByLabel('Include my JSON in link').check();
   await share.click();
   await expect
     .poll(

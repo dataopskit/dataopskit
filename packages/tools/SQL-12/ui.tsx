@@ -8,6 +8,7 @@ import {
   type ToolResult,
 } from '@dataopskit/core';
 import { useLiveRun } from '@dataopskit/core/live';
+import { useShareConsent } from '@dataopskit/core/share-consent';
 import { DiagnosticText, FieldError, LiveStatus, ResultCue, StaleNotice, useResultCue } from '@dataopskit/ui';
 import {
   DIALECT_LABELS,
@@ -72,8 +73,8 @@ export function Sql12ToolUi() {
   const [pattern, setPattern] = useState(sql12Tool.sample.input.pattern);
   const [options, setOptions] = useState<TranslateOptions>(sql12Tool.sample.options);
   const [result, setResult] = useState<ToolResult<TranslateOutput> | null>(null);
-  const [includeInput, setIncludeInput] = useState(false),
-    [message, setMessage] = useState('');
+  const consent = useShareConsent();
+  const [message, setMessage] = useState('');
   const [linkError, setLinkError] = useState('');
   /** Errors from a live run, shown under the field while the last valid result stays (#6). */
   const [fieldErrors, setFieldErrors] = useState<Diagnostic[]>([]);
@@ -110,7 +111,10 @@ export function Sql12ToolUi() {
       runId.current++;
       setFieldErrors([]);
     }
-    if (decoded.input) setPattern(decoded.input.pattern);
+    if (decoded.input) {
+      setPattern(decoded.input.pattern);
+      consent.reset();
+    }
     if (decoded.options) setOptions(decoded.options);
     return !!(decoded.input || decoded.options);
   }
@@ -180,7 +184,7 @@ export function Sql12ToolUi() {
     }
   }
   async function share() {
-    const state = encodeToolHash(sql12Tool, { input: { pattern }, options }, { includeInput });
+    const state = encodeToolHash(sql12Tool, { input: { pattern }, options }, { includeInput: consent.included });
     if (!state.ok) {
       setMessage(state.message);
       return;
@@ -239,6 +243,7 @@ export function Sql12ToolUi() {
           </label>
           <input
             id={patternId}
+            ref={consent.field}
             className="text-input mono"
             type="text"
             value={pattern}
@@ -274,6 +279,7 @@ export function Sql12ToolUi() {
             className="btn"
             onClick={() => {
               setPattern(sql12Tool.sample.input.pattern);
+              consent.reset();
               setOptions(sql12Tool.sample.options);
               cue.arm(translate(sql12Tool.sample.input.pattern, sql12Tool.sample.options));
             }}
@@ -291,7 +297,7 @@ export function Sql12ToolUi() {
               setResult(null);
               setChosenOrder(null);
               setMessage('');
-              setIncludeInput(false);
+              consent.reset();
             }}
           >
             Clear
@@ -307,14 +313,14 @@ export function Sql12ToolUi() {
               <input
                 id={shareId}
                 type="checkbox"
-                checked={includeInput}
-                onChange={(e) => setIncludeInput(e.target.checked)}
+                checked={consent.included}
+                onChange={(e) => consent.set(e.target.checked)}
               />
               Include input in link
             </label>
           </div>
           <p className="field-hint">
-            {includeInput
+            {consent.included
               ? `Anyone with the link can read the ${isExample ? 'example date' : 'format string'}, including in history or chat logs.`
               : 'Links contain the source dialect only by default. Opening a link never runs it.'}
           </p>
