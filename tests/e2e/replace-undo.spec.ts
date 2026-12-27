@@ -153,7 +153,7 @@ test('Clear stays quick on text too large to undo', async ({ page }) => {
   const field = page.getByLabel('API responses', { exact: true });
   const size = await field.evaluate((element: HTMLTextAreaElement) => {
     const row = `${JSON.stringify({ id: 1, note: 'x'.repeat(60) })}\n`;
-    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(element, row.repeat(50_000));
+    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(element, row.repeat(52_000));
     element.dispatchEvent(new Event('input', { bubbles: true }));
     return element.value.length;
   });
