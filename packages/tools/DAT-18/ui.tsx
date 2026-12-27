@@ -165,7 +165,8 @@ export function Dat18ToolUi({ createEngine = defaultEngine }: { createEngine?: E
       clearResult();
       setDiagnostics([]);
       const previous = sidesRef.current[side].table;
-      const removed = replaced || (previous ? sidesRef.current[side].name : '');
+      const wasOpening = !previous && sidesRef.current[side].busy;
+      const removed = replaced || (previous || wasOpening ? sidesRef.current[side].name : '');
       const size = inputSize(input);
       const sideLabel = side === 'left' ? 'Left' : 'Right';
       patchSide(side, { name: input.name, bytes: size, table: null, busy: true, diagnostics: [] });
@@ -183,13 +184,16 @@ export function Dat18ToolUi({ createEngine = defaultEngine }: { createEngine?: E
       const otherBytes = otherBytesHint ?? (other.table ? (other.table.dataBytes ?? other.bytes) : other.busy ? other.bytes : 0);
       const fail = (errors: DataDiagnostic[]) => {
         if (id !== sideSeq.current[side]) return null;
+        const removedMessage = wasOpening
+          ? `Stopped opening ${sideLabel} file (${removed}).`
+          : `Removed previous ${sideLabel} file (${removed}).`;
         const removalNote: DataDiagnostic[] = removed
-          ? [{ level: 'info', code: 'PREVIOUS_REMOVED', message: `Removed previous ${sideLabel} file (${removed}).` }]
+          ? [{ level: 'info', code: 'PREVIOUS_REMOVED', message: removedMessage }]
           : [];
         patchSide(side, { busy: false, bytes: 0, table: null, diagnostics: tag([...errors, ...removalNote], side) });
         setStatus(
           removed
-            ? `Could not open ${input.name}. Removed previous ${sideLabel} file (${removed}).`
+            ? `Could not open ${input.name}. ${removedMessage}`
             : `Could not open ${input.name}.`,
         );
         return null;
@@ -342,12 +346,16 @@ export function Dat18ToolUi({ createEngine = defaultEngine }: { createEngine?: E
   const nullsName = `${ids}-nulls`;
   const { dragTarget, zoneProps, sideProps } = useTwoFileDrop({
     currentNames: () => ({
-      left: sidesRef.current.left.table ? sidesRef.current.left.name : '',
-      right: sidesRef.current.right.table ? sidesRef.current.right.name : '',
+      left: sidesRef.current.left.table || sidesRef.current.left.busy ? sidesRef.current.left.name : '',
+      right: sidesRef.current.right.table || sidesRef.current.right.busy ? sidesRef.current.right.name : '',
     }),
     onLoad: (assignments, notice) => {
       if (assignments.length === 2) {
         const [a, b] = assignments as [typeof assignments[0], typeof assignments[0]];
+        const wasOpening = {
+          left: !sidesRef.current.left.table && sidesRef.current.left.busy,
+          right: !sidesRef.current.right.table && sidesRef.current.right.busy,
+        };
         const pA = loadSide(a.side, { name: a.file.name, file: a.file }, a.otherBytesHint, a.replaced);
         const pB = loadSide(b.side, { name: b.file.name, file: b.file }, b.otherBytesHint, b.replaced);
         const seqA = sideSeq.current[a.side];
@@ -367,7 +375,9 @@ export function Dat18ToolUi({ createEngine = defaultEngine }: { createEngine?: E
               ? `Replaced ${okLabel} (${okSide.replaced}) with ${okSide.file.name}.`
               : `Loaded ${okLabel}: ${okSide.file.name}.`;
             const badPart = badSide.replaced
-              ? `Could not open ${badSide.file.name} (removed previous ${badLabel} file ${badSide.replaced}).`
+              ? wasOpening[badSide.side]
+                ? `Could not open ${badSide.file.name} (stopped opening ${badLabel} file ${badSide.replaced}).`
+                : `Could not open ${badSide.file.name} (removed previous ${badLabel} file ${badSide.replaced}).`
               : `Could not open ${badSide.file.name}.`;
             setStatus(`${badPart} ${okPart}`);
           }
