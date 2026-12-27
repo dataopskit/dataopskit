@@ -1,6 +1,6 @@
 {
   "id": "data-diff-preview-keys",
-  "published": "2026-12-27T07:00:00Z",
+  "published": "2026-12-27T07:40:00Z",
   "title": "Data Diff marks changes outside the preview",
   "detail": "When a row differs only in columns beyond the preview, a note beside its key points to changed_columns in the download. The key picker counts your selections and stops at eight.",
   "tools": ["DAT-07"]
