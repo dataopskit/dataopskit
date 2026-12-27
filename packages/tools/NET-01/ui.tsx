@@ -280,10 +280,14 @@ export function Net01ToolUi() {
   const [fieldErrors, setFieldErrors] = useState<Diagnostic[]>([]);
   const runId = useRef(0);
 
-  // Live results (#6): run once typing pauses. A blank field just clears its errors.
+  // Live results (#6): run once typing pauses. A blank field clears the result.
   const live = useLiveRun(() => {
-    if (!cidr.trim()) setFieldErrors([]);
-    else void runCalculation(cidr, includeBinary, 'live');
+    if (!cidr.trim()) {
+      runId.current++;
+      setFieldErrors([]);
+      setResult(null);
+      setResultStatus('');
+    } else void runCalculation(cidr, includeBinary, 'live');
   }, [cidr, includeBinary]);
 
   /**

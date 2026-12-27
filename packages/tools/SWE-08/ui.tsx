@@ -119,7 +119,11 @@ export function Swe08ToolUi() {
   const live = useLiveRun(
     () => {
       if (text.trim()) run(text, options, true);
-      else setFieldErrors([]);
+      else {
+        // The edit already stopped any run in flight.
+        setFieldErrors([]);
+        setResult(null);
+      }
     },
     values(text, options),
     { enabled: liveSized(text) },

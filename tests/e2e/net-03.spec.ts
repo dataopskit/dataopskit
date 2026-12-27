@@ -110,6 +110,16 @@ test.describe('NET-03 CIDR overlap and subnet planner', () => {
     await expectCleanNetwork(request, baseURL, w, [PRIVATE_CIDR, PRIVATE_LABEL, '10.77.0.1']);
   });
 
+  test('emptying the block to split clears the plan', async ({ page }) => {
+    await page.goto(PAGE, { waitUntil: 'networkidle' });
+    await task(page).selectOption('split');
+    await page.getByRole('button', { name: 'Plan subnets', exact: true }).click();
+    await expect(field(page, 'block')).toHaveText('10.20.0.0/16');
+    await page.getByLabel('Block to split').fill('');
+    await expect(field(page, 'block')).toHaveCount(0);
+    await expect(page.getByRole('alert')).toHaveCount(0);
+  });
+
   test('copies results and shares input only after opt-in, without auto-run', async ({ page, context, browserName }) => {
     test.skip(browserName !== 'chromium', 'Reading back the clipboard needs Chromium-only Playwright permissions.');
     await context.grantPermissions(['clipboard-read', 'clipboard-write']);

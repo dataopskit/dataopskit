@@ -145,10 +145,13 @@ export function Sql13ToolUi() {
   /** Errors from a live run, shown under the field while the last valid result stays (#6). */
   const [fieldErrors, setFieldErrors] = useState<Diagnostic[]>([]);
   const runId = useRef(0);
-  // Live results (#6): map once typing pauses. A blank box just clears its errors.
+  // Live results (#6): map once typing pauses. A blank box clears the result.
   const live = useLiveRun(() => {
-    if (!types.trim()) setFieldErrors([]);
-    else void mapNow(types, options, 'live');
+    if (!types.trim()) {
+      runId.current++;
+      setFieldErrors([]);
+      setResult(null);
+    } else void mapNow(types, options, 'live');
   }, [types, options.source, options.target]);
 
   /**

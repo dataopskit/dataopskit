@@ -161,11 +161,14 @@ export function Orc01ToolUi() {
   const [fieldErrors, setFieldErrors] = useState<Diagnostic[]>([]);
   /** A live run is in the worker: the result shown is about to be replaced. */
   const [updating, setUpdating] = useState(false);
-  // Live results (#6): preview in the worker once typing pauses. A blank expression just clears
-  // the errors.
+  // Live results (#6): preview in the worker once typing pauses. A blank expression
+  // clears the result.
   const live = useLiveRun(() => {
-    if (!expression.trim()) setFieldErrors([]);
-    else run(expression, options, 'live');
+    if (!expression.trim()) {
+      cancel();
+      setFieldErrors([]);
+      setResult(null);
+    } else run(expression, options, 'live');
   }, [expression, options.profile, options.timezone, options.after]);
   const errorsFor = (field: Field) => fieldErrors.filter((d) => fieldOf(d) === field);
   /** The props that tie a field to its live-run errors. */

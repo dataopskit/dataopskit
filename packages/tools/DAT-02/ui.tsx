@@ -68,11 +68,14 @@ export function Dat02ToolUi() {
   const small = useMemo(() => liveSized(text), [text]);
   const liveValues = (t: string, o: JsonOptions) => [t, o.mode, o.indent, o.sortKeys];
   // Live results (#6): format in the worker once typing pauses, but only below 64 KiB. A blank
-  // box just clears its errors.
+  // box clears the result.
   const live = useLiveRun(
     () => {
-      if (!text.trim()) setFieldErrors([]);
-      else format(text, options, 'live');
+      if (!text.trim()) {
+        dropRequest();
+        setFieldErrors([]);
+        setResult(null);
+      } else format(text, options, 'live');
     },
     liveValues(text, options),
     { enabled: small },
@@ -94,8 +97,7 @@ export function Dat02ToolUi() {
       // Fill the form without a live run: the link waits for one explicit run (D-012, #6).
       live.pause();
       runOnReady.current = false;
-      request.current = { id: request.current.id + 1, mode: 'manual' };
-      setUpdating(false);
+      dropRequest();
       setFieldErrors([]);
     }
     if (decoded.input) setText(decoded.input.text);
@@ -171,6 +173,13 @@ export function Dat02ToolUi() {
       if (worker.current === active) worker.current = null;
     };
   }, [generation]);
+  /** Drops the live run in flight, its time limit included: its reply is ignored. The worker stays. */
+  function dropRequest() {
+    if (timer.current) clearTimeout(timer.current);
+    timer.current = null;
+    request.current = { id: request.current.id + 1, mode: 'manual' };
+    setUpdating(false);
+  }
   function stop(note: string) {
     if (timer.current) clearTimeout(timer.current);
     timer.current = null;
@@ -397,8 +406,7 @@ export function Dat02ToolUi() {
             onClick={() => {
               if (busy) stop('');
               live.handled(liveValues('', options));
-              request.current = { id: request.current.id + 1, mode: 'manual' };
-              setUpdating(false);
+              dropRequest();
               setFieldErrors([]);
               setResult(null);
               change('');
