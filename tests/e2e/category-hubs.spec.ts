@@ -67,6 +67,18 @@ test.describe('Category hubs (#117)', () => {
     await expect(page.locator('#category-grid').getByRole('link', { name: 'Open JWT Inspector' })).toBeVisible();
   });
 
+  test('hub cards show a status badge only for beta tools', async ({ page }) => {
+    // This hub has both beta and stable tools.
+    await page.goto('/categories/software/');
+    const cards = page.locator('#category-grid > article');
+    const badges = cards.locator('.badge-live');
+    const shown = await badges.count();
+    expect(shown).toBeGreaterThan(0);
+    expect(shown).toBeLessThan(await cards.count());
+    await expect(cards.locator('.badge-live[data-status="beta"]')).toHaveCount(shown);
+    await expect(cards.filter({ hasText: 'Hash & UUID Workbench' }).locator('.badge-live')).toHaveCount(0);
+  });
+
   test('a hub has its own title, description, canonical URL, Open Graph tags and structured data', async ({ page }) => {
     await page.goto('/categories/networking/');
     const meta = (key: string) =>
@@ -95,10 +107,6 @@ test.describe('Category hubs (#117)', () => {
     ].entries()) {
       await expect(links.nth(i)).toHaveAccessibleName('Open ' + name);
     }
-    // Cards show a status badge only for beta tools (NET-03 here); stable cards omit it.
-    await expect(cards.locator('.badge-live')).toHaveCount(1);
-    await expect(cards.locator('.badge-live')).toHaveAttribute('data-status', 'beta');
-
     const blocks = await page.locator('script[type="application/ld+json"]').allTextContents();
     expect(blocks).toHaveLength(1);
     const ld = JSON.parse(blocks[0]!) as { '@context': string; '@graph': Array<Record<string, unknown>> };

@@ -189,6 +189,7 @@ test('cards show status badges only for beta, while status filtering and tool pa
   const betaCount = await betaCards.count();
   expect(stableCount).toBeGreaterThan(0);
   expect(betaCount).toBeGreaterThan(0);
+  const betaTool = await betaCards.first().getByRole('link').first().getAttribute('href');
 
   // Cards show a status badge only for beta; stable cards omit it.
   await expect(stableCards.locator('[data-status]')).toHaveCount(0);
@@ -219,7 +220,7 @@ test('cards show status badges only for beta, while status filtering and tool pa
   await expect(page.locator('.tool-header [data-status="stable"]')).toBeVisible();
   await expect(page.locator('.related-box [data-status="stable"]')).toHaveCount(0);
 
-  await page.goto('/tools/parquet-csv-json-viewer/', { waitUntil: 'networkidle' });
+  await page.goto(betaTool!, { waitUntil: 'networkidle' });
   await expect(page.locator('.tool-header [data-status="beta"]')).toBeVisible();
 });
 
