@@ -148,6 +148,25 @@ test('the restored text is an ordinary edit: the sample result goes, or is worke
   await expect(page.getByLabel('Converted JSON')).toHaveValue(/"mine": 7/);
 });
 
+test('Clear stays quick on text too large to undo', async ({ page }) => {
+  await page.goto('/tools/api-response-inspector/', { waitUntil: 'networkidle' });
+  const field = page.getByLabel('API responses', { exact: true });
+  const size = await field.evaluate((element: HTMLTextAreaElement) => {
+    const row = `${JSON.stringify({ id: 1, note: 'x'.repeat(60) })}\n`;
+    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(element, row.repeat(50_000));
+    element.dispatchEvent(new Event('input', { bubbles: true }));
+    return element.value.length;
+  });
+  expect(size).toBeGreaterThan(4_000_000);
+  const took = await page.getByRole('button', { name: 'Clear', exact: true }).evaluate((button: HTMLButtonElement) => {
+    const start = performance.now();
+    button.click();
+    return performance.now() - start;
+  });
+  expect(took).toBeLessThan(1_000);
+  await expect(field).toHaveValue('');
+});
+
 test('undo of a sample or Clear unticks Include input in link', async ({ page }) => {
   await page.goto('/tools/ipv4-cidr-calculator/', { waitUntil: 'networkidle' });
   const field = page.getByLabel('IPv4 address / prefix', { exact: true });

@@ -2,7 +2,7 @@
   "id": "undo-sample-or-clear",
   "published": "2026-12-27T22:00:00Z",
   "title": "Undo brings back your text after Try a sample or Clear",
-  "detail": "In 22 tools, selecting Try a sample or Clear replaced what you had typed, and undo couldn't bring it back. Undo in the text box now restores it, one box at a time where a tool has two. Earlier text is kept only by your browser, in memory, until you leave the page.",
+  "detail": "In 22 tools, selecting Try a sample or Clear replaced what you had typed, and undo couldn't bring it back. Undo in the text box now restores it, one box at a time where a tool has two, for text up to 128 KiB. Earlier text is kept only by your browser, in memory, until you leave the page.",
   "tools": [
     "CLD-03",
     "DAT-02",

@@ -76,9 +76,10 @@ One `.button-row` under the inputs, in this order:
 | **Clear** | `btn` | Empties input and result, and unticks "Include input in link". |
 
 - Undo brings back what **Try a sample** or **Clear** replaced. Call `replaceFieldText(id, text)` from
-  `@dataopskit/core/replace-field-text` for each text field, first in the click handler, then set the state
-  as usual. The history is the browser's own, in memory only: never keep an earlier input anywhere else.
-  List the tool in `tests/e2e/replace-undo.spec.ts`. Settings (lists, checkboxes, short numbers) aren't covered.
+  `@dataopskit/core/replace-field-text` for each text field, first in the click handler, then set the
+  state as usual. It covers up to 128 KiB of text, because a larger edit freezes Chrome. The history is
+  the browser's own, in memory only: never keep an earlier input anywhere else. List the tool in
+  `tests/e2e/replace-undo.spec.ts`. Settings (lists, checkboxes, short numbers) aren't covered.
 - Multi-line inputs also run on **Ctrl+Enter** or **⌘+Enter** (IDN-01, NET-03 and SWE-01 do this).
 - A `#state=` link fills the form and says so, but never runs it. A link that doesn't decode shows
   an `INVALID_HASH` alert and runs nothing (NET-01 and ORC-03 show both).
