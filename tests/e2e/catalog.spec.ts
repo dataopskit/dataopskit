@@ -109,7 +109,10 @@ test.describe('Pre-launch catalog (#124)', () => {
   });
 
   test('status badges and /about/ explain beta and stable', async ({ page }) => {
-    await page.goto('/tools/parquet-csv-json-viewer/');
+    // Any beta tool will do, so a promotion doesn't break this test.
+    await page.goto('/');
+    const betaCard = page.locator('#tool-grid [data-tool-card][data-tool-status="beta"]').first();
+    await page.goto((await betaCard.getByRole('link').first().getAttribute('href'))!);
     const badge = page.locator('.tool-header [data-status]');
     await expect(badge).toHaveAttribute('data-status', 'beta');
     await expect(badge).toHaveAttribute('title', 'Beta: works and is tested, but may still change.');

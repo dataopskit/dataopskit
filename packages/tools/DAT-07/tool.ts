@@ -58,7 +58,7 @@ export const dat07Tool: ToolDef<DiffInput, DiffOptions, DiffResult> = {
   outputs: ['Table'],
   network: 'assets-only',
   shareInput: 'never',
-  status: 'beta',
+  status: 'stable',
   inputSchema: z.object({ left: fileSchema, right: fileSchema }),
   optionsSchema: z
     .object({

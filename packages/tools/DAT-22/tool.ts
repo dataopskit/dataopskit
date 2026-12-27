@@ -53,7 +53,7 @@ export const dat22Tool: ToolDef<{ fileName: string }, DuplicateOptions, { status
   detects: DATA_FILE_DETECTS,
   network: 'assets-only',
   shareInput: 'never',
-  status: 'beta',
+  status: 'stable',
   inputSchema: z.object({ fileName: z.string() }).strict(),
   optionsSchema: z
     .object({

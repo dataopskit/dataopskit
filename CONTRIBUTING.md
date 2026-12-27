@@ -94,7 +94,7 @@ A tool is `stable` only when it has all of the following:
 - [ ] A synthetic sample ("Try a sample"), and handling for empty, invalid and edge-case input
 - [ ] Pure logic with fixture tests, including boundary cases
 - [ ] A short "Limits" box
-- [ ] A guide: 3–4 steps, 2–3 worked examples, gotchas, a short FAQ and related tools
+- [ ] A guide: 3–4 steps, at least two worked examples, gotchas, a short FAQ and related tools
 - [ ] Keyboard accessible, responsive, and readable in light and dark themes
 - [ ] No input-derived requests, and only listed same-origin assets load (checked by Playwright); works offline once cached
 - [ ] Safe output rendering, and size and time limits

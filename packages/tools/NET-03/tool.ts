@@ -66,7 +66,7 @@ export const net03Tool: ToolDef<Net03Input, Net03Options, Net03Output> = {
   outputs: ['JSON', 'Text'],
   network: 'assets-only',
   shareInput: 'opt-in',
-  status: 'beta',
+  status: 'stable',
   inputSchema: net03InputSchema,
   optionsSchema: net03OptionsSchema,
   limits: {

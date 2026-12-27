@@ -157,8 +157,8 @@ describe('DAT-18 sample (orders.csv joined to customers.csv)', () => {
     expect(JOIN_CHECKER_PATH).toBe(`/tools/${dat18Tool.slug}/`);
   });
 
-  it('has a Limits box and is beta', () => {
-    expect(dat18Tool.status).toBe('beta');
+  it('has a Limits box and is stable', () => {
+    expect(dat18Tool.status).toBe('stable');
     expect(dat18Tool.limits.notes).toBe(DAT18_LIMITS);
     expect(DAT18_LIMITS.join(' ')).toContain('never run');
   });

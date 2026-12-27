@@ -72,7 +72,7 @@ export const dat21Tool: ToolDef<CompareListsInput, CompareListsOptions, CompareL
   outputs: ['Table', 'SQL', 'Text'],
   network: 'assets-only',
   shareInput: 'never',
-  status: 'beta',
+  status: 'stable',
   inputSchema: z.object({ listA: z.string(), listB: z.string() }).strict(),
   optionsSchema: z
     .object({
