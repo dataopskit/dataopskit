@@ -16,7 +16,8 @@ const history = (page: Page) => page.getByRole('combobox', { name: 'History' });
 const results = (page: Page) => page.locator('.studio-sql .studio-table-wrap');
 
 const undo = (page: Page) => sqlEditor(page).press('ControlOrMeta+z');
-const redo = (page: Page) => sqlEditor(page).press('ControlOrMeta+Shift+z');
+// Capital Z, as a real keyboard sends with Shift. CodeMirror on Linux and Windows reads a small z as undo.
+const redo = (page: Page) => sqlEditor(page).press('ControlOrMeta+Shift+Z');
 
 /** Replaces the whole query, as one edit. */
 async function enterSql(page: Page, sql: string) {
