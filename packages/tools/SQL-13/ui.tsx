@@ -2,6 +2,7 @@ import { useEffect, useId, useMemo, useRef, useState, type FormEvent, type Keybo
 import { decodeToolHash, watchSharedLinks, encodeToolHash, executeTool, type Diagnostic, type ToolResult } from '@dataopskit/core';
 import { useLiveRun } from '@dataopskit/core/live';
 import { useShareConsent } from '@dataopskit/core/share-consent';
+import { replaceFieldText } from '@dataopskit/core/replace-field-text';
 import { DiagnosticText, FieldError, LiveStatus, ResultCue, StaleNotice, useResultCue } from '@dataopskit/ui';
 import {
   CONCEPTS,
@@ -315,6 +316,7 @@ export function Sql13ToolUi() {
             type="button"
             className="btn"
             onClick={() => {
+              replaceFieldText(typesId, sql13Tool.sample.input.types);
               setTypes(sql13Tool.sample.input.types);
               consent.reset();
               setOptions(sql13Tool.sample.options);
@@ -327,6 +329,7 @@ export function Sql13ToolUi() {
             type="button"
             className="btn"
             onClick={() => {
+              replaceFieldText(typesId, '');
               live.handled(['', options.source, options.target]);
               runId.current++;
               setFieldErrors([]);

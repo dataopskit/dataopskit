@@ -1,5 +1,6 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import { CodeBlock, DiagnosticText, type FileDropOptions, FilePicker, ResultCue, useFileDrop, useResultCue } from '@dataopskit/ui';
+import { replaceFieldText } from '@dataopskit/core/replace-field-text';
 import { swe03Tool as tool } from './tool.ts';
 import { MAX_BYTES, run, type Options } from './logic.ts';
 
@@ -147,6 +148,8 @@ export function Swe03ToolUi({ initialFile, initialBefore, initialFormat }: Swe03
             className="btn"
             type="button"
             onClick={() => {
+              replaceFieldText(id + 'before', tool.sample.input.before);
+              replaceFieldText(id + 'after', tool.sample.input.after);
               resetSide('before');
               resetSide('after');
               setInput(tool.sample.input);
@@ -161,6 +164,8 @@ export function Swe03ToolUi({ initialFile, initialBefore, initialFormat }: Swe03
             className="btn"
             type="button"
             onClick={() => {
+              replaceFieldText(id + 'before', '');
+              replaceFieldText(id + 'after', '');
               resetSide('before');
               resetSide('after');
               setInput({ before: '', after: '' });

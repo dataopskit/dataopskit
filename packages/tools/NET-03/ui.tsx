@@ -4,6 +4,7 @@ import { layoutIntervals } from '@dataopskit/charts/geometry';
 import { decodeToolHash, watchSharedLinks, encodeToolHash, executeTool, sessionStore, takeHandoff, type Diagnostic, type ToolResult } from '@dataopskit/core';
 import { useLiveRun } from '@dataopskit/core/live';
 import { useShareConsent } from '@dataopskit/core/share-consent';
+import { replaceFieldText } from '@dataopskit/core/replace-field-text';
 import { belowScale, overlapMaps, splitMap, type AddressMap, type MapRegion } from './logic.ts';
 import type {
   AggregateOutput,
@@ -610,8 +611,16 @@ export function Net03ToolUi() {
     }
   }
 
+  /** Only the fields of the current mode are on the page, so undo covers those. */
+  function replaceInput(next: Net03Input) {
+    replaceFieldText(listId, next.list);
+    replaceFieldText(blockId, next.block);
+    replaceFieldText(hostsId, next.hosts);
+  }
+
   function trySample() {
     const nextForm = { ...toFormOptions(SAMPLE.options), mode: form.mode };
+    replaceInput(SAMPLE.input);
     setInput(SAMPLE.input);
     consent.reset();
     setForm(nextForm);
@@ -619,6 +628,7 @@ export function Net03ToolUi() {
   }
 
   function clear() {
+    replaceInput({ list: '', block: '', hosts: '' });
     live.handled(['', '', '', form.mode, form.splitBy, form.count, form.prefix, form.cloud, form.strictHostBits]);
     runId.current++;
     setFieldErrors([]);

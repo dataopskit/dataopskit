@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import { executeTool, type Diagnostic, type ToolResult } from '@dataopskit/core';
 import { useLiveRun } from '@dataopskit/core/live';
+import { replaceFieldText } from '@dataopskit/core/replace-field-text';
 import { CodeBlock, COPY_MESSAGES, copyText, DiagnosticText, FieldError, LiveStatus, ResultCue, StaleNotice, useResultCue } from '@dataopskit/ui';
 import {
   groupValues,
@@ -178,6 +179,8 @@ export function Dat21ToolUi({ initialListA }: Dat21ToolUiProps) {
   }
 
   function handleSample() {
+    replaceFieldText(`${ids}-list-a`, DEFAULT_INPUT.listA);
+    replaceFieldText(`${ids}-list-b`, DEFAULT_INPUT.listB);
     setInput(DEFAULT_INPUT);
     setOptions(DEFAULT_OPTIONS);
     setActiveGroup('onlyA');
@@ -185,6 +188,8 @@ export function Dat21ToolUi({ initialListA }: Dat21ToolUiProps) {
   }
 
   function handleClear() {
+    replaceFieldText(`${ids}-list-a`, '');
+    replaceFieldText(`${ids}-list-b`, '');
     runSeq.current++;
     live.handled(liveDeps(EMPTY_INPUT, options));
     setInput(EMPTY_INPUT);

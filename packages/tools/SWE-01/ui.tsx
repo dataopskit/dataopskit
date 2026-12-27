@@ -8,6 +8,7 @@ import {
   type ToolResult,
 } from '@dataopskit/core';
 import { useLiveRun } from '@dataopskit/core/live';
+import { replaceFieldText } from '@dataopskit/core/replace-field-text';
 import { DiagnosticText, FieldError, LiveStatus, ResultCue, StaleNotice, useResultCue } from '@dataopskit/ui';
 import { type CodecOptions, type CodecOutput } from './logic.ts';
 import { swe01Tool } from './tool.ts';
@@ -243,6 +244,7 @@ export function Swe01ToolUi() {
             type="button"
             className="btn"
             onClick={() => {
+              replaceFieldText(inputId, swe01Tool.sample.input.text);
               setText(swe01Tool.sample.input.text);
               setOptions(swe01Tool.sample.options);
               cue.arm(
@@ -259,6 +261,7 @@ export function Swe01ToolUi() {
             type="button"
             className="btn"
             onClick={() => {
+              replaceFieldText(inputId, '');
               live.handled(liveValues('', options));
               runId.current++;
               setFieldErrors([]);

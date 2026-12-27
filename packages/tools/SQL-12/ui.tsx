@@ -9,6 +9,7 @@ import {
 } from '@dataopskit/core';
 import { useLiveRun } from '@dataopskit/core/live';
 import { useShareConsent } from '@dataopskit/core/share-consent';
+import { replaceFieldText } from '@dataopskit/core/replace-field-text';
 import { DiagnosticText, FieldError, LiveStatus, ResultCue, StaleNotice, useResultCue } from '@dataopskit/ui';
 import {
   DIALECT_LABELS,
@@ -278,6 +279,7 @@ export function Sql12ToolUi() {
             type="button"
             className="btn"
             onClick={() => {
+              replaceFieldText(patternId, sql12Tool.sample.input.pattern);
               setPattern(sql12Tool.sample.input.pattern);
               consent.reset();
               setOptions(sql12Tool.sample.options);
@@ -290,6 +292,7 @@ export function Sql12ToolUi() {
             type="button"
             className="btn"
             onClick={() => {
+              replaceFieldText(patternId, '');
               live.handled(['', options.from]);
               runId.current++;
               setFieldErrors([]);

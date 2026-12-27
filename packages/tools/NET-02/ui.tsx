@@ -11,6 +11,7 @@ import {
 } from '@dataopskit/core';
 import { useLiveRun } from '@dataopskit/core/live';
 import { useShareConsent } from '@dataopskit/core/share-consent';
+import { replaceFieldText } from '@dataopskit/core/replace-field-text';
 import { type ClassifierOutput } from './logic.ts';
 import { net02Tool } from './tool.ts';
 import { CodeBlock, DiagnosticText, FieldError, LiveStatus, ResultCue, StaleNotice, useResultCue } from '@dataopskit/ui';
@@ -187,6 +188,7 @@ export function Net02ToolUi() {
             type="button"
             className="btn"
             onClick={() => {
+              replaceFieldText(inputId, net02Tool.sample.input.address);
               setAddress(net02Tool.sample.input.address);
               consent.reset();
               cue.arm(classify(net02Tool.sample.input.address));
@@ -198,6 +200,7 @@ export function Net02ToolUi() {
             type="button"
             className="btn"
             onClick={() => {
+              replaceFieldText(inputId, '');
               live.handled(['']);
               runId.current++;
               setFieldErrors([]);

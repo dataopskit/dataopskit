@@ -11,6 +11,7 @@ import {
 } from '@dataopskit/core';
 import { useLiveRun } from '@dataopskit/core/live';
 import { useShareConsent } from '@dataopskit/core/share-consent';
+import { replaceFieldText } from '@dataopskit/core/replace-field-text';
 import { conversionKey, conversionOptions, type Occurrence, type TimezoneOutput } from './logic.ts';
 import { orc03Tool } from './tool.ts';
 import { CodeBlock, DiagnosticText, FieldError, LiveStatus, ResultCue, StaleNotice, useResultCue } from '@dataopskit/ui';
@@ -176,6 +177,7 @@ export function Orc03ToolUi() {
   function handleTrySample() {
     const sampleInstant = orc03Tool.sample.input.instant;
     const sampleZone = orc03Tool.sample.options.timezone;
+    replaceFieldText(instantId, sampleInstant);
     setInstant(sampleInstant);
     consent.reset();
     setTimezone(sampleZone);
@@ -185,6 +187,7 @@ export function Orc03ToolUi() {
   }
 
   function handleClear() {
+    replaceFieldText(instantId, '');
     live.handled(['', timezone, sourceTimezone, occurrence]);
     runId.current++;
     setFieldErrors([]);

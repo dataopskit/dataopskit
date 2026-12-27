@@ -1,5 +1,6 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react';
 import { executeTool, type ToolResult } from '@dataopskit/core';
+import { replaceFieldText } from '@dataopskit/core/replace-field-text';
 import { BarChart, formatNumber, useFrameWidth } from '@dataopskit/charts';
 import {
   coverageText as coverage,
@@ -436,6 +437,7 @@ export function Snf01ToolUi({ initialFile }: { initialFile?: File }) {
             type="button"
             className="btn"
             onClick={() => {
+              replaceFieldText('metering-csv', snf01Tool.sample.input);
               reset();
               setText(snf01Tool.sample.input);
               cue.arm(run(snf01Tool.sample.input, version.current));
@@ -491,6 +493,7 @@ export function Snf01ToolUi({ initialFile }: { initialFile?: File }) {
             type="button"
             className="btn"
             onClick={() => {
+              replaceFieldText('metering-csv', '');
               reset();
               setText('');
             }}

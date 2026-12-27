@@ -2,6 +2,7 @@ import { useEffect, useId, useMemo, useRef, useState, type FormEvent, type Keybo
 import type { Diagnostic, ToolResult } from '@dataopskit/core';
 import { useLiveRun } from '@dataopskit/core/live';
 import { DiagnosticText, FieldError, type FileDropOptions, FilePicker, LiveStatus, ResultCue, StaleNotice, useFileDrop, useResultCue } from '@dataopskit/ui';
+import { replaceFieldText } from '@dataopskit/core/replace-field-text';
 import {
   MAX_INPUT_BYTES,
   convertConfig,
@@ -318,6 +319,7 @@ export function Swe07ToolUi({ initialFile, initialPaste }: Swe07ToolUiProps) {
             className="btn"
             onClick={() => {
               const { input, options: sampleOpts } = swe07Tool.sample;
+              replaceFieldText(inputId, input.text);
               resetFile();
               setText(input.text);
               setOptions(sampleOpts);
@@ -331,6 +333,7 @@ export function Swe07ToolUi({ initialFile, initialPaste }: Swe07ToolUiProps) {
             type="button"
             className="btn"
             onClick={() => {
+              replaceFieldText(inputId, '');
               live.handled(liveValues('', options));
               resetFile();
               setText('');

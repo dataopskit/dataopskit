@@ -1,4 +1,5 @@
 import { useCallback, useState } from 'react';
+import { PAGE_REPLACES } from './replace-field-text.ts';
 
 /**
  * Consent to put the input in a shared link covers the document on screen when the box was ticked.
@@ -15,7 +16,8 @@ type TextField = HTMLInputElement | HTMLTextAreaElement;
 /**
  * Calls `replaced` when the user empties a text field, or types, pastes or drops over all of its
  * text. After a replacement, undo and redo can bring the other document back, so they count too.
- * The page's own changes to the field fire no events: whatever makes them resets the consent itself.
+ * The page's own changes reset the consent themselves. Those made with `replaceFieldText` can be
+ * undone, so they are noted here.
  */
 export function watchReplaced(field: TextField, replaced: () => void): () => void {
   let whole = false;
@@ -34,9 +36,12 @@ export function watchReplaced(field: TextField, replaced: () => void): () => voi
     }
     whole = false;
   };
+  const page = () => { undoable = true; };
+  field.addEventListener(PAGE_REPLACES, page);
   field.addEventListener('beforeinput', before);
   field.addEventListener('input', after);
   return () => {
+    field.removeEventListener(PAGE_REPLACES, page);
     field.removeEventListener('beforeinput', before);
     field.removeEventListener('input', after);
   };

@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef, useState, type FormEvent, type KeyboardEvent } from 'react';
 import { executeTool, sendHandoff, sessionStore, type Diagnostic, type ToolResult } from '@dataopskit/core';
 import { useLiveRun } from '@dataopskit/core/live';
+import { replaceFieldText } from '@dataopskit/core/replace-field-text';
 import { ChartFrame, colorClass } from '@dataopskit/charts';
 import { layoutSegments } from '@dataopskit/charts/geometry';
 import { decodedJson, segmentLengths, tokenLifetime, type Lifetime, type SegmentLengths } from './logic.ts';
@@ -212,11 +213,13 @@ export function Idn01ToolUi({ initialToken, pasted = false }: { initialToken?: s
 
   function handleTrySample() {
     const sampleToken = idn01Tool.sample.input.token;
+    replaceFieldText(inputId, sampleToken);
     setToken(sampleToken);
     cue.arm(runDecode(sampleToken));
   }
 
   function handleClear() {
+    replaceFieldText(inputId, '');
     live.handled(['']);
     runId.current++;
     setFieldErrors([]);

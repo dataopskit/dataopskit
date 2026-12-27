@@ -3,6 +3,7 @@ import { decodeToolHash, encodeToolHash, sessionStore, takeHandoff, watchSharedL
 import { useLiveRun } from '@dataopskit/core/live';
 import { useShareConsent } from '@dataopskit/core/share-consent';
 import { CodeBlock, DiagnosticText, FieldError, LiveStatus, StaleNotice } from '@dataopskit/ui';
+import { replaceFieldText } from '@dataopskit/core/replace-field-text';
 import { blank, run, parts, partitions, type Input, type Options } from './logic.ts';
 import { cld03Tool } from './tool.ts';
 const tool = cld03Tool;
@@ -88,6 +89,10 @@ export function Cld03ToolUi() {
   const stale = errors.length > 0 && !!result?.ok;
   const locked = stale || live.pending;
   const out = result?.ok ? result.output : null;
+  /** Only the fields of the current mode are on the page, so undo covers those. */
+  function replaceFields(next: Input) {
+    for (const key of Object.keys(next) as (keyof Input)[]) replaceFieldText(id + key, next[key]);
+  }
   async function share() {
     // A mode switch can leave previous values in hidden fields. Only share the visible form.
     const visible = mode === 'parse' ? { ...blank, arn: input.arn } : { ...input, arn: '' };
@@ -175,10 +180,10 @@ export function Cld03ToolUi() {
           <button className="btn btn-primary" type="submit">
             {mode === 'parse' ? 'Parse ARN' : 'Build ARN'}
           </button>
-          <button className="btn" type="button" onClick={() => apply(tool.sample.input, 'parse')}>
+          <button className="btn" type="button" onClick={() => { replaceFields(tool.sample.input); apply(tool.sample.input, 'parse'); }}>
             Try a sample
           </button>
-          <button className="btn" type="button" onClick={() => apply(blank, mode, true)}>
+          <button className="btn" type="button" onClick={() => { replaceFields(blank); apply(blank, mode, true); }}>
             Clear
           </button>
         </div>
