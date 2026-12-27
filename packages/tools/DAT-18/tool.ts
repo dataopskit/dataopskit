@@ -69,7 +69,7 @@ export const dat18Tool: ToolDef<JoinInput, JoinOptions, JoinReport> = {
   outputs: ['Table'],
   network: 'assets-only',
   shareInput: 'never',
-  status: 'beta',
+  status: 'stable',
   inputSchema: z.object({ left: fileSchema, right: fileSchema }),
   optionsSchema: z
     .object({

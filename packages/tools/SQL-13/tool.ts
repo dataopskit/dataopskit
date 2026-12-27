@@ -29,7 +29,7 @@ export const sql13Tool: ToolDef<MapperInput, MapperOptions, MapperOutput> = {
   outputs: ['SQL'],
   network: 'assets-only',
   shareInput: 'opt-in',
-  status: 'beta',
+  status: 'stable',
   inputSchema: z.object({ types: z.string() }),
   optionsSchema: z.object({ source: platform, target: platform }).strict(),
   limits: {
