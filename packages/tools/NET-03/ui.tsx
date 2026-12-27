@@ -503,8 +503,11 @@ export function Net03ToolUi() {
   // clears the errors.
   const live = useLiveRun(() => {
     const blank = form.mode === 'split' ? !input.block.trim() : !input.list.trim();
-    if (blank) setFieldErrors([]);
-    else void run(input, form, 'live');
+    if (blank) {
+      runId.current++;
+      setFieldErrors([]);
+      setResult(null);
+    } else void run(input, form, 'live');
   }, [input.list, input.block, input.hosts, form.mode, form.splitBy, form.count, form.prefix, form.cloud, form.strictHostBits]);
 
   /** Fills the form without a live run: a link or a handoff waits for one explicit run (D-012, #6). */

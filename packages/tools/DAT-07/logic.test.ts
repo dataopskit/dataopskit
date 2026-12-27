@@ -752,6 +752,30 @@ describe('DAT-07 downloads', () => {
   });
 });
 
+it('summarizes 1,500 columns within the engine memory limit and counts only matched differences', async () => {
+  // The former aggregate FILTER per column ran out of memory even on 60 rows.
+  // Include names used internally by the query, and a difference beyond the preview.
+  const columns = Array.from({ length: 1499 }, (_, i) => 'd' + i);
+  columns[1] = 'left_only';
+  columns[2] = 'right_only';
+  const input = (right: boolean) => {
+    const rows = Array.from({ length: 60 }, (_, i) => {
+      const id = right && i === 59 ? 60 : i;
+      const values = columns.map((_, j) => i + j + (right && (i === 1 || (i === 0 && j === 1498)) ? 1 : 0));
+      return [id, ...values].join(',');
+    });
+    return csv(right ? 'right.csv' : 'left.csv', [['id', ...columns].join(','), ...rows].join('\n') + '\n');
+  };
+  const outcome = await diff(input(false), input(true), { keys: ['id'] });
+  if (!outcome.ok) throw new Error(JSON.stringify(outcome.diagnostics));
+  const { summary, changed } = outcome.result;
+  expect(summary).toMatchObject({ leftRows: 60, rightRows: 60, removed: 1, added: 1, changed: 2, unchanged: 57 });
+  expect(summary.columns).toHaveLength(1499);
+  expect(summary.columns.slice(0, -1).every((c) => c.changed === 1)).toBe(true);
+  expect(summary.columns.at(-1)).toMatchObject({ name: 'd1498', changed: 2 });
+  expect(changed.rows.map((row) => String(row[0]))).toEqual(['0', '1']);
+}, 30_000);
+
 describe('DAT-07 combined size limit', () => {
   it('refuses a pair over the combined limit before reading', async () => {
     const outcome = await prepareSide(csv('small.csv', 'a\n1\n'), DIFF_COMBINED_LIMIT);

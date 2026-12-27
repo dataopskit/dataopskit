@@ -98,10 +98,13 @@ export function Obs03ToolUi() {
   /** Errors from a live run, shown under their fields while the last valid result stays (#6). */
   const [fieldErrors, setFieldErrors] = useState<Diagnostic[]>([]);
   const runId = useRef(0);
-  // Live results (#6): calculate once typing pauses. A blank target just clears the errors.
+  // Live results (#6): calculate once typing pauses. A blank target clears the result.
   const live = useLiveRun(() => {
-    if (!input.target.trim()) setFieldErrors([]);
-    else void calculate(input, options, 'live');
+    if (!input.target.trim()) {
+      runId.current++;
+      setFieldErrors([]);
+      setResult(null);
+    } else void calculate(input, options, 'live');
   }, [input.target, input.customDays, input.totalEvents, input.burnRate, options.window]);
   const errorsFor = (field: Field) => fieldErrors.filter((d) => fieldOf(d, options.window) === field);
   /** The props that tie a field to its live-run errors. */

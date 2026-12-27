@@ -1,0 +1,21 @@
+{
+  "id": "emptied-box-clears-result",
+  "published": "2026-12-27T01:43:00Z",
+  "title": "Emptying a box now clears its result",
+  "detail": "In 13 tools that update as you type, including JSON Formatter, JWT Inspector and the cron and subnet tools, deleting everything in the box used to leave the previous result on screen as if it were current, with its copy buttons still on. The result now clears with the box, and your other settings stay as they were.",
+  "tools": [
+    "DAT-02",
+    "IDN-01",
+    "NET-01",
+    "NET-02",
+    "NET-03",
+    "OBS-03",
+    "ORC-01",
+    "ORC-02",
+    "ORC-04",
+    "ORC-14",
+    "SQL-12",
+    "SQL-13",
+    "SWE-08"
+  ]
+}

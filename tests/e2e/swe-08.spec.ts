@@ -73,6 +73,18 @@ test('SWE-08 reports errors: an alert on request, and politely under the field w
   await expect(field(page, 'records')).toHaveText('1');
 });
 
+test('SWE-08 clears the result when the box is emptied', async ({ page }) => {
+  await page.goto(path, { waitUntil: 'networkidle' });
+  await expect(field(page, 'summary')).toBeVisible();
+  const text = await box(page).inputValue();
+  await box(page).fill('');
+  await expect(field(page, 'summary')).toHaveCount(0);
+  await expect(button(page, 'Copy NDJSON').and(page.locator(':enabled'))).toHaveCount(0);
+  await expect(page.getByRole('alert')).toHaveCount(0);
+  await box(page).fill(text);
+  await expect(field(page, 'summary')).toHaveText('3 pages, 6 records. Found 1 cursor loop, 1 duplicate key, 2 changed fields.');
+});
+
 test('SWE-08 lets the records path and key be corrected', async ({ page }) => {
   await page.goto(path);
   await button(page, 'Try a GraphQL sample').click();

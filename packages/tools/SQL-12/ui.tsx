@@ -83,10 +83,13 @@ export function Sql12ToolUi() {
    */
   const [chosenOrder, setChosenOrder] = useState<string | null>(null);
   const runId = useRef(0);
-  // Live results (#6): translate once typing pauses. A blank field just clears its errors.
+  // Live results (#6): translate once typing pauses. A blank field clears the result.
   const live = useLiveRun(() => {
-    if (!pattern.trim()) setFieldErrors([]);
-    else void translate(pattern, options, 'live');
+    if (!pattern.trim()) {
+      runId.current++;
+      setFieldErrors([]);
+      setResult(null);
+    } else void translate(pattern, options, 'live');
   }, [pattern, options.from]);
   /**
    * Fills the form from a #state= link. Never runs the tool (D-012). A link that can't be read

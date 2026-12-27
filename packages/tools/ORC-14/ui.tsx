@@ -255,10 +255,14 @@ export function Orc14ToolUi() {
   const [frameRef, frameWidth] = useFrameWidth(ROOMY_WIDTH, MIN_WIDTH);
   const runId = useRef(0);
 
-  // Live results (#6): simulate once typing pauses. Blank rows just clear the errors.
+  // Live results (#6): simulate once typing pauses. Blank rows clear the result.
   const live = useLiveRun(() => {
-    if (!form.rows.trim()) setFieldErrors([]);
-    else void run(form, 'live');
+    if (!form.rows.trim()) {
+      runId.current++;
+      setFieldErrors([]);
+      setResult(null);
+      setPicked(null);
+    } else void run(form, 'live');
   }, liveValues(form));
 
   /** Fills the form from a #state= link and returns true, or returns false when there is none. Never runs. */

@@ -35,6 +35,11 @@ interface LiveTool {
   link?: { state: Record<string, unknown>; value: string; expected: string; typed: string };
   /** A link that carries only settings, for a tool with no `link` above: it waits all the same. */
   settingsLink?: Record<string, unknown>;
+  /**
+   * What an emptied field shows, for a tool that still has something to work on: SWE-01 encodes
+   * empty text, DAT-21 still has List B, and SQL-24 still has an end date. Every other tool clears.
+   */
+  emptied?: 'result' | 'stale';
   /** False for a tool with no Copy share link button. */
   shareLink?: boolean;
   /** False for a tool that opens with an empty result instead of running its sample. */
@@ -213,6 +218,7 @@ const LIVE_TOOLS: LiveTool[] = [
   },
   {
     id: 'DAT-21',
+    emptied: 'result',
     path: '/tools/compare-two-lists/',
     shareLink: false,
     field: 'List A (one value per line)',
@@ -263,6 +269,7 @@ const LIVE_TOOLS: LiveTool[] = [
   },
   {
     id: 'SQL-24',
+    emptied: 'stale',
     path: '/tools/dim-date-fiscal-calendar/',
     field: 'Start date',
     run: 'Generate calendar',
@@ -289,6 +296,7 @@ const LIVE_TOOLS: LiveTool[] = [
   },
   {
     id: 'SWE-01',
+    emptied: 'result',
     path: '/tools/base64-url-encoder/',
     field: 'Input text',
     run: 'Run codec',
@@ -527,6 +535,39 @@ for (const tool of LIVE_TOOLS) {
       });
     }
 
+    test('emptying the field never leaves the old result looking current', async ({ page }) => {
+      await openWithSample(page, tool);
+      const field = input(page, tool);
+      const others = () =>
+        page.locator(EDITABLE).evaluateAll((all) =>
+          all.map((el) => (el instanceof HTMLInputElement && el.type === 'checkbox' ? String(el.checked) : (el as HTMLInputElement).value)),
+        );
+      const before = await others();
+      const text = await field.inputValue();
+
+      await field.fill('');
+      await page.clock.runFor(1000);
+      await expect(liveStatus(page)).toHaveCount(tool.emptied === 'stale' ? 1 : 0);
+      if (tool.emptied === 'stale') {
+        await expect(staleNotice(page, tool)).toHaveText(STALE_TEXT);
+        await expectCopies(page, tool, false);
+      } else if (tool.emptied === 'result') {
+        await expect(shown(page, tool)).not.toContainText(tool.sample);
+      } else {
+        await expect(shown(page, tool)).toHaveCount(0);
+        await expect(fieldError(page)).toHaveCount(0);
+        await expect(region(page, tool).getByRole('button', { name: /^(Copy|Download|Send)\b/ }).and(page.locator(':enabled'))).toHaveCount(0);
+      }
+      // Only the emptied field changed.
+      expect((await others()).filter((value, i) => value !== before[i])).toEqual(['']);
+
+      // Putting the text back shows the result again.
+      await field.fill(text);
+      await page.clock.runFor(250);
+      await expect(shown(page, tool)).toContainText(tool.sample);
+      await expect(region(page, tool)).not.toHaveAttribute('data-live');
+    });
+
     test('Try a sample and Clear do not start a second, live run', async ({ page }) => {
       await openWithSample(page, tool);
       const field = input(page, tool);
@@ -654,6 +695,58 @@ test.describe('DAT-02 never calls a stale result valid (#81)', () => {
     await expect(staleNotice(page, tool)).toHaveCount(0);
     await expect(copy).toBeEnabled();
   });
+});
+
+test.describe('A reply that arrives after the field is emptied is ignored', () => {
+  for (const id of ['DAT-02', 'ORC-01', 'ORC-02'] as const) {
+    const tool = LIVE_TOOLS.find((t) => t.id === id)!;
+    for (const how of ['by hand', 'with Clear'] as const) {
+      test(`${id}, emptied ${how}`, async ({ page }) => {
+        // Hold every worker reply for 700 ms of the faked clock, so a run is still out when the field empties.
+        await page.addInitScript(() => {
+          const real = Object.getOwnPropertyDescriptor(Worker.prototype, 'onmessage')!;
+          Object.defineProperty(Worker.prototype, 'onmessage', {
+            configurable: true,
+            get: real.get,
+            set(this: Worker, handler: ((event: MessageEvent) => void) | null) {
+              real.set!.call(this, handler && ((event: MessageEvent) => setTimeout(() => handler.call(this, event), 700)));
+            },
+          });
+        });
+        await open(page, tool.path);
+        const pass = (ms: number) => page.clock.runFor(ms);
+        // The reply itself comes from a real thread, so step the clock until it has been handled.
+        const until = (check: () => Promise<void>) =>
+          expect(async () => {
+            await pass(100);
+            await check();
+          }).toPass({ intervals: [20], timeout: 10_000 });
+        const settled = (text: string) => until(() => expect(shown(page, tool)).toContainText(text, { timeout: 50 }));
+        const sample = page.getByRole('button', { name: 'Try a sample', exact: true });
+        // DAT-02 waits for its worker to say it is ready.
+        await until(() => expect(sample).toBeEnabled({ timeout: 50 }));
+        await sample.click();
+        await settled(tool.sample);
+
+        await input(page, tool).fill(tool.valid.value);
+        await pass(250);
+        await expect(region(page, tool)).toHaveAttribute('data-live', 'updating');
+        if (how === 'by hand') await input(page, tool).fill('');
+        else await page.getByRole('button', { name: 'Clear', exact: true }).click();
+        await pass(250);
+        await expect(shown(page, tool)).toHaveCount(0);
+
+        // Past the late reply, and past the 5-second limit of the run that was dropped.
+        await pass(6_000);
+        await expect(shown(page, tool)).toHaveCount(0);
+        await expect(region(page, tool)).not.toHaveAttribute('data-live');
+        await expect(page.getByText('TIME_LIMIT')).toHaveCount(0);
+
+        await input(page, tool).fill(tool.valid.value);
+        await settled(tool.valid.expected);
+      });
+    }
+  }
 });
 
 test.describe('DAT-02 live formatting stops above 64 KiB (#6)', () => {
