@@ -1,7 +1,8 @@
-import { useEffect, useImperativeHandle, useLayoutEffect, useRef, useState, type Ref } from 'react';
+import { useCallback, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState, type Ref } from 'react';
 import type { mountSqlEditor, SchemaTable } from './editor.ts';
 import { editedLength, MAX_SQL_CHARS } from './logic.ts';
 import { runScope, type RunScope } from './editor-depth.ts';
+import { leavesNothing, watchReplaced } from '@dataopskit/core/share-consent';
 
 interface Props {
   id: string;
@@ -12,6 +13,8 @@ interface Props {
   /** The tables autocomplete offers, "input" first; undefined before a file is open. */
   columns: readonly SchemaTable[] | undefined;
   change: (value: string) => void;
+  /** Called when the user empties the query or puts another in its place, by hand or by undo. */
+  replaced: () => void;
   /** Ctrl/⌘ + Enter: the selection if there is one, else the whole query (issue #8). */
   run: (scope: RunScope) => void;
   /** Called with the length an edit would have made, when the editor refuses it as too long. */
@@ -47,6 +50,14 @@ export function SqlEditor(props: Props) {
   const current = useRef(props);
   const [ready, setReady] = useState(false);
   const transferFocus = useRef(false);
+  const fallbackRef = useCallback((box: HTMLTextAreaElement) => {
+    fallback.current = box;
+    const unwatch = watchReplaced(box, () => current.current.replaced());
+    return () => {
+      unwatch();
+      fallback.current = null;
+    };
+  }, []);
 
   useImperativeHandle(props.handle, () => ({
     focus() {
@@ -75,6 +86,7 @@ export function SqlEditor(props: Props) {
         return;
       }
       current.current.change(next);
+      if (leavesNothing(value, from, to)) current.current.replaced();
       // React re-renders the controlled value; put the caret after the inserted text once it has.
       requestAnimationFrame(() => {
         box.focus();
@@ -100,7 +112,7 @@ export function SqlEditor(props: Props) {
       if (!active || !host.current) return;
       const { value, columns, pageEdits, historyStart = 0 } = current.current;
       transferFocus.current = document.activeElement === fallback.current;
-      editor.current = mountSqlEditor(host.current, value, columns, (text) => current.current.change(text), (scope) => current.current.run(scope), (length) => current.current.tooLong?.(length), (selected) => current.current.selecting?.(selected), pageEdits, historyStart);
+      editor.current = mountSqlEditor(host.current, value, columns, (text) => current.current.change(text), (scope) => current.current.run(scope), (length) => current.current.tooLong?.(length), (selected) => current.current.selecting?.(selected), pageEdits, historyStart, () => current.current.replaced());
       setReady(true);
     }).catch(() => {
       // The accessible textarea also works if this browser cannot load the editor.
@@ -118,7 +130,7 @@ export function SqlEditor(props: Props) {
       {!ready && (
         <textarea
           id={props.id}
-          ref={fallback}
+          ref={fallbackRef}
           className="text-input mono sql-editor"
           spellCheck={false}
           rows={8}

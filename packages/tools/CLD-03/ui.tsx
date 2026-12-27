@@ -1,6 +1,7 @@
 import { useState, useEffect, useId } from 'react';
 import { decodeToolHash, encodeToolHash, sessionStore, takeHandoff, watchSharedLinks, type Diagnostic } from '@dataopskit/core';
 import { useLiveRun } from '@dataopskit/core/live';
+import { useShareConsent } from '@dataopskit/core/share-consent';
 import { CodeBlock, DiagnosticText, FieldError, LiveStatus, StaleNotice } from '@dataopskit/ui';
 import { blank, run, parts, partitions, type Input, type Options } from './logic.ts';
 import { cld03Tool } from './tool.ts';
@@ -20,7 +21,7 @@ export function Cld03ToolUi() {
   const [mode, setMode] = useState<Options['mode']>('parse');
   const [result, setResult] = useState<ReturnType<typeof run> | null>(null);
   const [errors, setErrors] = useState<Diagnostic[]>([]);
-  const [include, setInclude] = useState(false);
+  const consent = useShareConsent();
   const [message, say] = useState('');
   const live = useLiveRun(() => {
     if (mode === 'parse' && !input.arn.trim()) {
@@ -37,7 +38,7 @@ export function Cld03ToolUi() {
     setInput(next);
     setMode(m);
     setErrors([]);
-    setInclude(false);
+    consent.reset();
     say('');
     setResult(clear ? null : run(next, { mode: m }));
   }
@@ -49,7 +50,7 @@ export function Cld03ToolUi() {
           const h = takeHandoff(sessionStore(), cld03Tool);
           if (!h.ok) {
             live.pause();
-            setInclude(false);
+            consent.reset();
             setErrors([]);
             setResult(null);
             say(`${h.message} (${h.code})`);
@@ -57,7 +58,7 @@ export function Cld03ToolUi() {
           }
           if (h.handoff) {
             live.pause();
-            setInclude(false);
+            consent.reset();
             setErrors([]);
             setResult(null);
             setInput(h.handoff.input);
@@ -70,7 +71,7 @@ export function Cld03ToolUi() {
         return;
       }
       live.pause();
-      setInclude(false);
+      consent.reset();
       setErrors([]);
       setResult(null);
       if (!state.ok) {
@@ -92,13 +93,13 @@ export function Cld03ToolUi() {
     const visible = mode === 'parse' ? { ...blank, arn: input.arn } : { ...input, arn: '' };
     const state = encodeToolHash(
       tool,
-      { options: { mode }, input: include ? visible : undefined },
-      { includeInput: include },
+      { options: { mode }, input: consent.included ? visible : undefined },
+      { includeInput: consent.included },
     );
     if (!state.ok) return say(state.message);
     try {
       await navigator.clipboard.writeText(location.origin + location.pathname + state.hash);
-      say(include ? 'Link copied with ARN fields.' : 'Link copied without input.');
+      say(consent.included ? 'Link copied with ARN fields.' : 'Link copied without input.');
     } catch {
       say('Clipboard unavailable.');
     }
@@ -160,7 +161,7 @@ export function Cld03ToolUi() {
                     ))}
                   </select>
                 ) : (
-                  <input {...attrs} spellCheck={false} autoComplete="off" />
+                  <input {...attrs} ref={consent.field} spellCheck={false} autoComplete="off" />
                 )}
               </div>
             );
@@ -188,16 +189,16 @@ export function Cld03ToolUi() {
           <label>
             <input
               type="checkbox"
-              checked={include}
+              checked={consent.included}
               onChange={(e) => {
-                setInclude(e.target.checked);
+                consent.set(e.target.checked);
                 say('');
               }}
             />{' '}
             Include input in link
           </label>
           <p className="field-hint">
-            {include
+            {consent.included
               ? 'Anyone with the link can see the ARN fields, including account IDs.'
               : 'Only the mode is shared.'}
           </p>

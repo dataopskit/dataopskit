@@ -10,6 +10,7 @@ import {
   type ToolResult,
 } from '@dataopskit/core';
 import { useLiveRun } from '@dataopskit/core/live';
+import { useShareConsent } from '@dataopskit/core/share-consent';
 import { conversionKey, conversionOptions, type Occurrence, type TimezoneOutput } from './logic.ts';
 import { orc03Tool } from './tool.ts';
 import { CodeBlock, DiagnosticText, FieldError, LiveStatus, ResultCue, StaleNotice, useResultCue } from '@dataopskit/ui';
@@ -41,7 +42,7 @@ export function Orc03ToolUi() {
   const [timezone, setTimezone] = useState<string>(orc03Tool.sample.options.timezone);
   const [sourceTimezone, setSourceTimezone] = useState<string>('');
   const [occurrence, setOccurrence] = useState<Occurrence>('earlier');
-  const [includeInputInLink, setIncludeInputInLink] = useState<boolean>(false);
+  const consent = useShareConsent();
   /** The last run and the inputs it was for. */
   const [run, setRun] = useState<{ key: string; result: ToolResult<TimezoneOutput> } | null>(null);
   const [resultStatus, setResultStatus] = useState<string>('');
@@ -126,7 +127,10 @@ export function Orc03ToolUi() {
         setSourceTimezone(decoded.options.sourceTimezone ?? '');
         setOccurrence(decoded.options.occurrence ?? 'earlier');
       }
-      if (decoded.input) setInstant(decoded.input.instant);
+      if (decoded.input) {
+        setInstant(decoded.input.instant);
+        consent.reset();
+      }
       setLinkNotice({ kind: 'info', text: 'Loaded from a shared link. Select Convert locally to run it.' });
       return true;
     }
@@ -173,6 +177,7 @@ export function Orc03ToolUi() {
     const sampleInstant = orc03Tool.sample.input.instant;
     const sampleZone = orc03Tool.sample.options.timezone;
     setInstant(sampleInstant);
+    consent.reset();
     setTimezone(sampleZone);
     setSourceTimezone('');
     setOccurrence('earlier');
@@ -184,6 +189,7 @@ export function Orc03ToolUi() {
     runId.current++;
     setFieldErrors([]);
     setInstant('');
+    consent.reset();
     setRun(null);
     setResultStatus('');
     setCopyMessage('');
@@ -206,9 +212,9 @@ export function Orc03ToolUi() {
       orc03Tool,
       {
         options: conversionOptions(timezone, sourceTimezone, occurrence),
-        input: includeInputInLink ? { instant } : undefined,
+        input: consent.included ? { instant } : undefined,
       },
-      { includeInput: includeInputInLink },
+      { includeInput: consent.included },
     );
     if (!encoded.ok) {
       setCopyMessage(encoded.message);
@@ -236,6 +242,7 @@ export function Orc03ToolUi() {
           </label>
           <input
             id={instantId}
+            ref={consent.field}
             name="instant"
             type="text"
             className="text-input mono"
@@ -358,13 +365,13 @@ export function Orc03ToolUi() {
               <input
                 id={shareInputId}
                 type="checkbox"
-                checked={includeInputInLink}
-                onChange={(e) => setIncludeInputInLink(e.target.checked)}
+                checked={consent.included}
+                onChange={(e) => consent.set(e.target.checked)}
               />
               <span>Include my input in link</span>
             </label>
           </div>
-          {includeInputInLink ? (
+          {consent.included ? (
             <p className="share-warning">
               Warning: anyone with the link will see your timestamp. Links can also appear in browser
               history and chat logs.

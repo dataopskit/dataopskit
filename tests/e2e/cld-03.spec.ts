@@ -62,7 +62,9 @@ test('CLD-03 keeps Include input ticked while typing and reports unreadable hand
   await page.goto('/tools/aws-arn-builder/', { waitUntil: 'networkidle' });
   const include = page.getByLabel('Include input in link');
   await include.check();
-  await page.getByLabel('AWS ARN', { exact: true }).fill('arn:aws:s3:::my-bucket/key');
+  await page.getByLabel('AWS ARN', { exact: true }).press('End');
+  await page.keyboard.type('-2');
+  await expect(page.getByLabel('AWS ARN', { exact: true })).toHaveValue(/-2/);
   await expect(include).toBeChecked();
   await page.getByRole('button', { name: 'Clear', exact: true }).click();
   await expect(include).not.toBeChecked();

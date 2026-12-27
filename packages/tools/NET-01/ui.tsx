@@ -12,6 +12,7 @@ import {
   type ToolResult,
 } from '@dataopskit/core';
 import { useLiveRun } from '@dataopskit/core/live';
+import { useShareConsent } from '@dataopskit/core/share-consent';
 import { net01Tool } from './tool.ts';
 import { bitmaskView, type BitmaskView, type CidrOutput } from './logic.ts';
 import type { AddressType } from './ranges.ts';
@@ -270,7 +271,7 @@ export function Net01ToolUi() {
   const [includeBinary, setIncludeBinary] = useState<boolean>(
     net01Tool.sample.options.includeBinary ?? false,
   );
-  const [includeInputInLink, setIncludeInputInLink] = useState<boolean>(false);
+  const consent = useShareConsent();
   const [result, setResult] = useState<ToolResult<CidrOutput> | null>(null);
   const [resultStatus, setResultStatus] = useState<string>('');
   const [copyMessage, setCopyMessage] = useState<string>('');
@@ -339,7 +340,10 @@ export function Net01ToolUi() {
     }
     if (decoded.input || decoded.options) {
       setIncludeBinary((current) => decoded.options?.includeBinary ?? current);
-      if (decoded.input) setCidr(decoded.input.cidr);
+      if (decoded.input) {
+        setCidr(decoded.input.cidr);
+        consent.reset();
+      }
       setLinkNotice({ kind: 'info', text: 'Loaded from a shared link. Select Calculate locally to run it.' });
       return true;
     }
@@ -383,6 +387,7 @@ export function Net01ToolUi() {
     const sampleCidr = net01Tool.sample.input.cidr;
     const sampleBinary = net01Tool.sample.options.includeBinary ?? false;
     setCidr(sampleCidr);
+    consent.reset();
     setIncludeBinary(sampleBinary);
     void runCalculation(sampleCidr, sampleBinary);
   }
@@ -392,6 +397,7 @@ export function Net01ToolUi() {
     runId.current++;
     setFieldErrors([]);
     setCidr('');
+    consent.reset();
     setResult(null);
     setResultStatus('');
     setCopyMessage('');
@@ -413,9 +419,9 @@ export function Net01ToolUi() {
       net01Tool,
       {
         options: { includeBinary },
-        input: includeInputInLink ? { cidr } : undefined,
+        input: consent.included ? { cidr } : undefined,
       },
-      { includeInput: includeInputInLink },
+      { includeInput: consent.included },
     );
     if (!encoded.ok) {
       setCopyMessage(encoded.message);
@@ -467,6 +473,7 @@ export function Net01ToolUi() {
           </label>
           <input
             id={inputId}
+            ref={consent.field}
             name="cidr"
             type="text"
             className="text-input mono"
@@ -526,13 +533,13 @@ export function Net01ToolUi() {
               <input
                 id={shareInputId}
                 type="checkbox"
-                checked={includeInputInLink}
-                onChange={(e) => setIncludeInputInLink(e.target.checked)}
+                checked={consent.included}
+                onChange={(e) => consent.set(e.target.checked)}
               />
               <span>Include my input in link</span>
             </label>
           </div>
-          {includeInputInLink ? (
+          {consent.included ? (
             <p className="share-warning">
               Warning: anyone with the link will see your input. Links can also appear in browser history and chat logs.
             </p>

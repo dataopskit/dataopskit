@@ -162,6 +162,13 @@ Below the actions, a `.share-box`: **Copy share link** (`btn btn-subtle`) and, f
 `.field-hint` under it says what the link will contain. Tools with `shareInput: "never"` show no
 checkbox, and their links never carry input (`url-state.ts` enforces this).
 
+A tick covers the document on screen, not the next one. Keep it while the user edits, and untick it
+when the input is replaced: Clear, a sample, a shared link, a file, a value from a list, an emptied
+field, or a paste over the whole field. `useShareConsent` from `@dataopskit/core/share-consent` holds
+the box. Give its `field` as the `ref` of each text field that goes in the link, and call `reset()`
+wherever the page itself sets the input. Unticking on every edit is also fine (DAT-05 and DAT-20 do).
+`tests/e2e/share-consent.spec.ts` checks every opt-in tool and fails if one isn't listed there.
+
 In a tool that also opens on the home page, build the link from the tool's slug
 (`/tools/<slug>/`), not from `location.pathname`, which is `/` there. `tests/source-rules.test.ts`
 checks this.

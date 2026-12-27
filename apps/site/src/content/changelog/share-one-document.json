@@ -1,0 +1,22 @@
+{
+  "id": "share-one-document",
+  "published": "2026-12-27T07:41:00Z",
+  "title": "Including your input in a link now covers one document at a time",
+  "detail": "In 14 tools, the box that includes your input in a share link stayed ticked when you replaced that input, so a link copied later held the new text too. The box now unticks when you clear or empty the input, paste over all of it, or open a sample, a shared link, a .sql file or a query from SQL Studio's History. It stays ticked while you edit.",
+  "tools": [
+    "CLD-03",
+    "DAT-02",
+    "NET-01",
+    "NET-02",
+    "NET-03",
+    "OBS-03",
+    "ORC-01",
+    "ORC-02",
+    "ORC-03",
+    "ORC-04",
+    "ORC-14",
+    "SQL-04",
+    "SQL-12",
+    "SQL-13"
+  ]
+}

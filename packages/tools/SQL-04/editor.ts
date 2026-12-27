@@ -2,7 +2,7 @@ import { autocompletion, closeBrackets, closeBracketsKeymap } from '@codemirror/
 import { defaultKeymap, history, historyKeymap, isolateHistory } from '@codemirror/commands';
 import { sql, SQLDialect } from '@codemirror/lang-sql';
 import { bracketMatching, syntaxTree } from '@codemirror/language';
-import { Annotation, Compartment, EditorState, type TransactionSpec } from '@codemirror/state';
+import { Annotation, type ChangeSet, Compartment, EditorState, type TransactionSpec } from '@codemirror/state';
 import { EditorView, keymap, ViewPlugin } from '@codemirror/view';
 import { highlightTree, tagHighlighter, tags } from '@lezer/highlight';
 import type { Column } from '@dataopskit/tool-dat-03/logic';
@@ -142,6 +142,23 @@ export function replaceQuery(state: EditorState, text: string, fresh = false): T
   return changes ? [{ changes, annotations: [parentUpdate.of(true), isolateHistory.of('full')] }] : [];
 }
 
+/**
+ * True when an edit in the editor empties the query or puts another in its place: select all and
+ * paste, or an undo that brings back the query from before History, a file or a link.
+ */
+export function replacesQuery(before: string, changes: ChangeSet, after: string, undone = false): boolean {
+  if (after.trim() === '') return true;
+  // Typing in an empty editor replaces nothing, but undo there brings an old query back.
+  if (before.trim() === '') return undone;
+  let kept = '';
+  let from = 0;
+  changes.iterChangedRanges((start, end) => {
+    kept += before.slice(from, start);
+    from = end;
+  });
+  return (kept + before.slice(from)).trim() === '';
+}
+
 /** A table the editor completes: "input" first, then SQL Studio's extra tables (issue #8). */
 export interface SchemaTable {
   name: string;
@@ -174,6 +191,7 @@ export function mountSqlEditor(
   selecting: (selected: boolean) => void = () => {},
   pageEdits = 0,
   historyStart = 0,
+  replaced: () => void = () => {},
 ) {
   // style-mod adopts CodeMirror's stylesheets in a shadow root. Mounting in the
   // document would insert an inline style element and violate style-src 'self'.
@@ -217,6 +235,8 @@ export function mountSqlEditor(
       EditorView.updateListener.of((update) => {
         if (update.docChanged && !update.transactions.some((tr) => tr.annotation(parentUpdate))) {
           change(update.state.doc.toString());
+          const undone = update.transactions.some((tr) => tr.isUserEvent('undo') || tr.isUserEvent('redo'));
+          if (replacesQuery(update.startState.doc.toString(), update.changes, update.state.doc.toString(), undone)) replaced();
         }
         if (update.docChanged || update.selectionSet) selecting(scope(update.state).scope === 'selection');
       }),

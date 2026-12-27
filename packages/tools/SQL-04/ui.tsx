@@ -1,6 +1,7 @@
 /** SQL-04 · the SQL panel of Data Studio: one read-only query per Run, on "input" and any tables opened beside it. */
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { decodeToolHash, isSampleHash, watchSharedLinks, encodeToolHash, sessionStore, takeHandoff, type QueryEngine } from '@dataopskit/core';
+import { useShareConsent } from '@dataopskit/core/share-consent';
 import { rowsWithinCells, type DataDiagnostic, type ImportedTable } from '@dataopskit/tool-dat-03/logic';
 import { DiagnosticList, ResultTable, type DownloadSource, type StudioPanel, type StudioPanelProps } from '@dataopskit/tool-dat-03/studio';
 import { tryParseDuckType } from '@dataopskit/tool-dat-03/types';
@@ -70,6 +71,7 @@ export function SqlPanel({ engine, ensureEngine, table, importId, active, incomi
   function putQuery(text: string) {
     setSql(text);
     setPageEdits((count) => count + 1);
+    consent.reset();
   }
   // Each putQuery is one undo step in the editor. This goes up once, as the page opens, so the
   // query a link, #sample or a hand-off puts there starts a clean undo history.
@@ -78,7 +80,7 @@ export function SqlPanel({ engine, ensureEngine, table, importId, active, incomi
   const [note, setNote] = useState('');
   const [linkError, setLinkError] = useState('');
   const [tooLong, setTooLong] = useState('');
-  const [shareQuery, setShareQuery] = useState(false);
+  const consent = useShareConsent();
   const [linkMessage, setLinkMessage] = useState('');
   // The last MAX_HISTORY queries run in this tab (issue #8). React state only: never localStorage,
   // sessionStorage or a link, so it goes when the tab does.
@@ -388,15 +390,15 @@ export function SqlPanel({ engine, ensureEngine, table, importId, active, incomi
   }
 
   async function copyLink() {
-    const encoded = encodeToolHash(sql04Tool, { options: { delimiter: 'auto' }, input: { sql } }, { includeInput: shareQuery });
+    const encoded = encodeToolHash(sql04Tool, { options: { delimiter: 'auto' }, input: { sql } }, { includeInput: consent.included });
     if (!encoded.ok) {
       setLinkMessage(encoded.message);
       return;
     }
-    const url = `${window.location.origin}/tools/${sql04Tool.slug}/${shareQuery ? encoded.hash : ''}`;
+    const url = `${window.location.origin}/tools/${sql04Tool.slug}/${consent.included ? encoded.hash : ''}`;
     try {
       await navigator.clipboard.writeText(url);
-      setLinkMessage(shareQuery ? 'Copied a link with the query. It never includes your file.' : 'Copied a link to SQL Studio without the query.');
+      setLinkMessage(consent.included ? 'Copied a link with the query. It never includes your file.' : 'Copied a link to SQL Studio without the query.');
     } catch {
       setLinkMessage('Clipboard unavailable.');
     }
@@ -435,6 +437,7 @@ export function SqlPanel({ engine, ensureEngine, table, importId, active, incomi
                 setSql(text);
                 setTooLong('');
               }}
+              replaced={consent.reset}
               run={(scope) => void execute(scope.sql, scope.scope, sql)}
               selecting={setSelected}
               tooLong={(length) => setTooLong(sqlTooLongNote(length))}
@@ -586,9 +589,9 @@ export function SqlPanel({ engine, ensureEngine, table, importId, active, incomi
             <input
               id={shareId}
               type="checkbox"
-              checked={shareQuery}
+              checked={consent.included}
               aria-describedby={shareWarningId}
-              onChange={(e) => setShareQuery(e.target.checked)}
+              onChange={(e) => consent.set(e.target.checked)}
             />
             Include the query in the link
           </label>
