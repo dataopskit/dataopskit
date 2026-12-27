@@ -199,6 +199,78 @@ for (const tool of TOOLS) {
     await page.waitForTimeout(500);
     await expect(status).toHaveText('Files closed. Results cleared.');
   });
+
+  test(`${tool.id}: handles drops while a file is still opening`, async ({ page }) => {
+    // Pause the next DuckDB-WASM download so the first drop stays in the opening (busy) state deterministically.
+    let hold: Promise<void> | null = null;
+    let release: () => void = () => {};
+    let hit: () => void = () => {};
+    const armWasmPause = () => {
+      hold = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      return new Promise<void>((resolve) => {
+        hit = resolve;
+      });
+    };
+    await page.route('**/duckdb/**/*.wasm', async (route) => {
+      if (hold) {
+        const gate = hold;
+        hold = null;
+        hit();
+        await gate;
+      }
+      await route.continue();
+    });
+
+    await page.goto(tool.path, { waitUntil: 'networkidle' });
+    const status = page.locator('.studio-status');
+
+    // 1. Drop first file on outer zone -> Left starts opening.
+    const wasmWaiting = armWasmPause();
+    await dispatchDropEvent(page, '.studio-dropzone', 'drop', [{ name: 'first-opening.csv', text: 'id,v\n1,a\n' }]);
+    await expect(page.locator(tool.sideFileSelector('left'))).toContainText('first-opening.csv');
+    await wasmWaiting;
+
+    // 2. While Left is still opening, drop a second file between the sides -> must go to Right.
+    await dispatchDropEvent(page, '.studio-dropzone', 'drop', [{ name: 'second-while-busy.csv', text: 'id,v\n1,b\n' }]);
+    await expect(page.locator(tool.sideFileSelector('left'))).toContainText('first-opening.csv');
+    await expect(page.locator(tool.sideFileSelector('right'))).toContainText('second-while-busy.csv');
+
+    // 3. With both sides opening, a third drop between them is refused without disturbing either side.
+    await dispatchDropEvent(page, '.studio-dropzone', 'drop', [{ name: 'third-refused.csv', text: 'id,v\n1,c\n' }]);
+    await expect(page.getByRole('alert')).toContainText('BOTH_SIDES_FILLED');
+    await expect(page.getByRole('alert')).toContainText('first-opening.csv');
+    await expect(page.getByRole('alert')).toContainText('second-while-busy.csv');
+
+    // Let DuckDB finish loading; both files must open cleanly.
+    release();
+    await expect(page.locator(tool.sideFileSelector('left'))).toContainText('first-opening.csv · 1 record', { timeout: 25_000 });
+    await expect(page.locator(tool.sideFileSelector('right'))).toContainText('second-while-busy.csv · 1 record', { timeout: 25_000 });
+
+    // 4. Reload with WASM paused again to test replacing a side that is still opening (both success and failure).
+    await page.reload({ waitUntil: 'networkidle' });
+    const wasmWaiting2 = armWasmPause();
+    await dispatchDropEvent(page, '[data-drop-target="left"]', 'drop', [{ name: 'still-opening.csv', text: 'id,v\n1,a\n' }]);
+    await wasmWaiting2;
+
+    // Drop straight onto Left while it is still opening with a valid file -> announces which file it replaced.
+    await dispatchDropEvent(page, '[data-drop-target="left"]', 'drop', [{ name: 'valid-replacement.csv', text: 'id,v\n1,z\n' }]);
+    await expect(status).toContainText('Replaced Left (still-opening.csv) with valid-replacement.csv');
+
+    // Drop an empty file straight onto Left while valid-replacement.csv is still opening -> says stopped opening, and leaves Left empty.
+    await dispatchDropEvent(page, '[data-drop-target="left"]', 'drop', [{ name: 'empty-replacement.csv', text: '' }]);
+    await expect(page.getByRole('alert')).toContainText('INVALID_FORMAT');
+    await expect(page.locator('[data-note="PREVIOUS_REMOVED"]')).toContainText('Stopped opening Left file (valid-replacement.csv).');
+    await expect(status).toContainText('Could not open empty-replacement.csv. Stopped opening Left file (valid-replacement.csv).');
+
+    // Release WASM; Left failed so it counts as empty and a drop on the outer zone fills Left cleanly.
+    release();
+    await dispatchDropEvent(page, '.studio-dropzone', 'drop', [{ name: 'after-failed-busy.csv', text: 'id,v\n1,ok\n' }]);
+    await expect(page.locator(tool.sideFileSelector('left'))).toContainText('after-failed-busy.csv · 1 record', { timeout: 25_000 });
+    await expect(status).not.toContainText('empty-replacement.csv');
+    await expect(status).not.toContainText('valid-replacement.csv');
+  });
 }
 
 test.describe('paired drop combined size limit', () => {
