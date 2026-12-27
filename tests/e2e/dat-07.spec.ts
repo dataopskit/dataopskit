@@ -14,13 +14,42 @@ async function choose(page: Page, side: 'left' | 'right', name: string, buffer: 
 }
 
 test.describe('DAT-07 data diff', () => {
+  test('the key limit applies across search results and releases a slot by keyboard', async ({ page }) => {
+    await page.setViewportSize({ width: 320, height: 812 });
+    await page.goto(PAGE, { waitUntil: 'networkidle' });
+    const csv = Buffer.from(['id', ...Array.from({ length: 24 }, (_, i) => 'col' + (i + 1))].join(',') + '\n' + '1,'.repeat(24) + '1\n');
+    for (const side of ['left', 'right'] as const) await choose(page, side, side + '.csv', csv);
+    const keys = page.getByRole('group', { name: 'Key columns' });
+    const key = (name: string) => keys.getByRole('checkbox', { name, exact: true });
+    await expect(key('id')).toBeChecked({ timeout: 20_000 });
+    for (let i = 1; i <= 7; i++) await key('col' + i).press('Space');
+    await expect(key('col8')).toBeDisabled();
+    await expect(keys).toContainText('8 of 8 selected. Uncheck a key to choose another.');
+    const search = keys.getByRole('searchbox');
+    await search.fill('col24');
+    await expect(key('col24')).toBeDisabled();
+    await key('col7').press('Space');
+    await expect(search).toBeFocused();
+    await expect(keys).toContainText('7 of 8 selected');
+    await expect(key('col24')).toBeEnabled();
+    await key('col24').press('Space');
+    await expect(key('col24')).toBeChecked();
+    await expect(keys).toContainText('8 of 8 selected');
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
+  });
+
   test('wide files keep selected keys visible and limit the preview without losing differences', async ({ page }) => {
     await page.setViewportSize({ width: 320, height: 812 });
     await page.goto(PAGE, { waitUntil: 'networkidle' });
     const names = Array.from({ length: 600 }, (_, i) => i ? 'col' + i : 'id');
     for (const side of ['left', 'right'] as const) {
       const rows = Array.from({ length: 60 }, (_, row) =>
-        names.map((_, col) => col ? 1000 + row + col + (side === 'right' ? 1 : 0) : row + 1).join(','),
+        names.map((_, col) => {
+          if (!col) return row + 1;
+          // Only the last column differs in the first row. Other rows fill the preview.
+          const changed = row > 0 || col === names.length - 1;
+          return 1000 + row + col + (side === 'right' && changed ? 1 : 0);
+        }).join(','),
       );
       await choose(page, side, side + '.csv', Buffer.from([names.join(','), ...rows].join('\n') + '\n'));
     }
@@ -55,6 +84,11 @@ test.describe('DAT-07 data diff', () => {
     await expect(kpi(page, 'changed')).toHaveText('60', { timeout: 20_000 });
     const preview = page.locator('.diff-changed-table');
     await expect(preview.locator('tbody tr')).toHaveCount(50);
+    const first = preview.locator('tbody tr').first();
+    await expect(first.locator('.diff-cell-changed')).toHaveCount(0);
+    await first.getByRole('cell').nth(1).scrollIntoViewIfNeeded();
+    await expect(first.getByRole('cell', { name: /Changed outside the preview.*changed_columns/ })).toBeInViewport();
+    await expect(preview.getByText(/Changed outside the preview/)).toHaveCount(1);
     await expect(preview.locator('td:not(.studio-rownum)')).toHaveCount(1600);
     await expect(page.locator('.diff-result')).toContainText('First 50 of 60 rows in file order. Showing 1–32 of 600 columns.');
     await expect(page.getByRole('table', { name: 'Changed rows per column' })).toContainText('col599');

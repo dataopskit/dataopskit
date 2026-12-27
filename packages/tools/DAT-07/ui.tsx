@@ -48,6 +48,7 @@ import {
   exportDiff,
   importSide,
   JOIN_CHECKER_PATH,
+  MAX_KEYS,
   prepareSide,
   reconcileMeasure,
   runDiff,
@@ -833,6 +834,7 @@ function KeyColumns({ names, selected, onChange }: { names: string[]; selected: 
   const [filter, setFilter] = useState('');
   const [start, setStart] = useState(0);
   const search = useRef<HTMLInputElement>(null);
+  const atLimit = selected.length >= MAX_KEYS;
   const wide = names.length > KEY_PAGE_SIZE;
   const query = filter.trim().toLowerCase();
   const matches = query ? names.filter((name) => name.toLowerCase().includes(query)) : names;
@@ -865,12 +867,18 @@ function KeyColumns({ names, selected, onChange }: { names: string[]; selected: 
           </p>
         </>
       ) : null}
+      {names.length > 0 ? (
+        <p className="field-hint" aria-live="polite" aria-atomic="true">
+          {selected.length} of {MAX_KEYS} selected.{atLimit ? ' Uncheck a key to choose another.' : ''}
+        </p>
+      ) : null}
       <div className="diff-key-list">
         {[...pinned, ...page].map((name) => (
           <label key={name} className="diff-key">
             <input
               type="checkbox"
               checked={selected.includes(name)}
+              disabled={atLimit && !selected.includes(name)}
               onChange={(e) => {
                 if (pinned.includes(name)) search.current?.focus();
                 onChange(e.target.checked ? names.filter((n) => n === name || selected.includes(n)) : selected.filter((n) => n !== name));
@@ -917,8 +925,7 @@ function ChangedTable({ table, total }: { table: PreviewTable; total: number }) 
   return (
     <>
       <p className="muted-copy">
-        Each differing value shows left → right. Only columns that differ somewhere are shown. {shownNote(total, table)}{' '}
-        {table.totalColumns > table.columns.length ? 'Some rows may differ only in columns outside this preview.' : ''}
+        Each differing value shows left → right. Only columns that differ somewhere are shown. {shownNote(total, table)}
       </p>
       <div className="studio-table-wrap" tabIndex={0} role="region" aria-label="Changed rows">
         <table className="studio-table diff-changed-table">
@@ -955,6 +962,11 @@ function ChangedTable({ table, total }: { table: PreviewTable; total: number }) 
                   ) : (
                     <td key={c}>
                       <ValueText value={row[c]} type={table.types[c]} />
+                      {c === 0 && table.totalColumns > table.columns.length && table.changed?.[r]?.every((flag) => !flag) ? (
+                        <span className="diff-preview-note">
+                          Changed outside the preview. See <code>changed_columns</code> in the download.
+                        </span>
+                      ) : null}
                     </td>
                   ),
                 )}

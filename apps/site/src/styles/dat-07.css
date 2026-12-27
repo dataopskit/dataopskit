@@ -75,6 +75,14 @@
   margin-bottom: 0.75rem;
 }
 
+.diff-preview-note {
+  display: block;
+  width: 12rem;
+  margin-top: 0.25rem;
+  white-space: normal;
+  color: var(--muted);
+}
+
 .diff-cell-changed {
   background: var(--warn-bg);
   color: var(--warn-ink);
