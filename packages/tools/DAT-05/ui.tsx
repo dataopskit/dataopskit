@@ -196,10 +196,12 @@ export function Dat05ToolUi({ initialFile }: { initialFile?: File }) {
     <form className="tool-panel" onSubmit={(e) => { e.preventDefault(); if (!busy) { cue.arm(); run(); } }}>
       <FilePicker label="Open JSON or NDJSON" accept=".json,.jsonl,.ndjson" hint="UTF-8, up to 2 MiB."
         selection={picked ? [picked] : []} onFiles={files => void open(files[0]!)}
-        onReject={message => { reset(); setError(message); }} />
+        onReject={message => { reset(); setError(message); }}
+        actions={<button className="btn" type="button" onClick={() => { replaceFieldText(id + 'text', dat05Tool.sample.input.text); cue.arm(); run(true); }}>Try a sample</button>} />
       <div className="field-group">
         <label className="field-label" htmlFor={id + 'text'}>JSON or NDJSON</label>
         <textarea className="text-input mono" id={id + 'text'} rows={7} spellCheck={false} autoComplete="off"
+          placeholder='[{"order": 101, "buyer": {"name": "Ana"}}]'
           value={text} onChange={(e) => { reset(); setPicked(undefined); setText(e.target.value); }}
           onKeyDown={(e) => {
             if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
@@ -208,14 +210,15 @@ export function Dat05ToolUi({ initialFile }: { initialFile?: File }) {
             }
           }} />
       </div>
-      {select('arrays', 'Nested arrays', [['keep', 'Keep as JSON'], ['explode', 'Explode into rows'], ['index', 'Index into columns']])}
-      {select('separator', 'Path separator', [['.', 'Dot (.)'], ['_', 'Underscore (_)'], ['/', 'Slash (/)']])}
-      {select('collisions', 'Column name collisions', [['suffix', 'Add a suffix'], ['first', 'Keep first path'], ['error', 'Report an error']])}
-      {select('depth', 'Maximum depth', Array.from({ length: 32 }, (_, i) => [i + 1, String(i + 1)]))}
+      <div className="dat05-options">
+        {select('arrays', 'Nested arrays', [['keep', 'Keep as JSON'], ['explode', 'Explode into rows'], ['index', 'Index into columns']])}
+        {select('separator', 'Path separator', [['.', 'Dot (.)'], ['_', 'Underscore (_)'], ['/', 'Slash (/)']])}
+        {select('collisions', 'Column name collisions', [['suffix', 'Add a suffix'], ['first', 'Keep first path'], ['error', 'Report an error']])}
+        {select('depth', 'Maximum depth', Array.from({ length: 32 }, (_, i) => [i + 1, String(i + 1)]))}
+      </div>
       {/* While busy, aria-disabled rather than disabled, which would drop focus from the button just used (#220). */}
       <div className="button-row">
         <button className="btn btn-primary" type="submit" aria-disabled={busy || undefined}>Flatten</button>
-        <button className="btn" type="button" onClick={() => { replaceFieldText(id + 'text', dat05Tool.sample.input.text); cue.arm(); run(true); }}>Try a sample</button>
         <button className="btn" type="button" onClick={() => { replaceFieldText(id + 'text', ''); reset(); replaceText(''); }}>Clear</button>
         {busy && <button className="btn" type="button" onClick={() => reset()}>Cancel</button>}
       </div>
@@ -233,7 +236,7 @@ export function Dat05ToolUi({ initialFile }: { initialFile?: File }) {
     </form>
     <section ref={cue.resultRef} aria-busy={busy} className="tool-panel result-panel" aria-label="Flattened JSON result">
       <h2 className="panel-title">Result</h2>
-      {!busy && !output && !error && <p className="muted-copy">Paste or open JSON, then select Flatten. Tables over the limits stop before they are built.</p>}
+      {!busy && !output && !error && <p className="muted-copy">Paste or open JSON, or choose Try a sample, then select Flatten. Tables over the limits stop before they are built.</p>}
       {error && <div className="diagnostic-list" role="alert"><p className="diagnostic diagnostic-error">{error}</p></div>}
       {output && <>
         <p><strong>{dimensions(output)}</strong></p>

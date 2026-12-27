@@ -112,6 +112,28 @@ export function Dat23ToolUi() {
       {...dropProps}
     >
       <section className="tool-panel">
+        <FilePicker {...picker} label="Local folder" hint="Only paths, sizes and modification dates are read."
+          selection={Array.isArray(input) ? input.map((f) => ({ name: f.path, size: f.size })) : []}
+          actions={
+            <button
+              className="btn"
+              type="button"
+              onClick={() => {
+                replaceFieldText(id, sample);
+                cue.arm();
+                demo();
+              }}
+            >
+              Try a sample
+            </button>
+          }
+        />
+        {busy && <span role="status">Reading names…</span>}
+        {Array.isArray(input) && (
+          <p>
+            {plural(input.length, 'file')} · First path: {input[0]?.path}
+          </p>
+        )}
         <div className="field-group">
           <label className="field-label" htmlFor={id}>
             Listing or manifest CSV
@@ -122,6 +144,7 @@ export function Dat23ToolUi() {
             rows={5}
             spellCheck={false}
             autoComplete="off"
+            placeholder="orders/dt=2026-01-01/part-000.parquet,1048576,2026-01-01T00:05:00Z"
             value={typeof input === 'string' ? input : ''}
             onChange={(e) => {
               reset();
@@ -137,19 +160,10 @@ export function Dat23ToolUi() {
             }}
           />
           <p className="field-hint">
-            Paste aws s3 ls --recursive, gsutil ls -l or CSV (path,size,modified). Or drop a folder here, including its
-            root name in the pattern.
+            Paste aws s3 ls --recursive, gsutil ls -l, or CSV (path,size,modified). For a local folder, include its root
+            name in the pattern.
           </p>
         </div>
-        <FilePicker {...picker} label="Local folder" hint="Only paths, sizes and modification dates are read."
-          selection={Array.isArray(input) ? input.map((f) => ({ name: f.path, size: f.size })) : []}
-        />
-        {busy && <span role="status">Reading names…</span>}
-        {Array.isArray(input) && (
-          <p>
-            {plural(input.length, 'file')} · First path: {input[0]?.path}
-          </p>
-        )}
         <div className="fields">
           {(Object.keys(defaults) as (keyof typeof defaults)[]).map((k) => {
             const numeric = typeof defaults[k] === 'number';
@@ -190,17 +204,6 @@ export function Dat23ToolUi() {
         <div className="button-row">
           <button className="btn btn-primary" aria-disabled={busy || undefined} type="submit">
             Check files
-          </button>
-          <button
-            className="btn"
-            type="button"
-            onClick={() => {
-              replaceFieldText(id, sample);
-              cue.arm();
-              demo();
-            }}
-          >
-            Try a sample
           </button>
           <button
             className="btn"

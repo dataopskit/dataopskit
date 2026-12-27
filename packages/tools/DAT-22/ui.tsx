@@ -497,6 +497,16 @@ export function Dat22ToolUi({ createEngine = defaultEngine, initialFile }: { cre
           accept=".csv,.tsv,.parquet,.json,.ndjson,.jsonl,text/csv,application/json"
           hint={`Parquet up to ${formatLimit(FILE_LIMITS.Parquet)}, CSV and JSON up to ${formatLimit(FILE_LIMITS.CSV)}.`}
           selection={table && !loading ? [{ name: fileName, size: fileBytes }] : []}
+          actions={
+            <button
+              type="button"
+              className="btn"
+              aria-disabled={busy || exporting || undefined}
+              onClick={() => !busy && !exporting && loadSample()}
+            >
+              Try a sample
+            </button>
+          }
         />
 
         {table && (
@@ -626,14 +636,6 @@ export function Dat22ToolUi({ createEngine = defaultEngine, initialFile }: { cre
               Cancel
             </button>
           )}
-          <button
-            type="button"
-            className="btn"
-            aria-disabled={busy || exporting || undefined}
-            onClick={() => !busy && !exporting && loadSample()}
-          >
-            Try a sample
-          </button>
           <button type="button" className="btn" disabled={(busy || exporting) && !table} onClick={handleClear}>
             Clear
           </button>

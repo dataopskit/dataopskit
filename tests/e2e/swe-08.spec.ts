@@ -199,7 +199,7 @@ test('SWE-08 wraps long names, cursors and fields at 320 px (#148)', async ({ pa
 test('SWE-08 hides Result ready while a replacement file is being read, then announces the new result (#220)', async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 640 });
   await page.goto(path, { waitUntil: 'networkidle' });
-  const sample = button(page, 'Try a sample');
+  const sample = button(page, 'Try a REST sample');
   await sample.evaluate((el) => el.scrollIntoView({ block: 'center', behavior: 'instant' }));
   await sample.click();
   const cue = page.locator('[data-field="result-cue"]');
@@ -230,7 +230,7 @@ test('SWE-08 hides Result ready while a replacement file is being read, then ann
 test('SWE-08 still shows Result ready after a manual run interrupts an in-flight file read (#220)', async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 640 });
   await page.goto(path, { waitUntil: 'networkidle' });
-  const sample = button(page, 'Try a sample');
+  const sample = button(page, 'Try a REST sample');
   await sample.evaluate((el) => el.scrollIntoView({ block: 'center', behavior: 'instant' }));
   await sample.click();
   const cue = page.locator('[data-field="result-cue"]');
@@ -319,7 +319,7 @@ test('SWE-08 starts newer work at once instead of behind work it replaces', asyn
   // A sample, then an edit.
   await key.selectOption('currency');
   await expect(updating).toBeVisible();
-  await button(page, 'Try a sample').click();
+  await button(page, 'Try a REST sample').click();
   await expect(field(page, 'records')).toHaveText('6', { timeout: 3_000 });
   await button(page, 'Try a GraphQL sample').click();
   await expect(key).toHaveValue('id');
@@ -339,7 +339,7 @@ test('SWE-08 keeps an idle worker through edits, Clear and files it cannot read'
   await page.locator('input[type=file]').setInputFiles({ name: 'latin.json', mimeType: 'application/json', buffer: Buffer.from([0x22, 0xe9, 0x22]) });
   await expect(page.getByRole('alert')).toContainText('FILE_UNREADABLE');
   await button(page, 'Clear').click();
-  await button(page, 'Try a sample').click();
+  await button(page, 'Try a REST sample').click();
   await expect(field(page, 'records')).toHaveText('6');
   expect(await workersEnded(page)).toEqual([false]);
 });
@@ -378,7 +378,7 @@ test('SWE-08 stops work after 8 seconds, and the next run works', async ({ page 
   await page.clock.runFor(9_000);
   await expect(page.getByRole('alert')).toContainText('Stopped after 8 seconds. Use fewer pages. TIME_LIMIT');
   expect(await workersEnded(page)).toEqual([true]);
-  await button(page, 'Try a sample').click();
+  await button(page, 'Try a REST sample').click();
   await expect(field(page, 'records')).toHaveText('6');
   expect(await workersEnded(page)).toEqual([true, false]);
 });
@@ -391,7 +391,7 @@ test('SWE-08 says when its worker never starts', async ({ page }) => {
   await page.clock.runFor(61_000);
   await expect(page.getByRole('alert')).toContainText('The local worker did not start. Check your connection, then try again. WORKER_FAILED');
   await page.unroute(/\/_astro\/worker-[^/]+\.js$/);
-  await button(page, 'Try a sample').click();
+  await button(page, 'Try a REST sample').click();
   await expect(field(page, 'records')).toHaveText('6');
 });
 
@@ -410,6 +410,6 @@ test('SWE-08 says at once when an answer from its worker cannot be read, and rec
   await page.evaluate(() => void (window as unknown as WorkerWindow).__workers.at(-1)!.worker.dispatchEvent(new MessageEvent('messageerror')));
   await expect(page.getByRole('alert')).toContainText('WORKER_FAILED', { timeout: 3_000 });
   expect(await workersEnded(page)).toEqual([true]);
-  await button(page, 'Try a sample').click();
+  await button(page, 'Try a REST sample').click();
   await expect(field(page, 'records')).toHaveText('6');
 });

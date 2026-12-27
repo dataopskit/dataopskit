@@ -115,13 +115,34 @@ export function Swe03ToolUi({ initialFile, initialBefore, initialFormat }: Swe03
                 {k === 'before' ? 'Before' : 'After'}
               </label>
               <FilePicker {...pickers[k]} label={k === 'before' ? 'Before file' : 'After file'}
-                hint="UTF-8 text up to 128 KiB." selection={files[k] ? [files[k]] : []} />
+                hint="UTF-8 text up to 128 KiB." selection={files[k] ? [files[k]] : []}
+                actions={
+                  k === 'before' ? (
+                    <button
+                      className="btn"
+                      type="button"
+                      onClick={() => {
+                        replaceFieldText(id + 'before', tool.sample.input.before);
+                        replaceFieldText(id + 'after', tool.sample.input.after);
+                        resetSide('before');
+                        resetSide('after');
+                        setInput(tool.sample.input);
+                        setOptions(tool.sample.options);
+                        cue.arm();
+                        setResult(run(tool.sample.input, tool.sample.options));
+                      }}
+                    >
+                      Try a sample
+                    </button>
+                  ) : undefined
+                } />
               {reading[k] && <p role="status">Reading file…</p>}
               {errors[k] && <p role="alert" className="field-error">FILE_INPUT — {errors[k]}</p>}
               <textarea
                 className="text-input mono"
                 spellCheck={false}
                 autoComplete="off"
+                placeholder={k === 'before' ? 'Paste or drop the before version…' : 'Paste or drop the after version…'}
                 id={id + k}
                 rows={10}
                 value={input[k]}
@@ -143,22 +164,6 @@ export function Swe03ToolUi({ initialFile, initialBefore, initialFormat }: Swe03
         <div className="button-row">
           <button className="btn btn-primary" type="submit" aria-disabled={busy || undefined}>
             Compare
-          </button>
-          <button
-            className="btn"
-            type="button"
-            onClick={() => {
-              replaceFieldText(id + 'before', tool.sample.input.before);
-              replaceFieldText(id + 'after', tool.sample.input.after);
-              resetSide('before');
-              resetSide('after');
-              setInput(tool.sample.input);
-              setOptions(tool.sample.options);
-              cue.arm();
-              setResult(run(tool.sample.input, tool.sample.options));
-            }}
-          >
-            Try a sample
           </button>
           <button
             className="btn"

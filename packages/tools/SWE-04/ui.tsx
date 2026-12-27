@@ -462,6 +462,11 @@ export function Swe04ToolUi({ initialPaste }: Swe04ToolUiProps) {
             </fieldset>
             {source === 'text' ? (
               <div className="field-group">
+                <div className="button-row">
+                  <button type="button" className="btn" onClick={trySample}>
+                    Try a sample
+                  </button>
+                </div>
                 <label className="field-label" htmlFor={id('text')}>
                   Text to hash
                 </label>
@@ -469,6 +474,7 @@ export function Swe04ToolUi({ initialPaste }: Swe04ToolUiProps) {
                   id={id('text')}
                   className="text-input mono"
                   rows={6}
+                  placeholder="Paste or type text to hash…"
                   value={text}
                   spellCheck={false}
                   autoComplete="off"
@@ -486,6 +492,11 @@ export function Swe04ToolUi({ initialPaste }: Swe04ToolUiProps) {
             ) : (
               <FilePicker label="File to hash" selection={file ? [file] : []}
                 hint={`Up to ${MAX_FILE_BYTES / MiB} MiB.`}
+                actions={
+                  <button type="button" className="btn" onClick={trySample}>
+                    Try a sample
+                  </button>
+                }
                 onFiles={files => { reset(); setFile(files[0]!); }}
                 onReject={message => {
                   reset();
@@ -499,6 +510,7 @@ export function Swe04ToolUi({ initialPaste }: Swe04ToolUiProps) {
               <input
                 id={id('expected')}
                 className="text-input mono"
+                placeholder="e.g. sha256:2cf24dba… or a sha256sum line"
                 value={expected}
                 spellCheck={false}
                 autoComplete="off"
@@ -576,6 +588,7 @@ export function Swe04ToolUi({ initialPaste }: Swe04ToolUiProps) {
             <input
               id={id('id')}
               className="text-input mono"
+              placeholder="e.g. 550e8400-e29b-41d4-a716-446655440000"
               value={idText}
               spellCheck={false}
               autoComplete="off"
@@ -592,9 +605,11 @@ export function Swe04ToolUi({ initialPaste }: Swe04ToolUiProps) {
           <button type="submit" className="btn btn-primary" aria-disabled={busy || undefined}>
             {RUN_LABEL[mode]}
           </button>
-          <button type="button" className="btn" onClick={trySample}>
-            Try a sample
-          </button>
+          {mode !== 'hash' && (
+            <button type="button" className="btn" onClick={trySample}>
+              Try a sample
+            </button>
+          )}
           <button type="button" className="btn" onClick={clear}>
             Clear
           </button>
