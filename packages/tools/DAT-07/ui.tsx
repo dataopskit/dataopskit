@@ -455,10 +455,10 @@ export function Dat07ToolUi({ createEngine = defaultEngine }: { createEngine?: E
                 <h2 id={labelId} className="diff-side-title">
                   {SIDE_LABELS[side].title}
                 </h2>
-                <p className="field-hint">{SIDE_LABELS[side].hint} Drop a file here or choose one.</p>
                 <button type="button" className={nextSide === side ? 'btn btn-primary' : 'btn'} onClick={() => fileInputs.current[side]?.click()}>
                   {state.name ? `Choose another ${side} file` : `Choose the ${side} file`}
                 </button>
+                <p className="field-hint">{SIDE_LABELS[side].hint} Drop a file here or choose one.</p>
                 <input
                   ref={(el) => {
                     fileInputs.current[side] = el;

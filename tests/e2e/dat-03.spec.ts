@@ -19,7 +19,7 @@ test.describe('DAT-03 Parquet, CSV and JSON viewer', () => {
     w.inputStarted();
 
     // Sample: exact BIGINT, NULL vs empty vs the text "NULL".
-    await page.getByRole('button', { name: 'Try a sample', exact: true }).click();
+    await page.getByRole('button', { name: 'Try a CSV sample', exact: true }).click();
     // This starts the query engine, which has taken over 5 s on the CI runner.
     await expect(page.locator('.studio-status')).toContainText('orders.csv: 6 records, 7 columns.', { timeout: 15_000 });
     const records = page.getByRole('region', { name: 'All 6 records' });
@@ -145,7 +145,7 @@ test.describe('DAT-03 Parquet, CSV and JSON viewer', () => {
     await page.goto(PAGE, { waitUntil: 'networkidle' });
     await expect(page.locator('.limits-box')).toContainText('Downloads save every record as CSV, JSON, NDJSON or Parquet');
     w.inputStarted();
-    await page.getByRole('button', { name: 'Try a sample', exact: true }).click();
+    await page.getByRole('button', { name: 'Try a CSV sample', exact: true }).click();
     await expect(page.locator('.studio-status')).toContainText('orders.csv: 6 records, 7 columns.');
 
     const csv = await downloadFrom(page, 'CSV');
@@ -220,7 +220,7 @@ test.describe('DAT-03 Parquet, CSV and JSON viewer', () => {
     await choose.focus();
     // Safari (WebKit on macOS) moves focus between buttons with Option+Tab by default.
     await page.keyboard.press(browserName === 'webkit' ? 'Alt+Tab' : 'Tab');
-    await expect(page.getByRole('button', { name: 'Try a sample', exact: true })).toBeFocused();
+    await expect(page.getByRole('button', { name: 'Try a CSV sample', exact: true })).toBeFocused();
     await page.keyboard.press('Enter');
     await expect(page.locator('.studio-status')).toContainText('6 records');
 

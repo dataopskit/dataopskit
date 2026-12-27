@@ -1,6 +1,6 @@
 ## How to convert a file
 
-1. Drop a Parquet, CSV or JSON file anywhere on this page, or click **Choose a file**. To see how it works first, click **Try a sample**.
+1. Drop a Parquet, CSV or JSON file anywhere on this page, or click **Choose a file**. To see how it works first, click **Try a CSV sample**.
 2. Under **Convert to**, pick **CSV**, **JSON**, **NDJSON** or **Parquet**. For CSV, choose the delimiter and whether to write a header row. For Parquet, choose the compression.
 3. Look at **Check the column types**. For a CSV file, pick another type if a guess is wrong.
 4. Read **What changes**, then click the **Convert and save** button. The new file goes to your downloads folder.

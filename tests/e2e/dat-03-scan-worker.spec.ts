@@ -60,7 +60,7 @@ test.describe('DAT-03 pre-import scan (issue #89)', () => {
     expect(scanWorkerRequests(w).length).toBeGreaterThan(0);
 
     // A good file still starts it.
-    await page.getByRole('button', { name: 'Try a sample', exact: true }).click();
+    await page.getByRole('button', { name: 'Try a CSV sample', exact: true }).click();
     await expect(status).toContainText('orders.csv: 6 records, 7 columns.');
     expect(engineRequests(w).length).toBeGreaterThan(0);
 

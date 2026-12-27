@@ -8,6 +8,8 @@ test('CLD-03 sample, private input, invalid edits and network @smoke', async ({
 }) => {
   const network = await watch(page, context);
   await page.goto('/tools/aws-arn-builder/', { waitUntil: 'networkidle' });
+  const shareButton = page.getByRole('button', { name: 'Copy share link' });
+  expect(await shareButton.evaluate((el) => el.getBoundingClientRect().width)).toBeLessThan(240);
   network.inputStarted();
   const click = (name: string) => page.getByRole('button', { name, exact: true }).click();
   await click('Try a sample');
