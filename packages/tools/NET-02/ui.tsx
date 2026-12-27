@@ -10,6 +10,7 @@ import {
   type ToolResult,
 } from '@dataopskit/core';
 import { useLiveRun } from '@dataopskit/core/live';
+import { useShareConsent } from '@dataopskit/core/share-consent';
 import { type ClassifierOutput } from './logic.ts';
 import { net02Tool } from './tool.ts';
 import { CodeBlock, DiagnosticText, FieldError, LiveStatus, ResultCue, StaleNotice, useResultCue } from '@dataopskit/ui';
@@ -21,7 +22,7 @@ export function Net02ToolUi() {
   const [result, setResult] = useState<ToolResult<ClassifierOutput> | null>(
     null,
   );
-  const [includeInput, setIncludeInput] = useState(false);
+  const consent = useShareConsent();
   const [message, setMessage] = useState('');
   const [linkError, setLinkError] = useState('');
   /** Errors from a live run, shown under the field while the last valid result stays (#6). */
@@ -54,6 +55,7 @@ export function Net02ToolUi() {
       runId.current++;
       setFieldErrors([]);
       setAddress(decoded.input.address);
+      consent.reset();
       setMessage(
         'Loaded the address from the link. Select Classify IPv4 to run.',
       );
@@ -122,7 +124,7 @@ export function Net02ToolUi() {
     const encoded = encodeToolHash(
       net02Tool,
       { input: { address }, options: {} },
-      { includeInput },
+      { includeInput: consent.included },
     );
     if (!encoded.ok) {
       setMessage(encoded.message);
@@ -156,6 +158,7 @@ export function Net02ToolUi() {
           </label>
           <input
             id={inputId}
+            ref={consent.field}
             className="text-input mono"
             type="text"
             autoComplete="off"
@@ -185,6 +188,7 @@ export function Net02ToolUi() {
             className="btn"
             onClick={() => {
               setAddress(net02Tool.sample.input.address);
+              consent.reset();
               cue.arm(classify(net02Tool.sample.input.address));
             }}
           >
@@ -200,7 +204,7 @@ export function Net02ToolUi() {
               setAddress('');
               setResult(null);
               setMessage('');
-              setIncludeInput(false);
+              consent.reset();
             }}
           >
             Clear
@@ -224,14 +228,14 @@ export function Net02ToolUi() {
               <input
                 id={shareId}
                 type="checkbox"
-                checked={includeInput}
-                onChange={(e) => setIncludeInput(e.target.checked)}
+                checked={consent.included}
+                onChange={(e) => consent.set(e.target.checked)}
               />
               Include my address in link
             </label>
           </div>
           <p className="field-hint">
-            {includeInput
+            {consent.included
               ? 'Anyone with the link can read the address. Links may appear in history or chat logs.'
               : 'Links exclude the address by default. Opened links wait for Classify IPv4.'}
           </p>

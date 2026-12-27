@@ -10,6 +10,7 @@ import {
   type ToolResult,
 } from '@dataopskit/core';
 import { useLiveRun } from '@dataopskit/core/live';
+import { useShareConsent } from '@dataopskit/core/share-consent';
 import { DiagnosticText, FieldError, LiveStatus, ResultCue, StaleNotice, useResultCue } from '@dataopskit/ui';
 import { ChartFrame } from '@dataopskit/charts';
 import {
@@ -152,7 +153,7 @@ export function Orc01ToolUi() {
     options: orc01Tool.sample.options,
   });
   const [busy, setBusy] = useState(false);
-  const [shareInput, setShareInput] = useState(false);
+  const consent = useShareConsent();
   const [message, setMessage] = useState('');
   const [linkError, setLinkError] = useState('');
   const worker = useRef<Worker | null>(null);
@@ -197,7 +198,10 @@ export function Orc01ToolUi() {
     live.pause();
     cancel();
     setFieldErrors([]);
-    if (restored.input) setExpression(restored.input.expression);
+    if (restored.input) {
+      setExpression(restored.input.expression);
+      consent.reset();
+    }
     setOptions(restored.options ?? liveOptions(orc01Tool.sample.options.profile));
   }
   /** Sets the options without counting it as an edit, so no live run follows. */
@@ -293,7 +297,7 @@ export function Orc01ToolUi() {
     const state = encodeToolHash(
       orc01Tool,
       { input: { expression }, options },
-      { includeInput: shareInput },
+      { includeInput: consent.included },
     );
     if (!state.ok) {
       setMessage(state.message);
@@ -358,6 +362,7 @@ export function Orc01ToolUi() {
           </label>
           <input
             id={`${ids}-expression`}
+            ref={consent.field}
             className="text-input mono"
             value={expression}
             onChange={(e) => {
@@ -425,6 +430,7 @@ export function Orc01ToolUi() {
               if (next.profile === 'airflow') next.timezone = 'UTC';
               const example = examples[next.profile];
               setExpression(example);
+              consent.reset();
               setOptions(next);
               run(example, next);
             }}
@@ -442,7 +448,7 @@ export function Orc01ToolUi() {
               setExpression('');
               setMessage('');
               setLinkError('');
-              setShareInput(false);
+              consent.reset();
             }}
           >
             Clear
@@ -463,14 +469,14 @@ export function Orc01ToolUi() {
               <input
                 id={`${ids}-share`}
                 type="checkbox"
-                checked={shareInput}
-                onChange={(e) => setShareInput(e.target.checked)}
+                checked={consent.included}
+                onChange={(e) => consent.set(e.target.checked)}
               />
               Include cron expression in link
             </label>
           </div>
           <p className="field-hint">
-            {shareInput
+            {consent.included
               ? 'Anyone with the link can read the expression, including in history or chat logs.'
               : 'Links contain the profile, timezone and start only. Opening a link never runs it.'}
           </p>

@@ -6,6 +6,7 @@ import { useEffect, useId, useRef, useState, type FormEvent, type KeyboardEvent 
 import { useFrameWidth } from '@dataopskit/charts';
 import { decodeToolHash, encodeToolHash, executeTool, watchSharedLinks, type Diagnostic, type ToolResult } from '@dataopskit/core';
 import { useLiveRun } from '@dataopskit/core/live';
+import { useShareConsent } from '@dataopskit/core/share-consent';
 import { CodeBlock, DiagnosticText, FieldError, LiveStatus, ResultCue, StaleNotice, useResultCue } from '@dataopskit/ui';
 import {
   DIALECT_LABELS,
@@ -247,7 +248,7 @@ export function Orc14ToolUi() {
   const [result, setResult] = useState<ToolResult<Simulation> | null>(null);
   /** The run picked in the timeline or table; null shows the first one of interest. */
   const [picked, setPicked] = useState<number | null>(null);
-  const [includeInput, setIncludeInput] = useState(false);
+  const consent = useShareConsent();
   const [message, setMessage] = useState('');
   const [linkError, setLinkError] = useState('');
   /** Errors from a live run, shown under their fields while the last valid result stays (#6). */
@@ -285,6 +286,7 @@ export function Orc14ToolUi() {
       ...(input ? { rows: input.rows } : {}),
     }));
     if (options) setDialect(options.dialect);
+    if (input) consent.reset();
     setMessage('Loaded from the link. Nothing ran: select Simulate runs to run it.');
     return true;
   }
@@ -329,6 +331,7 @@ export function Orc14ToolUi() {
   function apply(scenario: Scenario) {
     const next = toForm(scenario.input, scenario.options);
     setForm(next);
+    consent.reset();
     cue.arm(run(next));
   }
 
@@ -348,11 +351,11 @@ export function Orc14ToolUi() {
     setPicked(null);
     setMessage('');
     setLinkError('');
-    setIncludeInput(false);
+    consent.reset();
   }
 
   async function share() {
-    const state = encodeToolHash(orc14Tool, { input: { rows: form.rows }, options: toOptions(form, dialect) }, { includeInput });
+    const state = encodeToolHash(orc14Tool, { input: { rows: form.rows }, options: toOptions(form, dialect) }, { includeInput: consent.included });
     if (!state.ok) {
       setMessage(state.message);
       return;
@@ -400,6 +403,7 @@ export function Orc14ToolUi() {
             </label>
             <textarea
               id={`${ids}-rows`}
+              ref={consent.field}
               className="text-input mono orc14-rows"
               rows={11}
               value={form.rows}
@@ -504,12 +508,12 @@ export function Orc14ToolUi() {
               Copy share link
             </button>
             <label className="checkbox-row checkbox-small" htmlFor={`${ids}-share`}>
-              <input id={`${ids}-share`} type="checkbox" checked={includeInput} onChange={(e) => setIncludeInput(e.target.checked)} />
+              <input id={`${ids}-share`} type="checkbox" checked={consent.included} onChange={(e) => consent.set(e.target.checked)} />
               Include rows in link
             </label>
           </div>
           <p className="field-hint">
-            {includeInput
+            {consent.included
               ? 'Anyone with the link can read the rows, including in history or chat logs.'
               : 'Links contain the settings only, run times included. Opening a link never runs it.'}
           </p>

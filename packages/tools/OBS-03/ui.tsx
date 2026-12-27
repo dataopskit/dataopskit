@@ -8,6 +8,7 @@ import {
   type ToolResult,
 } from '@dataopskit/core';
 import { useLiveRun } from '@dataopskit/core/live';
+import { useShareConsent } from '@dataopskit/core/share-consent';
 import { BarChart, formatNumber, LineChart, useFrameWidth } from '@dataopskit/charts';
 import { DiagnosticText, FieldError, LiveStatus, ResultCue, StaleNotice, useResultCue } from '@dataopskit/ui';
 import { burnCurves, ninesComparison, type SloInput, type SloOptions, type SloOutput } from './logic.ts';
@@ -92,8 +93,8 @@ export function Obs03ToolUi() {
   const [input, setInput] = useState<SloInput>(obs03Tool.sample.input),
     [options, setOptions] = useState<SloOptions>(obs03Tool.sample.options);
   const [result, setResult] = useState<ToolResult<SloOutput> | null>(null),
-    [includeInput, setIncludeInput] = useState(false),
     [message, setMessage] = useState('');
+  const consent = useShareConsent();
   const [linkError, setLinkError] = useState('');
   /** Errors from a live run, shown under their fields while the last valid result stays (#6). */
   const [fieldErrors, setFieldErrors] = useState<Diagnostic[]>([]);
@@ -129,7 +130,10 @@ export function Obs03ToolUi() {
       runId.current++;
       setFieldErrors([]);
     }
-    if (d.input) setInput(d.input);
+    if (d.input) {
+      setInput(d.input);
+      consent.reset();
+    }
     if (d.options) setOptions(d.options);
     return !!(d.input || d.options);
   }
@@ -184,7 +188,7 @@ export function Obs03ToolUi() {
     }
   }
   async function share() {
-    const s = encodeToolHash(obs03Tool, { input, options }, { includeInput });
+    const s = encodeToolHash(obs03Tool, { input, options }, { includeInput: consent.included });
     if (!s.ok) {
       setMessage(s.message);
       return;
@@ -211,6 +215,7 @@ export function Obs03ToolUi() {
           </label>
           <input
             id={targetId}
+            ref={consent.field}
             className="text-input mono"
             type="text"
             inputMode="decimal"
@@ -238,6 +243,7 @@ export function Obs03ToolUi() {
               onClick={() => {
                 const next = { ...input, target: p };
                 setInput(next);
+                consent.reset();
                 cue.arm(calculate(next));
               }}
             >
@@ -272,6 +278,7 @@ export function Obs03ToolUi() {
             </label>
             <input
               id={daysId}
+              ref={consent.field}
               className="text-input mono"
               type="text"
               inputMode="numeric"
@@ -288,6 +295,7 @@ export function Obs03ToolUi() {
           </label>
           <input
             id={eventsId}
+            ref={consent.field}
             className="text-input mono"
             type="text"
             inputMode="numeric"
@@ -307,6 +315,7 @@ export function Obs03ToolUi() {
           </label>
           <input
             id={burnId}
+            ref={consent.field}
             className="text-input mono"
             type="text"
             inputMode="decimal"
@@ -330,6 +339,7 @@ export function Obs03ToolUi() {
             type="button"
             onClick={() => {
               setInput(obs03Tool.sample.input);
+              consent.reset();
               setOptions(obs03Tool.sample.options);
               cue.arm(calculate(obs03Tool.sample.input, obs03Tool.sample.options));
             }}
@@ -351,7 +361,7 @@ export function Obs03ToolUi() {
               });
               setResult(null);
               setMessage('');
-              setIncludeInput(false);
+              consent.reset();
             }}
           >
             Clear
@@ -371,14 +381,14 @@ export function Obs03ToolUi() {
               <input
                 id={shareId}
                 type="checkbox"
-                checked={includeInput}
-                onChange={(e) => setIncludeInput(e.target.checked)}
+                checked={consent.included}
+                onChange={(e) => consent.set(e.target.checked)}
               />
               Include inputs in link
             </label>
           </div>
           <p className="field-hint">
-            {includeInput
+            {consent.included
               ? 'Anyone with the link can read these inputs, including in history or chat logs.'
               : 'Default links share the window preset, without target, custom days, volume or burn rate. Opening a link never runs it.'}
           </p>

@@ -1,6 +1,7 @@
 import { useEffect, useId, useMemo, useRef, useState, type FormEvent, type KeyboardEvent } from 'react';
 import { decodeToolHash, watchSharedLinks, encodeToolHash, executeTool, type Diagnostic, type ToolResult } from '@dataopskit/core';
 import { useLiveRun } from '@dataopskit/core/live';
+import { useShareConsent } from '@dataopskit/core/share-consent';
 import { DiagnosticText, FieldError, LiveStatus, ResultCue, StaleNotice, useResultCue } from '@dataopskit/ui';
 import {
   CONCEPTS,
@@ -139,7 +140,7 @@ export function Sql13ToolUi() {
   const [types, setTypes] = useState(sql13Tool.sample.input.types);
   const [options, setOptions] = useState<MapperOptions>(sql13Tool.sample.options);
   const [result, setResult] = useState<ToolResult<MapperOutput> | null>(null);
-  const [includeInput, setIncludeInput] = useState(false);
+  const consent = useShareConsent();
   const [message, setMessage] = useState('');
   const [linkError, setLinkError] = useState('');
   /** Errors from a live run, shown under the field while the last valid result stays (#6). */
@@ -173,7 +174,10 @@ export function Sql13ToolUi() {
       runId.current++;
       setFieldErrors([]);
     }
-    if (decoded.input) setTypes(decoded.input.types);
+    if (decoded.input) {
+      setTypes(decoded.input.types);
+      consent.reset();
+    }
     if (decoded.options) setOptions(decoded.options);
     return !!(decoded.input || decoded.options);
   }
@@ -244,7 +248,7 @@ export function Sql13ToolUi() {
   }
 
   async function share() {
-    const state = encodeToolHash(sql13Tool, { input: { types }, options }, { includeInput });
+    const state = encodeToolHash(sql13Tool, { input: { types }, options }, { includeInput: consent.included });
     if (!state.ok) {
       setMessage(state.message);
       return;
@@ -278,6 +282,7 @@ export function Sql13ToolUi() {
           </label>
           <textarea
             id={typesId}
+            ref={consent.field}
             className="text-input mono sql13-input"
             rows={10}
             value={types}
@@ -311,6 +316,7 @@ export function Sql13ToolUi() {
             className="btn"
             onClick={() => {
               setTypes(sql13Tool.sample.input.types);
+              consent.reset();
               setOptions(sql13Tool.sample.options);
               cue.arm(mapNow(sql13Tool.sample.input.types, sql13Tool.sample.options));
             }}
@@ -327,7 +333,7 @@ export function Sql13ToolUi() {
               setTypes('');
               setResult(null);
               setMessage('');
-              setIncludeInput(false);
+              consent.reset();
             }}
           >
             Clear
@@ -340,12 +346,12 @@ export function Sql13ToolUi() {
               Copy share link
             </button>
             <label className="checkbox-row checkbox-small" htmlFor={shareId}>
-              <input id={shareId} type="checkbox" checked={includeInput} onChange={(e) => setIncludeInput(e.target.checked)} />
+              <input id={shareId} type="checkbox" checked={consent.included} onChange={(e) => consent.set(e.target.checked)} />
               Include input in link
             </label>
           </div>
           <p className="field-hint">
-            {includeInput
+            {consent.included
               ? 'Anyone with the link can read the types and column names, including in history or chat logs.'
               : 'Links contain the two platforms only by default. Opening a link never runs it.'}
           </p>

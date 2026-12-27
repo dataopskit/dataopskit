@@ -3,6 +3,7 @@ import { ChartFrame, colorClass } from '@dataopskit/charts';
 import { layoutIntervals } from '@dataopskit/charts/geometry';
 import { decodeToolHash, watchSharedLinks, encodeToolHash, executeTool, sessionStore, takeHandoff, type Diagnostic, type ToolResult } from '@dataopskit/core';
 import { useLiveRun } from '@dataopskit/core/live';
+import { useShareConsent } from '@dataopskit/core/share-consent';
 import { belowScale, overlapMaps, splitMap, type AddressMap, type MapRegion } from './logic.ts';
 import type {
   AggregateOutput,
@@ -492,7 +493,7 @@ export function Net03ToolUi() {
   const [input, setInput] = useState<Net03Input>(SAMPLE.input);
   const [form, setForm] = useState<FormOptions>(toFormOptions(SAMPLE.options));
   const [result, setResult] = useState<ToolResult<Net03Output> | null>(null);
-  const [includeInput, setIncludeInput] = useState(false);
+  const consent = useShareConsent();
   const [message, setMessage] = useState('');
   const [linkError, setLinkError] = useState('');
   /** Errors from a live run, shown under the inputs while the last valid result stays (#6). */
@@ -532,7 +533,10 @@ export function Net03ToolUi() {
     holdForExplicitRun();
     const nextMode = decoded.options?.mode ?? SAMPLE.options.mode;
     if (decoded.options) setForm(toFormOptions(decoded.options));
-    if (decoded.input) setInput(decoded.input);
+    if (decoded.input) {
+      setInput(decoded.input);
+      consent.reset();
+    }
     setMessage(`Loaded ${decoded.input ? 'the input' : 'the settings'} from the link. Select ${RUN_LABEL[nextMode]} to run.`);
     return true;
   }
@@ -609,6 +613,7 @@ export function Net03ToolUi() {
   function trySample() {
     const nextForm = { ...toFormOptions(SAMPLE.options), mode: form.mode };
     setInput(SAMPLE.input);
+    consent.reset();
     setForm(nextForm);
     cue.arm(run(SAMPLE.input, nextForm));
   }
@@ -620,7 +625,7 @@ export function Net03ToolUi() {
     setInput({ list: '', block: '', hosts: '' });
     setResult(null);
     setMessage('');
-    setIncludeInput(false);
+    consent.reset();
   }
 
   async function copy(value: string, note: string) {
@@ -633,7 +638,7 @@ export function Net03ToolUi() {
   }
 
   async function share() {
-    const encoded = encodeToolHash(net03Tool, { input, options: toOptions(form) }, { includeInput });
+    const encoded = encodeToolHash(net03Tool, { input, options: toOptions(form) }, { includeInput: consent.included });
     if (!encoded.ok) {
       setMessage(
         encoded.code === 'HASH_TOO_LARGE'
@@ -683,6 +688,7 @@ export function Net03ToolUi() {
             </label>
             <textarea
               id={listId}
+              ref={consent.field}
               className="text-input mono net03-textarea"
               rows={12}
               value={input.list}
@@ -710,6 +716,7 @@ export function Net03ToolUi() {
               </label>
               <input
                 id={blockId}
+                ref={consent.field}
                 className="text-input mono"
                 type="text"
                 value={input.block}
@@ -777,6 +784,7 @@ export function Net03ToolUi() {
                 </label>
                 <textarea
                   id={hostsId}
+                  ref={consent.field}
                   className="text-input mono net03-textarea"
                   rows={6}
                   value={input.hosts}
@@ -847,13 +855,13 @@ export function Net03ToolUi() {
               <input
                 id={shareId}
                 type="checkbox"
-                checked={includeInput}
-                onChange={(e) => setIncludeInput(e.target.checked)}
+                checked={consent.included}
+                onChange={(e) => consent.set(e.target.checked)}
               />
               <span>Include my input in link</span>
             </label>
           </div>
-          {includeInput ? (
+          {consent.included ? (
             <p className="share-warning">
               Anyone with the link can read your CIDRs and labels. Links may appear in history or chat logs.
             </p>

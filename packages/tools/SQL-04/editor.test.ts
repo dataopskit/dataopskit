@@ -7,7 +7,7 @@ import { highlightTree } from '@lezer/highlight';
 import { NodeDuckDBEngine } from '@dataopskit/engines/node';
 import type { Column } from '@dataopskit/tool-dat-03/logic';
 import { describe, expect, it } from 'vitest';
-import { editHistory, highlighter, replaceQuery, sqlLanguage, type SchemaTable } from './editor.ts';
+import { editHistory, highlighter, replaceQuery, replacesQuery, sqlLanguage, type SchemaTable } from './editor.ts';
 import { duckdbKeywords } from './keywords.ts';
 
 /** Words with a color of their own, and the table every file opens as. */
@@ -190,5 +190,27 @@ describe('SQL-04 undo after the page changes the query', () => {
       if (pick >= 4) expect(shown.has(editor.text), `step ${step}: ${editor.text}`).toBe(true);
       shown.add(editor.text);
     }
+  });
+});
+
+describe('replacesQuery', () => {
+  const edit = (before: string, change: { from: number; to?: number; insert?: string }, undone = false) => {
+    const changes = EditorState.create({ doc: before }).changes(change);
+    return replacesQuery(before, changes, changes.apply(EditorState.create({ doc: before }).doc).toString(), undone);
+  };
+
+  it('is false for ordinary edits', () => {
+    expect(edit('SELECT 1', { from: 8, insert: '2' })).toBe(false);
+    expect(edit('SELECT 1', { from: 0, to: 7 })).toBe(false);
+    expect(edit('', { from: 0, insert: 'SELECT 1' })).toBe(false);
+  });
+
+  it('is true when the query is emptied or another takes its place', () => {
+    expect(edit('SELECT 1', { from: 0, to: 8 })).toBe(true);
+    expect(edit('SELECT 1\n', { from: 0, to: 8, insert: 'SELECT 1, 2' })).toBe(true);
+  });
+
+  it('is true for an undo that fills an empty editor with an old query', () => {
+    expect(edit('', { from: 0, insert: 'SELECT 1' }, true)).toBe(true);
   });
 });
