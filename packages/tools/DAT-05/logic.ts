@@ -112,13 +112,16 @@ type Plan =
   | { kind: 'field'; column: number; value: Cell; count: number }
   | { kind: 'product' | 'choices'; parts: Plan[]; count: number };
 
+type PathSegment = string | number;
+
 function buildPlan(values: JsonValue[], options: Options) {
   const headers: string[] = [];
   const paths = new Map<string, number>();
   let collisions = 0;
-  function column(path: string[]) {
+  function column(path: PathSegment[]) {
     const base = path.join(options.separator) || 'value';
     if (base.length > 1024) throw Error('A column name exceeds 1,024 characters.');
+    // Array indexes stay numbers in `path`, so JSON.stringify distinguishes [..., 0] from [..., "0"].
     const id = JSON.stringify(path);
     const prior = paths.get(id);
     if (prior !== undefined) return prior;
@@ -140,7 +143,7 @@ function buildPlan(values: JsonValue[], options: Options) {
   // Discarded subtrees contribute one empty combination. Keep each
   // top-level record, even if all its fields drop.
   const dropped: Plan = { kind: 'dropped', count: 1 };
-  function plan(value: JsonValue, path: string[], depth: number): Plan {
+  function plan(value: JsonValue, path: PathSegment[], depth: number): Plan {
     if (depth < options.depth && (Array.isArray(value) || value instanceof Map)) {
       const array = Array.isArray(value);
       if (array && value.length && options.arrays === 'explode') {
@@ -148,7 +151,7 @@ function buildPlan(values: JsonValue[], options: Options) {
         return parts.every((part) => part.kind === 'dropped') ? dropped : choices(parts);
       }
       if (!array || options.arrays === 'index') {
-        const entries: [string, JsonValue][] = array ? value.map((item, i) => [String(i), item]) : [...value];
+        const entries: [PathSegment, JsonValue][] = array ? value.map((item, i) => [i, item]) : [...value];
         if (entries.length) {
           const parts = entries.map(([key, item]) => plan(item, [...path, key], depth + 1))
             .filter((part) => part.kind !== 'dropped');
