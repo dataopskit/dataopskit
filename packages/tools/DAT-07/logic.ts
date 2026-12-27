@@ -316,17 +316,25 @@ export interface DiffSummary {
 }
 
 export async function diffSummary(engine: QueryEngine, plan: DiffPlan, counts: { left: number; right: number }, signal?: AbortSignal): Promise<DiffSummary> {
-  const same = plan.compared.map((c) => sameExpr(c, plan.nulls, plan.tolerance));
-  const matched = `${ordOf('l', plan.left)} IS NOT NULL AND ${ordOf('r', plan.right)} IS NOT NULL`;
-  const anyChanged = same.length > 0 ? same.map((s) => `NOT ${s}`).join(' OR ') : 'false';
-  const select = [
-    `count(*) FILTER (WHERE ${ordOf('r', plan.right)} IS NULL) AS removed`,
-    `count(*) FILTER (WHERE ${ordOf('l', plan.left)} IS NULL) AS added`,
-    `count(*) FILTER (WHERE ${matched} AND (${anyChanged})) AS changed`,
-    `count(*) FILTER (WHERE ${matched}) AS matched`,
-    ...same.map((s, i) => `count(*) FILTER (WHERE ${matched} AND NOT ${s}) AS c${i}`),
+  // Project each comparison once. A separate aggregate FILTER per column exhausts
+  // DuckDB-WASM's memory on wide inputs, even with very few rows. countif aggregates
+  // the flags directly. Keep unmatched rows in the join but out of all change counts.
+  const flags = plan.compared.map((_, i) => `d${i}`);
+  const projection = [
+    `${ordOf('l', plan.left)} IS NULL AS right_only`,
+    `${ordOf('r', plan.right)} IS NULL AS left_only`,
+    ...plan.compared.map((c, i) => `NOT ${sameExpr(c, plan.nulls, plan.tolerance)} AS ${flags[i]}`),
   ];
-  const result = await engine.query(`SELECT ${select.join(', ')} FROM ${fromJoin(plan)}`, { maxRows: 1, timeoutMs: DIFF_TIMEOUT_MS, signal });
+  const matched = 'NOT left_only AND NOT right_only';
+  const select = [
+    'countif(left_only) AS removed',
+    'countif(right_only) AS added',
+    `countif(${matched}) AS matched`,
+    `countif(${matched} AND (${flags.join(' OR ') || 'false'})) AS changed`,
+    ...flags.map((flag, i) => `countif(${matched} AND ${flag}) AS c${i}`),
+  ];
+  const sql = `SELECT ${select.join(', ')} FROM (SELECT ${projection.join(', ')} FROM ${fromJoin(plan)})`;
+  const result = await engine.query(sql, { maxRows: 1, timeoutMs: DIFF_TIMEOUT_MS, signal });
   const row = result.rows[0] ?? {};
   const changed = toNumber(row.changed);
   return {
