@@ -37,7 +37,8 @@ test('DAT-24 checks history locally', async ({ page, context, request, baseURL }
 test('DAT-24 keeps each key checkbox beside its column name on a phone', async ({ page }) => {
   await page.setViewportSize({ width: 375, height: 812 });
   await page.goto('/tools/scd-type-2-debugger/', { waitUntil: 'networkidle' });
-  const keys = page.getByRole('group', { name: 'Business key columns' });
+  // Firefox crashes measuring labels through a role locator. Check the group separately.
+  const keys = page.locator('.dat24-keys');
   const choices = keys.locator('label');
   /** Names of the columns whose checkbox is not on the first line of its name, just left of it. */
   const parted = () =>
@@ -60,6 +61,9 @@ test('DAT-24 keeps each key checkbox beside its column name on a phone', async (
 
   await page.getByRole('button', { name: 'Try a sample' }).click();
   await expect(page.locator('.dat24-results')).toBeVisible({ timeout: 20_000 });
+  await expect(keys).toHaveRole('group');
+  await expect(keys).toHaveAccessibleName('Business key columns');
+  await expect(choices).toHaveCount(4);
   for (const width of [375, 320]) {
     await page.setViewportSize({ width, height: 812 });
     expect(await parted(), `sample at ${width}px`).toEqual([]);
