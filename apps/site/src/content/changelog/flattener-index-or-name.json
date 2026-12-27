@@ -1,8 +1,8 @@
 {
   "id": "flattener-index-or-name",
-  "published": "2026-12-27T01:25:00Z",
+  "published": "2026-12-27T01:40:00Z",
   "title": "JSON Flattener keeps array indexes and numbered object names apart",
-  "detail": "With Nested arrays set to Index into columns, an array index such as 0 and an object key named \"0\" at the same depth used to share one column. They are now treated as two paths and follow your Name collisions rule, so output for data that mixes both now gets a suffixed column, keeps the first path, or reports an error.",
+  "detail": "With Nested arrays set to Index into columns, an array index such as 0 and an object key named \"0\" at the same depth used to share one column. They are now treated as two paths and follow your Column name collisions setting, so output for data that mixes both now gets a suffixed column, keeps the first path, or reports an error.",
   "tools": [
     "DAT-05"
   ]

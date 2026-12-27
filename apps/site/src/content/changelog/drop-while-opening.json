@@ -1,6 +1,6 @@
 {
   "id": "drop-while-opening",
-  "published": "2026-12-27T01:05:00Z",
+  "published": "2026-12-27T01:42:00Z",
   "title": "Dropping a second file while the first is still opening now fills Right",
   "detail": "In Data Diff and Join Checker, dropping a file between the two sides while Left is still opening now loads it into Right instead of cancelling Left. Dropping straight onto a side that is still opening says which file it replaced, or which file it stopped opening if the new one fails.",
   "tools": [
