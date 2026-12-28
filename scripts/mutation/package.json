@@ -1,0 +1,10 @@
+{
+  "name": "dataopskit-mutation",
+  "description": "Stryker for scripts/mutate-tool.mjs. Kept out of the main package.json so CI and other contributors don't install it.",
+  "license": "MIT",
+  "private": true,
+  "devDependencies": {
+    "@stryker-mutator/core": "10.3.0",
+    "@stryker-mutator/vitest-runner": "10.3.0"
+  }
+}
