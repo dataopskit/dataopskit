@@ -3,6 +3,7 @@
  * visible without scrolling on both a laptop (1366x768) and a phone (390x844).
  */
 import { expect, test, type Locator } from '@playwright/test';
+import { openTool } from './harness/open-tool.ts';
 
 const FILE_TOOLS: ReadonlyArray<{ id: string; slug: string; samples?: readonly string[] }> = [
   { id: 'DAT-05', slug: 'json-flattener' },
@@ -37,7 +38,7 @@ for (const vp of VIEWPORTS) {
   test(`all 11 file tools show the whole sample button without scrolling at ${vp.width}x${vp.height}`, async ({ page }) => {
     await page.setViewportSize({ width: vp.width, height: vp.height });
     for (const tool of FILE_TOOLS) {
-      await page.goto(`/tools/${tool.slug}/`, { waitUntil: 'networkidle' });
+      await openTool(page, tool.slug);
       const labels = tool.samples ?? ['Try a sample'];
       for (const label of labels) {
         const btn = page.locator('main').getByRole('button', { name: label, exact: true });
@@ -54,7 +55,7 @@ for (const vp of VIEWPORTS) {
 
 test('DAT-05 arranges its four options in two columns on a laptop and mentions the sample when empty', async ({ page }) => {
   await page.setViewportSize({ width: 1366, height: 768 });
-  await page.goto('/tools/json-flattener/', { waitUntil: 'networkidle' });
+  await openTool(page, 'json-flattener');
   const first = await page.getByLabel('Nested arrays').boundingBox();
   const second = await page.getByLabel('Path separator').boundingBox();
   expect(first).not.toBeNull();
@@ -66,7 +67,7 @@ test('DAT-05 arranges its four options in two columns on a laptop and mentions t
 
 test('SWE-07 shows converted output before statistics, with conversion warnings above the output', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
-  await page.goto('/tools/yaml-json-toml-converter/', { waitUntil: 'networkidle' });
+  await openTool(page, 'yaml-json-toml-converter');
   const editor = page.getByLabel('Config document (YAML, JSON, or TOML)');
   await editor.fill('huge: 9007199254740993\n');
   await page.getByRole('button', { name: 'Convert', exact: true }).click();
@@ -83,7 +84,7 @@ test('SWE-07 shows converted output before statistics, with conversion warnings 
 
 test('SWE-08 places the file picker above the editor', async ({ page }) => {
   await page.setViewportSize({ width: 1366, height: 768 });
-  await page.goto('/tools/api-response-inspector/', { waitUntil: 'networkidle' });
+  await openTool(page, 'api-response-inspector');
   const picker = page.locator('.swe08 .file-picker');
   const editor = page.getByLabel('API responses', { exact: true });
   const [pickerBox, editorBox] = await Promise.all([picker.boundingBox(), editor.boundingBox()]);
@@ -100,7 +101,7 @@ test('all 11 file tools reflow cleanly at 320 px in light, dark, and forced colo
   for (const mode of modes) {
     await page.emulateMedia({ colorScheme: mode.colorScheme, forcedColors: mode.forcedColors });
     for (const tool of FILE_TOOLS) {
-      await page.goto(`/tools/${tool.slug}/`, { waitUntil: 'networkidle' });
+      await openTool(page, tool.slug);
       const fits = await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth);
       expect(fits, `${tool.id} (${mode.name}) horizontal overflow at 320 px`).toBe(true);
       const label = tool.samples?.[0] ?? 'Try a sample';

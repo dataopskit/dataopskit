@@ -5,6 +5,7 @@
  */
 import { readdirSync, readFileSync } from 'node:fs';
 import { expect, test, type Locator, type Page } from '@playwright/test';
+import { openTool } from './harness/open-tool.ts';
 import { sample, sampleActions, tools } from './harness/tool-samples.ts';
 
 const SMALL = { width: 320, height: 640 };
@@ -36,7 +37,7 @@ const settled = (page: Page) =>
 
 /** Opens a tool with its sample button mid-screen, where a thumb would find it, and presses it by keyboard. */
 async function trySample(page: Page, slug: string) {
-  await page.goto(`/tools/${slug}/`, { waitUntil: 'networkidle' });
+  await openTool(page, slug);
   const button = sampleButton(page, slug);
   await centre(button);
   await button.focus();
@@ -75,7 +76,7 @@ test.describe('result cue at 320 px', () => {
   test('ipv4-address-classifier cue goes when the result is scrolled to, edited or cleared', async ({ page }) => {
     const slug = 'ipv4-address-classifier';
     // The page opens with the sample's result already below. Nobody asked for it yet, so no cue.
-    await page.goto(`/tools/${slug}/`, { waitUntil: 'networkidle' });
+    await openTool(page, slug);
     await expect(page.locator(tools[slug]!.output)).toHaveText('100.64.1.20');
     await expect(cue(page)).toHaveCount(0);
 
@@ -110,7 +111,7 @@ test.describe('result cue at 320 px', () => {
     const address = page.getByLabel('IPv4 address', { exact: true });
     const classify = page.getByRole('button', { name: 'Classify IPv4', exact: true });
     const output = page.locator(tools['ipv4-address-classifier']!.output);
-    await page.goto('/tools/ipv4-address-classifier/', { waitUntil: 'networkidle' });
+    await openTool(page, 'ipv4-address-classifier');
     const clear = page.getByRole('button', { name: 'Clear', exact: true });
     for (const clearFirst of [true, false]) {
       // From an empty form, so the failed run has no older result to fall back on.
@@ -131,7 +132,7 @@ test.describe('result cue at 320 px', () => {
   });
 
   test('duplicate-finder shows no cue for a file it can\'t read, then one for the next good run', async ({ page }) => {
-    await page.goto('/tools/duplicate-finder/', { waitUntil: 'networkidle' });
+    await openTool(page, 'duplicate-finder');
     await page.locator('input[type="file"]').setInputFiles({ name: 'empty.csv', mimeType: 'text/csv', buffer: Buffer.from('') });
     await expect(page.locator('.result-panel')).toContainText('The file is empty.', { timeout: 20_000 });
     await settled(page);
@@ -142,7 +143,7 @@ test.describe('result cue at 320 px', () => {
   });
 
   test('duplicate-finder cue also follows a chosen file, and waits until it has been read', async ({ page }) => {
-    await page.goto('/tools/duplicate-finder/', { waitUntil: 'networkidle' });
+    await openTool(page, 'duplicate-finder');
     await page.locator('input[type="file"]').setInputFiles({ name: 'a.csv', mimeType: 'text/csv', buffer: Buffer.from('id,v\n1,a\n1,b\n') });
     await expect(cue(page)).toBeVisible({ timeout: 20_000 });
     await expect(page.locator('[data-field="totalRows"]')).toHaveText('2');
