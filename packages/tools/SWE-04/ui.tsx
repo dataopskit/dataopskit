@@ -252,6 +252,15 @@ export function Swe04ToolUi({ initialPaste }: Swe04ToolUiProps) {
   const announceTimer = useRef<number | undefined>(undefined);
   // Each run takes a number; a result from an older run (or one cleared since) is dropped.
   const runSeq = useRef(0);
+  const textSampleRef = useRef<HTMLButtonElement>(null);
+  const fileSampleRef = useRef<HTMLButtonElement>(null);
+  const restoreSampleFocus = useRef(false);
+
+  useEffect(() => {
+    if (!restoreSampleFocus.current || options.mode !== 'hash' || source !== 'text') return;
+    restoreSampleFocus.current = false;
+    textSampleRef.current?.focus({ preventScroll: true });
+  }, [options.mode, source]);
 
   /** Fills the form from a #state= link. Never runs the tool (D-012). */
   function restoreLink(hash: string) {
@@ -371,10 +380,13 @@ export function Swe04ToolUi({ initialPaste }: Swe04ToolUiProps) {
 
   function trySample() {
     const s = MODE_SAMPLES[options.mode];
+    const keepSampleFocus =
+      options.mode === 'hash' && source === 'file' && document.activeElement === fileSampleRef.current;
     replaceFields(s.input.text, s.input.expected, s.input.id);
     setOptions(s.options);
     setCountText(String(s.options.count));
     if (options.mode === 'hash') {
+      if (keepSampleFocus) restoreSampleFocus.current = true;
       setFile(null);
       setSource('text');
       setText(s.input.text);
@@ -463,7 +475,7 @@ export function Swe04ToolUi({ initialPaste }: Swe04ToolUiProps) {
             {source === 'text' ? (
               <div className="field-group">
                 <div className="button-row">
-                  <button type="button" className="btn" onClick={trySample}>
+                  <button ref={textSampleRef} type="button" className="btn" onClick={trySample}>
                     Try a sample
                   </button>
                 </div>
@@ -493,7 +505,7 @@ export function Swe04ToolUi({ initialPaste }: Swe04ToolUiProps) {
               <FilePicker label="File to hash" selection={file ? [file] : []}
                 hint={`Up to ${MAX_FILE_BYTES / MiB} MiB.`}
                 actions={
-                  <button type="button" className="btn" onClick={trySample}>
+                  <button ref={fileSampleRef} type="button" className="btn" onClick={trySample}>
                     Try a sample
                   </button>
                 }

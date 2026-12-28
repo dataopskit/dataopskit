@@ -236,7 +236,7 @@ export function Dat05ToolUi({ initialFile }: { initialFile?: File }) {
     </form>
     <section ref={cue.resultRef} aria-busy={busy} className="tool-panel result-panel" aria-label="Flattened JSON result">
       <h2 className="panel-title">Result</h2>
-      {!busy && !output && !error && <p className="muted-copy">Paste or open JSON, or choose Try a sample, then select Flatten. Tables over the limits stop before they are built.</p>}
+      {!busy && !output && !error && <p className="muted-copy">Paste or open JSON, then select Flatten. Or choose Try a sample to see a result immediately. Tables over the limits stop before they are built.</p>}
       {error && <div className="diagnostic-list" role="alert"><p className="diagnostic diagnostic-error">{error}</p></div>}
       {output && <>
         <p><strong>{dimensions(output)}</strong></p>

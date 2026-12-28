@@ -61,7 +61,7 @@ test('DAT-05 arranges its four options in two columns on a laptop and mentions t
   expect(second).not.toBeNull();
   expect(Math.abs(first!.y - second!.y)).toBeLessThan(8);
   expect(second!.x).toBeGreaterThan(first!.x);
-  await expect(page.getByRole('region', { name: 'Flattened JSON result' })).toContainText(/sample/i);
+  await expect(page.getByRole('region', { name: 'Flattened JSON result' })).toContainText('Or choose Try a sample to see a result immediately.');
 });
 
 test('SWE-07 shows converted output before statistics, with conversion warnings above the output', async ({ page }) => {
