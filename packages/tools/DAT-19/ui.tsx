@@ -490,6 +490,11 @@ export function Dat19ToolUi({ initialFile }: { initialFile?: File }) {
             accept=".csv,.tsv,.txt,.psv,.dat,.tab,text/csv,text/plain,text/tab-separated-values"
             hint={`Up to ${MAX_INPUT_BYTES / MiB} MiB.`}
             selection={file ? [{ name: file.name, size: file.bytes.length }] : []}
+            actions={
+              <button type="button" className="btn" onClick={() => { cue.arm(); trySample(); }}>
+                Try a sample
+              </button>
+            }
           />
         </div>
 
@@ -535,9 +540,6 @@ export function Dat19ToolUi({ initialFile }: { initialFile?: File }) {
         </fieldset>
 
         <div className="button-row">
-          <button type="button" className="btn" onClick={() => { cue.arm(); trySample(); }}>
-            Try a sample
-          </button>
           <button type="button" className="btn" onClick={clear}>
             Clear
           </button>

@@ -215,7 +215,24 @@ export function Swe07ToolUi({ initialFile, initialPaste }: Swe07ToolUiProps) {
             Config document (YAML, JSON, or TOML)
           </label>
           <FilePicker {...picker} label="Configuration file" accept=".yml,.yaml,.json,.toml" selection={file ? [file] : []}
-            hint="UTF-8 text up to 1 MiB." />
+            hint="UTF-8 text up to 1 MiB."
+            actions={
+              <button
+                type="button"
+                className="btn"
+                onClick={() => {
+                  const { input, options: sampleOpts } = swe07Tool.sample;
+                  replaceFieldText(inputId, input.text);
+                  resetFile();
+                  setText(input.text);
+                  setOptions(sampleOpts);
+                  requestResult();
+                  runNow(input.text, sampleOpts);
+                }}
+              >
+                Try a sample
+              </button>
+            } />
           {reading && <p role="status">Reading file…</p>}
           {fileError && <p className="field-error" role="alert">FILE_INPUT — {fileError}</p>}
           <textarea
@@ -224,6 +241,7 @@ export function Swe07ToolUi({ initialFile, initialPaste }: Swe07ToolUiProps) {
             rows={14}
             spellCheck={false}
             autoComplete="off"
+            placeholder={'service: api\nport: 8080'}
             value={text}
             onChange={(e) => { resetFile(); handleTextChange(e.target.value); }}
             onKeyDown={(e: KeyboardEvent<HTMLTextAreaElement>) => {
@@ -239,7 +257,7 @@ export function Swe07ToolUi({ initialFile, initialPaste }: Swe07ToolUiProps) {
             aria-describedby={fieldErrors.length > 0 ? errorId : undefined}
           />
           <p className="field-hint">
-            Up to 1 MiB of UTF-8 text. Parsed with YAML 1.2 Core Schema, strict RFC 8259 JSON, or TOML 1.0.
+            Parsed with YAML 1.2 Core Schema, strict RFC 8259 JSON, or TOML 1.0.
           </p>
           <FieldError id={errorId} problems={fieldErrors} />
         </div>
@@ -313,21 +331,6 @@ export function Swe07ToolUi({ initialFile, initialPaste }: Swe07ToolUiProps) {
         <div className="button-row">
           <button type="submit" disabled={reading} className="btn btn-primary">
             Convert locally
-          </button>
-          <button
-            type="button"
-            className="btn"
-            onClick={() => {
-              const { input, options: sampleOpts } = swe07Tool.sample;
-              replaceFieldText(inputId, input.text);
-              resetFile();
-              setText(input.text);
-              setOptions(sampleOpts);
-              requestResult();
-              runNow(input.text, sampleOpts);
-            }}
-          >
-            Try a sample
           </button>
           <button
             type="button"
@@ -420,6 +423,28 @@ export function Swe07ToolUi({ initialFile, initialPaste }: Swe07ToolUiProps) {
               </p>
             )}
 
+            {result.diagnostics.length > 0 && (
+              <div className="diagnostic-list swe07-warnings">
+                {result.diagnostics.map((d) => (
+                  <p className="diagnostic diagnostic-warning" key={d.code} data-warning-code={d.code}>
+                    <DiagnosticText code={d.code} message={d.message} level={d.level} />
+                  </p>
+                ))}
+              </div>
+            )}
+
+            <label className="field-label" htmlFor={outputId}>
+              Converted {FORMAT_LABELS[result.output.targetFormat]}
+            </label>
+            <textarea
+              id={outputId}
+              className="text-input mono"
+              rows={16}
+              readOnly
+              spellCheck={false}
+              value={result.output.formatted}
+            />
+
             <dl className="kv-grid">
               <div className="kv-item">
                 <dt>Source format</dt>
@@ -446,28 +471,6 @@ export function Swe07ToolUi({ initialFile, initialPaste }: Swe07ToolUiProps) {
                 <dd data-field="outputBytes">{result.output.outputBytes.toLocaleString('en-US')}</dd>
               </div>
             </dl>
-
-            {result.diagnostics.length > 0 && (
-              <div className="diagnostic-list swe07-warnings">
-                {result.diagnostics.map((d) => (
-                  <p className="diagnostic diagnostic-warning" key={d.code} data-warning-code={d.code}>
-                    <DiagnosticText code={d.code} message={d.message} level={d.level} />
-                  </p>
-                ))}
-              </div>
-            )}
-
-            <label className="field-label" htmlFor={outputId}>
-              Converted {FORMAT_LABELS[result.output.targetFormat]}
-            </label>
-            <textarea
-              id={outputId}
-              className="text-input mono"
-              rows={16}
-              readOnly
-              spellCheck={false}
-              value={result.output.formatted}
-            />
           </>
         )}
 

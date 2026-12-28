@@ -850,6 +850,20 @@ export function Orc11ToolUi({ initialFile }: { initialFile?: File }) {
             void open(list, kind);
           }}
           selection={f ? [f] : []}
+          actions={
+            kind === 'manifest' ? (
+              <button
+                type="button"
+                className="btn"
+                onClick={() => {
+                  requestResult();
+                  trySample();
+                }}
+              >
+                Try a sample
+              </button>
+            ) : undefined
+          }
         />
         {f && (
           <button type="button" className="btn btn-subtle orc11-remove" onClick={() => remove(kind)}>
@@ -901,16 +915,6 @@ export function Orc11ToolUi({ initialFile }: { initialFile?: File }) {
             {fileRow('run-results', 'run_results.json (optional)', `Failures and timing. Up to ${MAX_RUN_RESULTS_BYTES / MIB} MiB.`)}
           </div>
           <div className="button-row">
-            <button
-              type="button"
-              className="btn"
-              onClick={() => {
-                requestResult();
-                trySample();
-              }}
-            >
-              Try a sample
-            </button>
             <button type="button" className="btn" onClick={clear}>
               Clear
             </button>

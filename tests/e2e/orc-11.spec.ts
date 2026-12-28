@@ -492,7 +492,7 @@ test.describe('ORC-11 dbt artifact analyzer', () => {
     await cancel.click();
     await expect(field(page, 'status')).toHaveText('Cancelled. Nothing was analyzed.');
     await expect(cancel).toHaveCount(0);
-    await expect(field(page, 'manifest-file')).not.toContainText('sample');
+    await expect(field(page, 'manifest-file').locator('.file-picker-selection')).not.toContainText('sample');
     await held.release();
     await expect(results).toHaveCount(0);
 

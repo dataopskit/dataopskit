@@ -5,7 +5,7 @@
  */
 import { readdirSync, readFileSync } from 'node:fs';
 import { expect, test, type Locator, type Page } from '@playwright/test';
-import { sample, tools } from './harness/tool-samples.ts';
+import { sample, sampleActions, tools } from './harness/tool-samples.ts';
 
 const SMALL = { width: 320, height: 640 };
 const HEADER = 72;
@@ -19,7 +19,8 @@ const using = readdirSync(dir)
 
 const cue = (page: Page) => page.locator('[data-field="result-cue"]');
 const announced = (page: Page) => page.locator('[data-field="result-cue-status"]');
-const sampleButton = (page: Page) => page.getByRole('button', { name: sample, exact: true });
+const sampleButton = (page: Page, slug?: string) =>
+  page.getByRole('button', { name: slug ? sampleActions(tools[slug]!)[0]! : sample, exact: true });
 /** Where the panel holding a tool's sample result starts on screen, and whether it has focus. */
 const panel = (page: Page, slug: string) =>
   page.locator(tools[slug]!.output).first().evaluate((output) => {
@@ -36,7 +37,7 @@ const settled = (page: Page) =>
 /** Opens a tool with its sample button mid-screen, where a thumb would find it, and presses it by keyboard. */
 async function trySample(page: Page, slug: string) {
   await page.goto(`/tools/${slug}/`, { waitUntil: 'networkidle' });
-  const button = sampleButton(page);
+  const button = sampleButton(page, slug);
   await centre(button);
   await button.focus();
   await page.keyboard.press('Enter');
@@ -50,7 +51,7 @@ test.describe('result cue at 320 px', () => {
     test(`${slug} says when its sample result is off screen`, async ({ page }) => {
       await trySample(page, slug);
       // Loading the sample leaves keyboard focus on the button.
-      await expect(sampleButton(page)).toBeFocused();
+      await expect(sampleButton(page, slug)).toBeFocused();
 
       const { top: start } = await panel(page, slug);
       if (start >= HEADER && start <= SMALL.height - RESULT_START) {

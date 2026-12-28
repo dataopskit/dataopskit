@@ -13,7 +13,7 @@ export const sampleActions = (tool: Sample): readonly string[] => tool.actions ?
 
 export const tools: Record<string, Sample> = {
   'airflow-logical-date-explainer': { output: '.orc02-table-wrap', scrolls: true },
-  'api-response-inspector': { output: '[aria-label="Pages table"]', scrolls: true },
+  'api-response-inspector': { actions: ['Try a REST sample'], output: '[aria-label="Pages table"]', scrolls: true },
   'aws-arn-builder': { output: '[data-field="arn"]' },
   'base64-url-encoder': { output: '[data-field="text"]' },
   'cidr-overlap-subnet-planner': { output: '[aria-label="Overlapping pairs table"]', scrolls: true },

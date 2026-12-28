@@ -252,6 +252,15 @@ export function Swe04ToolUi({ initialPaste }: Swe04ToolUiProps) {
   const announceTimer = useRef<number | undefined>(undefined);
   // Each run takes a number; a result from an older run (or one cleared since) is dropped.
   const runSeq = useRef(0);
+  const textSampleRef = useRef<HTMLButtonElement>(null);
+  const fileSampleRef = useRef<HTMLButtonElement>(null);
+  const restoreSampleFocus = useRef(false);
+
+  useEffect(() => {
+    if (!restoreSampleFocus.current || options.mode !== 'hash' || source !== 'text') return;
+    restoreSampleFocus.current = false;
+    textSampleRef.current?.focus({ preventScroll: true });
+  }, [options.mode, source]);
 
   /** Fills the form from a #state= link. Never runs the tool (D-012). */
   function restoreLink(hash: string) {
@@ -371,10 +380,13 @@ export function Swe04ToolUi({ initialPaste }: Swe04ToolUiProps) {
 
   function trySample() {
     const s = MODE_SAMPLES[options.mode];
+    const keepSampleFocus =
+      options.mode === 'hash' && source === 'file' && document.activeElement === fileSampleRef.current;
     replaceFields(s.input.text, s.input.expected, s.input.id);
     setOptions(s.options);
     setCountText(String(s.options.count));
     if (options.mode === 'hash') {
+      if (keepSampleFocus) restoreSampleFocus.current = true;
       setFile(null);
       setSource('text');
       setText(s.input.text);
@@ -462,6 +474,11 @@ export function Swe04ToolUi({ initialPaste }: Swe04ToolUiProps) {
             </fieldset>
             {source === 'text' ? (
               <div className="field-group">
+                <div className="button-row">
+                  <button ref={textSampleRef} type="button" className="btn" onClick={trySample}>
+                    Try a sample
+                  </button>
+                </div>
                 <label className="field-label" htmlFor={id('text')}>
                   Text to hash
                 </label>
@@ -469,6 +486,7 @@ export function Swe04ToolUi({ initialPaste }: Swe04ToolUiProps) {
                   id={id('text')}
                   className="text-input mono"
                   rows={6}
+                  placeholder="Paste or type text to hash…"
                   value={text}
                   spellCheck={false}
                   autoComplete="off"
@@ -486,6 +504,11 @@ export function Swe04ToolUi({ initialPaste }: Swe04ToolUiProps) {
             ) : (
               <FilePicker label="File to hash" selection={file ? [file] : []}
                 hint={`Up to ${MAX_FILE_BYTES / MiB} MiB.`}
+                actions={
+                  <button ref={fileSampleRef} type="button" className="btn" onClick={trySample}>
+                    Try a sample
+                  </button>
+                }
                 onFiles={files => { reset(); setFile(files[0]!); }}
                 onReject={message => {
                   reset();
@@ -499,6 +522,7 @@ export function Swe04ToolUi({ initialPaste }: Swe04ToolUiProps) {
               <input
                 id={id('expected')}
                 className="text-input mono"
+                placeholder="e.g. sha256:2cf24dba… or a sha256sum line"
                 value={expected}
                 spellCheck={false}
                 autoComplete="off"
@@ -576,6 +600,7 @@ export function Swe04ToolUi({ initialPaste }: Swe04ToolUiProps) {
             <input
               id={id('id')}
               className="text-input mono"
+              placeholder="e.g. 550e8400-e29b-41d4-a716-446655440000"
               value={idText}
               spellCheck={false}
               autoComplete="off"
@@ -592,9 +617,11 @@ export function Swe04ToolUi({ initialPaste }: Swe04ToolUiProps) {
           <button type="submit" className="btn btn-primary" aria-disabled={busy || undefined}>
             {RUN_LABEL[mode]}
           </button>
-          <button type="button" className="btn" onClick={trySample}>
-            Try a sample
-          </button>
+          {mode !== 'hash' && (
+            <button type="button" className="btn" onClick={trySample}>
+              Try a sample
+            </button>
+          )}
           <button type="button" className="btn" onClick={clear}>
             Clear
           </button>

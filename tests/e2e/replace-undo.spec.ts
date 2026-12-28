@@ -33,6 +33,8 @@ const FIELDS: Record<string, string[]> = {
   'SWE-07': ['Config document (YAML, JSON, or TOML)'],
   'SWE-08': ['API responses'],
 };
+/** Sample button name when a tool has two samples and uses a specific label. */
+const SAMPLE_BUTTON: Partial<Record<string, string>> = { 'SWE-08': 'Try a REST sample' };
 /** Multi-line fields without such buttons (output, or DDL with its own reset). SQL-04 has sql-04-undo.spec.ts. */
 const NOT_REPLACED = ['DAT-12', 'SQL-07'];
 /** Also run in Firefox and WebKit on CI: one field, and two. */
@@ -91,10 +93,11 @@ for (const [id, labels] of Object.entries(FIELDS)) {
       for (const [index, field] of fields.entries()) await undoTo(page, field, own(index));
     };
 
+    const sampleBtn = SAMPLE_BUTTON[id] ?? 'Try a sample';
     const routes: Record<string, string[]> = {
-      'Try a sample': ['Try a sample'],
+      'Try a sample': [sampleBtn],
       Clear: ['Clear'],
-      'sample twice, then Clear': ['Try a sample', 'Try a sample', 'Clear'],
+      'sample twice, then Clear': [sampleBtn, sampleBtn, 'Clear'],
     };
     for (const [route, buttons] of Object.entries(routes)) {
       await test.step(route, async () => {
@@ -110,7 +113,7 @@ for (const [id, labels] of Object.entries(FIELDS)) {
     }
 
     await test.step('redo brings the sample again', async () => {
-      await press(page, 'Try a sample');
+      await press(page, sampleBtn);
       await expect(fields[0]!).not.toHaveValue(/zqmine/);
       const sample = await fields[0]!.inputValue();
       await expectOwn();
