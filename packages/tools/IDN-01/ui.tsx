@@ -156,6 +156,8 @@ export function Idn01ToolUi({ initialToken, pasted = false }: { initialToken?: s
   const inputId = useId();
   const errorId = useId();
   const [token, setToken] = useState<string>(initialToken ?? idn01Tool.sample.input.token);
+  /** Incremented on Clear so the browser drops the previous textarea's native undo stack. */
+  const [clearGen, setClearGen] = useState(0);
   const [result, setResult] = useState<ToolResult<JwtOutput> | null>(null);
   const [copyMessage, setCopyMessage] = useState<string>(
     pasted ? 'Filled in with the pasted JWT. Select Decode to inspect it.' : '',
@@ -229,11 +231,12 @@ export function Idn01ToolUi({ initialToken, pasted = false }: { initialToken?: s
   }
 
   function handleClear() {
-    replaceFieldText(inputId, '');
     live.handled(['']);
     runId.current++;
     setFieldErrors([]);
     setToken('');
+    setClearGen((n) => n + 1);
+    setShape({ lengths: null, now: 0 });
     setResult(null);
     setResultStatus('');
     setCopyMessage('');
@@ -280,6 +283,7 @@ export function Idn01ToolUi({ initialToken, pasted = false }: { initialToken?: s
             </label>
           </LabelRow>
           <textarea
+            key={clearGen}
             id={inputId}
             name="token"
             className="text-input mono"
