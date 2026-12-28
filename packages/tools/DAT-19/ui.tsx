@@ -346,6 +346,7 @@ function Report({ out, onSave }: { out: Dat19Output; onSave: () => void }) {
 /** `initialFile` opens on mount: the home page hands over a CSV no other tool can read (#43). */
 export function Dat19ToolUi({ initialFile }: { initialFile?: File }) {
   const [file, setFile] = useState<Dat19Input | null>(null);
+  const [sampleOpen, setSampleOpen] = useState(false);
   const [options, setOptions] = useState<Dat19Options>(DEFAULT_OPTIONS);
   const [result, setResult] = useState<ToolResult<Dat19Output> | null>(null);
   const [busy, setBusy] = useState(false);
@@ -431,6 +432,7 @@ export function Dat19ToolUi({ initialFile }: { initialFile?: File }) {
     if (reading !== generation.current) return;
     const input = { name: picked.name, bytes };
     setFile(input);
+    setSampleOpen(false);
     run(input, latestOptions.current);
   }
 
@@ -443,6 +445,7 @@ export function Dat19ToolUi({ initialFile }: { initialFile?: File }) {
   function trySample() {
     const input = SAMPLE_FILE();
     setFile(input);
+    setSampleOpen(true);
     setOptions(DEFAULT_OPTIONS);
     run(input, DEFAULT_OPTIONS);
   }
@@ -490,6 +493,7 @@ export function Dat19ToolUi({ initialFile }: { initialFile?: File }) {
             accept=".csv,.tsv,.txt,.psv,.dat,.tab,text/csv,text/plain,text/tab-separated-values"
             hint={`Up to ${MAX_INPUT_BYTES / MiB} MiB.`}
             selection={file ? [{ name: file.name, size: file.bytes.length }] : []}
+            sample={!!file && sampleOpen}
             actions={
               <button type="button" className="btn" onClick={() => { cue.arm(); trySample(); }}>
                 Try a sample

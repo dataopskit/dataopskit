@@ -1,4 +1,4 @@
-import { DiagnosticText, FilePicker, ResultCue, useResultCue } from '@dataopskit/ui';
+import { DiagnosticText, FilePicker, LabelRow, ResultCue, RunShortcut, useResultCue } from '@dataopskit/ui';
 import { useEffect, useId, useRef, useState } from 'react';
 import { decodeToolHash, encodeToolHash, sessionStore, takeHandoff, watchSharedLinks, type Diagnostic, type ToolResult } from '@dataopskit/core';
 import { trustedWorker } from '@dataopskit/core/trusted-types';
@@ -199,7 +199,9 @@ export function Dat05ToolUi({ initialFile }: { initialFile?: File }) {
         onReject={message => { reset(); setError(message); }}
         actions={<button className="btn" type="button" onClick={() => { replaceFieldText(id + 'text', dat05Tool.sample.input.text); cue.arm(); run(true); }}>Try a sample</button>} />
       <div className="field-group">
-        <label className="field-label" htmlFor={id + 'text'}>JSON or NDJSON</label>
+        <LabelRow sample={!picked && text === dat05Tool.sample.input.text}>
+          <label className="field-label" htmlFor={id + 'text'}>JSON or NDJSON</label>
+        </LabelRow>
         <textarea className="text-input mono" id={id + 'text'} rows={7} spellCheck={false} autoComplete="off"
           placeholder='[{"order": 101, "buyer": {"name": "Ana"}}]'
           value={text} onChange={(e) => { reset(); setPicked(undefined); setText(e.target.value); }}
@@ -221,6 +223,7 @@ export function Dat05ToolUi({ initialFile }: { initialFile?: File }) {
         <button className="btn btn-primary" type="submit" aria-disabled={busy || undefined}>Flatten</button>
         <button className="btn" type="button" onClick={() => { replaceFieldText(id + 'text', ''); reset(); replaceText(''); }}>Clear</button>
         {busy && <button className="btn" type="button" onClick={() => reset()}>Cancel</button>}
+        <RunShortcut />
       </div>
       <ResultCue cue={cue} />
       <div className="share-box">

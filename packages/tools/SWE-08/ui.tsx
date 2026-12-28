@@ -1,4 +1,4 @@
-import { DiagnosticText, type FileDropOptions, FilePicker, useFileDrop } from '@dataopskit/ui';
+import { DiagnosticText, type FileDropOptions, FilePicker, LabelRow, RunShortcut, useFileDrop } from '@dataopskit/ui';
 import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import { MAX_HANDOFF_BYTES, sendHandoff, sessionStore, type Diagnostic, type ToolResult } from '@dataopskit/core';
 import { useLiveRun } from '@dataopskit/core/live';
@@ -340,7 +340,9 @@ export function Swe08ToolUi() {
           }
         />
         <div className="field-group">
-          <label className="field-label" htmlFor={`${id}text`}>API responses</label>
+          <LabelRow sample={!selection.length && (text === swe08Tool.sample.input.text || text === GRAPHQL_SAMPLE)}>
+            <label className="field-label" htmlFor={`${id}text`}>API responses</label>
+          </LabelRow>
           <textarea
             id={`${id}text`}
             className="text-input mono"
@@ -401,6 +403,7 @@ export function Swe08ToolUi() {
               Cancel
             </button>
           )}
+          <RunShortcut />
         </div>
         <ResultCue cue={cue} />
         <p className="field-hint">

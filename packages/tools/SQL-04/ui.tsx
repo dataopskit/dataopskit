@@ -32,7 +32,7 @@ import { columnInsertText, historyLabel, MAX_HISTORY, pushHistory, runScope, typ
 import { ChartView } from './chart-view.tsx';
 import { TablesBox, useExtraTables } from './tables-panel.tsx';
 import type { SchemaTable } from './editor.ts';
-import { CopyButton, DiagnosticText } from '@dataopskit/ui';
+import { CopyButton, DiagnosticText, RunShortcut } from '@dataopskit/ui';
 
 /**
  * SQL Crack visualizes a query's structure; this page runs it on a local file (issue #25). The same
@@ -412,7 +412,7 @@ export function SqlPanel({ engine, ensureEngine, table, importId, active, incomi
         </label>
         {table ? (
           <span className="muted-copy sql04-input-hint">
-            Your file is <code>"input"</code>{tables.extras.length > 0 ? <>, with {tables.extras.map((e, i) => <span key={e.name}>{i > 0 ? ', ' : ' '}<code>"{e.name}"</code></span>)}</> : null}. One read-only query per Run · Ctrl/⌘ + Enter · Select text to run only that
+            Your file is <code>"input"</code>{tables.extras.length > 0 ? <>, with {tables.extras.map((e, i) => <span key={e.name}>{i > 0 ? ', ' : ' '}<code>"{e.name}"</code></span>)}</> : null}. One read-only query per Run · Select text to run only that
           </span>
         ) : null}
       </div>
@@ -457,6 +457,7 @@ export function SqlPanel({ engine, ensureEngine, table, importId, active, incomi
             <button type="button" className="btn" onClick={() => controller.current?.abort()} disabled={run.phase !== 'running'}>
               Cancel
             </button>
+            <RunShortcut />
           </div>
           {linkError && (
             <div className="diagnostic-list" role="alert">

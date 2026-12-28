@@ -15,7 +15,7 @@ import {
 } from './logic.ts';
 import { snf01Tool } from './tool.ts';
 import query from './generator.sql?raw';
-import { CodeBlock, ResultCue, useResultCue } from '@dataopskit/ui';
+import { CodeBlock, LabelRow, ResultCue, RunShortcut, useResultCue } from '@dataopskit/ui';
 
 // Memoized with the rows built once per report, so typing a price per credit doesn't re-render
 // the daily and hourly tables (#5).
@@ -459,7 +459,9 @@ export function Snf01ToolUi({ initialFile }: { initialFile?: File }) {
           }}
         />
         <p role="status">{reading ? 'Reading file…' : filename}</p>
-        <label htmlFor="metering-csv">Paste CSV</label>
+        <LabelRow sample={text === snf01Tool.sample.input}>
+          <label htmlFor="metering-csv">Paste CSV</label>
+        </LabelRow>
         <textarea
           className="text-input mono"
           id="metering-csv"
@@ -500,6 +502,7 @@ export function Snf01ToolUi({ initialFile }: { initialFile?: File }) {
           >
             Clear
           </button>
+          <RunShortcut />
         </div>
       </section>
       {result && result.diagnostics.length > 0 && (

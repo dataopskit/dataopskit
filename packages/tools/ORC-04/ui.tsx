@@ -12,7 +12,7 @@ import {
 import { useLiveRun } from '@dataopskit/core/live';
 import { useShareConsent } from '@dataopskit/core/share-consent';
 import { replaceFieldText } from '@dataopskit/core/replace-field-text';
-import { DiagnosticText, FieldError, LiveStatus, StaleNotice } from '@dataopskit/ui';
+import { DiagnosticText, FieldError, LabelRow, LiveStatus, StaleNotice } from '@dataopskit/ui';
 import { type EpochOptions, type EpochOutput } from './logic.ts';
 import { orc04Tool } from './tool.ts';
 export function Orc04ToolUi() {
@@ -170,9 +170,11 @@ export function Orc04ToolUi() {
           </select>
         </div>
         <div className="field-group">
-          <label className="field-label" htmlFor={inputId}>
-            Epoch integer or ISO instant
-          </label>
+          <LabelRow sample={value === orc04Tool.sample.input.value}>
+            <label className="field-label" htmlFor={inputId}>
+              Epoch integer or ISO instant
+            </label>
+          </LabelRow>
           <input
             id={inputId}
             ref={consent.field}

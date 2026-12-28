@@ -1,6 +1,6 @@
 import { useEffect, useId, useRef, useState, type FormEvent, type KeyboardEvent } from 'react';
 import { decodeToolHash, encodeToolHash, executeTool, watchSharedLinks, type ToolResult } from '@dataopskit/core';
-import { CodeBlock, DiagnosticText, FilePicker, ResultCue, useResultCue } from '@dataopskit/ui';
+import { CodeBlock, DiagnosticText, FilePicker, LabelRow, ResultCue, RunShortcut, useResultCue } from '@dataopskit/ui';
 import { replaceFieldText } from '@dataopskit/core/replace-field-text';
 import {
   hashBytes,
@@ -29,7 +29,7 @@ const MODES: ReadonlyArray<[Mode, string]> = [
 ];
 
 const RUN_LABEL: Readonly<Record<Mode, string>> = {
-  hash: 'Hash locally',
+  hash: 'Hash',
   generate: 'Generate IDs',
   inspect: 'Inspect ID',
 };
@@ -479,9 +479,11 @@ export function Swe04ToolUi({ initialPaste }: Swe04ToolUiProps) {
                     Try a sample
                   </button>
                 </div>
-                <label className="field-label" htmlFor={id('text')}>
-                  Text to hash
-                </label>
+                <LabelRow sample={text === MODE_SAMPLES.hash.input.text}>
+                  <label className="field-label" htmlFor={id('text')}>
+                    Text to hash
+                  </label>
+                </LabelRow>
                 <textarea
                   id={id('text')}
                   className="text-input mono"
@@ -498,7 +500,6 @@ export function Swe04ToolUi({ initialPaste }: Swe04ToolUiProps) {
                 />
                 <p className="field-hint">
                   Hashed as UTF-8 bytes, exactly as typed, including spaces and any final line break. Up to {MAX_TEXT_BYTES / MiB} MiB.
-                  Ctrl/⌘+Enter runs.
                 </p>
               </div>
             ) : (
@@ -594,9 +595,11 @@ export function Swe04ToolUi({ initialPaste }: Swe04ToolUiProps) {
 
         {mode === 'inspect' && (
           <div className="field-group">
-            <label className="field-label" htmlFor={id('id')}>
-              UUID or ULID
-            </label>
+            <LabelRow sample={idText === MODE_SAMPLES.inspect.input.id}>
+              <label className="field-label" htmlFor={id('id')}>
+                UUID or ULID
+              </label>
+            </LabelRow>
             <input
               id={id('id')}
               className="text-input mono"
@@ -625,6 +628,7 @@ export function Swe04ToolUi({ initialPaste }: Swe04ToolUiProps) {
           <button type="button" className="btn" onClick={clear}>
             Clear
           </button>
+          {mode === 'hash' && source === 'text' && <RunShortcut />}
         </div>
         <ResultCue cue={cue} />
         <div className="share-box">

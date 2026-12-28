@@ -16,7 +16,7 @@ async function open(page: Page) {
 
 async function calculate(page: Page, cidr: string) {
   await page.getByLabel('IPv4 address / prefix').fill(cidr);
-  await page.getByRole('button', { name: 'Calculate locally', exact: true }).click();
+  await page.getByRole('button', { name: 'Calculate', exact: true }).click();
 }
 
 test('NET-01 leads with Network, Usable hosts and Full block range, and pairs the note with Network @smoke', async ({ page }) => {

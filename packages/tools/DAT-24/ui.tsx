@@ -190,6 +190,7 @@ export function Dat24ToolUi() {
     >
       <section className="tool-panel">
         <FilePicker label="History file (CSV, Parquet or JSON)" disabled={!!busy} selection={selection} primary={!table}
+          sample={!!table && !selection.length}
           onFiles={files => { const file = files[0]!; void execute({ name: file.name, file }); }}
           onReject={message => { setReport(undefined); setError(message); }}
           actions={

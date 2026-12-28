@@ -1,4 +1,12 @@
-import { FilePicker, ResultCue, useFileDrop, useResultCue, type FileDropOptions } from '@dataopskit/ui';
+import {
+  type FileDropOptions,
+  FilePicker,
+  LabelRow,
+  ResultCue,
+  RunShortcut,
+  useFileDrop,
+  useResultCue,
+} from '@dataopskit/ui';
 import { useId, useEffect, useState, useRef } from 'react';
 import { isSampleHash } from '@dataopskit/core';
 import { replaceFieldText } from '@dataopskit/core/replace-field-text';
@@ -135,9 +143,11 @@ export function Dat23ToolUi() {
           </p>
         )}
         <div className="field-group">
-          <label className="field-label" htmlFor={id}>
-            Listing or manifest CSV
-          </label>
+          <LabelRow sample={input === sample}>
+            <label className="field-label" htmlFor={id}>
+              Listing or manifest CSV
+            </label>
+          </LabelRow>
           <textarea
             className="text-input mono"
             id={id}
@@ -217,6 +227,7 @@ export function Dat23ToolUi() {
           >
             Clear
           </button>
+          <RunShortcut />
         </div>
         <ResultCue cue={cue} />
       </section>

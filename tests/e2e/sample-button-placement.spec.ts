@@ -69,7 +69,7 @@ test('SWE-07 shows converted output before statistics, with conversion warnings 
   await page.goto('/tools/yaml-json-toml-converter/', { waitUntil: 'networkidle' });
   const editor = page.getByLabel('Config document (YAML, JSON, or TOML)');
   await editor.fill('huge: 9007199254740993\n');
-  await page.getByRole('button', { name: 'Convert locally', exact: true }).click();
+  await page.getByRole('button', { name: 'Convert', exact: true }).click();
   const warning = page.locator('.swe07-warnings');
   const output = page.getByLabel('Converted JSON');
   const stats = page.locator('.result-panel .kv-grid');

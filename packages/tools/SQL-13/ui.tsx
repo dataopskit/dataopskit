@@ -3,7 +3,16 @@ import { decodeToolHash, watchSharedLinks, encodeToolHash, executeTool, type Dia
 import { useLiveRun } from '@dataopskit/core/live';
 import { useShareConsent } from '@dataopskit/core/share-consent';
 import { replaceFieldText } from '@dataopskit/core/replace-field-text';
-import { DiagnosticText, FieldError, LiveStatus, ResultCue, StaleNotice, useResultCue } from '@dataopskit/ui';
+import {
+  DiagnosticText,
+  FieldError,
+  LabelRow,
+  LiveStatus,
+  ResultCue,
+  RunShortcut,
+  StaleNotice,
+  useResultCue,
+} from '@dataopskit/ui';
 import {
   CONCEPTS,
   matrixRow,
@@ -278,9 +287,11 @@ export function Sql13ToolUi() {
           <PlatformSelect id={targetId} label="To" value={options.target} onChange={(target) => setPlatforms({ ...options, target })} />
         </div>
         <div className="field-group">
-          <label className="field-label" htmlFor={typesId}>
-            Types or a column list
-          </label>
+          <LabelRow sample={types === sql13Tool.sample.input.types}>
+            <label className="field-label" htmlFor={typesId}>
+              Types or a column list
+            </label>
+          </LabelRow>
           <textarea
             id={typesId}
             ref={consent.field}
@@ -341,6 +352,7 @@ export function Sql13ToolUi() {
           >
             Clear
           </button>
+          <RunShortcut />
         </div>
         <ResultCue cue={cue} />
         <div className="share-box">

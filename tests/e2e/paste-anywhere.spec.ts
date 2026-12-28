@@ -65,10 +65,10 @@ test('a CIDR pasted on Home opens the CIDR calculator filled in, not run, with n
   expect(await pending(page)).toBeNull();
 
   await expect(page.getByLabel('IPv4 address / prefix')).toHaveValue(CIDR);
-  await expect(page.getByText('Filled in with the pasted CIDR. Select Calculate locally to run it.')).toBeVisible();
+  await expect(page.getByText('Filled in with the pasted CIDR. Select Calculate to run it.')).toBeVisible();
   await expect(page.locator('[data-field="network"]')).toHaveCount(0);
 
-  await page.getByRole('button', { name: 'Calculate locally' }).click();
+  await page.getByRole('button', { name: 'Calculate' }).click();
   await expect(page.locator('[data-field="network"]')).toHaveText('10.77.123.0/26');
 
   // One-time: a reload shows the sample's own output again.
@@ -97,12 +97,12 @@ test('a bearer token pasted on Home opens the JWT Inspector in place, filled in 
   await expect(workbench).toBeVisible();
   await expect(status(page)).toHaveText('Opened JWT Inspector below.');
   await expect(workbench.getByLabel('JWT / JWS token (3-part dot-separated)')).toHaveValue(JWT);
-  await expect(workbench.getByText('Filled in with the pasted JWT. Select Decode locally to inspect it.')).toBeVisible();
+  await expect(workbench.getByText('Filled in with the pasted JWT. Select Decode to inspect it.')).toBeVisible();
   await expect(workbench.locator('#idn01-claims')).toHaveCount(0);
   expect(page.url()).toMatch(/\/$/);
   await expectNotStored(page, ['PRIVATE_PASTE_SUBJECT', JWT.split('.')[1]!]);
 
-  await workbench.getByRole('button', { name: 'Decode locally' }).click();
+  await workbench.getByRole('button', { name: 'Decode' }).click();
   await expect(workbench.locator('#idn01-claims')).toContainText('PRIVATE_PASTE_SUBJECT');
 
   await page.getByRole('button', { name: 'Close' }).first().click();
@@ -161,7 +161,7 @@ test('Quick-Open offers the tools for a pasted instant and Enter opens the best 
   expect(new URL(page.url()).search + new URL(page.url()).hash).toBe('');
   await expect(page.getByLabel('Date and time: an ISO 8601 instant, or a wall time')).toHaveValue(INSTANT);
   expect(await pending(page)).toBeNull();
-  await expect(page.getByText('Filled in with the pasted time. Select Convert locally to run it.')).toBeVisible();
+  await expect(page.getByText('Filled in with the pasted time. Select Convert to run it.')).toBeVisible();
   expectNoPasteInRequests(w.requests, ['2031-07-09']);
   expect(await cspViolations(page)).toEqual([]);
 });
@@ -252,7 +252,7 @@ test('Home opens large valid JWTs (16,352 and 16,699 chars) in place without sto
     await homeOffers(page).getByRole('button', { name: 'Open in JWT Inspector' }).click();
     await expect(workbench).toBeVisible();
     await expect(workbench.getByLabel('JWT / JWS token (3-part dot-separated)')).toHaveValue(expected);
-    await workbench.getByRole('button', { name: 'Decode locally' }).click();
+    await workbench.getByRole('button', { name: 'Decode' }).click();
     await expect(workbench.locator('#idn01-claims')).toContainText('PRIVATE_LARGE_JWT');
     await expectNotStored(page, ['PRIVATE_LARGE_JWT', expected.split('.')[1]!.slice(0, 40)]);
     await page.getByRole('button', { name: 'Close' }).first().click();

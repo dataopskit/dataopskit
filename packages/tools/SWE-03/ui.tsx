@@ -1,5 +1,15 @@
 import { useEffect, useId, useRef, useState } from 'react';
-import { CodeBlock, DiagnosticText, type FileDropOptions, FilePicker, ResultCue, useFileDrop, useResultCue } from '@dataopskit/ui';
+import {
+  CodeBlock,
+  DiagnosticText,
+  type FileDropOptions,
+  FilePicker,
+  LabelRow,
+  ResultCue,
+  RunShortcut,
+  useFileDrop,
+  useResultCue,
+} from '@dataopskit/ui';
 import { replaceFieldText } from '@dataopskit/core/replace-field-text';
 import { swe03Tool as tool } from './tool.ts';
 import { MAX_BYTES, run, type Options } from './logic.ts';
@@ -111,9 +121,11 @@ export function Swe03ToolUi({ initialFile, initialBefore, initialFormat }: Swe03
         <div className="fields">
           {(['before', 'after'] as const).map((k) => (
             <div className="field-group" key={k} {...zones[k].dropProps}>
-              <label htmlFor={id + k} className="field-label">
-                {k === 'before' ? 'Before' : 'After'}
-              </label>
+              <LabelRow sample={!files[k] && input[k] === tool.sample.input[k]}>
+                <label htmlFor={id + k} className="field-label">
+                  {k === 'before' ? 'Before' : 'After'}
+                </label>
+              </LabelRow>
               <FilePicker {...pickers[k]} label={k === 'before' ? 'Before file' : 'After file'}
                 hint="UTF-8 text up to 128 KiB." selection={files[k] ? [files[k]] : []}
                 actions={
@@ -179,6 +191,7 @@ export function Swe03ToolUi({ initialFile, initialBefore, initialFormat }: Swe03
           >
             Clear
           </button>
+          <RunShortcut />
         </div>
         <ResultCue cue={cue} />
       </form>

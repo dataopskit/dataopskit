@@ -13,7 +13,7 @@ test('SWE-01 UTF-8, strict decode and safe output make zero post-input requests'
   w.inputStarted();
   const input = page.getByLabel('Input text', { exact: true }),
     output = page.getByLabel('Output text', { exact: true }),
-    run = page.getByRole('button', { name: 'Run codec', exact: true });
+    run = page.getByRole('button', { name: /^(Encode|Decode)$/ });
   await input.fill('😀中文');
   await run.click();
   await expect(output).toHaveValue(Buffer.from('😀中文').toString('base64'));
@@ -88,7 +88,7 @@ test('SWE-01 copies output, and share links carry options only', async ({
   await context.grantPermissions(['clipboard-read', 'clipboard-write']);
   await page.goto(PATH, { waitUntil: 'networkidle' });
   await page.getByLabel('Input text', { exact: true }).fill('codec-private😀');
-  await page.getByRole('button', { name: 'Run codec', exact: true }).click();
+  await page.getByRole('button', { name: /^(Encode|Decode)$/ }).click();
   await page.getByRole('button', { name: 'Copy output', exact: true }).click();
   await expect(page.getByText('Output copied.', { exact: true })).toBeVisible();
   expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(

@@ -12,7 +12,7 @@ import { useCallback, useEffect, useId, useReducer, useRef, useState, type DragE
 import type { QueryEngine } from '@dataopskit/core';
 import { planTwoFileDrop, type DropSide, type DropTarget } from './two-file-drop.ts';
 import { downloadPercent, progressMessage, type EngineProgress } from '@dataopskit/engines';
-import { DiagnosticText } from '@dataopskit/ui';
+import { DiagnosticText, SampleBadge } from '@dataopskit/ui';
 import {
   cellText,
   claimedFileText,
@@ -715,7 +715,7 @@ export function DataStudio({
           className="studio-panel"
           tabIndex={0}
         >
-          {table && <p className="field-hint"><strong>Active file</strong>{' '}{table.file.name}</p>}
+          {table && <p className="field-hint"><strong>Active file</strong>{' '}{table.file.name}{' '}<SampleBadge show={!!lastFile && !lastFile.file} /></p>}
           {seen.has(panel.id) ? (
             <panel.Component
               engine={engine}

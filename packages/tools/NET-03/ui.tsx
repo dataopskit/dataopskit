@@ -19,7 +19,17 @@ import type {
   SplitOutput,
 } from './logic.ts';
 import { net03Tool } from './tool.ts';
-import { CodeBlock, DiagnosticText, FieldError, LiveStatus, ResultCue, StaleNotice, useResultCue } from '@dataopskit/ui';
+import {
+  CodeBlock,
+  DiagnosticText,
+  FieldError,
+  LabelRow,
+  LiveStatus,
+  ResultCue,
+  RunShortcut,
+  StaleNotice,
+  useResultCue,
+} from '@dataopskit/ui';
 
 const SAMPLE = net03Tool.sample;
 
@@ -693,9 +703,11 @@ export function Net03ToolUi() {
 
         {mode !== 'split' && (
           <div className="field-group">
-            <label className="field-label" htmlFor={listId}>
-              CIDR list
-            </label>
+            <LabelRow sample={input.list === SAMPLE.input.list}>
+              <label className="field-label" htmlFor={listId}>
+                CIDR list
+              </label>
+            </LabelRow>
             <textarea
               id={listId}
               ref={consent.field}
@@ -712,7 +724,7 @@ export function Net03ToolUi() {
             />
             <p className="field-hint" id={listHintId}>
               One per line: a CIDR, a range (10.0.0.5-10.0.0.20) or an address, with an optional label before or
-              after. IPv4 and IPv6 can mix. # starts a comment. Ctrl+Enter runs.
+              after. IPv4 and IPv6 can mix. # starts a comment.
             </p>
             <FieldError id={errorId} problems={fieldErrors} />
           </div>
@@ -721,9 +733,11 @@ export function Net03ToolUi() {
         {mode === 'split' && (
           <>
             <div className="field-group">
-              <label className="field-label" htmlFor={blockId}>
-                Block to split
-              </label>
+              <LabelRow sample={input.block === SAMPLE.input.block}>
+                <label className="field-label" htmlFor={blockId}>
+                  Block to split
+                </label>
+              </LabelRow>
               <input
                 id={blockId}
                 ref={consent.field}
@@ -789,9 +803,11 @@ export function Net03ToolUi() {
             )}
             {splitBy === 'hosts' && (
               <div className="field-group">
-                <label className="field-label" htmlFor={hostsId}>
-                  Hosts per subnet
-                </label>
+                <LabelRow sample={input.hosts === SAMPLE.input.hosts}>
+                  <label className="field-label" htmlFor={hostsId}>
+                    Hosts per subnet
+                  </label>
+                </LabelRow>
                 <textarea
                   id={hostsId}
                   ref={consent.field}
@@ -850,6 +866,7 @@ export function Net03ToolUi() {
           <button type="button" className="btn" onClick={clear}>
             Clear
           </button>
+          {(mode !== 'split' || splitBy === 'hosts') && <RunShortcut />}
         </div>
         <ResultCue cue={cue} />
         <p className="field-hint">

@@ -98,6 +98,7 @@ export function Dat22ToolUi({ createEngine = defaultEngine, initialFile }: { cre
   const exportBtnRef = useRef<HTMLButtonElement | null>(null);
 
   const [fileName, setFileName] = useState('');
+  const [sampleOpen, setSampleOpen] = useState(false);
   const [fileBytes, setFileBytes] = useState(0);
   const [table, setTable] = useState<ImportedTable | null>(null);
   const [options, setOptions] = useState<DuplicateOptions>(DEFAULT_OPTIONS);
@@ -291,6 +292,7 @@ export function Dat22ToolUi({ createEngine = defaultEngine, initialFile }: { cre
       releaseIfStarted(previous);
       setLoading(true);
       setFileName(input.name);
+      setSampleOpen(!input.file);
       const size = inputSize(input);
       setFileBytes(size);
       setFileDiagnostics([]);
@@ -497,6 +499,7 @@ export function Dat22ToolUi({ createEngine = defaultEngine, initialFile }: { cre
           accept=".csv,.tsv,.parquet,.json,.ndjson,.jsonl,text/csv,application/json"
           hint={`Parquet up to ${formatLimit(FILE_LIMITS.Parquet)}, CSV and JSON up to ${formatLimit(FILE_LIMITS.CSV)}.`}
           selection={table && !loading ? [{ name: fileName, size: fileBytes }] : []}
+          sample={!!table && !loading && sampleOpen}
           actions={
             <button
               type="button"
