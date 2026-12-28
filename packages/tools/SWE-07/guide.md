@@ -10,6 +10,7 @@ This converter runs entirely in your browser tab using pinned, bundled parsers (
 
 Every lossy behavior is reported directly inside the result panel, not buried in documentation:
 
+- **Broken JSON read as YAML (`JSON_READ_AS_YAML`)**: YAML accepts most text that is nearly JSON, and can change what it means. With **Auto-detect**, `{"a": tru}` becomes the text `"tru"`, `007` becomes `7`, and a `//` comment becomes part of the next key. The tool still converts it, but shows where the JSON is invalid and says it used YAML. Choose **JSON (strict)** to refuse such input, or **YAML (1.2 Core)** if you meant YAML. Ordinary YAML such as `{a: 1}` gets no warning, and neither does a list that starts with a bare word, such as `[tru, 1]`, because it could be either.
 - **Comments (`COMMENTS_DROPPED`)**: YAML and TOML `#` comments are stripped during conversion, and RFC 8259 JSON has no comment syntax.
 - **YAML anchors & aliases (`ANCHORS_EXPANDED`)**: `&anchor` and `*alias` references are expanded in place. Editing one copy in the output will not update the other.
 - **Non-string YAML keys (`NON_STRING_KEYS`)**: Numeric, boolean, or `null` YAML keys (such as `200: ok` or `true: enabled`) are converted to strings because JSON objects and TOML tables only allow string keys.
