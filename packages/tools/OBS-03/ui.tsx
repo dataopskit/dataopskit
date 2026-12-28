@@ -98,6 +98,8 @@ export function Obs03ToolUi() {
   const [linkError, setLinkError] = useState('');
   /** Errors from a live run, shown under their fields while the last valid result stays (#6). */
   const [fieldErrors, setFieldErrors] = useState<Diagnostic[]>([]);
+  /** A link filled the form: live runs are off until the first run or Clear. */
+  const [waiting, setWaiting] = useState(false);
   const runId = useRef(0);
   // Live results (#6): calculate once typing pauses. A blank target clears the result.
   const live = useLiveRun(() => {
@@ -112,41 +114,39 @@ export function Obs03ToolUi() {
   const describe = (field: Field) =>
     errorsFor(field).length > 0 ? { 'aria-invalid': true, 'aria-describedby': errorIds[field] } : {};
   /**
-   * Fills the form from a #state= link. Never runs the tool (D-012). A link that can't be read
-   * changes nothing and says so in an alert; `onValid` runs only once the link has been read, so
-   * nothing announces "Loaded" before then. Returns false when the page has no link state to restore.
+   * Fills the form from a #state= link and says which button runs it. Never runs the tool (D-012).
+   * A link that can't be read leaves the form and result alone and says so in an alert; an earlier
+   * "Loaded" notice goes, so the two never show together. Returns false when the page has no link
+   * state to restore.
    */
-  function restoreLink(hash: string, onValid?: () => void): boolean {
+  function restoreLink(hash: string): boolean {
     const d = decodeToolHash(obs03Tool, hash);
     if (!d.ok) {
+      setMessage('');
       setLinkError(`${d.message} Nothing was loaded from it, and nothing ran.`);
       return true;
     }
     setLinkError('');
-    onValid?.();
-    if (d.input || d.options) {
-      // Fill the form without a live run: the link waits for one explicit run (D-012, #6).
-      live.pause();
-      runId.current++;
-      setFieldErrors([]);
-    }
+    if (!d.input && !d.options) return false;
+    // Fill the form without a live run: the link waits for one explicit run (D-012, #6).
+    live.pause();
+    setWaiting(true);
+    runId.current++;
+    setFieldErrors([]);
+    setResult(null);
     if (d.input) {
       setInput(d.input);
       consent.reset();
     }
     if (d.options) setOptions(d.options);
-    return !!(d.input || d.options);
+    setMessage(`Loaded the ${d.input ? 'inputs' : 'settings'} from the link. Nothing ran: select Calculate budget to run it.`);
+    return true;
   }
   useEffect(() => {
     // No link: show the sample's result, as a manual run so no live run follows.
     if (!restoreLink(location.hash)) void calculate(obs03Tool.sample.input, obs03Tool.sample.options);
     // Another link pasted into this tab changes only the fragment, so the page doesn't reload (#172).
-    return watchSharedLinks((hash) => {
-      restoreLink(hash, () => {
-        setResult(null);
-        setMessage('Loaded the new link. Nothing ran: run it when you are ready.');
-      });
-    });
+    return watchSharedLinks((hash) => void restoreLink(hash));
   }, []);
   // An edit keeps the result until the live run replaces it (#6).
   function change(key: keyof SloInput, value: string) {
@@ -160,6 +160,7 @@ export function Obs03ToolUi() {
   async function calculate(next = input, opt = options, mode: 'manual' | 'live' = 'manual') {
     if (mode === 'manual') {
       live.handled([next.target, next.customDays, next.totalEvents, next.burnRate, opt.window]);
+      setWaiting(false);
       // Only here: a live run must not wipe "Link copied" when the copy comes right after an edit.
       setMessage('');
     }
@@ -212,7 +213,10 @@ export function Obs03ToolUi() {
   const stale = fieldErrors.length > 0 && !!out;
   const locked = live.pending || stale;
   const cue = useResultCue({ ready: !!out && !locked });
-  const isSample = (Object.keys(input) as (keyof SloInput)[]).every((k) => input[k] === obs03Tool.sample.input[k]);
+  // Only the fields on screen count: a link for a preset window leaves the hidden custom days blank.
+  const shown = visibleShareInput(input, options);
+  const sampleShown = visibleShareInput(obs03Tool.sample.input, options);
+  const isSample = (Object.keys(shown) as (keyof SloInput)[]).every((k) => shown[k] === sampleShown[k]);
   return (
     <div className="tool-workbench obs03-workbench" data-tool-id="OBS-03">
       <form className="tool-panel" onSubmit={run} noValidate>
@@ -360,6 +364,7 @@ export function Obs03ToolUi() {
             type="button"
             onClick={() => {
               live.handled(['', '', '', '', options.window]);
+              setWaiting(false);
               runId.current++;
               setFieldErrors([]);
               setInput({
@@ -370,6 +375,7 @@ export function Obs03ToolUi() {
               });
               setResult(null);
               setMessage('');
+              setLinkError('');
               consent.reset();
             }}
           >
@@ -436,7 +442,9 @@ export function Obs03ToolUi() {
         </div>
         {!result && (
           <p className="muted-copy">
-            Choose an SLO and window to calculate a local scenario.
+            {waiting
+              ? 'Select Calculate budget to see the result.'
+              : 'Choose an SLO and window to calculate a local scenario.'}
           </p>
         )}
         {result && !result.ok && (

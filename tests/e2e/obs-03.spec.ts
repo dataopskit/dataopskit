@@ -217,4 +217,25 @@ test('OBS-03 opt-in share links omit customDays on preset windows and retain it 
   await page.goto(customUrl, { waitUntil: 'networkidle' });
   await expect(page.getByLabel('Compliance window')).toHaveValue('custom');
   await expect(page.getByLabel('Custom days')).toHaveValue('2718');
+  await expect(page.locator('[data-field="budgetPercent"]')).toHaveCount(0);
+});
+
+test('OBS-03 keeps the Sample data badge when a shared sample link opens', async ({ page }) => {
+  const open = async (input: Record<string, string>, window: string) => {
+    const state = Buffer.from(JSON.stringify({ v: 1, tool: 'OBS-03', input, options: { window } })).toString('base64url');
+    await page.goto('about:blank');
+    await page.goto(`${PATH}#state=${state}`, { waitUntil: 'networkidle' });
+  };
+  const badge = page.getByText('Sample data', { exact: true });
+  const sample = { target: '99.9', customDays: '', totalEvents: '1000000', burnRate: '2' };
+  // A preset window's link leaves the hidden custom days out, so they can't decide the badge.
+  await open(sample, '30d');
+  await expect(badge).toBeVisible();
+  await open({ ...sample, target: '99.8' }, '30d');
+  await expect(page.getByLabel('SLO target percentage')).toHaveValue('99.8');
+  await expect(badge).toHaveCount(0);
+  // With a custom window the days are on screen, so they count.
+  await open({ ...sample, customDays: '45' }, 'custom');
+  await expect(page.getByLabel('Custom days')).toHaveValue('45');
+  await expect(badge).toHaveCount(0);
 });
