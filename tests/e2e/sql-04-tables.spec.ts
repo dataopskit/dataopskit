@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { chooseFile, chooseSizedFile, cspViolations, expectCleanNetwork, watch } from './data-studio.ts';
+import { chooseFile, chooseSizedFile, cspViolations, downloadFrom, expectCleanNetwork, watch } from './data-studio.ts';
 
 // SQL-04 several files (issue #8): up to 3 more files as named tables beside "input", within one
 // combined data budget (256 MiB) across every open file.
@@ -35,6 +35,38 @@ async function openInput(page: Page) {
 }
 
 test.describe('SQL-04 several files (#8)', () => {
+  test('a download never holds rows from another file that took a renamed table\'s name', async ({ page }) => {
+    await page.goto(PAGE, { waitUntil: 'networkidle' });
+    await openInput(page);
+    await openTable(page, 'b.csv', 'v\nFIRST\n');
+    await expect(tablesBox(page).getByRole('status')).toContainText('Opened b.csv as "b"');
+    await run(page, 'SELECT v FROM b');
+    await expect(results(page)).toContainText('FIRST');
+
+    // Adding a table keeps the result on screen.
+    await openTable(page, 'other.csv', 'v\nOTHER\n');
+    await expect(tablesBox(page).getByRole('status')).toContainText('Opened other.csv');
+    await expect(results(page)).toContainText('FIRST');
+
+    await page.getByRole('button', { name: 'Rename "b"' }).click();
+    await page.getByRole('textbox', { name: 'New name for "b"' }).fill('c');
+    await page.getByRole('button', { name: 'Save name' }).click();
+    await expect(tablesBox(page).getByRole('status')).toHaveText('Renamed "b" to "c".');
+    await openTable(page, 'b.csv', 'v\nSECOND\n');
+    await expect(tablesBox(page).getByRole('status')).toContainText('Opened b.csv as "b"');
+
+    // The old result and its downloads are gone, with the reason. The query stays.
+    await expect(results(page)).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Download CSV', exact: true })).toHaveCount(0);
+    await expect(page.getByText('Cleared the last result, because a table it could use was renamed or removed.')).toBeVisible();
+    await expect(sqlEditor(page)).toHaveText('SELECT v FROM b');
+
+    await page.getByRole('button', { name: 'Run', exact: true }).click();
+    await expect(results(page)).toContainText('SECOND');
+    expect((await downloadFrom(page, 'CSV')).text).toBe('v\nSECOND\n');
+    await expect(page.getByText('Cleared the last result')).toHaveCount(0);
+  });
+
   test('joins and unions named tables, renames and removes them, and stays local', async ({
     page, context, request, baseURL,
   }) => {
@@ -65,6 +97,9 @@ test.describe('SQL-04 several files (#8)', () => {
     await columns.locator('ul[data-table="private_customers"]').getByRole('button', { name: /^name/ }).click();
     await expect(editor).toHaveText('SELECT "private_customers"."name" FROM private_customers');
 
+    await page.getByRole('button', { name: 'Run', exact: true }).click();
+    await expect(results(page)).toContainText('PRIVATE_ANN');
+
     // Rename: an invalid name is refused in place; a valid one renames the table in the engine.
     await page.getByRole('button', { name: 'Rename "private_customers"' }).click();
     const newName = page.getByRole('textbox', { name: 'New name for "private_customers"' });
@@ -74,9 +109,12 @@ test.describe('SQL-04 several files (#8)', () => {
     await newName.fill('Bad Name');
     await page.getByRole('button', { name: 'Save name' }).click();
     await expect(tablesBox(page).getByRole('alert')).toContainText('lower-case letters');
+    await expect(results(page)).toContainText('PRIVATE_ANN');
     await newName.fill('customers');
     await page.getByRole('button', { name: 'Save name' }).click();
     await expect(tablesBox(page).getByRole('status')).toHaveText('Renamed "private_customers" to "customers".');
+    await expect(results(page)).toHaveCount(0);
+    await expect(editor).toHaveText('SELECT "private_customers"."name" FROM private_customers');
     await run(page, 'SELECT count(*) AS n FROM "input" JOIN customers USING (customer_id)');
     await expect(results(page)).toContainText('3');
 
@@ -95,10 +133,14 @@ test.describe('SQL-04 several files (#8)', () => {
     await run(page, "SELECT * FROM read_csv('orders_b.csv')");
     await expect(page.getByRole('alert').filter({ hasText: 'STATEMENT_BLOCKED' })).toBeVisible();
 
+    await run(page, 'SELECT order_id FROM orders_b');
+    await expect(results(page).getByRole('cell', { name: '4', exact: true })).toBeVisible();
+
     // Remove frees a slot, and the table is gone from the engine.
     await page.getByRole('button', { name: 'Remove "orders_b"', exact: true }).click();
     await expect(tablesBox(page).getByRole('status')).toHaveText('Removed "orders_b".');
     await expect(addTable(page)).toBeEnabled();
+    await expect(results(page)).toHaveCount(0);
     await run(page, 'SELECT * FROM orders_b');
     await expect(page.getByRole('alert')).toContainText(/orders_b/);
 

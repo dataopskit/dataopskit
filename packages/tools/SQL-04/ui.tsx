@@ -226,6 +226,15 @@ export function SqlPanel({ engine, ensureEngine, table, importId, active, incomi
     if (sampleNoteShown.current && !samplePending.current) sayNote('');
   }, [importId]);
 
+  // Downloads rerun the query, so a result can't outlive a table it may have used: after a rename or
+  // removal, a new file can take the old name and the download would hold that file's rows instead.
+  // Adding a table changes nothing the last Run could see, so its result stays.
+  useEffect(() => {
+    if (run.phase !== 'done' || run.extras.every((old) => tables.extras.some((extra) => extra.table === old))) return;
+    setRun({ phase: 'idle' });
+    if (run.output) sayNote('Cleared the last result, because a table it could use was renamed or removed. Check the query, then press Run.');
+  }, [run, tables.extras]);
+
   // Once a file has loaded here, focus goes to the editor so the next step is typing or Ctrl/⌘ + Enter.
   // Not on first showing this tab with a file already open, and not out of another field. The
   // editor doesn't scroll itself into view as it takes focus, so the editor and its Run button are
@@ -354,12 +363,26 @@ export function SqlPanel({ engine, ensureEngine, table, importId, active, incomi
     });
   }, [engine, ensureEngine, reading, table, tables.reading, tables.settled]);
 
+  // "Try a CSV sample" fills in the sample's query and runs it, once for each time it is opened.
+  // runSample stays true while the sample is open, and adding a table changes `execute`, so without
+  // this a later step would replace the user's query. Reading another table delays the run, and an
+  // edit made meanwhile cancels it.
+  const sampleImport = useRef<number | null>(null);
+  const sampleWaiting = useRef(false);
   useEffect(() => {
     if (!runSample || !table) return;
     const query = sql04Tool.sample.input.sql;
-    putQuery(query);
+    if (sampleImport.current !== importId) {
+      sampleImport.current = importId;
+      sampleWaiting.current = true;
+      putQuery(query);
+    } else if (sql !== query) {
+      sampleWaiting.current = false;
+    }
+    if (!sampleWaiting.current || reading || tables.reading !== '') return;
+    sampleWaiting.current = false;
     void execute(query);
-  }, [execute, runSample, table]);
+  }, [execute, importId, runSample, table]);
 
   // A finished Run brings the start of its result, or its error, into view (#85), unless the user
   // has moved on to another field meanwhile. Only a new result does: typing never scrolls the page.
