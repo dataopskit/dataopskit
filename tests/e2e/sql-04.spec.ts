@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
+import { settleFrames } from './harness/open-tool.ts';
 import { z } from 'zod';
 import { encodeToolHash } from '../../packages/core/src/url-state.ts';
 import { chooseFile, cspViolations, downloadFrom, dropFile, expectCleanNetwork, fixture, watch } from './data-studio.ts';
@@ -240,7 +241,7 @@ test.describe('SQL-04 SQL Studio', () => {
     await expect(sqlEditor(page)).toHaveText('SELECT 7 AS seven');
     await expect(page.getByRole('tab', { name: 'SQL', exact: true })).toHaveAttribute('aria-selected', 'true');
 
-    await page.waitForTimeout(500);
+    await settleFrames(page);
     expect(w.requests.some((r) => r.url.includes('/duckdb/'))).toBe(false); // the engine never started
     await expect(results(page)).toHaveCount(0);
 
@@ -333,8 +334,8 @@ test.describe('SQL-04 empty state, #sample and SQL Crack (#25)', () => {
     const run = page.getByRole('button', { name: 'Run', exact: true });
     await expect(run).toBeEnabled();
 
-    // Give a run that should not happen time to show up, then check the engine never got the query.
-    await page.waitForTimeout(500);
+    // Let effects and frames settle, then check the engine never got the query.
+    await settleFrames(page);
     await expect(results(page)).toHaveCount(0);
     await expect(page.getByText('Running…')).toHaveCount(0);
     expect(await sent()).toBe(0);
@@ -364,7 +365,7 @@ test.describe('SQL-04 empty state, #sample and SQL Crack (#25)', () => {
     await expect(sqlEditor(page)).toHaveText(SAMPLE_QUERY);
     const run = page.getByRole('button', { name: 'Run', exact: true });
     await expect(run).toBeEnabled();
-    await page.waitForTimeout(500);
+    await settleFrames(page);
     await expect(results(page)).toHaveCount(0);
     expect(await sent()).toBe(0);
     // With a file open there is still no one-click run of the sample.
@@ -422,7 +423,7 @@ test.describe('SQL-04 empty state, #sample and SQL Crack (#25)', () => {
     await page.goto('/tools/parquet-csv-json-viewer/#sample', { waitUntil: 'networkidle' });
     await page.getByRole('tab', { name: 'SQL', exact: true }).click();
     await expect(page.locator('[data-field="sql-empty-state"]')).toBeVisible();
-    await page.waitForTimeout(500);
+    await settleFrames(page);
     await expect(page.locator('.studio-status')).toHaveText('');
     await expect(sqlEditor(page)).not.toHaveText(SAMPLE_QUERY);
   });
@@ -484,7 +485,7 @@ test.describe('SQL-04 empty state, #sample and SQL Crack (#25)', () => {
       await expect(sqlEditor(page)).toBeInViewport();
       await expect(sqlEditor(page)).toBeFocused();
       // Still nothing runs on its own.
-      await page.waitForTimeout(300);
+      await settleFrames(page);
       await expect(results(page)).toHaveCount(0);
       expect(await sent()).toBe(0);
 
@@ -509,7 +510,7 @@ test.describe('SQL-04 empty state, #sample and SQL Crack (#25)', () => {
       // smooth scroll to arrive first, then check that nothing moves the page again.
       await page.evaluate(() => window.scrollTo(0, 0));
       await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(0);
-      await page.waitForTimeout(300);
+      await settleFrames(page);
       expect(await page.evaluate(() => window.scrollY)).toBe(0);
     });
   }
@@ -785,7 +786,7 @@ test.describe('SQL-04 runs without an open file', () => {
     await expect(sqlEditor(page)).toContainText('AMER');
     await expect(sqlEditor(page)).toContainText('EMEA');
     // Handoff never auto-runs and never starts DuckDB before Run is pressed.
-    await page.waitForTimeout(400);
+    await settleFrames(page);
     await expect(results(page)).toHaveCount(0);
     expect(w.requests.some((r) => r.url.includes('/duckdb/'))).toBe(false);
 

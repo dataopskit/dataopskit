@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test';
 import { chooseFile, chooseSizedFile, cspViolations, dropFile, expectCleanNetwork, watch } from './data-studio.ts';
+import { settleFrames } from './harness/open-tool.ts';
 
 const PAGE = '/tools/parquet-csv-json-viewer/';
 
@@ -104,12 +105,38 @@ test.describe('DAT-03 pre-import scan (issue #89)', () => {
 
   test('a file picked while a large one is being checked replaces it', async ({ page }) => {
     const { buffer } = csvOfSize(8 * 1024 * 1024);
+    await page.addInitScript(() => {
+      const Original = window.Worker;
+      const tracked: { done: boolean }[] = [];
+      (window as unknown as { __scanWorkers: typeof tracked }).__scanWorkers = tracked;
+      window.Worker = class extends Original {
+        constructor(url: string | URL, opts?: WorkerOptions) {
+          super(url, opts);
+          if (String(url).includes('scan.worker')) {
+            const entry = { done: false };
+            tracked.push(entry);
+            const origTerminate = this.terminate.bind(this);
+            this.terminate = () => {
+              entry.done = true;
+              origTerminate();
+            };
+            this.addEventListener('message', () => { entry.done = true; });
+            this.addEventListener('error', () => { entry.done = true; });
+          }
+        }
+      };
+    });
     await page.goto(PAGE, { waitUntil: 'networkidle' });
     await chooseFile(page, 'slow.csv', buffer, 'text/csv');
     await chooseFile(page, 'fast.csv', Buffer.from('x;y\n1;2\n'), 'text/csv');
     await expect(page.locator('.studio-status')).toContainText('fast.csv: 1 record, 2 columns.');
-    // The superseded scan's late answer never replaces the newer file.
-    await page.waitForTimeout(1500);
+    // Wait for the superseded scan worker to terminate or reply, then verify it never replaces fast.csv.
+    await expect
+      .poll(() => page.evaluate(() => (window as unknown as { __scanWorkers: { done: boolean }[] }).__scanWorkers.every((w) => w.done)), {
+        timeout: 15_000,
+      })
+      .toBe(true);
+    await settleFrames(page);
     await expect(page.locator('.studio-status')).toContainText('fast.csv: 1 record, 2 columns.');
     await expect(page.locator('.studio-panel:not([hidden])')).not.toContainText('slow.csv');
   });

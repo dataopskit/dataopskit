@@ -27,7 +27,7 @@ test.describe('Offline update handover and recovery', () => {
         // 3. Start Update immediately and force a SW update check mid-save.
         await page.locator('#offline-toggle').click();
         await page.locator('[data-offline-action="update"]').click();
-        await page.waitForTimeout(200);
+        await expect(page.locator('#offline-control')).toHaveAttribute('data-offline-state', 'caching');
         await page.evaluate(() => navigator.serviceWorker.getRegistration('/').then((r) => r?.update()));
         await expect(page.locator('#offline-control')).toHaveAttribute('data-offline-state', 'ready', { timeout: 45_000 });
 
@@ -224,10 +224,11 @@ test.describe('Offline update handover and recovery', () => {
       await expect(page.locator('#offline-control')).toHaveAttribute('data-offline-state', 'update', { timeout: 30_000 });
 
       // Hang /sw.js, start Update, then click Remove: Remove must complete once the update check times out.
+      server.takeRequests();
       server.hangPath('/sw.js');
       await page.locator('#offline-toggle').click();
       await page.locator('[data-offline-action="update"]').click();
-      await page.waitForTimeout(500);
+      await expect.poll(() => server.takeRequests().includes('/sw.js')).toBe(true);
       await page.locator('[data-offline-action="remove"]').click();
       await expect(page.locator('#offline-control')).toHaveAttribute('data-offline-state', 'idle', { timeout: 15_000 });
       const remaining = await page.evaluate(async () => (await caches.keys()).filter((n) => n.startsWith('dataopskit-')));
