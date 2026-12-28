@@ -74,6 +74,8 @@ Start with [NET-01](packages/tools/NET-01/) and the [architecture overview](docs
 
 You don't need to repeat a run that already passed on the same code.
 
+For what to test and how to show that a test can fail, see the [testing guide](docs/testing-guide.md).
+
 ### Checking what the tests catch
 
 `npm run mutate -- DBX-07` makes about a thousand small deliberate bugs in a tool's logic, one at a time, and lists those that no unit test notices. It covers DAT-07, DAT-18 and DBX-07, takes from half a minute to five minutes, and isn't part of CI. It keeps most of the processor busy, so don't run it beside a full check. Install its packages once with `npm ci --prefix scripts/mutation`.
@@ -110,6 +112,16 @@ A tool is `stable` only when it has all of the following:
 - [ ] Safe output rendering, and size and time limits
 - [ ] Licenses of dependencies reviewed
 - [ ] A static HTML title, H1 and guide for search engines, and a sitemap entry
+
+Ticking a box needs evidence, not only a passing run. For each of these that applies to the tool, say what you checked and on which commit:
+
+- **Accuracy:** results compared with values worked out independently of the tool's code.
+- **Interaction:** sequences such as editing a sample and then adding a file, or cancelling and retrying.
+- **Privacy:** what copied links, browser storage, downloads and requests actually contain, hidden inputs included.
+- **Resource limits:** input at the limit and just over it, and small input that expands into a lot of work.
+- **Known limitations:** anything unchecked or unsupported, stated in the "Limits" box if it affects a visitor.
+
+A later change to a `stable` tool, or to code it shares, means checking the affected points again for that tool. The owner decides when a tool's status changes.
 
 `beta` means the tool works and has tests, but some of these are still open.
 
