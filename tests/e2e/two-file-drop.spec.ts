@@ -5,7 +5,7 @@ import { cspViolations, expectCleanNetwork, watch } from './data-studio.ts';
 interface DropSpec {
   name: string;
   text?: string;
-  bytes?: number[];
+  base64?: string;
   mime?: string;
 }
 
@@ -21,7 +21,13 @@ async function dispatchDropEvent(
       if (!target) throw new Error(`Missing target: ${selector}`);
       const dt = new DataTransfer();
       for (const f of files) {
-        const body = f.bytes ? new Uint8Array(f.bytes) : (f.text ?? '');
+        let body: BlobPart = f.text ?? '';
+        if (f.base64 !== undefined) {
+          const raw = atob(f.base64);
+          const bytes = new Uint8Array(raw.length);
+          for (let i = 0; i < raw.length; i += 1) bytes[i] = raw.charCodeAt(i);
+          body = bytes;
+        }
         dt.items.add(new File([body], f.name, { type: f.mime ?? 'text/csv' }));
       }
       const ev = new DragEvent(eventType, { bubbles: true, cancelable: true, dataTransfer: dt });
@@ -274,24 +280,27 @@ for (const tool of TOOLS) {
 }
 
 test.describe('paired drop combined size limit', () => {
-  let heavyParquetBytes: number[] = [];
-  let nearLimitParquetBytes: number[] = [];
+  let heavyParquetBase64 = '';
+  let nearLimitParquetBase64 = '';
 
   test.beforeAll(async () => {
-    // Small compressed Parquets whose footers report ~136 MiB and ~254 MiB uncompressed.
+    // Zstd-compressed Parquets whose footers report ~136 MiB and ~254 MiB uncompressed, kept tiny
+    // on the wire (and sent as base64 rather than a JSON number[]) so CDP transfer is instant.
     const engine = new NodeDuckDBEngine();
     try {
       await engine.ready();
       const heavy = await engine.exportQuery(
         "SELECT i AS id, repeat('a', 1000) || i AS v FROM range(140000) t(i)",
         'parquet',
+        { file: { compression: 'zstd' } },
       );
-      heavyParquetBytes = Array.from(heavy.bytes);
+      heavyParquetBase64 = Buffer.from(heavy.bytes).toString('base64');
       const nearLimit = await engine.exportQuery(
         "SELECT i AS id, repeat('a', 1000) || i AS v FROM range(262000) t(i)",
         'parquet',
+        { file: { compression: 'zstd' } },
       );
-      nearLimitParquetBytes = Array.from(nearLimit.bytes);
+      nearLimitParquetBase64 = Buffer.from(nearLimit.bytes).toString('base64');
     } finally {
       await engine.close();
     }
@@ -302,8 +311,8 @@ test.describe('paired drop combined size limit', () => {
       test.setTimeout(60_000);
       await page.goto(tool.path, { waitUntil: 'networkidle' });
       await dispatchDropEvent(page, '.studio-dropzone', 'drop', [
-        { name: 'a.parquet', bytes: heavyParquetBytes, mime: 'application/octet-stream' },
-        { name: 'b.parquet', bytes: heavyParquetBytes, mime: 'application/octet-stream' },
+        { name: 'a.parquet', base64: heavyParquetBase64, mime: 'application/octet-stream' },
+        { name: 'b.parquet', base64: heavyParquetBase64, mime: 'application/octet-stream' },
       ]);
       await expect(page.getByRole('alert')).toContainText('FILE_LIMIT', { timeout: 45_000 });
       await expect(page.getByRole('alert')).toContainText('The two files together hold');
@@ -316,13 +325,12 @@ test.describe('paired drop combined size limit', () => {
     });
 
     test(`${tool.id}: paired drop replacing a ~254 MiB Right file does not count the old Right against the new Left`, async ({ page }) => {
-      // Loading the file takes most of this: 23 s on a laptop, and 44 s to over 60 s on GitHub's machines.
-      test.setTimeout(180_000);
+      test.setTimeout(60_000);
       await page.goto(tool.path, { waitUntil: 'networkidle' });
       await dispatchDropEvent(page, '[data-drop-target="right"]', 'drop', [
-        { name: 'huge-right.parquet', bytes: nearLimitParquetBytes, mime: 'application/octet-stream' },
+        { name: 'huge-right.parquet', base64: nearLimitParquetBase64, mime: 'application/octet-stream' },
       ]);
-      await expect(page.locator(tool.sideFileSelector('right'))).toContainText('huge-right.parquet · 262,000 records', { timeout: 120_000 });
+      await expect(page.locator(tool.sideFileSelector('right'))).toContainText('huge-right.parquet · 262,000 records', { timeout: 45_000 });
 
       const twoMiBCsv = 'id,v\n' + ('1,' + 'a'.repeat(1024) + '\n').repeat(2_048);
       await dispatchDropEvent(page, '.studio-dropzone', 'drop', [
