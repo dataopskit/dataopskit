@@ -316,12 +316,13 @@ test.describe('paired drop combined size limit', () => {
     });
 
     test(`${tool.id}: paired drop replacing a ~254 MiB Right file does not count the old Right against the new Left`, async ({ page }) => {
-      test.setTimeout(60_000);
+      // Loading the file takes most of this: 23 s on a laptop, and 44 s to over 60 s on GitHub's machines.
+      test.setTimeout(180_000);
       await page.goto(tool.path, { waitUntil: 'networkidle' });
       await dispatchDropEvent(page, '[data-drop-target="right"]', 'drop', [
         { name: 'huge-right.parquet', bytes: nearLimitParquetBytes, mime: 'application/octet-stream' },
       ]);
-      await expect(page.locator(tool.sideFileSelector('right'))).toContainText('huge-right.parquet · 262,000 records', { timeout: 45_000 });
+      await expect(page.locator(tool.sideFileSelector('right'))).toContainText('huge-right.parquet · 262,000 records', { timeout: 120_000 });
 
       const twoMiBCsv = 'id,v\n' + ('1,' + 'a'.repeat(1024) + '\n').repeat(2_048);
       await dispatchDropEvent(page, '.studio-dropzone', 'drop', [
