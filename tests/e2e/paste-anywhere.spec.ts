@@ -5,7 +5,6 @@
  * never in the URL or a request; a JWT never goes into storage at all and opens in place on Home.
  */
 import { expect, test, type Page } from '@playwright/test';
-import { settleFrames } from './harness/open-tool.ts';
 import { cspViolations, expectCleanNetwork, watch } from './data-studio.ts';
 import { gotoHome, pasteText as paste } from './paste.ts';
 
@@ -330,7 +329,8 @@ test('SQL pasted on Home opens SQL Studio with the query in the editor, and the 
   await expect(page.getByRole('status').filter({ hasText: 'Filled in with the pasted SQL.' })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Run', exact: true })).toBeEnabled();
   await expect(page.locator('.studio-sql .studio-table-wrap')).toHaveCount(0);
-  await settleFrames(page);
+  // Negative observation window: confirm Home SQL paste handoff starts no delayed DuckDB request.
+  await page.waitForTimeout(500);
   expect(w.requests.some((r) => r.url.includes('/duckdb/'))).toBe(false);
   expectNoPasteInRequests(w.requests, ['PRIVATE_PASTE_SQL']);
 });

@@ -223,11 +223,16 @@ for (const tool of TOOLS) {
     await expect(page.locator(tool.sideFileSelector('left'))).toHaveText('No file yet.');
     await expect(page.locator(tool.sideFileSelector('right'))).toHaveText('No file yet.');
     await expect(status).toHaveText('Files closed. Results cleared.');
-    // Wait for any superseded scan worker to finish/terminate, then verify it never overwrites the cleared status.
+    // Wait for any registered superseded scan worker to finish/terminate, then verify it never overwrites the cleared status.
     await expect
-      .poll(() => page.evaluate(() => (window as unknown as { __scanWorkers: { done: boolean }[] }).__scanWorkers.every((w) => w.done)), {
-        timeout: 15_000,
-      })
+      .poll(
+        () =>
+          page.evaluate(() => {
+            const workers = (window as unknown as { __scanWorkers: { done: boolean }[] }).__scanWorkers;
+            return workers.length > 0 && workers.every((w) => w.done);
+          }),
+        { timeout: 15_000 },
+      )
       .toBe(true);
     await settleFrames(page);
     await expect(status).toHaveText('Files closed. Results cleared.');

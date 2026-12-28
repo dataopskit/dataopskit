@@ -130,11 +130,16 @@ test.describe('DAT-03 pre-import scan (issue #89)', () => {
     await chooseFile(page, 'slow.csv', buffer, 'text/csv');
     await chooseFile(page, 'fast.csv', Buffer.from('x;y\n1;2\n'), 'text/csv');
     await expect(page.locator('.studio-status')).toContainText('fast.csv: 1 record, 2 columns.');
-    // Wait for the superseded scan worker to terminate or reply, then verify it never replaces fast.csv.
+    // Wait for the registered superseded scan worker to terminate or reply, then verify it never replaces fast.csv.
     await expect
-      .poll(() => page.evaluate(() => (window as unknown as { __scanWorkers: { done: boolean }[] }).__scanWorkers.every((w) => w.done)), {
-        timeout: 15_000,
-      })
+      .poll(
+        () =>
+          page.evaluate(() => {
+            const workers = (window as unknown as { __scanWorkers: { done: boolean }[] }).__scanWorkers;
+            return workers.length > 0 && workers.every((w) => w.done);
+          }),
+        { timeout: 15_000 },
+      )
       .toBe(true);
     await settleFrames(page);
     await expect(page.locator('.studio-status')).toContainText('fast.csv: 1 record, 2 columns.');
