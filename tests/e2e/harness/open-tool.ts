@@ -19,3 +19,16 @@ export async function openTool(page: Page, slug: string) {
   await expect(button).toBeEnabled();
   await page.evaluate(() => document.fonts.ready);
 }
+
+/**
+ * Wait two animation frames and a macrotask so pending React effects, microtasks, and layout
+ * work have run without sleeping for a fixed wall-clock duration.
+ */
+export async function settleFrames(page: Page) {
+  await page.evaluate(
+    () =>
+      new Promise<void>((resolve) =>
+        requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(resolve, 0))),
+      ),
+  );
+}

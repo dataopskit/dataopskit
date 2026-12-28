@@ -1,6 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
 import { NodeDuckDBEngine } from '@dataopskit/engines/node';
 import { cspViolations, expectCleanNetwork, watch } from './data-studio.ts';
+import { settleFrames } from './harness/open-tool.ts';
 
 interface DropSpec {
   name: string;
@@ -184,6 +185,27 @@ for (const tool of TOOLS) {
   });
 
   test(`${tool.id}: closing files mid-pair keeps the cleared status`, async ({ page }) => {
+    await page.addInitScript(() => {
+      const Original = window.Worker;
+      const tracked: { done: boolean }[] = [];
+      (window as unknown as { __scanWorkers: typeof tracked }).__scanWorkers = tracked;
+      window.Worker = class extends Original {
+        constructor(url: string | URL, opts?: WorkerOptions) {
+          super(url, opts);
+          if (String(url).includes('scan.worker')) {
+            const entry = { done: false };
+            tracked.push(entry);
+            const origTerminate = this.terminate.bind(this);
+            this.terminate = () => {
+              entry.done = true;
+              origTerminate();
+            };
+            this.addEventListener('message', () => { entry.done = true; });
+            this.addEventListener('error', () => { entry.done = true; });
+          }
+        }
+      };
+    });
     await page.goto(tool.path, { waitUntil: 'networkidle' });
     const status = page.locator('.studio-status');
     await dispatchDropEvent(page, '[data-drop-target="left"]', 'drop', [{ name: 'seed.csv', text: 'id,v\n1,a\n' }]);
@@ -201,8 +223,18 @@ for (const tool of TOOLS) {
     await expect(page.locator(tool.sideFileSelector('left'))).toHaveText('No file yet.');
     await expect(page.locator(tool.sideFileSelector('right'))).toHaveText('No file yet.');
     await expect(status).toHaveText('Files closed. Results cleared.');
-    // Ensure a late completion from the superseded pair never overwrites the cleared status.
-    await page.waitForTimeout(500);
+    // Wait for any registered superseded scan worker to finish/terminate, then verify it never overwrites the cleared status.
+    await expect
+      .poll(
+        () =>
+          page.evaluate(() => {
+            const workers = (window as unknown as { __scanWorkers: { done: boolean }[] }).__scanWorkers;
+            return workers.length > 0 && workers.every((w) => w.done);
+          }),
+        { timeout: 15_000 },
+      )
+      .toBe(true);
+    await settleFrames(page);
     await expect(status).toHaveText('Files closed. Results cleared.');
   });
 

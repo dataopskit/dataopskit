@@ -67,6 +67,9 @@ const api = {
   abort(abortId: string) {
     controllers.get(abortId)?.abort();
   },
+  hasAbort(abortId: string) {
+    return controllers.has(abortId);
+  },
   status() {
     return { state: current().state, generation: current().generation, files: current().listFiles() };
   },

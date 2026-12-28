@@ -6,6 +6,7 @@
  * folds the CSV and SQL into "View sample CSV and SQL".
  */
 import { expect, test, type Page } from '@playwright/test';
+import { settleFrames } from './harness/open-tool.ts';
 import { trackCsp, cspViolations, expectCleanNetwork, watch } from './data-studio.ts';
 
 const search = (page: Page) => page.getByLabel('Find a tool');
@@ -78,7 +79,12 @@ test.describe('Rolling heading', () => {
     await expect(stopRolling(page)).toHaveAttribute('aria-pressed', 'true');
     const stopped = await rolesInView(page);
     expect(stopped).toHaveLength(1);
-    await page.waitForTimeout(2600);
+    await expect.poll(() =>
+      page.locator('#home-roll-track').evaluate((track) => track.getAnimations().every((a) => a.playState !== 'running')),
+    ).toBe(true);
+    const pausedTime = await page.locator('#home-roll-track').evaluate((track) => track.getAnimations()[0]?.currentTime ?? null);
+    await settleFrames(page);
+    expect(await page.locator('#home-roll-track').evaluate((track) => track.getAnimations()[0]?.currentTime ?? null)).toBe(pausedTime);
     expect(await rolesInView(page)).toEqual(stopped);
 
     await page.keyboard.press('/');
