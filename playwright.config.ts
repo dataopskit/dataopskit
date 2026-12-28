@@ -26,7 +26,8 @@ export default defineConfig({
   // headless Chrome; keep CI's default unchanged and allow CLI --workers=N to override.
   ...(process.env.CI ? {} : { workers: 4 }),
   retries: process.env.CI ? 1 : 0,
-  reporter: [['list']],
+  reporter: process.env.GITHUB_STEP_SUMMARY || process.env.DOK_TEST_SUMMARY
+    ? [['list'], ['./tests/timing-report.ts']] : [['list']],
   use: {
     baseURL: origin,
     headless: true,

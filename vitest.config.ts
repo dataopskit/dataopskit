@@ -1,8 +1,11 @@
+import { UnitTimings } from './tests/timing-report.ts';
 import { availableParallelism } from 'node:os';
 import { defineConfig } from 'vitest/config';
 
 export default defineConfig({
   test: {
+    ...(process.env.GITHUB_STEP_SUMMARY || process.env.DOK_TEST_SUMMARY
+      ? { reporters: ['default' as const, new UnitTimings()] } : {}),
     include: [
       'packages/core/src/**/*.test.ts',
       'packages/charts/src/**/*.test.{ts,tsx}',
