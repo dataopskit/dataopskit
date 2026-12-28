@@ -74,6 +74,14 @@ Start with [NET-01](packages/tools/NET-01/) and the [architecture overview](docs
 
 You don't need to repeat a run that already passed on the same code.
 
+### Checking what the tests catch
+
+`npm run mutate -- DBX-07` makes about a thousand small deliberate bugs in a tool's logic, one at a time, and lists those that no unit test notices. It covers DAT-07, DAT-18 and DBX-07, takes from half a minute to five minutes, and isn't part of CI. It keeps most of the processor busy, so don't run it beside a full check. Install its packages once with `npm ci --prefix scripts/mutation`.
+
+It measures your last commit in a temporary copy, so commit first. After adding tests, `npm run mutate -- DBX-07 --survivors` tries only the bugs that got through last time. That can't show whether you lost a test, so do a full run if you changed or removed one. Results go to `tmp/mutation/<ID>/`, which Git ignores: `summary.json`, `survivors.txt` and the full `mutation.json`.
+
+Use the list to find behaviour that no test covers. Don't aim for 100%: some of these bugs can't change a result.
+
 ### Continuous integration
 
 Push when your branch is ready. Draft PRs and changes confined to root Markdown or `docs/` skip CI. Ready PRs run typecheck, unit tests, the build and Chrome smoke and security checks, plus the browser tests of each tool you changed and of the tools that import it. A PR that reaches more than 10 tools runs only the shared checks for them. The nightly run checks changed `main` revisions with the full Chrome suite and smoke tests in Firefox and WebKit.
