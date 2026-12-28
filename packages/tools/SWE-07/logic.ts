@@ -108,8 +108,22 @@ function hasTomlCues(text: string): boolean {
   return sawAssignment && !sawYamlDocOrMapping;
 }
 
+// Strings (the quote opens a token), YAML's own comments, then the start of a // or block comment. A
+// comment follows whitespace or punctuation, but not "key: ": a value such as //server/share is a path.
+const COMMENT_STARTS = /(?<![^\s,:[{])(?:"[^"\\]*(?:\\[\s\S][^"\\]*)*"?|'[^']*'?)|(?<!\S)#[^\r\n]*|(?=\/[/*])(?<![^\s,[\]{}])(?<!:[ \t]*)(\/\/|\/\*)/g;
+
+/** True when the text has a // or closed block comment outside strings, as JSONC and JavaScript do. */
+function hasJsonComments(text: string): boolean {
+  // One lookup for all of them: searching ahead from every unclosed one takes 40 seconds at 1 MB.
+  const lastClose = text.lastIndexOf('*/');
+  for (const match of text.matchAll(COMMENT_STARTS)) {
+    if (match[1] === '//' || (match[1] === '/*' && match.index + 2 <= lastClose)) return true;
+  }
+  return false;
+}
+
 function hasJsonCues(text: string): boolean {
-  const trimmed = text.replace(/^\uFEFF/, '').trim();
+  const trimmed = text.replace(/^\uFEFF/, '').replace(/^(?:\s+|\/\/[^\r\n]*|\/\*[\s\S]*?\*\/)+/, '').trimEnd();
   if (!trimmed) return false;
   if (trimmed.startsWith('{')) return true;
   if (trimmed.startsWith('[')) {
@@ -183,7 +197,30 @@ function parseAs(format: ConfigFormat, text: string): ParsedSource {
   };
 }
 
-function parseAuto(text: string): ParsedSource {
+/**
+ * YAML accepts most text that is nearly JSON, and can change its meaning: {"a": tru} becomes the text
+ * "tru", and a // comment becomes part of the next key. Warns when the text was probably meant as
+ * JSON: the reader got past a quoted string or a list item before it failed, or the text has // or
+ * block comments. YAML such as {a: 1} or [a, b] fails at its first word, so it gets no warning.
+ */
+function jsonReadAsYaml(text: string, error: ConfigParseError): Diagnostic | null {
+  const lines = text.replace(/^\uFEFF/, '').split(/\r\n|\r|\n/);
+  const line = (error.line ?? 1) - 1;
+  const read = [...lines.slice(0, line), (lines[line] ?? '').slice(0, (error.column ?? 1) - 1)];
+  const comments = hasJsonComments(text);
+  // JSON's reader stops at a # comment, so look past any that come before the first key or item.
+  const quotedStart = text.replace(/^(?:[\uFEFF\s[{]+|#[^\r\n]*)+/, '').startsWith('"');
+  if (!comments && !quotedStart && !read.some((part) => /[",]/.test(part))) return null;
+  return {
+    level: 'warning',
+    code: 'JSON_READ_AS_YAML',
+    message: `This looks like JSON but isn't valid JSON, so it was read as YAML. ${error.message}${
+      comments ? ' YAML reads // and /* */ comments as text, so they can end up inside keys and values.' : ''
+    } Check the output, or fix the JSON. If you meant YAML, set Source format to YAML.`,
+  };
+}
+
+function parseAuto(text: string): { parsed: ParsedSource; fallback: Diagnostic | null } {
   const jsonFirst = hasJsonCues(text);
   const tomlFirst = !jsonFirst && hasTomlCues(text);
   const order: ConfigFormat[] = jsonFirst
@@ -208,7 +245,9 @@ function parseAuto(text: string): ParsedSource {
       ) {
         throw primaryError;
       }
-      return parsed;
+      const fallback =
+        jsonFirst && fmt === 'yaml' && primaryError instanceof ConfigParseError ? jsonReadAsYaml(text, primaryError) : null;
+      return { parsed, fallback };
     } catch (err) {
       if (i === 0) primaryError = err;
     }
@@ -301,8 +340,10 @@ export function convertConfig(
   }
 
   let parsed: ParsedSource;
+  let fallback: Diagnostic | null = null;
   try {
-    parsed = options.sourceFormat === 'auto' ? parseAuto(text) : parseAs(options.sourceFormat, text);
+    if (options.sourceFormat === 'auto') ({ parsed, fallback } = parseAuto(text));
+    else parsed = parseAs(options.sourceFormat, text);
   } catch (err) {
     if (err instanceof ConfigParseError) {
       return {
@@ -322,7 +363,7 @@ export function convertConfig(
     };
   }
 
-  const diagnostics: Diagnostic[] = [];
+  const diagnostics: Diagnostic[] = fallback ? [fallback] : [];
   const target = options.targetFormat;
   const multiDoc = parsed.documents.length > 1;
 
