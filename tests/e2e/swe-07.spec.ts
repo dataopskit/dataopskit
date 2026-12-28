@@ -182,3 +182,20 @@ test('SWE-07 runs immediately on Ctrl/Cmd+Enter in the config text box', async (
   await input.press('ControlOrMeta+Enter');
   await expect(page.getByLabel('Converted JSON', { exact: true })).toHaveValue(/"shortcut": true/);
 });
+
+test('SWE-07 refuses a small file that would grow past 8 MiB, and converts the next one', async ({ page }) => {
+  await page.goto(PAGE, { waitUntil: 'networkidle' });
+  const input = page.getByLabel('Config document (YAML, JSON, or TOML)', { exact: true });
+  const convert = page.getByRole('button', { name: 'Convert', exact: true });
+  const aliases = `- &a ${'x'.repeat(900 * 1024)}\n${Array(99).fill('- *a').join('\n')}`;
+  const nested = '['.repeat(120) + Array(190_000).fill('1').join(',') + ']'.repeat(120);
+  for (const [text, code] of [[aliases, 'EXPANSION_LIMIT'], [nested, 'OUTPUT_LIMIT']] as const) {
+    await input.fill(text);
+    await convert.click();
+    await expect(page.getByRole('alert').first()).toContainText(code);
+    await expect(page.getByLabel('Converted JSON', { exact: true })).toHaveCount(0);
+  }
+  await input.fill('a: &a hello\nb: *a\n');
+  await convert.click();
+  await expect(page.getByLabel('Converted JSON', { exact: true })).toHaveValue(/"b": "hello"/);
+});

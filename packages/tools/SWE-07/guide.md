@@ -26,4 +26,5 @@ Every lossy behavior is reported directly inside the result panel, not buried in
 - **TOML `null` values (`TOML_NULL_UNSUPPORTED`)**: TOML 1.0 has no `null` type, so any `null` value (object property or array element) is rejected with its path rather than silently omitted.
 - **Non-table TOML roots (`TOML_ROOT_TABLE_REQUIRED`)**: Arrays, strings, numbers, and `null` at the root cannot be written directly as a TOML document.
 - **Custom YAML tags (`UNSUPPORTED_YAML_TAG`)**: Only YAML 1.2 Core Schema data types are permitted — tags such as `!!python/object` or custom `!tags` are rejected.
-- **Excessive alias expansion (`ALIAS_LIMIT`)**: Expansion is capped at 100 aliases and 200,000 values to block exponential "billion laughs" payloads.
+- **Excessive alias expansion (`ALIAS_LIMIT` / `EXPANSION_LIMIT`)**: Expansion is capped at 100 aliases, 200,000 values and 8 MiB of repeated text to block exponential "billion laughs" payloads.
+- **Output over 8 MiB (`OUTPUT_LIMIT`)**: A small file can grow a lot. Every nested level indents its lines further, aliases are written out in full, and TOML repeats the full path of every nested table. Convert a smaller part of the file.

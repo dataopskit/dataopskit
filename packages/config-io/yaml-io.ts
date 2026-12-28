@@ -19,6 +19,7 @@ import {
   isScalar,
   isSeq,
   parseAllDocuments,
+  type Alias,
   type ParsedNode,
   type ScalarTag,
 } from 'yaml';
@@ -37,6 +38,10 @@ import {
 
 export const MAX_ALIAS_EXPANSIONS = 100;
 export const MAX_EXPANDED_VALUES = MAX_VALUES;
+/** The most text aliases may add, in UTF-8 bytes. Without it, 1 MiB with one long value and 99 aliases becomes 90 MiB. */
+export const MAX_ALIAS_TEXT_BYTES = 8 * 1024 * 1024;
+
+const utf8Encoder = new TextEncoder();
 
 const CORE_TAGS = new Set([
   'tag:yaml.org,2002:str',
@@ -178,6 +183,23 @@ export function parseYamlDocuments(rawText: string): YamlReadReport {
 
   const documents: ConfigValue[] = [];
   let expandedValues = 0;
+  let aliasTextBytes = 0;
+  /** The alias in the source that is being expanded, however many it leads to. */
+  let expanding: Alias | null = null;
+
+  /** Counts a value or key each time an alias repeats it, before anything joins the copies into one text. */
+  function countAliasText(text: string): void {
+    if (!expanding) return;
+    aliasTextBytes += utf8Encoder.encode(text).byteLength;
+    if (aliasTextBytes <= MAX_ALIAS_TEXT_BYTES) return;
+    const { line, column } = posFromNode(expanding, lineCounter);
+    throw new ConfigParseError(
+      'EXPANSION_LIMIT',
+      `${formatLocation(line, column)}YAML aliases add more than ${MAX_ALIAS_TEXT_BYTES / (1024 * 1024)} MiB of text once expanded. Use fewer aliases, or give them less to repeat.`,
+      line,
+      column,
+    );
+  }
 
   for (const doc of docs) {
     if (doc.commentBefore || doc.comment) hasComments = true;
@@ -319,11 +341,16 @@ export function parseYamlDocuments(rawText: string): YamlReadReport {
             column,
           );
         }
-        return toConfigValue(target, depth + 1);
+        const outermost = expanding === null;
+        if (outermost) expanding = node;
+        const value = toConfigValue(target, depth + 1);
+        if (outermost) expanding = null;
+        return value;
       }
 
       if (isScalar(node)) {
         const val = node.value;
+        countAliasText(typeof val === 'string' ? val : (node.source ?? ''));
         if (val === null || val === undefined) return null;
         if (typeof val === 'boolean' || typeof val === 'string') return val;
         if (typeof val === 'bigint') {

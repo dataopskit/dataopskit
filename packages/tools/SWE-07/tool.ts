@@ -80,7 +80,8 @@ export const swe07Tool: ToolDef<ConverterInput, ConverterOptions, ConverterOutpu
     maxInputBytes: MAX_INPUT_BYTES,
     notes: [
       'Accepts up to 1 MiB of UTF-8 text; live conversion as you type pauses above 64 KiB until you click Convert.',
-      'YAML uses YAML 1.2 Core Schema only (no custom tags, no code execution); alias expansion is capped at 100 aliases and 200,000 values to guard against billion-laughs payloads.',
+      'YAML uses YAML 1.2 Core Schema only (no custom tags, no code execution); alias expansion is capped at 100 aliases, 200,000 values and 8 MiB of repeated text to guard against billion-laughs payloads.',
+      'Output is limited to 8 MiB: deep nesting, aliases and TOML table paths can make a small file grow a lot.',
       'Comments are dropped on conversion, YAML anchors and aliases are expanded in place, TOML rejects nulls and non-table roots, integers above 2^53 and long decimals stay exact in JSON and YAML text but may be rounded by readers such as JSON.parse, and long decimals are rounded to 64-bit floats in TOML.',
       'Config files often hold credentials: shared links are disabled.',
     ],
