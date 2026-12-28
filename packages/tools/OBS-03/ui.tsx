@@ -11,7 +11,7 @@ import { useLiveRun } from '@dataopskit/core/live';
 import { useShareConsent } from '@dataopskit/core/share-consent';
 import { BarChart, formatNumber, LineChart, useFrameWidth } from '@dataopskit/charts';
 import { DiagnosticText, FieldError, LabelRow, LiveStatus, ResultCue, StaleNotice, useResultCue } from '@dataopskit/ui';
-import { burnCurves, ninesComparison, type SloInput, type SloOptions, type SloOutput } from './logic.ts';
+import { burnCurves, ninesComparison, visibleShareInput, type SloInput, type SloOptions, type SloOutput } from './logic.ts';
 
 /**
  * Budget burn-down at the reference rates, and downtime per 30 days at common targets (#140).
@@ -188,7 +188,13 @@ export function Obs03ToolUi() {
     }
   }
   async function share() {
-    const s = encodeToolHash(obs03Tool, { input, options }, { includeInput: consent.included });
+    // Switching from a custom window to a preset leaves customDays in state; omit it from shared links.
+    const visible = visibleShareInput(input, options);
+    const s = encodeToolHash(
+      obs03Tool,
+      { input: consent.included ? visible : undefined, options },
+      { includeInput: consent.included },
+    );
     if (!s.ok) {
       setMessage(s.message);
       return;

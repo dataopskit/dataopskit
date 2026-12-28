@@ -324,3 +324,11 @@ export function ninesComparison(targetPercent: string): NinesRow[] {
     }))
     .sort((a, b) => b.minutes - a.minutes);
 }
+
+/**
+ * Only the input fields shown for the active compliance window, so a hidden custom day count is
+ * never serialized into an opted-in share link for a preset window.
+ */
+export function visibleShareInput(input: SloInput, options: Pick<SloOptions, 'window'>): SloInput {
+  return options.window === 'custom' ? input : { ...input, customDays: '' };
+}
