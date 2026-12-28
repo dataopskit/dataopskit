@@ -41,6 +41,8 @@ The first build or engine test needs network access to download DuckDB extension
 | Check one tool | `npm run verify:tool -- DAT-21` | Typecheck, tool and contract tests, a fresh build, selected browser journeys, registration, markup, light and dark reflow, network and security checks |
 | Check everything | `npm run check` | Typecheck, unit tests, build and Playwright, including network and offline checks |
 
+GitHub Actions adds a timing report to the run summary for each Vitest and Playwright invocation. To collect the same report locally, set `DOK_TEST_SUMMARY` to a writable file, for example `DOK_TEST_SUMMARY=/tmp/dataopskit-timing.md npm run check` on macOS or Linux. Each run appends the ten slowest tests, totals by file and the first error for each retried test. Totals include all attempts and can exceed elapsed time when workers run in parallel. Local runs keep their usual retry settings.
+
 ### Local troubleshooting
 
 - **Missing DuckDB files or headers.** Use the Worker preview. The build generates engine assets and the offline manifest. Seeing `@vite/client` in Network means you're on the dev server.
