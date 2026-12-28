@@ -3,7 +3,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { NodeDuckDBEngine } from '@dataopskit/engines/node';
 import { importFile, releaseTable, type ImportedTable } from '@dataopskit/tool-dat-03/logic';
 import * as logic from './logic.ts';
-import { compareSchemas, findDuplicateKeys, joinCondition, keyExpr, keyMatch, keyText, keyTypeDiagnostics, nullKeyRows, pairColumns, suggestKeys, textMatchesNumbers, type KeyPlan, type NullMode } from './keys.ts';
+import { compareSchemas, findDuplicateKeys, joinCondition, keyExpr, keyMatch, keyText, keyTextSql, keyTypeDiagnostics, nullKeyRows, pairColumns, suggestKeys, textMatchesNumbers, type KeyPlan, type NullMode } from './keys.ts';
 import { scalar, parseDuckType } from '@dataopskit/tool-dat-03/types';
 
 const enc = new TextEncoder();
@@ -86,10 +86,47 @@ describe('shared key logic (#11)', () => {
       ['BIGINT', 'DECIMAL(3,2)', false],
       ['DECIMAL(2,2)', 'VARCHAR', false],
       ['DECIMAL(2,2)', 'DOUBLE', false],
+      ['DECIMAL(18,10)', 'BIGINT', false],
+      ['DECIMAL(18,10)', 'DECIMAL(20,10)', true],
+      ['DECIMAL(18,10)', 'DECIMAL(18,11)', false],
     ];
     for (const [l, r, same] of cases) {
       const p = pairColumns(t(l), t(r));
+      expect(keyMatch(p), `${l} ${r}`).toBe('text');
       expect([l, r, textMatchesNumbers(p), keyTypeDiagnostics([p]).length]).toEqual([l, r, same, same ? 0 : 1]);
     }
+    // The key is named once, or by both names when they differ.
+    const mismatch = (right: string) => keyTypeDiagnostics([pairColumns(t('BIGINT'), { name: right, type: parseDuckType('VARCHAR') })])[0]!.message;
+    expect(mismatch('k')).toMatch(/^The key "k" is BIGINT/);
+    expect(mismatch('code')).toMatch(/^The key "k" = "code" is BIGINT/);
+    // A list of numbers is not a number.
+    expect(keyTypeDiagnostics([pairColumns(t('BIGINT[]'), t('VARCHAR'))])[0]!.message).not.toContain('a number against text');
+  });
+
+  it('writes a key as text once, by its own type or from its key expression', () => {
+    const t = (name: string) => ({ name: 'k', type: parseDuckType(name) });
+    expect(keyTextSql(pairColumns(t('DECIMAL(2,2)'), t('DECIMAL(2,2)')), 'left', 'x')).toBe('CAST(CAST(x AS DECIMAL(3,2)) AS VARCHAR)');
+    expect(keyTextSql(pairColumns(t('DECIMAL(2,2)'), t('BIGINT')), 'left', 'x')).toBe('CAST(x AS VARCHAR)');
+  });
+
+  it('compares every DuckDB number type as a number', () => {
+    const how = (l: string, r: string) => pairColumns({ name: 'v', type: parseDuckType(l) }, { name: 'v', type: parseDuckType(r) }).comparison;
+    for (const type of ['TINYINT', 'SMALLINT', 'INTEGER', 'HUGEINT', 'UTINYINT', 'USMALLINT', 'UINTEGER', 'UBIGINT', 'UHUGEINT']) {
+      expect(how(type, 'BIGINT'), type).toBe('exact');
+    }
+    for (const type of ['FLOAT', 'DOUBLE']) expect(how(type, 'BIGINT'), type).toBe('double');
+    expect(how('VARCHAR', 'BIGINT')).toBe('text');
+  });
+
+  it('prefers the column with the same case, and suggests whole-word identifiers', () => {
+    const named = (...names: string[]) => ({ columns: names.map((name) => ({ name, type: scalar('VARCHAR'), required: false })) });
+    const schema = compareSchemas(named('ID'), named('id', 'ID'));
+    expect(schema).toMatchObject({ common: [{ name: 'ID' }], added: [{ name: 'id' }] });
+    expect(schema.common[0]!.rightName).toBeUndefined();
+    const suggested = (...names: string[]) => suggestKeys(compareSchemas(named(...names), named(...names)));
+    expect(suggested('name', 'valid', 'idea', 'order_id')).toEqual(['order_id']);
+    expect(suggested('monkey', 'keys', 'KEY')).toEqual(['KEY']);
+    expect(suggested('name', 'x')).toEqual(['name']);
+    expect(suggested()).toEqual([]);
   });
 });

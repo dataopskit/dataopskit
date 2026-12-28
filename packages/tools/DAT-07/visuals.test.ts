@@ -17,7 +17,9 @@ const col = (name: string, changed: number) => ({ name, comparison: 'exact' as c
 describe('diffComposition', () => {
   it('lists every distinct key once, in a fixed order', () => {
     const s = summary({ unchanged: 5, changed: 2, removed: 1, added: 3 });
-    expect(diffComposition(s).map((p) => [p.key, p.value])).toEqual([['unchanged', 5], ['changed', 2], ['removed', 1], ['added', 3]]);
+    expect(diffComposition(s).map((p) => [p.key, p.label, p.value])).toEqual([
+      ['unchanged', 'Unchanged', 5], ['changed', 'Changed', 2], ['removed', 'Removed', 1], ['added', 'Added', 3],
+    ]);
   });
   it('handles no difference and no rows', () => {
     expect(diffComposition(summary({ unchanged: 4 })).map((p) => p.value)).toEqual([4, 0, 0, 0]);
