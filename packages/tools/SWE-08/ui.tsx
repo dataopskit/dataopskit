@@ -1,9 +1,10 @@
-import { DiagnosticText, type FileDropOptions, FilePicker, useFileDrop } from '@dataopskit/ui';
+import { DiagnosticText, type FileDropOptions, FilePicker, LabelRow, RunShortcut, useFileDrop } from '@dataopskit/ui';
 import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import { MAX_HANDOFF_BYTES, sendHandoff, sessionStore, type Diagnostic, type ToolResult } from '@dataopskit/core';
 import { useLiveRun } from '@dataopskit/core/live';
 import { trustedWorker } from '@dataopskit/core/trusted-types';
 import { CodeBlock, copyText, COPY_MESSAGES, FieldError, LiveStatus, ResultCue, StaleNotice, useResultCue } from '@dataopskit/ui';
+import { replaceFieldText } from '@dataopskit/core/replace-field-text';
 import { liveSized, MAX_BYTES, pageRange, TIMEOUT_MS, tooLarge, type Inspection, type InspectOptions, type NextPage, type PageReport, type Paging } from './logic.ts';
 import { AUTO, GRAPHQL_SAMPLE, swe08Tool } from './tool.ts';
 import type { WorkerReply } from './worker.ts';
@@ -327,14 +328,28 @@ export function Swe08ToolUi() {
         }}
         {...dropProps}
       >
+        <FilePicker {...picker} label="Open response files"
+          accept=".json,.txt,.ndjson,.jsonl,application/json,text/plain"
+          hint="Files replace the text below in file name order. Up to 8 MiB together."
+          selection={selection}
+          actions={
+            <>
+              <button type="button" className="btn" onClick={() => { replaceFieldText(`${id}text`, swe08Tool.sample.input.text); requestResult(); replace(swe08Tool.sample.input.text); }}>Try a REST sample</button>
+              <button type="button" className="btn" onClick={() => { replaceFieldText(`${id}text`, GRAPHQL_SAMPLE); requestResult(); replace(GRAPHQL_SAMPLE); }}>Try a GraphQL sample</button>
+            </>
+          }
+        />
         <div className="field-group">
-          <label className="field-label" htmlFor={`${id}text`}>API responses</label>
+          <LabelRow sample={!selection.length && (text === swe08Tool.sample.input.text || text === GRAPHQL_SAMPLE)}>
+            <label className="field-label" htmlFor={`${id}text`}>API responses</label>
+          </LabelRow>
           <textarea
             id={`${id}text`}
             className="text-input mono"
             rows={18}
             spellCheck={false}
             autoComplete="off"
+            placeholder='{"data": [{"id": 1}], "next_cursor": "abc"}'
             value={text}
             readOnly={busy}
             onChange={(event) => edit(event.target.value)}
@@ -355,19 +370,13 @@ export function Swe08ToolUi() {
           </p>
           <FieldError id={`${id}error`} problems={fieldErrors} />
         </div>
-        <FilePicker {...picker} label="Open response files"
-          accept=".json,.txt,.ndjson,.jsonl,application/json,text/plain"
-          hint="Files replace the text above in file name order. Up to 8 MiB together."
-          selection={selection}
-        />
         <div className="button-row">
           <button type="submit" className="btn btn-primary" aria-disabled={busy || undefined}>Inspect responses</button>
-          <button type="button" className="btn" onClick={() => { requestResult(); replace(swe08Tool.sample.input.text); }}>Try a sample</button>
-          <button type="button" className="btn" onClick={() => { requestResult(); replace(GRAPHQL_SAMPLE); }}>Try a GraphQL sample</button>
           <button
             type="button"
             className="btn"
             onClick={() => {
+              replaceFieldText(`${id}text`, '');
               stop();
               live.handled(values('', AUTO));
               setSelection([]);
@@ -394,6 +403,7 @@ export function Swe08ToolUi() {
               Cancel
             </button>
           )}
+          <RunShortcut />
         </div>
         <ResultCue cue={cue} />
         <p className="field-hint">

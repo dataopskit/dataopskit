@@ -9,7 +9,7 @@
  */
 import { useCallback, useEffect, useId, useRef, useState, type ReactNode, type Ref } from 'react';
 import { isSampleHash, type QueryEngine } from '@dataopskit/core';
-import { ResultCue, useResultCue } from '@dataopskit/ui';
+import { ResultCue, SampleBadge, useResultCue } from '@dataopskit/ui';
 import {
   engineDiagnostic,
   readingDiagnostic,
@@ -81,10 +81,12 @@ interface SideState {
   bytes: number;
   table: ImportedTable | null;
   busy: boolean;
+  /** The tool's own sample, which comes as bytes. A person's file always comes as a File. */
+  sample: boolean;
   diagnostics: DataDiagnostic[];
 }
 
-const EMPTY_SIDE: SideState = { name: '', bytes: 0, table: null, busy: false, diagnostics: [] };
+const EMPTY_SIDE: SideState = { name: '', bytes: 0, table: null, busy: false, sample: false, diagnostics: [] };
 
 const SIDE_LABELS: Record<Side, { title: string; hint: string }> = {
   left: { title: 'Left file (before)', hint: 'The reference: rows only here are removed.' },
@@ -187,7 +189,7 @@ export function Dat07ToolUi({ createEngine = defaultEngine }: { createEngine?: E
       const removed = replaced || (previous || wasOpening ? sidesRef.current[side].name : '');
       const size = inputSize(input);
       const sideLabel = side === 'left' ? 'Left' : 'Right';
-      patchSide(side, { name: input.name, bytes: size, table: null, busy: true, diagnostics: [] });
+      patchSide(side, { name: input.name, bytes: size, table: null, busy: true, sample: !input.file, diagnostics: [] });
       setStatus(
         replaced
           ? `Replaced ${sideLabel} (${replaced}) with ${input.name}. Reading…`
@@ -455,10 +457,10 @@ export function Dat07ToolUi({ createEngine = defaultEngine }: { createEngine?: E
                 <h2 id={labelId} className="diff-side-title">
                   {SIDE_LABELS[side].title}
                 </h2>
-                <p className="field-hint">{SIDE_LABELS[side].hint} Drop a file here or choose one.</p>
                 <button type="button" className={nextSide === side ? 'btn btn-primary' : 'btn'} onClick={() => fileInputs.current[side]?.click()}>
                   {state.name ? `Choose another ${side} file` : `Choose the ${side} file`}
                 </button>
+                <p className="field-hint">{SIDE_LABELS[side].hint} Drop a file here or choose one.</p>
                 <input
                   ref={(el) => {
                     fileInputs.current[side] = el;
@@ -480,7 +482,8 @@ export function Dat07ToolUi({ createEngine = defaultEngine }: { createEngine?: E
                     <>Reading {state.name}…</>
                   ) : state.table ? (
                     <>
-                      <span className="mono">{state.name}</span> · {plural(state.table.rowCount, 'record')} · {plural(state.table.columns.length, 'column')}
+                      <span className="mono">{state.name}</span> · {plural(state.table.rowCount, 'record')} · {plural(state.table.columns.length, 'column')}{' '}
+                      <SampleBadge show={state.sample} />
                     </>
                   ) : state.name ? (
                     <>

@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { PAGE_REPLACES } from './replace-field-text.ts';
 import { leavesNothing, watchReplaced } from './share-consent.ts';
 
 /** A text field as a user edits it: each edit reports itself before and after, as a browser does. */
@@ -74,6 +75,17 @@ describe('watchReplaced', () => {
     field.edit('first', { type: 'historyUndo' });
     expect(replaced()).toBe(true);
     field.edit('second', { type: 'historyRedo' });
+    expect(replaced()).toBe(true);
+  });
+
+  it('reports undo of a replacement the page made, such as Try a sample', () => {
+    const { field, replaced } = watch('first');
+    // Chrome sends no beforeinput for an edit the page makes.
+    field.dispatchEvent(new Event(PAGE_REPLACES));
+    field.value = 'sample';
+    field.dispatchEvent(new Event('input'));
+    expect(replaced()).toBe(false);
+    field.edit('first', { type: 'historyUndo' });
     expect(replaced()).toBe(true);
   });
 

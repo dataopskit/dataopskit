@@ -1,7 +1,20 @@
 import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import { executeTool, type Diagnostic, type ToolResult } from '@dataopskit/core';
 import { useLiveRun } from '@dataopskit/core/live';
-import { CodeBlock, COPY_MESSAGES, copyText, DiagnosticText, FieldError, LiveStatus, ResultCue, StaleNotice, useResultCue } from '@dataopskit/ui';
+import { replaceFieldText } from '@dataopskit/core/replace-field-text';
+import {
+  CodeBlock,
+  COPY_MESSAGES,
+  copyText,
+  DiagnosticText,
+  FieldError,
+  LabelRow,
+  LiveStatus,
+  ResultCue,
+  RunShortcut,
+  StaleNotice,
+  useResultCue,
+} from '@dataopskit/ui';
 import {
   groupValues,
   liveSized,
@@ -178,6 +191,8 @@ export function Dat21ToolUi({ initialListA }: Dat21ToolUiProps) {
   }
 
   function handleSample() {
+    replaceFieldText(`${ids}-list-a`, DEFAULT_INPUT.listA);
+    replaceFieldText(`${ids}-list-b`, DEFAULT_INPUT.listB);
     setInput(DEFAULT_INPUT);
     setOptions(DEFAULT_OPTIONS);
     setActiveGroup('onlyA');
@@ -185,6 +200,8 @@ export function Dat21ToolUi({ initialListA }: Dat21ToolUiProps) {
   }
 
   function handleClear() {
+    replaceFieldText(`${ids}-list-a`, '');
+    replaceFieldText(`${ids}-list-b`, '');
     runSeq.current++;
     live.handled(liveDeps(EMPTY_INPUT, options));
     setInput(EMPTY_INPUT);
@@ -228,9 +245,11 @@ export function Dat21ToolUi({ initialListA }: Dat21ToolUiProps) {
       <form className="tool-panel" onSubmit={handleSubmit} noValidate>
         <div className="dat21-lists">
           <div className="field-group">
-            <label className="field-label" htmlFor={`${ids}-list-a`}>
-              List A (one value per line)
-            </label>
+            <LabelRow sample={input.listA === DEFAULT_INPUT.listA}>
+              <label className="field-label" htmlFor={`${ids}-list-a`}>
+                List A (one value per line)
+              </label>
+            </LabelRow>
             <textarea
               id={`${ids}-list-a`}
               className="text-input mono dat21-textarea"
@@ -252,9 +271,11 @@ export function Dat21ToolUi({ initialListA }: Dat21ToolUiProps) {
           </div>
 
           <div className="field-group">
-            <label className="field-label" htmlFor={`${ids}-list-b`}>
-              List B (one value per line)
-            </label>
+            <LabelRow sample={input.listB === DEFAULT_INPUT.listB}>
+              <label className="field-label" htmlFor={`${ids}-list-b`}>
+                List B (one value per line)
+              </label>
+            </LabelRow>
             <textarea
               id={`${ids}-list-b`}
               className="text-input mono dat21-textarea"
@@ -311,6 +332,7 @@ export function Dat21ToolUi({ initialListA }: Dat21ToolUiProps) {
           <button type="button" className="btn" onClick={handleClear}>
             Clear
           </button>
+          <RunShortcut />
         </div>
         <ResultCue cue={cue} />
       </form>

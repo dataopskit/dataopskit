@@ -8,7 +8,17 @@ import {
   type ToolResult,
 } from '@dataopskit/core';
 import { useLiveRun } from '@dataopskit/core/live';
-import { DiagnosticText, FieldError, LiveStatus, ResultCue, StaleNotice, useResultCue } from '@dataopskit/ui';
+import { replaceFieldText } from '@dataopskit/core/replace-field-text';
+import {
+  DiagnosticText,
+  FieldError,
+  LabelRow,
+  LiveStatus,
+  ResultCue,
+  RunShortcut,
+  StaleNotice,
+  useResultCue,
+} from '@dataopskit/ui';
 import { type CodecOptions, type CodecOutput } from './logic.ts';
 import { swe01Tool } from './tool.ts';
 export function Swe01ToolUi() {
@@ -166,9 +176,11 @@ export function Swe01ToolUi() {
           </select>
         </div>
         <div className="field-group">
-          <label className="field-label" htmlFor={inputId}>
-            Input text
-          </label>
+          <LabelRow sample={text === swe01Tool.sample.input.text}>
+            <label className="field-label" htmlFor={inputId}>
+              Input text
+            </label>
+          </LabelRow>
           <textarea
             id={inputId}
             className="text-input mono"
@@ -191,8 +203,7 @@ export function Swe01ToolUi() {
             aria-describedby={fieldErrors.length > 0 ? errorId : undefined}
           />
           <p className="field-hint">
-            UTF-8 text only, up to 2 MiB. Empty text is valid. Ctrl/⌘+Enter
-            runs.
+            UTF-8 text only, up to 2 MiB. Empty text is valid.
           </p>
           <FieldError id={errorId} problems={fieldErrors} />
         </div>
@@ -237,12 +248,13 @@ export function Swe01ToolUi() {
         </label>
         <div className="button-row">
           <button type="submit" className="btn btn-primary">
-            Run codec
+            {options.direction === 'encode' ? 'Encode' : 'Decode'}
           </button>
           <button
             type="button"
             className="btn"
             onClick={() => {
+              replaceFieldText(inputId, swe01Tool.sample.input.text);
               setText(swe01Tool.sample.input.text);
               setOptions(swe01Tool.sample.options);
               cue.arm(
@@ -259,6 +271,7 @@ export function Swe01ToolUi() {
             type="button"
             className="btn"
             onClick={() => {
+              replaceFieldText(inputId, '');
               live.handled(liveValues('', options));
               runId.current++;
               setFieldErrors([]);
@@ -269,6 +282,7 @@ export function Swe01ToolUi() {
           >
             Clear
           </button>
+          <RunShortcut />
         </div>
         <ResultCue cue={cue} />
         <div className="share-box">

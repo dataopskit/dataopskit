@@ -7,7 +7,8 @@ import {
   sessionStore,
   takeHandoff,
 } from '@dataopskit/core';
-import { CodeBlock, DiagnosticText, ResultCue, useResultCue } from '@dataopskit/ui';
+import { replaceFieldText } from '@dataopskit/core/replace-field-text';
+import { CodeBlock, DiagnosticText, LabelRow, ResultCue, RunShortcut, useResultCue } from '@dataopskit/ui';
 import { SQL_LIST_DIALECTS, SQL_LIST_DIALECT_LABELS, SQL_VALUE_TYPES } from '@dataopskit/sql-list';
 import { dat20Tool } from './tool.ts';
 import { run, formats, type Options } from './logic.ts';
@@ -163,9 +164,11 @@ export function Dat20ToolUi({ initialPaste }: Dat20ToolUiProps) {
         }}
       >
         <div className="field-group">
-          <label className="field-label" htmlFor={id}>
-            Pasted table
-          </label>
+          <LabelRow sample={input.text === sample.input.text}>
+            <label className="field-label" htmlFor={id}>
+              Pasted table
+            </label>
+          </LabelRow>
           <textarea
             id={id}
             rows={8}
@@ -277,6 +280,7 @@ export function Dat20ToolUi({ initialPaste }: Dat20ToolUiProps) {
             className="btn"
             type="button"
             onClick={() => {
+              replaceFieldText(id, sample.input.text);
               setInclude(false);
               setInput(sample.input);
               setOptions(sample.options);
@@ -290,29 +294,33 @@ export function Dat20ToolUi({ initialPaste }: Dat20ToolUiProps) {
             className="btn"
             type="button"
             onClick={() => {
+              replaceFieldText(id, '');
               enter('');
               setInput({ text: '', table: '' });
             }}
           >
             Clear
           </button>
+          <RunShortcut />
         </div>
         <ResultCue cue={cue} />
         <div className="share-box">
-          <button type="button" className="btn btn-subtle" onClick={share}>
-            Copy share link
-          </button>
-          <label>
-            <input
-              type="checkbox"
-              checked={include}
-              onChange={(e) => {
-                setInclude(e.target.checked);
-                say('');
-              }}
-            />{' '}
-            Include input in link
-          </label>
+          <div className="share-row">
+            <button type="button" className="btn btn-subtle" onClick={share}>
+              Copy share link
+            </button>
+            <label>
+              <input
+                type="checkbox"
+                checked={include}
+                onChange={(e) => {
+                  setInclude(e.target.checked);
+                  say('');
+                }}
+              />{' '}
+              Include input in link
+            </label>
+          </div>
           <p className="field-hint">
             {include
               ? 'Anyone with this link can read the full paste, including HTML source.'

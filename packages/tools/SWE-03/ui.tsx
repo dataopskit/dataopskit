@@ -1,5 +1,16 @@
 import { useEffect, useId, useRef, useState } from 'react';
-import { CodeBlock, DiagnosticText, type FileDropOptions, FilePicker, ResultCue, useFileDrop, useResultCue } from '@dataopskit/ui';
+import {
+  CodeBlock,
+  DiagnosticText,
+  type FileDropOptions,
+  FilePicker,
+  LabelRow,
+  ResultCue,
+  RunShortcut,
+  useFileDrop,
+  useResultCue,
+} from '@dataopskit/ui';
+import { replaceFieldText } from '@dataopskit/core/replace-field-text';
 import { swe03Tool as tool } from './tool.ts';
 import { MAX_BYTES, run, type Options } from './logic.ts';
 
@@ -110,17 +121,40 @@ export function Swe03ToolUi({ initialFile, initialBefore, initialFormat }: Swe03
         <div className="fields">
           {(['before', 'after'] as const).map((k) => (
             <div className="field-group" key={k} {...zones[k].dropProps}>
-              <label htmlFor={id + k} className="field-label">
-                {k === 'before' ? 'Before' : 'After'}
-              </label>
+              <LabelRow sample={!files[k] && input[k] === tool.sample.input[k]}>
+                <label htmlFor={id + k} className="field-label">
+                  {k === 'before' ? 'Before' : 'After'}
+                </label>
+              </LabelRow>
               <FilePicker {...pickers[k]} label={k === 'before' ? 'Before file' : 'After file'}
-                hint="UTF-8 text up to 128 KiB." selection={files[k] ? [files[k]] : []} />
+                hint="UTF-8 text up to 128 KiB." selection={files[k] ? [files[k]] : []}
+                actions={
+                  k === 'before' ? (
+                    <button
+                      className="btn"
+                      type="button"
+                      onClick={() => {
+                        replaceFieldText(id + 'before', tool.sample.input.before);
+                        replaceFieldText(id + 'after', tool.sample.input.after);
+                        resetSide('before');
+                        resetSide('after');
+                        setInput(tool.sample.input);
+                        setOptions(tool.sample.options);
+                        cue.arm();
+                        setResult(run(tool.sample.input, tool.sample.options));
+                      }}
+                    >
+                      Try a sample
+                    </button>
+                  ) : undefined
+                } />
               {reading[k] && <p role="status">Reading file…</p>}
               {errors[k] && <p role="alert" className="field-error">FILE_INPUT — {errors[k]}</p>}
               <textarea
                 className="text-input mono"
                 spellCheck={false}
                 autoComplete="off"
+                placeholder={k === 'before' ? 'Paste or drop the before version…' : 'Paste or drop the after version…'}
                 id={id + k}
                 rows={10}
                 value={input[k]}
@@ -147,20 +181,8 @@ export function Swe03ToolUi({ initialFile, initialBefore, initialFormat }: Swe03
             className="btn"
             type="button"
             onClick={() => {
-              resetSide('before');
-              resetSide('after');
-              setInput(tool.sample.input);
-              setOptions(tool.sample.options);
-              cue.arm();
-              setResult(run(tool.sample.input, tool.sample.options));
-            }}
-          >
-            Try a sample
-          </button>
-          <button
-            className="btn"
-            type="button"
-            onClick={() => {
+              replaceFieldText(id + 'before', '');
+              replaceFieldText(id + 'after', '');
               resetSide('before');
               resetSide('after');
               setInput({ before: '', after: '' });
@@ -169,6 +191,7 @@ export function Swe03ToolUi({ initialFile, initialBefore, initialFormat }: Swe03
           >
             Clear
           </button>
+          <RunShortcut />
         </div>
         <ResultCue cue={cue} />
       </form>

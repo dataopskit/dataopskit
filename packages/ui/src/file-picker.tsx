@@ -1,4 +1,5 @@
-import { useEffect, useId, useRef, useState, type DragEvent } from 'react';
+import { useEffect, useId, useRef, useState, type DragEvent, type ReactNode } from 'react';
+import { LabelRow } from './sample-badge.tsx';
 
 type FileInfo = Pick<File, 'name' | 'size'>;
 
@@ -19,6 +20,10 @@ export type FilePickerProps = FileDropOptions & {
   selection?: readonly FileInfo[];
   /** Make this the page's main button while a file is what the tool needs next. Off by default: the run button is. */
   primary?: boolean;
+  /** Extra buttons shown beside the file button(s), such as Try a sample. */
+  actions?: ReactNode;
+  /** The open file is the tool's built-in sample. */
+  sample?: boolean;
 };
 
 function isFileDrag(data: DataTransfer) {
@@ -94,7 +99,7 @@ function size(bytes: number) {
 }
 
 export function FilePicker(props: FilePickerProps) {
-  const { label, accept, hint, selection = [], mode = 'single', disabled, primary, onFiles } = props;
+  const { label, accept, hint, selection = [], mode = 'single', disabled, primary, actions, sample = false, onFiles } = props;
   const id = useId();
   const files = useRef<HTMLInputElement>(null);
   const folder = useRef<HTMLInputElement>(null);
@@ -111,7 +116,9 @@ export function FilePicker(props: FilePickerProps) {
 
   return (
     <div className="file-picker" role="group" aria-labelledby={id} data-dragging={dragging} {...dropProps}>
-      <span className="field-label" id={id}>{label}</span>
+      <LabelRow sample={sample}>
+        <span className="field-label" id={id}>{label}</span>
+      </LabelRow>
       <div className="button-row">
         {mode !== 'folder' && (
           <>
@@ -130,6 +137,7 @@ export function FilePicker(props: FilePickerProps) {
               disabled={disabled} onChange={e => picked(e.currentTarget)} />
           </>
         )}
+        {actions}
       </div>
       <p className="field-hint" id={id + '-hint'}>Drop {drop} here. {hint}</p>
       <div role="status" aria-atomic="true" className="file-picker-selection">

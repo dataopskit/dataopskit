@@ -250,6 +250,23 @@
   font-weight: 650;
   margin-bottom: -1px;
 }
+@media (max-width: 36rem) {
+  .studio-tabs {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  .studio-tab {
+    justify-content: center;
+    padding-inline: 2px;
+    min-height: 44px;
+    overflow-wrap: anywhere;
+  }
+  .studio-tab[aria-selected='true'] {
+    margin-bottom: 0;
+    border-bottom: 1px solid var(--line);
+    border-radius: 8px;
+  }
+}
 .studio-tab:focus-visible,
 .studio-panel:focus-visible,
 .studio-table-wrap:focus-visible {

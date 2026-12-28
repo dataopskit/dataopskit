@@ -9,7 +9,8 @@ import {
 } from '@dataopskit/core';
 import { useLiveRun } from '@dataopskit/core/live';
 import { useShareConsent } from '@dataopskit/core/share-consent';
-import { DiagnosticText, FieldError, LiveStatus, ResultCue, StaleNotice, useResultCue } from '@dataopskit/ui';
+import { replaceFieldText } from '@dataopskit/core/replace-field-text';
+import { DiagnosticText, FieldError, LabelRow, LiveStatus, ResultCue, StaleNotice, useResultCue } from '@dataopskit/ui';
 import {
   DIALECT_LABELS,
   EPOCH_TOOL_PATH,
@@ -238,9 +239,11 @@ export function Sql12ToolUi() {
           </select>
         </div>
         <div className="field-group">
-          <label className="field-label" htmlFor={patternId}>
-            {isExample ? 'Example date or time' : 'Date format string'}
-          </label>
+          <LabelRow sample={pattern === sql12Tool.sample.input.pattern}>
+            <label className="field-label" htmlFor={patternId}>
+              {isExample ? 'Example date or time' : 'Date format string'}
+            </label>
+          </LabelRow>
           <input
             id={patternId}
             ref={consent.field}
@@ -278,6 +281,7 @@ export function Sql12ToolUi() {
             type="button"
             className="btn"
             onClick={() => {
+              replaceFieldText(patternId, sql12Tool.sample.input.pattern);
               setPattern(sql12Tool.sample.input.pattern);
               consent.reset();
               setOptions(sql12Tool.sample.options);
@@ -290,6 +294,7 @@ export function Sql12ToolUi() {
             type="button"
             className="btn"
             onClick={() => {
+              replaceFieldText(patternId, '');
               live.handled(['', options.from]);
               runId.current++;
               setFieldErrors([]);

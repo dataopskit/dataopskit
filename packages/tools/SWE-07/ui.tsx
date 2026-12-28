@@ -1,7 +1,20 @@
 import { useEffect, useId, useMemo, useRef, useState, type FormEvent, type KeyboardEvent } from 'react';
 import type { Diagnostic, ToolResult } from '@dataopskit/core';
 import { useLiveRun } from '@dataopskit/core/live';
-import { DiagnosticText, FieldError, type FileDropOptions, FilePicker, LiveStatus, ResultCue, StaleNotice, useFileDrop, useResultCue } from '@dataopskit/ui';
+import {
+  DiagnosticText,
+  FieldError,
+  type FileDropOptions,
+  FilePicker,
+  LabelRow,
+  LiveStatus,
+  ResultCue,
+  RunShortcut,
+  StaleNotice,
+  useFileDrop,
+  useResultCue,
+} from '@dataopskit/ui';
+import { replaceFieldText } from '@dataopskit/core/replace-field-text';
 import {
   MAX_INPUT_BYTES,
   convertConfig,
@@ -138,7 +151,7 @@ export function Swe07ToolUi({ initialFile, initialPaste }: Swe07ToolUiProps) {
     }
     if (initialPaste) {
       live.pause();
-      setMessage('Loaded your paste. Select Convert locally to run.');
+      setMessage('Loaded your paste. Select Convert to run.');
       return;
     }
     const initial = convertConfig(swe07Tool.sample.input, swe07Tool.sample.options);
@@ -210,11 +223,30 @@ export function Swe07ToolUi({ initialFile, initialPaste }: Swe07ToolUiProps) {
     <div className="tool-workbench" data-tool-id="SWE-07">
       <form className="tool-panel" onSubmit={handleSubmit} {...dropProps} noValidate>
         <div className="field-group">
-          <label className="field-label" htmlFor={inputId}>
-            Config document (YAML, JSON, or TOML)
-          </label>
+          <LabelRow sample={!file && text === swe07Tool.sample.input.text}>
+            <label className="field-label" htmlFor={inputId}>
+              Config document (YAML, JSON, or TOML)
+            </label>
+          </LabelRow>
           <FilePicker {...picker} label="Configuration file" accept=".yml,.yaml,.json,.toml" selection={file ? [file] : []}
-            hint="UTF-8 text up to 1 MiB." />
+            hint="UTF-8 text up to 1 MiB."
+            actions={
+              <button
+                type="button"
+                className="btn"
+                onClick={() => {
+                  const { input, options: sampleOpts } = swe07Tool.sample;
+                  replaceFieldText(inputId, input.text);
+                  resetFile();
+                  setText(input.text);
+                  setOptions(sampleOpts);
+                  requestResult();
+                  runNow(input.text, sampleOpts);
+                }}
+              >
+                Try a sample
+              </button>
+            } />
           {reading && <p role="status">Reading file…</p>}
           {fileError && <p className="field-error" role="alert">FILE_INPUT — {fileError}</p>}
           <textarea
@@ -223,6 +255,7 @@ export function Swe07ToolUi({ initialFile, initialPaste }: Swe07ToolUiProps) {
             rows={14}
             spellCheck={false}
             autoComplete="off"
+            placeholder={'service: api\nport: 8080'}
             value={text}
             onChange={(e) => { resetFile(); handleTextChange(e.target.value); }}
             onKeyDown={(e: KeyboardEvent<HTMLTextAreaElement>) => {
@@ -238,7 +271,7 @@ export function Swe07ToolUi({ initialFile, initialPaste }: Swe07ToolUiProps) {
             aria-describedby={fieldErrors.length > 0 ? errorId : undefined}
           />
           <p className="field-hint">
-            Up to 1 MiB of UTF-8 text. Parsed with YAML 1.2 Core Schema, strict RFC 8259 JSON, or TOML 1.0.
+            Parsed with YAML 1.2 Core Schema, strict RFC 8259 JSON, or TOML 1.0.
           </p>
           <FieldError id={errorId} problems={fieldErrors} />
         </div>
@@ -311,26 +344,13 @@ export function Swe07ToolUi({ initialFile, initialPaste }: Swe07ToolUiProps) {
 
         <div className="button-row">
           <button type="submit" disabled={reading} className="btn btn-primary">
-            Convert locally
+            Convert
           </button>
           <button
             type="button"
             className="btn"
             onClick={() => {
-              const { input, options: sampleOpts } = swe07Tool.sample;
-              resetFile();
-              setText(input.text);
-              setOptions(sampleOpts);
-              requestResult();
-              runNow(input.text, sampleOpts);
-            }}
-          >
-            Try a sample
-          </button>
-          <button
-            type="button"
-            className="btn"
-            onClick={() => {
+              replaceFieldText(inputId, '');
               live.handled(liveValues('', options));
               resetFile();
               setText('');
@@ -341,13 +361,14 @@ export function Swe07ToolUi({ initialFile, initialPaste }: Swe07ToolUiProps) {
           >
             Clear
           </button>
+          <RunShortcut />
         </div>
         <ResultCue cue={cue} />
 
         <p className="field-hint">
           {small
-            ? 'Converts as you type; Convert locally runs at once. Share links are disabled because configs often contain secrets.'
-            : 'Over 64 KiB: live conversion as you type is off. Select Convert locally to run.'}
+            ? 'Converts as you type; Convert runs at once. Share links are disabled because configs often contain secrets.'
+            : 'Over 64 KiB: live conversion as you type is off. Select Convert to run.'}
         </p>
       </form>
 
@@ -389,7 +410,7 @@ export function Swe07ToolUi({ initialFile, initialPaste }: Swe07ToolUiProps) {
 
         {!result && (
           <p className="muted-copy">
-            Paste YAML, JSON, or TOML: it validates and converts as you type, or select Convert locally.
+            Paste YAML, JSON, or TOML: it validates and converts as you type, or select Convert.
           </p>
         )}
 
@@ -417,6 +438,28 @@ export function Swe07ToolUi({ initialFile, initialPaste }: Swe07ToolUiProps) {
               </p>
             )}
 
+            {result.diagnostics.length > 0 && (
+              <div className="diagnostic-list swe07-warnings">
+                {result.diagnostics.map((d) => (
+                  <p className="diagnostic diagnostic-warning" key={d.code} data-warning-code={d.code}>
+                    <DiagnosticText code={d.code} message={d.message} level={d.level} />
+                  </p>
+                ))}
+              </div>
+            )}
+
+            <label className="field-label" htmlFor={outputId}>
+              Converted {FORMAT_LABELS[result.output.targetFormat]}
+            </label>
+            <textarea
+              id={outputId}
+              className="text-input mono"
+              rows={16}
+              readOnly
+              spellCheck={false}
+              value={result.output.formatted}
+            />
+
             <dl className="kv-grid">
               <div className="kv-item">
                 <dt>Source format</dt>
@@ -443,28 +486,6 @@ export function Swe07ToolUi({ initialFile, initialPaste }: Swe07ToolUiProps) {
                 <dd data-field="outputBytes">{result.output.outputBytes.toLocaleString('en-US')}</dd>
               </div>
             </dl>
-
-            {result.diagnostics.length > 0 && (
-              <div className="diagnostic-list swe07-warnings">
-                {result.diagnostics.map((d) => (
-                  <p className="diagnostic diagnostic-warning" key={d.code} data-warning-code={d.code}>
-                    <DiagnosticText code={d.code} message={d.message} level={d.level} />
-                  </p>
-                ))}
-              </div>
-            )}
-
-            <label className="field-label" htmlFor={outputId}>
-              Converted {FORMAT_LABELS[result.output.targetFormat]}
-            </label>
-            <textarea
-              id={outputId}
-              className="text-input mono"
-              rows={16}
-              readOnly
-              spellCheck={false}
-              value={result.output.formatted}
-            />
           </>
         )}
 

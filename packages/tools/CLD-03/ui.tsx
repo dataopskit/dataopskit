@@ -2,7 +2,8 @@ import { useState, useEffect, useId } from 'react';
 import { decodeToolHash, encodeToolHash, sessionStore, takeHandoff, watchSharedLinks, type Diagnostic } from '@dataopskit/core';
 import { useLiveRun } from '@dataopskit/core/live';
 import { useShareConsent } from '@dataopskit/core/share-consent';
-import { CodeBlock, DiagnosticText, FieldError, LiveStatus, StaleNotice } from '@dataopskit/ui';
+import { CodeBlock, DiagnosticText, FieldError, LabelRow, LiveStatus, StaleNotice } from '@dataopskit/ui';
+import { replaceFieldText } from '@dataopskit/core/replace-field-text';
 import { blank, run, parts, partitions, type Input, type Options } from './logic.ts';
 import { cld03Tool } from './tool.ts';
 const tool = cld03Tool;
@@ -15,6 +16,10 @@ const labels = {
   account: 'Account ID',
   resource: 'Resource',
 };
+/** The sample as Build shows it: the parts Parse reads from its ARN. */
+const parsedSample = run(tool.sample.input, { mode: 'parse' });
+const sampleFields: Input = parsedSample.ok ? { ...tool.sample.input, ...parsedSample.output } : tool.sample.input;
+
 export function Cld03ToolUi() {
   const id = useId();
   const [input, setInput] = useState(tool.sample.input);
@@ -88,6 +93,10 @@ export function Cld03ToolUi() {
   const stale = errors.length > 0 && !!result?.ok;
   const locked = stale || live.pending;
   const out = result?.ok ? result.output : null;
+  /** Only the fields of the current mode are on the page, so undo covers those. */
+  function replaceFields(next: Input) {
+    for (const key of Object.keys(next) as (keyof Input)[]) replaceFieldText(id + key, next[key]);
+  }
   async function share() {
     // A mode switch can leave previous values in hidden fields. Only share the visible form.
     const visible = mode === 'parse' ? { ...blank, arn: input.arn } : { ...input, arn: '' };
@@ -104,6 +113,8 @@ export function Cld03ToolUi() {
       say('Clipboard unavailable.');
     }
   }
+  const shownFields = mode === 'parse' ? ['arn' as const] : parts;
+  const isSample = shownFields.every((k) => input[k] === sampleFields[k]);
   return (
     <div className="cld03 tool-stack">
       <form
@@ -137,7 +148,7 @@ export function Cld03ToolUi() {
           </select>
         </div>
         <div className="fields">
-          {(mode === 'parse' ? ['arn' as const] : parts).map((k) => {
+          {shownFields.map((k) => {
             const attrs = {
               id: id + k,
               value: input[k],
@@ -151,9 +162,11 @@ export function Cld03ToolUi() {
             };
             return (
               <div key={k} className="field-group">
-                <label className="field-label" htmlFor={id + k}>
-                  {labels[k]}
-                </label>
+                <LabelRow sample={isSample && k === shownFields[0]}>
+                  <label className="field-label" htmlFor={id + k}>
+                    {labels[k]}
+                  </label>
+                </LabelRow>
                 {k === 'partition' ? (
                   <select {...attrs}>
                     {partitions.map((p) => (
@@ -175,28 +188,30 @@ export function Cld03ToolUi() {
           <button className="btn btn-primary" type="submit">
             {mode === 'parse' ? 'Parse ARN' : 'Build ARN'}
           </button>
-          <button className="btn" type="button" onClick={() => apply(tool.sample.input, 'parse')}>
+          <button className="btn" type="button" onClick={() => { replaceFields(tool.sample.input); apply(tool.sample.input, 'parse'); }}>
             Try a sample
           </button>
-          <button className="btn" type="button" onClick={() => apply(blank, mode, true)}>
+          <button className="btn" type="button" onClick={() => { replaceFields(blank); apply(blank, mode, true); }}>
             Clear
           </button>
         </div>
         <div className="share-box">
-          <button className="btn btn-subtle" type="button" onClick={share}>
-            Copy share link
-          </button>
-          <label>
-            <input
-              type="checkbox"
-              checked={consent.included}
-              onChange={(e) => {
-                consent.set(e.target.checked);
-                say('');
-              }}
-            />{' '}
-            Include input in link
-          </label>
+          <div className="share-row">
+            <button className="btn btn-subtle" type="button" onClick={share}>
+              Copy share link
+            </button>
+            <label>
+              <input
+                type="checkbox"
+                checked={consent.included}
+                onChange={(e) => {
+                  consent.set(e.target.checked);
+                  say('');
+                }}
+              />{' '}
+              Include input in link
+            </label>
+          </div>
           <p className="field-hint">
             {consent.included
               ? 'Anyone with the link can see the ARN fields, including account IDs.'

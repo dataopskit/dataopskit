@@ -26,20 +26,20 @@ test('SWE-04 hashes, generates and inspects with zero input-carrying requests', 
   const text = page.getByLabel('Text to hash', { exact: true });
   await text.fill(`${SECRET}\n`);
   await expect(field('sha256-hex')).toHaveCount(0);
-  await run('Hash locally');
+  await run('Hash');
   await expect(field('comparison')).toHaveText('No match');
   await expect(result.getByText('ends with a line break')).toBeVisible();
   await page.getByLabel('Expected hash (optional)', { exact: true }).fill('900150983cd24fb0d6963f7d28e17f72');
-  await run('Hash locally');
+  await run('Hash');
   await expect(field('comparisonDetail')).toContainText('MD5');
 
   // A local file is hashed byte for byte, without leaving the tab.
   await page.getByRole('radio', { name: 'A local file' }).check();
-  await run('Hash locally');
+  await run('Hash');
   await expect(page.getByRole('alert')).toContainText('NO_FILE');
   await dropFile(page, '.swe04 .file-picker', `${SECRET}.txt`, Buffer.from('abc'));
   await page.getByLabel('Expected hash (optional)', { exact: true }).fill(`sha256:${ABC_SHA256.toUpperCase()}`);
-  await run('Hash locally');
+  await run('Hash');
   await expect(field('comparison')).toHaveText('Matches SHA-256');
   await expect(field('bytes')).toHaveText('3');
 
@@ -122,7 +122,7 @@ test('SWE-04 compares Expected hash live, without clearing or hashing again', as
   const field = (name: string) => page.locator(`[data-field="${name}"]`);
   const expected = page.getByLabel('Expected hash (optional)', { exact: true });
   const status = page.getByRole('status').and(field('comparisonStatus'));
-  const run = () => page.getByRole('button', { name: 'Hash locally', exact: true }).click();
+  const run = () => page.getByRole('button', { name: 'Hash', exact: true }).click();
   const fileInput = page.locator('input[type=file]');
 
   // Hash a file once, with no expected hash yet.
@@ -271,4 +271,33 @@ test('SWE-04 dismisses Result ready when Expected hash is edited (#220)', async 
   await expected.fill('ff');
   await expect(cue).toHaveCount(0);
   await expect(page.locator('[data-field="sha256-hex"]')).toBeVisible();
+});
+
+test('SWE-04 keeps keyboard focus on Try a sample when switching from local-file mode', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto(PATH, { waitUntil: 'networkidle' });
+  const fileRadio = page.getByRole('radio', { name: 'A local file', exact: true });
+  const textRadio = page.getByRole('radio', { name: 'Text', exact: true });
+  const sample = page.locator('main').getByRole('button', { name: 'Try a sample', exact: true });
+
+  await fileRadio.check();
+  await sample.focus();
+  await expect(sample).toBeFocused();
+  await page.keyboard.press('Enter');
+
+  await expect(textRadio).toBeChecked();
+  await expect(page.locator('[data-field="sha256-hex"]')).toHaveText(ABC_SHA256);
+  await expect(page.locator('[data-field="comparison"]')).toHaveText('Matches SHA-256');
+  await expect(sample).toBeFocused();
+
+  // Ordinary source switches must not move focus to Try a sample.
+  await fileRadio.focus();
+  await page.keyboard.press('Space');
+  await expect(fileRadio).toBeChecked();
+  await expect(fileRadio).toBeFocused();
+  await textRadio.focus();
+  await page.keyboard.press('Space');
+  await expect(textRadio).toBeChecked();
+  await expect(textRadio).toBeFocused();
+  await expect(sample).not.toBeFocused();
 });

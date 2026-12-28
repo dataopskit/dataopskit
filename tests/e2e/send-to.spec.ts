@@ -80,7 +80,7 @@ test('Cron Lab sends its expression to the Airflow explainer', async ({ page }) 
 test('the CIDR Calculator sends its network to the Subnet Planner as a block to split', async ({ page }) => {
   await page.goto('/tools/ipv4-cidr-calculator/');
   await page.getByLabel('IPv4 address / prefix').fill('172.31.40.9/22');
-  await page.getByRole('button', { name: 'Calculate locally' }).click();
+  await page.getByRole('button', { name: 'Calculate', exact: true }).click();
   await expect(page.locator('[data-field="network"]')).toHaveText('172.31.40.0/22');
   const requests = recordRequests(page);
   await page.getByRole('button', { name: 'Split in Subnet Planner' }).click();

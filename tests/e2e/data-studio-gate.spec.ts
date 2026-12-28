@@ -35,7 +35,7 @@ test.describe('Data Studio lite gate', () => {
     await profileThenDdl(page, 'qty', { distinct: '2', ddl: /"code" TEXT,\n {2}"qty" BIGINT\n\);/ });
 
     // The CSV sample's money and timestamps are typed (#55), and a wrong guess is one change away.
-    await page.getByRole('button', { name: 'Try a sample', exact: true }).click();
+    await page.getByRole('button', { name: 'Try a CSV sample', exact: true }).click();
     await expect(page.locator('.studio-status')).toContainText('orders.csv: 6 records, 7 columns.');
     await profileThenDdl(page, 'amount', {
       distinct: '5',
@@ -51,7 +51,7 @@ test.describe('Data Studio lite gate', () => {
     for (const path of PAGES.slice(1)) {
       await page.goto(path, { waitUntil: 'domcontentloaded' });
       const sqlStudio = path === '/tools/sql-studio/';
-      await page.getByRole('button', { name: sqlStudio ? 'Load sample data' : 'Try a sample', exact: true }).click();
+      await page.getByRole('button', { name: sqlStudio ? 'Load sample data' : 'Try a CSV sample', exact: true }).click();
       await expect(page.locator('.studio-status')).toContainText('orders.csv: 6 records, 7 columns.');
       if (sqlStudio) await page.getByRole('button', { name: 'Run', exact: true }).click();
     }
@@ -79,3 +79,32 @@ test.describe('Data Studio lite gate', () => {
     await expectCleanNetwork(request, baseURL, w, ['PRIVATE_SENTINEL']);
   });
 });
+
+for (const path of PAGES) {
+  test(`${path} keeps phone tabs balanced and keyboard accessible`, async ({ page }) => {
+    await page.goto(path, { waitUntil: 'networkidle' });
+    const sql = path === '/tools/sql-studio/';
+    await expect(page.getByRole('button', { name: /sample/i })).toHaveText(
+      sql ? ['Load sample data'] : ['Try a CSV sample', 'Try a Parquet sample'],
+    );
+    const tabs = page.getByRole('tablist', { name: 'File tools' }).getByRole('tab');
+    for (const width of [390, 320]) {
+      await page.setViewportSize({ width, height: 700 });
+      await page.evaluate(() => document.fonts.ready.then(() => undefined));
+      const rows = await tabs.evaluateAll((els) => els.map((el) => {
+        const box = el.getBoundingClientRect();
+        return box.left >= 0 && box.right <= innerWidth && el.scrollWidth <= el.clientWidth ? Math.round(box.top) : -1;
+      }));
+      expect(rows).not.toContain(-1);
+      expect(new Set(rows).size).toBe(2);
+      expect(rows).toEqual([rows[0], rows[0], rows[0], rows[3], rows[3], rows[3]]);
+      await page.getByRole('tab', { selected: true }).press('Home');
+      for (let i = 0; i < 6; i++) {
+        await expect(tabs.nth(i)).toBeFocused();
+        await expect(tabs.nth(i)).toHaveAttribute('aria-selected', 'true');
+        await page.keyboard.press('ArrowRight');
+      }
+      await expect(tabs.first()).toBeFocused();
+    }
+  });
+}

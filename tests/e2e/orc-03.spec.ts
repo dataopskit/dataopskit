@@ -53,7 +53,7 @@ test.describe('ORC-03 UTC & Timezone Converter — privacy, DST, and offline che
 
     const instantInput = page.getByLabel(/ISO 8601 instant/i);
     const zoneInput = page.getByLabel(/Destination IANA timezone/i);
-    const convertBtn = page.getByRole('button', { name: 'Convert locally' });
+    const convertBtn = page.getByRole('button', { name: 'Convert', exact: true });
 
     // 1. Sample run (+05:30)
     await page.getByRole('button', { name: 'Try a sample' }).click();
@@ -131,7 +131,7 @@ test.describe('ORC-03 UTC & Timezone Converter — privacy, DST, and offline che
 
     await page.getByLabel(/ISO 8601 instant/i).fill('2026-03-08T07:00:00Z');
     await page.getByLabel(/Destination IANA timezone/i).fill('America/New_York');
-    await page.getByRole('button', { name: 'Convert locally' }).click();
+    await page.getByRole('button', { name: 'Convert', exact: true }).click();
     await expect(page.locator('[data-field="localIso"]')).toHaveText('2026-03-08T03:00:00-04:00');
 
     await context.close();
@@ -182,5 +182,5 @@ test('an edited input keeps the old result only while it updates, and never copi
   await instantInput.fill('');
   await page.clock.runFor(250);
   await expect(localIso).toHaveCount(0);
-  await expect(page.getByText('The inputs changed. Select Convert locally to see the new result.')).toBeVisible();
+  await expect(page.getByText('The inputs changed. Select Convert to see the new result.')).toBeVisible();
 });

@@ -9,10 +9,13 @@ import {
   COPY_MESSAGES,
   FieldError,
   FilePicker,
+  isApple,
   isSelectAll,
   keepSelectAllInside,
+  LabelRow,
   LiveStatus,
   ResultCue,
+  RunShortcut,
   type ResultCueState,
   StaleNotice,
   STALE_MESSAGE,
@@ -187,5 +190,19 @@ describe('FilePicker disabled state', () => {
     expect(html).toContain('aria-disabled="true" aria-label="Choose folder for History file"');
     expect(html).not.toMatch(/<button[^>]*\bdisabled=""/);
     expect(html).toMatch(/<input hidden="" type="file"[^>]*\bdisabled=""/);
+  });
+});
+
+describe('sample badge and shortcut hint', () => {
+  it('shows the badge outside the label, only for a sample', () => {
+    const row = (sample: boolean) => renderToStaticMarkup(createElement(LabelRow, { sample, children: createElement('label', null, 'JSON') }));
+    expect(row(true)).toContain('<label>JSON</label><span class="sample-badge" data-field="sample-badge">Sample data</span>');
+    expect(row(false)).not.toContain('Sample data');
+  });
+
+  it('knows Apple platforms, and builds the page with Ctrl', () => {
+    for (const name of ['MacIntel', 'iPhone', 'iPad']) expect(isApple(name), name).toBe(true);
+    for (const name of ['Win32', 'Linux x86_64', 'Linux armv8l']) expect(isApple(name), name).toBe(false);
+    expect(renderToStaticMarkup(createElement(RunShortcut))).toContain('<kbd>Ctrl</kbd>+<kbd>Enter</kbd> runs');
   });
 });

@@ -12,7 +12,7 @@ import { useCallback, useEffect, useId, useReducer, useRef, useState, type DragE
 import type { QueryEngine } from '@dataopskit/core';
 import { planTwoFileDrop, type DropSide, type DropTarget } from './two-file-drop.ts';
 import { downloadPercent, progressMessage, type EngineProgress } from '@dataopskit/engines';
-import { DiagnosticText } from '@dataopskit/ui';
+import { DiagnosticText, SampleBadge } from '@dataopskit/ui';
 import {
   cellText,
   claimedFileText,
@@ -102,7 +102,7 @@ export interface StudioPanel {
   /**
    * The panel loads the CSV sample itself, without running it (SQL-04, issue #34). On the page that
    * opens at this panel the drop bar has one sample button, "Load sample data", which asks the panel
-   * to do that. Other pages keep "Try a sample", which runs it, and the Parquet sample.
+   * to do that. Other pages keep "Try a CSV sample", which runs it, and the Parquet sample.
    */
   ownsSample?: boolean;
 }
@@ -624,7 +624,7 @@ export function DataStudio({
           ) : (
             <>
               <button type="button" className="btn" onClick={() => void load(SAMPLE_FILES.csv(), 'auto', {}, activeId)}>
-                Try a sample
+                Try a CSV sample
               </button>
               <button type="button" className="btn" onClick={() => void load(SAMPLE_FILES.parquet(), 'auto')}>
                 Try a Parquet sample
@@ -715,7 +715,7 @@ export function DataStudio({
           className="studio-panel"
           tabIndex={0}
         >
-          {table && <p className="field-hint"><strong>Active file</strong>{' '}{table.file.name}</p>}
+          {table && <p className="field-hint"><strong>Active file</strong>{' '}{table.file.name}{' '}<SampleBadge show={!!lastFile && !lastFile.file} /></p>}
           {seen.has(panel.id) ? (
             <panel.Component
               engine={engine}

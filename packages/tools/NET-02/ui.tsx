@@ -11,9 +11,19 @@ import {
 } from '@dataopskit/core';
 import { useLiveRun } from '@dataopskit/core/live';
 import { useShareConsent } from '@dataopskit/core/share-consent';
+import { replaceFieldText } from '@dataopskit/core/replace-field-text';
 import { type ClassifierOutput } from './logic.ts';
 import { net02Tool } from './tool.ts';
-import { CodeBlock, DiagnosticText, FieldError, LiveStatus, ResultCue, StaleNotice, useResultCue } from '@dataopskit/ui';
+import {
+  CodeBlock,
+  DiagnosticText,
+  FieldError,
+  LabelRow,
+  LiveStatus,
+  ResultCue,
+  StaleNotice,
+  useResultCue,
+} from '@dataopskit/ui';
 export function Net02ToolUi() {
   const inputId = useId(),
     shareId = useId(),
@@ -153,9 +163,11 @@ export function Net02ToolUi() {
     <div className="tool-workbench" data-tool-id="NET-02">
       <form className="tool-panel" onSubmit={run} noValidate>
         <div className="field-group">
-          <label className="field-label" htmlFor={inputId}>
-            IPv4 address
-          </label>
+          <LabelRow sample={address === net02Tool.sample.input.address}>
+            <label className="field-label" htmlFor={inputId}>
+              IPv4 address
+            </label>
+          </LabelRow>
           <input
             id={inputId}
             ref={consent.field}
@@ -187,6 +199,7 @@ export function Net02ToolUi() {
             type="button"
             className="btn"
             onClick={() => {
+              replaceFieldText(inputId, net02Tool.sample.input.address);
               setAddress(net02Tool.sample.input.address);
               consent.reset();
               cue.arm(classify(net02Tool.sample.input.address));
@@ -198,6 +211,7 @@ export function Net02ToolUi() {
             type="button"
             className="btn"
             onClick={() => {
+              replaceFieldText(inputId, '');
               live.handled(['']);
               runId.current++;
               setFieldErrors([]);

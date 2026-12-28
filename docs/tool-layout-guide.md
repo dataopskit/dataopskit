@@ -53,7 +53,10 @@ for UTF-8 text. Report refusals through the tool's visible alert, including `onR
 | `files-and-folder` | Choose files and Choose folder | Individual files only |
 
 The buttons are plain by default, because the run button is the main one. Pass `primary` only while
-a file is what the tool needs next (see [One main button](#one-main-button)).
+a file is what the tool needs next (see [One main button](#one-main-button)). Pass **Try a sample**
+(and any sibling sample button) in `actions` so it sits beside the file button, visible without
+scrolling on laptops and phones. `tests/e2e/sample-button-placement.spec.ts` checks this at 1366×768
+and 390×844.
 
 A chosen folder passes files with `webkitRelativePath` to `onFiles`. For a dropped folder,
 walk the entries in `onFolders` within the tool's limits. When a larger panel also accepts
@@ -71,11 +74,21 @@ One `.button-row` under the inputs, in this order:
 
 | Button | Class | Notes |
 |---|---|---|
-| The run action, named for what it does ("Convert epoch", "Calculate locally") | `btn btn-primary`, `type="submit"` | Runs at once when selected. Heavy tools run only then; small tools also run as you type (see Live results). A page opened with no link or hand-off may show the sample already run, as a manual run so no live run follows. NET-01 and ORC-03 do, as do CLD-03, DAT-21, IDN-01, NET-02, NET-03, OBS-03, ORC-04, ORC-14, SQL-12, SQL-13, SQL-24, SWE-01, SWE-07, SWE-08 and DAT-02 (which waits for its worker). |
-| **Try a sample** | `btn` | Fills the inputs from `tool.sample` and runs it. The e2e harness clicks this exact label. SQL Studio (SQL-04) has none: its **Load sample data** loads the sample without running it, so only **Run** runs SQL there, and `tests/e2e/harness/tool-samples.ts` lists its buttons in `actions`. |
-| **Clear** | `btn` | Empties input and result, and unticks "Include input in link". |
+| The run action, named for what it does ("Convert epoch", "Calculate"), without "locally": the Local only pill says that | `btn btn-primary`, `type="submit"` | Runs at once when selected. Heavy tools run only then; small tools also run as you type (see Live results). A page opened with no link or hand-off may show the sample already run, as a manual run so no live run follows. NET-01 and ORC-03 do, as do CLD-03, DAT-21, IDN-01, NET-02, NET-03, OBS-03, ORC-04, ORC-14, SQL-12, SQL-13, SQL-24, SWE-01, SWE-07, SWE-08 and DAT-02 (which waits for its worker). |
+| **Try a sample** | `btn` | Fills the inputs from `tool.sample` and runs it. In tools with a `FilePicker`, group it beside the file button (via `FilePicker`'s `actions` prop) so it is visible without scrolling; in text-only tools, keep it in the bottom `.button-row`. Where a tool offers two samples, name each clearly (**Try a REST sample** and **Try a GraphQL sample** in SWE-08; **Try a CSV sample** in the file viewer tools) and list the primary sample button in `tests/e2e/harness/tool-samples.ts`. SQL Studio (SQL-04) has **Load sample data**, which loads without running SQL. |
+| **Clear** | `btn` | Empties input and result, and unticks "Include input in link". Always stays in the bottom `.button-row` beside the run action. |
 
-- Multi-line inputs also run on **Ctrl+Enter** or **⌘+Enter** (IDN-01, NET-03 and SWE-01 do this).
+- Undo brings back what **Try a sample** or **Clear** replaced. Call `replaceFieldText(id, text)` from
+  `@dataopskit/core/replace-field-text` for each text field, first in the click handler, then set the
+  state as usual. It covers up to 128 KiB of text, because a larger edit freezes Chrome. The history is
+  the browser's own, in memory only: never keep an earlier input anywhere else. List the tool in
+  `tests/e2e/replace-undo.spec.ts`. Settings (lists, checkboxes, short numbers) aren't covered.
+- Multi-line inputs also run on **Ctrl+Enter** or **⌘+Enter**. End the button row with `RunShortcut`
+  from `@dataopskit/ui`, which shows the right key for the device, so hints don't repeat it.
+- While the built-in sample is loaded, show **Sample data** beside the field's label (`LabelRow`) or the
+  file's name (`FilePicker`'s `sample` prop, or `SampleBadge`). Work it out by comparing what is on screen
+  with the sample, so an edit, Clear, a file or undo is enough. `tests/e2e/sample-badge.spec.ts` checks
+  every tool, and the shortcut hints.
 - A `#state=` link fills the form and says so, but never runs it. A link that doesn't decode shows
   an `INVALID_HASH` alert and runs nothing (NET-01 and ORC-03 show both).
 - Work that can take more than a moment runs in a worker (`trustedWorker` from

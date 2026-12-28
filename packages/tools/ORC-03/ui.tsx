@@ -11,9 +11,19 @@ import {
 } from '@dataopskit/core';
 import { useLiveRun } from '@dataopskit/core/live';
 import { useShareConsent } from '@dataopskit/core/share-consent';
+import { replaceFieldText } from '@dataopskit/core/replace-field-text';
 import { conversionKey, conversionOptions, type Occurrence, type TimezoneOutput } from './logic.ts';
 import { orc03Tool } from './tool.ts';
-import { CodeBlock, DiagnosticText, FieldError, LiveStatus, ResultCue, StaleNotice, useResultCue } from '@dataopskit/ui';
+import {
+  CodeBlock,
+  DiagnosticText,
+  FieldError,
+  LabelRow,
+  LiveStatus,
+  ResultCue,
+  StaleNotice,
+  useResultCue,
+} from '@dataopskit/ui';
 
 const COMMON_ZONES = [
   'UTC',
@@ -131,7 +141,7 @@ export function Orc03ToolUi() {
         setInstant(decoded.input.instant);
         consent.reset();
       }
-      setLinkNotice({ kind: 'info', text: 'Loaded from a shared link. Select Convert locally to run it.' });
+      setLinkNotice({ kind: 'info', text: 'Loaded from a shared link. Select Convert to run it.' });
       return true;
     }
     return false;
@@ -154,7 +164,7 @@ export function Orc03ToolUi() {
       setTimezone(options.timezone);
       setSourceTimezone(options.sourceTimezone ?? '');
       setOccurrence(options.occurrence ?? 'earlier');
-      setLinkNotice({ kind: 'info', text: `Filled in with ${what ?? 'a value from another tool'}. Select Convert locally to run it.` });
+      setLinkNotice({ kind: 'info', text: `Filled in with ${what ?? 'a value from another tool'}. Select Convert to run it.` });
     } else {
       void runConversion(orc03Tool.sample.input.instant, orc03Tool.sample.options.timezone);
     }
@@ -176,6 +186,7 @@ export function Orc03ToolUi() {
   function handleTrySample() {
     const sampleInstant = orc03Tool.sample.input.instant;
     const sampleZone = orc03Tool.sample.options.timezone;
+    replaceFieldText(instantId, sampleInstant);
     setInstant(sampleInstant);
     consent.reset();
     setTimezone(sampleZone);
@@ -185,6 +196,7 @@ export function Orc03ToolUi() {
   }
 
   function handleClear() {
+    replaceFieldText(instantId, '');
     live.handled(['', timezone, sourceTimezone, occurrence]);
     runId.current++;
     setFieldErrors([]);
@@ -237,9 +249,11 @@ export function Orc03ToolUi() {
     <div className="tool-workbench" data-tool-id="ORC-03">
       <form className="tool-panel" onSubmit={handleSubmit} noValidate>
         <div className="field-group">
-          <label className="field-label" htmlFor={instantId}>
-            Date and time: an ISO 8601 instant, or a wall time
-          </label>
+          <LabelRow sample={instant === orc03Tool.sample.input.instant}>
+            <label className="field-label" htmlFor={instantId}>
+              Date and time: an ISO 8601 instant, or a wall time
+            </label>
+          </LabelRow>
           <input
             id={instantId}
             ref={consent.field}
@@ -345,7 +359,7 @@ export function Orc03ToolUi() {
 
         <div className="button-row">
           <button type="submit" className="btn btn-primary">
-            Convert locally
+            Convert
           </button>
           <button type="button" className="btn" onClick={handleTrySample}>
             Try a sample
@@ -416,7 +430,7 @@ export function Orc03ToolUi() {
           <p className="muted-copy" role="status" aria-live="polite">
             {linkNotice?.text ??
               (stale
-                ? 'The inputs changed. Select Convert locally to see the new result.'
+                ? 'The inputs changed. Select Convert to see the new result.'
                 : 'Enter an ISO 8601 instant, or a wall time with its source timezone, or click Try a sample.')}
           </p>
         )}

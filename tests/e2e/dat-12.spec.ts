@@ -123,7 +123,7 @@ test.describe('DAT-12 data quality rule generator', () => {
     await context.setOffline(true);
 
     await page.goto(PAGE, { waitUntil: 'domcontentloaded' });
-    const sample = page.getByRole('button', { name: 'Try a sample', exact: true });
+    const sample = page.getByRole('button', { name: 'Try a CSV sample', exact: true });
     await sample.focus();
     await page.keyboard.press('Enter');
     await expect(output(page)).toHaveValue(/- name: region\n {8}data_tests:\n {10}- not_null\n {10}- accepted_values:\n {14}arguments:\n {16}values: \[AMER, APAC, EMEA\]/);

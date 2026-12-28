@@ -190,8 +190,23 @@ export function Dat24ToolUi() {
     >
       <section className="tool-panel">
         <FilePicker label="History file (CSV, Parquet or JSON)" disabled={!!busy} selection={selection} primary={!table}
+          sample={!!table && !selection.length}
           onFiles={files => { const file = files[0]!; void execute({ name: file.name, file }); }}
-          onReject={message => { setReport(undefined); setError(message); }} />
+          onReject={message => { setReport(undefined); setError(message); }}
+          actions={
+            <button
+              type="button"
+              aria-disabled={!!busy || undefined}
+              className="btn"
+              onClick={() => {
+                if (busy) return;
+                cue.arm();
+                void execute(sample, true);
+              }}
+            >
+              Try a sample
+            </button>
+          } />
         <p className="field-hint">
           Use ISO dates (2025-01-31) or timestamps (2025-01-31 23:59:59). Convert ambiguous local date formats before
           importing.
@@ -299,18 +314,6 @@ export function Dat24ToolUi() {
         <div className="button-row">
           <button type="submit" disabled={!table} aria-disabled={!!busy || undefined} className={table ? 'btn btn-primary' : 'btn'}>
             Check history
-          </button>
-          <button
-            type="button"
-            aria-disabled={!!busy || undefined}
-            className="btn"
-            onClick={() => {
-              if (busy) return;
-              cue.arm();
-              void execute(sample, true);
-            }}
-          >
-            Try a sample
           </button>
           <button type="button" className="btn" onClick={clear}>
             {busy ? 'Cancel' : 'Clear'}

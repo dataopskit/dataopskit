@@ -1,0 +1,6 @@
+{
+  "id": "easier-first-steps",
+  "published": "2026-12-28T03:31:00Z",
+  "title": "Samples are easier to find and easier to recognise",
+  "detail": "Try a sample now sits beside the file button in 11 more file tools, so you can see it without scrolling. A Sample data badge shows while a tool holds its built-in example, and goes when you change it. Tools that run with Ctrl+Enter, or ⌘+Enter on a Mac, now say so beside their buttons. The YAML, JSON & TOML Converter shows the converted file before its statistics, and the tabs in SQL Studio and five related tools fit phones in two even rows."
+}

@@ -1,5 +1,6 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react';
 import { executeTool, type ToolResult } from '@dataopskit/core';
+import { replaceFieldText } from '@dataopskit/core/replace-field-text';
 import { BarChart, formatNumber, useFrameWidth } from '@dataopskit/charts';
 import {
   coverageText as coverage,
@@ -14,7 +15,7 @@ import {
 } from './logic.ts';
 import { snf01Tool } from './tool.ts';
 import query from './generator.sql?raw';
-import { CodeBlock, ResultCue, useResultCue } from '@dataopskit/ui';
+import { CodeBlock, LabelRow, ResultCue, RunShortcut, useResultCue } from '@dataopskit/ui';
 
 // Memoized with the rows built once per report, so typing a price per credit doesn't re-render
 // the daily and hourly tables (#5).
@@ -429,13 +430,14 @@ export function Snf01ToolUi({ initialFile }: { initialFile?: File }) {
         <h2>Import metering history</h2>
         <p><strong>Drop a CSV file here</strong> or choose one from your device.</p>
         <div className="button-row">
-          <button type="button" className="btn" onClick={() => fileInput.current?.click()}>
+          <button type="button" className={text ? 'btn' : 'btn btn-primary'} onClick={() => fileInput.current?.click()}>
             Choose a file
           </button>
           <button
             type="button"
             className="btn"
             onClick={() => {
+              replaceFieldText('metering-csv', snf01Tool.sample.input);
               reset();
               setText(snf01Tool.sample.input);
               cue.arm(run(snf01Tool.sample.input, version.current));
@@ -457,7 +459,9 @@ export function Snf01ToolUi({ initialFile }: { initialFile?: File }) {
           }}
         />
         <p role="status">{reading ? 'Reading file…' : filename}</p>
-        <label htmlFor="metering-csv">Paste CSV</label>
+        <LabelRow sample={text === snf01Tool.sample.input}>
+          <label htmlFor="metering-csv">Paste CSV</label>
+        </LabelRow>
         <textarea
           className="text-input mono"
           id="metering-csv"
@@ -478,7 +482,7 @@ export function Snf01ToolUi({ initialFile }: { initialFile?: File }) {
         <div className="button-row">
           <button
             type="button"
-            className="btn btn-primary"
+            className={text ? 'btn btn-primary' : 'btn'}
             disabled={!text}
             onClick={() => {
               reset();
@@ -491,12 +495,14 @@ export function Snf01ToolUi({ initialFile }: { initialFile?: File }) {
             type="button"
             className="btn"
             onClick={() => {
+              replaceFieldText('metering-csv', '');
               reset();
               setText('');
             }}
           >
             Clear
           </button>
+          <RunShortcut />
         </div>
       </section>
       {result && result.diagnostics.length > 0 && (

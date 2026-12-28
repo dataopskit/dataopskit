@@ -1,6 +1,15 @@
-import { FilePicker, ResultCue, useFileDrop, useResultCue, type FileDropOptions } from '@dataopskit/ui';
+import {
+  type FileDropOptions,
+  FilePicker,
+  LabelRow,
+  ResultCue,
+  RunShortcut,
+  useFileDrop,
+  useResultCue,
+} from '@dataopskit/ui';
 import { useId, useEffect, useState, useRef } from 'react';
 import { isSampleHash } from '@dataopskit/core';
+import { replaceFieldText } from '@dataopskit/core/replace-field-text';
 import { sample, defaults } from './tool.ts';
 import { check, MAX, type Entry } from './logic.ts';
 const plural = (n: number, noun: string) => `${n} ${noun}${n === 1 ? '' : 's'}`;
@@ -111,16 +120,41 @@ export function Dat23ToolUi() {
       {...dropProps}
     >
       <section className="tool-panel">
+        <FilePicker {...picker} label="Local folder" hint="Only paths, sizes and modification dates are read."
+          selection={Array.isArray(input) ? input.map((f) => ({ name: f.path, size: f.size })) : []}
+          actions={
+            <button
+              className="btn"
+              type="button"
+              onClick={() => {
+                replaceFieldText(id, sample);
+                cue.arm();
+                demo();
+              }}
+            >
+              Try a sample
+            </button>
+          }
+        />
+        {busy && <span role="status">Reading names…</span>}
+        {Array.isArray(input) && (
+          <p>
+            {plural(input.length, 'file')} · First path: {input[0]?.path}
+          </p>
+        )}
         <div className="field-group">
-          <label className="field-label" htmlFor={id}>
-            Listing or manifest CSV
-          </label>
+          <LabelRow sample={input === sample}>
+            <label className="field-label" htmlFor={id}>
+              Listing or manifest CSV
+            </label>
+          </LabelRow>
           <textarea
             className="text-input mono"
             id={id}
             rows={5}
             spellCheck={false}
             autoComplete="off"
+            placeholder="orders/dt=2026-01-01/part-000.parquet,1048576,2026-01-01T00:05:00Z"
             value={typeof input === 'string' ? input : ''}
             onChange={(e) => {
               reset();
@@ -136,19 +170,10 @@ export function Dat23ToolUi() {
             }}
           />
           <p className="field-hint">
-            Paste aws s3 ls --recursive, gsutil ls -l or CSV (path,size,modified). Or drop a folder here, including its
-            root name in the pattern.
+            Paste aws s3 ls --recursive, gsutil ls -l, or CSV (path,size,modified). For a local folder, include its root
+            name in the pattern.
           </p>
         </div>
-        <FilePicker {...picker} label="Local folder" hint="Only paths, sizes and modification dates are read."
-          selection={Array.isArray(input) ? input.map((f) => ({ name: f.path, size: f.size })) : []}
-        />
-        {busy && <span role="status">Reading names…</span>}
-        {Array.isArray(input) && (
-          <p>
-            {plural(input.length, 'file')} · First path: {input[0]?.path}
-          </p>
-        )}
         <div className="fields">
           {(Object.keys(defaults) as (keyof typeof defaults)[]).map((k) => {
             const numeric = typeof defaults[k] === 'number';
@@ -194,16 +219,7 @@ export function Dat23ToolUi() {
             className="btn"
             type="button"
             onClick={() => {
-              cue.arm();
-              demo();
-            }}
-          >
-            Try a sample
-          </button>
-          <button
-            className="btn"
-            type="button"
-            onClick={() => {
+              replaceFieldText(id, '');
               reset();
               setInput('');
               setOpts(defaults);
@@ -211,6 +227,7 @@ export function Dat23ToolUi() {
           >
             Clear
           </button>
+          <RunShortcut />
         </div>
         <ResultCue cue={cue} />
       </section>

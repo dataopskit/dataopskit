@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef, useState, type FormEvent, type KeyboardEvent } from 'react';
 import { decodeToolHash, encodeToolHash, executeTool, watchSharedLinks, type ToolResult } from '@dataopskit/core';
-import { CodeBlock, DiagnosticText, FilePicker, ResultCue, useResultCue } from '@dataopskit/ui';
+import { CodeBlock, DiagnosticText, FilePicker, LabelRow, ResultCue, RunShortcut, useResultCue } from '@dataopskit/ui';
+import { replaceFieldText } from '@dataopskit/core/replace-field-text';
 import {
   hashBytes,
   MAX_COUNT,
@@ -28,7 +29,7 @@ const MODES: ReadonlyArray<[Mode, string]> = [
 ];
 
 const RUN_LABEL: Readonly<Record<Mode, string>> = {
-  hash: 'Hash locally',
+  hash: 'Hash',
   generate: 'Generate IDs',
   inspect: 'Inspect ID',
 };
@@ -251,6 +252,15 @@ export function Swe04ToolUi({ initialPaste }: Swe04ToolUiProps) {
   const announceTimer = useRef<number | undefined>(undefined);
   // Each run takes a number; a result from an older run (or one cleared since) is dropped.
   const runSeq = useRef(0);
+  const textSampleRef = useRef<HTMLButtonElement>(null);
+  const fileSampleRef = useRef<HTMLButtonElement>(null);
+  const restoreSampleFocus = useRef(false);
+
+  useEffect(() => {
+    if (!restoreSampleFocus.current || options.mode !== 'hash' || source !== 'text') return;
+    restoreSampleFocus.current = false;
+    textSampleRef.current?.focus({ preventScroll: true });
+  }, [options.mode, source]);
 
   /** Fills the form from a #state= link. Never runs the tool (D-012). */
   function restoreLink(hash: string) {
@@ -361,11 +371,22 @@ export function Swe04ToolUi({ initialPaste }: Swe04ToolUiProps) {
     if (!busy) requestResult(runNow());
   }
 
+  /** Only the fields of the current mode are on the page, so undo covers those. */
+  function replaceFields(nextText: string, nextExpected: string, nextId: string) {
+    replaceFieldText(id('text'), nextText);
+    replaceFieldText(id('expected'), nextExpected);
+    replaceFieldText(id('id'), nextId);
+  }
+
   function trySample() {
     const s = MODE_SAMPLES[options.mode];
+    const keepSampleFocus =
+      options.mode === 'hash' && source === 'file' && document.activeElement === fileSampleRef.current;
+    replaceFields(s.input.text, s.input.expected, s.input.id);
     setOptions(s.options);
     setCountText(String(s.options.count));
     if (options.mode === 'hash') {
+      if (keepSampleFocus) restoreSampleFocus.current = true;
       setFile(null);
       setSource('text');
       setText(s.input.text);
@@ -376,6 +397,7 @@ export function Swe04ToolUi({ initialPaste }: Swe04ToolUiProps) {
   }
 
   function clear() {
+    replaceFields('', '', '');
     setText('');
     setExpected('');
     setIdText('');
@@ -452,13 +474,21 @@ export function Swe04ToolUi({ initialPaste }: Swe04ToolUiProps) {
             </fieldset>
             {source === 'text' ? (
               <div className="field-group">
-                <label className="field-label" htmlFor={id('text')}>
-                  Text to hash
-                </label>
+                <div className="button-row">
+                  <button ref={textSampleRef} type="button" className="btn" onClick={trySample}>
+                    Try a sample
+                  </button>
+                </div>
+                <LabelRow sample={text === MODE_SAMPLES.hash.input.text}>
+                  <label className="field-label" htmlFor={id('text')}>
+                    Text to hash
+                  </label>
+                </LabelRow>
                 <textarea
                   id={id('text')}
                   className="text-input mono"
                   rows={6}
+                  placeholder="Paste or type text to hash…"
                   value={text}
                   spellCheck={false}
                   autoComplete="off"
@@ -470,12 +500,16 @@ export function Swe04ToolUi({ initialPaste }: Swe04ToolUiProps) {
                 />
                 <p className="field-hint">
                   Hashed as UTF-8 bytes, exactly as typed, including spaces and any final line break. Up to {MAX_TEXT_BYTES / MiB} MiB.
-                  Ctrl/⌘+Enter runs.
                 </p>
               </div>
             ) : (
               <FilePicker label="File to hash" selection={file ? [file] : []}
                 hint={`Up to ${MAX_FILE_BYTES / MiB} MiB.`}
+                actions={
+                  <button ref={fileSampleRef} type="button" className="btn" onClick={trySample}>
+                    Try a sample
+                  </button>
+                }
                 onFiles={files => { reset(); setFile(files[0]!); }}
                 onReject={message => {
                   reset();
@@ -489,6 +523,7 @@ export function Swe04ToolUi({ initialPaste }: Swe04ToolUiProps) {
               <input
                 id={id('expected')}
                 className="text-input mono"
+                placeholder="e.g. sha256:2cf24dba… or a sha256sum line"
                 value={expected}
                 spellCheck={false}
                 autoComplete="off"
@@ -560,12 +595,15 @@ export function Swe04ToolUi({ initialPaste }: Swe04ToolUiProps) {
 
         {mode === 'inspect' && (
           <div className="field-group">
-            <label className="field-label" htmlFor={id('id')}>
-              UUID or ULID
-            </label>
+            <LabelRow sample={idText === MODE_SAMPLES.inspect.input.id}>
+              <label className="field-label" htmlFor={id('id')}>
+                UUID or ULID
+              </label>
+            </LabelRow>
             <input
               id={id('id')}
               className="text-input mono"
+              placeholder="e.g. 550e8400-e29b-41d4-a716-446655440000"
               value={idText}
               spellCheck={false}
               autoComplete="off"
@@ -582,12 +620,15 @@ export function Swe04ToolUi({ initialPaste }: Swe04ToolUiProps) {
           <button type="submit" className="btn btn-primary" aria-disabled={busy || undefined}>
             {RUN_LABEL[mode]}
           </button>
-          <button type="button" className="btn" onClick={trySample}>
-            Try a sample
-          </button>
+          {mode !== 'hash' && (
+            <button type="button" className="btn" onClick={trySample}>
+              Try a sample
+            </button>
+          )}
           <button type="button" className="btn" onClick={clear}>
             Clear
           </button>
+          {mode === 'hash' && source === 'text' && <RunShortcut />}
         </div>
         <ResultCue cue={cue} />
         <div className="share-box">

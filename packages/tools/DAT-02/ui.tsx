@@ -18,7 +18,16 @@ import {
 } from '@dataopskit/core';
 import { useLiveRun } from '@dataopskit/core/live';
 import { useShareConsent } from '@dataopskit/core/share-consent';
-import { DiagnosticText, FieldError, LiveStatus, ResultCue, StaleNotice, useResultCue } from '@dataopskit/ui';
+import {
+  DiagnosticText,
+  FieldError,
+  LabelRow,
+  LiveStatus,
+  ResultCue,
+  RunShortcut,
+  StaleNotice,
+  useResultCue,
+} from '@dataopskit/ui';
 import {
   findSecretHints,
   liveSized,
@@ -28,6 +37,7 @@ import {
   type JsonOutput,
 } from './logic.ts';
 import { trustedWorker } from '@dataopskit/core/trusted-types';
+import { replaceFieldText } from '@dataopskit/core/replace-field-text';
 import { dat02Tool } from './tool.ts';
 // Vite builds the worker and gives its hashed /_astro/ URL; new Worker goes through the
 // Trusted Types policy (#115), so the literal new Worker(new URL(…)) pattern can't be used.
@@ -288,9 +298,11 @@ export function Dat02ToolUi() {
         format(text, options);
       }} noValidate>
         <div className="field-group">
-          <label className="field-label" htmlFor={inputId}>
-            JSON document
-          </label>
+          <LabelRow sample={text === dat02Tool.sample.input.text}>
+            <label className="field-label" htmlFor={inputId}>
+              JSON document
+            </label>
+          </LabelRow>
           <textarea
             id={inputId}
             ref={consent.field}
@@ -397,6 +409,7 @@ export function Dat02ToolUi() {
             onClick={() => {
               if (busy) return;
               const { input, options } = dat02Tool.sample;
+              replaceFieldText(inputId, input.text);
               setText(input.text);
               consent.reset();
               setOptions(options);
@@ -410,6 +423,7 @@ export function Dat02ToolUi() {
             type="button"
             className="btn"
             onClick={() => {
+              replaceFieldText(inputId, '');
               if (busy) stop('');
               live.handled(liveValues('', options));
               dropRequest();
@@ -421,6 +435,7 @@ export function Dat02ToolUi() {
           >
             Clear
           </button>
+          <RunShortcut />
         </div>
         <ResultCue cue={cue} />
         <p className="field-hint">

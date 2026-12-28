@@ -13,10 +13,11 @@ import {
 } from '@dataopskit/core';
 import { useLiveRun } from '@dataopskit/core/live';
 import { useShareConsent } from '@dataopskit/core/share-consent';
+import { replaceFieldText } from '@dataopskit/core/replace-field-text';
 import { net01Tool } from './tool.ts';
 import { bitmaskView, type BitmaskView, type CidrOutput } from './logic.ts';
 import type { AddressType } from './ranges.ts';
-import { CodeBlock, DiagnosticText, FieldError, LiveStatus, StaleNotice } from '@dataopskit/ui';
+import { CodeBlock, DiagnosticText, FieldError, LabelRow, LiveStatus, StaleNotice } from '@dataopskit/ui';
 
 /** The subnet planner takes the network as its block to split (#128). */
 const SUBNET_PLANNER = { id: 'NET-03', slug: 'cidr-overlap-subnet-planner' };
@@ -344,7 +345,7 @@ export function Net01ToolUi() {
         setCidr(decoded.input.cidr);
         consent.reset();
       }
-      setLinkNotice({ kind: 'info', text: 'Loaded from a shared link. Select Calculate locally to run it.' });
+      setLinkNotice({ kind: 'info', text: 'Loaded from a shared link. Select Calculate to run it.' });
       return true;
     }
     return false;
@@ -364,7 +365,7 @@ export function Net01ToolUi() {
       live.pause();
       setCidr(handoff.handoff.input.cidr);
       setIncludeBinary(handoff.handoff.options.includeBinary ?? false);
-      setLinkNotice({ kind: 'info', text: `Filled in with ${handoff.handoff.what ?? 'a value from another tool'}. Select Calculate locally to run it.` });
+      setLinkNotice({ kind: 'info', text: `Filled in with ${handoff.handoff.what ?? 'a value from another tool'}. Select Calculate to run it.` });
     } else {
       void runCalculation(net01Tool.sample.input.cidr, false);
     }
@@ -386,6 +387,7 @@ export function Net01ToolUi() {
   function handleTrySample() {
     const sampleCidr = net01Tool.sample.input.cidr;
     const sampleBinary = net01Tool.sample.options.includeBinary ?? false;
+    replaceFieldText(inputId, sampleCidr);
     setCidr(sampleCidr);
     consent.reset();
     setIncludeBinary(sampleBinary);
@@ -393,6 +395,7 @@ export function Net01ToolUi() {
   }
 
   function handleClear() {
+    replaceFieldText(inputId, '');
     live.handled(['', includeBinary]);
     runId.current++;
     setFieldErrors([]);
@@ -468,9 +471,11 @@ export function Net01ToolUi() {
     <div className="tool-workbench net01-tool" data-tool-id="NET-01">
       <form className="tool-panel" onSubmit={handleSubmit} noValidate>
         <div className="field-group">
-          <label className="field-label" htmlFor={inputId}>
-            IPv4 address / prefix
-          </label>
+          <LabelRow sample={cidr === net01Tool.sample.input.cidr}>
+            <label className="field-label" htmlFor={inputId}>
+              IPv4 address / prefix
+            </label>
+          </LabelRow>
           <input
             id={inputId}
             ref={consent.field}
@@ -514,7 +519,7 @@ export function Net01ToolUi() {
 
         <div className="button-row">
           <button type="submit" className="btn btn-primary">
-            Calculate locally
+            Calculate
           </button>
           <button type="button" className="btn" onClick={handleTrySample}>
             Try a sample

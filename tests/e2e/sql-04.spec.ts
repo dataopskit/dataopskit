@@ -355,7 +355,7 @@ test.describe('SQL-04 empty state, #sample and SQL Crack (#25)', () => {
     const sent = await countQueriesSent(page, 'count(*) AS orders');
     await page.goto(PAGE, { waitUntil: 'networkidle' });
     const sampleButtons = page.getByRole('button', { name: /sample/i });
-    // The other file tools' Try a sample (which runs SQL) and Parquet sample are left out here.
+    // SQL Studio only loads data. The other pages offer separate CSV and Parquet samples.
     await expect(sampleButtons).toHaveText(['Load sample data']);
     await expect(page.locator('#data-studio-root').getByRole('button', { name: /file/i })).toHaveText(['Choose a file']);
 
@@ -368,15 +368,15 @@ test.describe('SQL-04 empty state, #sample and SQL Crack (#25)', () => {
     await expect(results(page)).toHaveCount(0);
     expect(await sent()).toBe(0);
     // With a file open there is still no one-click run of the sample.
-    await expect(page.getByRole('button', { name: 'Try a sample', exact: true })).toHaveCount(0);
+    await expect(sampleButtons).toHaveText(['Load sample data']);
 
     await run.click();
     await expect(results(page).getByRole('columnheader', { name: /orders/ })).toBeVisible();
     expect(await sent()).toBeGreaterThan(0);
 
-    // The other Data Studio pages keep their own Try a sample.
+    // The other Data Studio pages keep their own Try a CSV sample.
     await page.goto('/tools/parquet-csv-json-viewer/', { waitUntil: 'networkidle' });
-    await expect(page.getByRole('button', { name: /sample/i })).toHaveText(['Try a sample', 'Try a Parquet sample']);
+    await expect(page.getByRole('button', { name: /sample/i })).toHaveText(['Try a CSV sample', 'Try a Parquet sample']);
   });
 
   // #40: the "Loaded…" note waits for the sample to open. If the engine can't start, the studio's

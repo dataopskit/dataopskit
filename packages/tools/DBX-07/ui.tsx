@@ -566,6 +566,12 @@ export function Dbx07ToolUi({ initialFile }: { initialFile?: File }) {
         <FilePicker {...picker} label="Commit files" primary={!files.length} accept=".json,application/json"
           hint="To open a whole _delta_log folder, use Choose folder."
           selection={files.flatMap((f) => f.size === undefined ? [] : [{ name: f.name, size: f.size }])}
+          sample={files === dbx07Tool.sample.input.files}
+          actions={
+            <button type="button" className="btn" onClick={trySample}>
+              Try a sample
+            </button>
+          }
         />
         <p className="field-hint" data-field="loaded">
           {files.length ? `${plural(files.length, 'file')} open.` : `Up to ${count(MAX_FILES)} files and ${MAX_TOTAL_BYTES / MIB} MiB. Checkpoints are left out.`}
@@ -611,9 +617,6 @@ export function Dbx07ToolUi({ initialFile }: { initialFile?: File }) {
         <div className="button-row">
           <button type="submit" className={files.length ? 'btn btn-primary' : 'btn'}>
             Explore log
-          </button>
-          <button type="button" className="btn" onClick={trySample}>
-            Try a sample
           </button>
           <button type="button" className="btn" onClick={clear}>
             Clear

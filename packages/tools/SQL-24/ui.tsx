@@ -1,7 +1,18 @@
 import { useEffect, useId, useMemo, useRef, useState, type FormEvent } from 'react';
 import { decodeToolHash, encodeToolHash, executeTool, watchSharedLinks, type Diagnostic, type ToolResult } from '@dataopskit/core';
 import { useLiveRun } from '@dataopskit/core/live';
-import { CodeBlock, COPY_MESSAGES, copyText, DiagnosticText, FieldError, LiveStatus, ResultCue, StaleNotice, useResultCue } from '@dataopskit/ui';
+import {
+  CodeBlock,
+  COPY_MESSAGES,
+  copyText,
+  DiagnosticText,
+  FieldError,
+  LiveStatus,
+  ResultCue,
+  SampleBadge,
+  StaleNotice,
+  useResultCue,
+} from '@dataopskit/ui';
 import {
   buildCsv,
   DIALECT_LABELS,
@@ -75,6 +86,8 @@ function formatCell(val: unknown): string {
   if (typeof val === 'boolean') return val ? 'true' : 'false';
   return String(val);
 }
+
+const SAMPLE_KEY = optionsKey(DEFAULT_OPTIONS);
 
 export function Sql24ToolUi() {
   const startId = useId();
@@ -239,7 +252,10 @@ export function Sql24ToolUi() {
   return (
     <div className="sql24 tool-stack">
       <form className="tool-panel" onSubmit={handleSubmit} noValidate>
-        <h2 className="panel-title">Calendar settings</h2>
+        <div className="label-row">
+          <h2 className="panel-title">Calendar settings</h2>
+          <SampleBadge show={optionsKey(options).every((v, i) => v === SAMPLE_KEY[i])}>Sample settings</SampleBadge>
+        </div>
 
         <div className="sql24-grid">
           <div className="field-group">

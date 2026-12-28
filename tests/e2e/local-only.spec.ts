@@ -42,7 +42,7 @@ test('opening How to verify shows 0 requests to other sites and lists this site\
 test('the readout fits a 320 px screen with every disclosure open', async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 640 });
   await page.goto('/tools/parquet-csv-json-viewer/');
-  await page.getByRole('button', { name: 'Try a sample', exact: true }).click();
+  await page.getByRole('button', { name: 'Try a CSV sample', exact: true }).click();
   const strip = page.locator('.info-strip');
   await strip.getByText('How to verify').click();
   await strip.getByText(/^Show the files \(/).click();

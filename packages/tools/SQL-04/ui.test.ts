@@ -61,7 +61,7 @@ describe('SQL Studio has one sample action (#34)', () => {
   /** The labels of the buttons that mention a sample, in page order. */
   const sampleButtons = (html: string) => [...html.matchAll(/<button[^>]*>([^<]*sample[^<]*)<\/button>/gi)].map((m) => m[1]);
 
-  it('offers Load sample data, which runs nothing, and leaves out the drop bar\'s Try a sample, which runs SQL', () => {
+  it('offers only Load sample data and leaves execution to Run', () => {
     const html = page(sql04Tool.id);
     expect(sampleButtons(html)).toEqual(['Load sample data']);
     expect(buttonTag(html, 'Load sample data')).not.toContain('disabled');
@@ -74,10 +74,10 @@ describe('SQL Studio has one sample action (#34)', () => {
     }
   });
 
-  it('keeps Try a sample on the other Data Studio pages', () => {
-    for (const id of ['DAT-03', 'DAT-01', 'SQL-07', 'DAT-12']) {
+  it('keeps Try a CSV sample on the other Data Studio pages', () => {
+    for (const id of ['DAT-03', 'DAT-01', 'SQL-07', 'DAT-12', 'DAT-04']) {
       expect(STUDIO_PANELS.some((p) => p.id === id), id).toBe(true);
-      expect(sampleButtons(page(id)), id).toEqual(['Try a sample', 'Try a Parquet sample']);
+      expect(sampleButtons(page(id)), id).toEqual(['Try a CSV sample', 'Try a Parquet sample']);
     }
   });
 
