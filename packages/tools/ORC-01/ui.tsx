@@ -11,7 +11,7 @@ import {
 } from '@dataopskit/core';
 import { useLiveRun } from '@dataopskit/core/live';
 import { useShareConsent } from '@dataopskit/core/share-consent';
-import { DiagnosticText, FieldError, LiveStatus, ResultCue, StaleNotice, useResultCue } from '@dataopskit/ui';
+import { DiagnosticText, FieldError, LabelRow, LiveStatus, ResultCue, StaleNotice, useResultCue } from '@dataopskit/ui';
 import { ChartFrame } from '@dataopskit/charts';
 import {
   heatLevel,
@@ -358,9 +358,11 @@ export function Orc01ToolUi() {
           </select>
         </div>
         <div className="field-group">
-          <label className="field-label" htmlFor={`${ids}-expression`}>
-            Cron expression
-          </label>
+          <LabelRow sample={expression === examples[options.profile]}>
+            <label className="field-label" htmlFor={`${ids}-expression`}>
+              Cron expression
+            </label>
+          </LabelRow>
           <input
             id={`${ids}-expression`}
             ref={consent.field}

@@ -8,7 +8,7 @@ import {
   takeHandoff,
 } from '@dataopskit/core';
 import { replaceFieldText } from '@dataopskit/core/replace-field-text';
-import { CodeBlock, DiagnosticText, ResultCue, useResultCue } from '@dataopskit/ui';
+import { CodeBlock, DiagnosticText, LabelRow, ResultCue, RunShortcut, useResultCue } from '@dataopskit/ui';
 import { SQL_LIST_DIALECTS, SQL_LIST_DIALECT_LABELS, SQL_VALUE_TYPES } from '@dataopskit/sql-list';
 import { dat20Tool } from './tool.ts';
 import { run, formats, type Options } from './logic.ts';
@@ -164,9 +164,11 @@ export function Dat20ToolUi({ initialPaste }: Dat20ToolUiProps) {
         }}
       >
         <div className="field-group">
-          <label className="field-label" htmlFor={id}>
-            Pasted table
-          </label>
+          <LabelRow sample={input.text === sample.input.text}>
+            <label className="field-label" htmlFor={id}>
+              Pasted table
+            </label>
+          </LabelRow>
           <textarea
             id={id}
             rows={8}
@@ -299,6 +301,7 @@ export function Dat20ToolUi({ initialPaste }: Dat20ToolUiProps) {
           >
             Clear
           </button>
+          <RunShortcut />
         </div>
         <ResultCue cue={cue} />
         <div className="share-box">

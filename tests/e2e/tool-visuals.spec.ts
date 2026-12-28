@@ -134,14 +134,14 @@ test.describe('#140 tool visuals', () => {
     // An expired token, built here: header {"alg":"none"}, claims iat 1000 and exp 2000.
     const b64 = (o: object) => Buffer.from(JSON.stringify(o)).toString('base64url');
     await page.getByLabel('JWT / JWS token (3-part dot-separated)').fill(`${b64({ alg: 'none' })}.${b64({ iat: 1000, exp: 2000 })}.`);
-    await page.getByRole('button', { name: 'Decode locally' }).click();
+    await page.getByRole('button', { name: 'Decode', exact: true }).click();
     await expect(life).toHaveAttribute('data-state', 'expired');
     await expect(life.locator('.dok-viz-negative')).toHaveCount(1);
     await expect(segments.locator('rect[data-segment]')).toHaveCount(2);
 
     // No exp: no lifetime strip.
     await page.getByLabel('JWT / JWS token (3-part dot-separated)').fill(`${b64({ alg: 'none' })}.${b64({ iat: 1000 })}.`);
-    await page.getByRole('button', { name: 'Decode locally' }).click();
+    await page.getByRole('button', { name: 'Decode', exact: true }).click();
     await expect(field(page, 'claims')).toContainText('"iat": 1000');
     await expect(life).toHaveCount(0);
 

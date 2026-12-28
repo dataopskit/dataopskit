@@ -7,7 +7,17 @@ import { layoutSegments } from '@dataopskit/charts/geometry';
 import { decodedJson, segmentLengths, tokenLifetime, type Lifetime, type SegmentLengths } from './logic.ts';
 import type { JwtOutput } from './logic.ts';
 import { idn01Tool } from './tool.ts';
-import { CodeBlock, DiagnosticText, FieldError, LiveStatus, ResultCue, StaleNotice, useResultCue } from '@dataopskit/ui';
+import {
+  CodeBlock,
+  DiagnosticText,
+  FieldError,
+  LabelRow,
+  LiveStatus,
+  ResultCue,
+  RunShortcut,
+  StaleNotice,
+  useResultCue,
+} from '@dataopskit/ui';
 
 /** Where a numeric date claim can go (#128). Only the number is sent, never the token. */
 const EPOCH_CONVERTER = { id: 'ORC-04', slug: 'unix-epoch-converter' };
@@ -148,7 +158,7 @@ export function Idn01ToolUi({ initialToken, pasted = false }: { initialToken?: s
   const [token, setToken] = useState<string>(initialToken ?? idn01Tool.sample.input.token);
   const [result, setResult] = useState<ToolResult<JwtOutput> | null>(null);
   const [copyMessage, setCopyMessage] = useState<string>(
-    pasted ? 'Filled in with the pasted JWT. Select Decode locally to inspect it.' : '',
+    pasted ? 'Filled in with the pasted JWT. Select Decode to inspect it.' : '',
   );
   const [resultStatus, setResultStatus] = useState<string>('');
   /** Segment lengths and the decode time, kept with the result. The token text is not copied. */
@@ -264,9 +274,11 @@ export function Idn01ToolUi({ initialToken, pasted = false }: { initialToken?: s
         </div>
 
         <div className="field-group">
-          <label className="field-label" htmlFor={inputId}>
-            JWT / JWS token (3-part dot-separated)
-          </label>
+          <LabelRow sample={token === idn01Tool.sample.input.token}>
+            <label className="field-label" htmlFor={inputId}>
+              JWT / JWS token (3-part dot-separated)
+            </label>
+          </LabelRow>
           <textarea
             id={inputId}
             name="token"
@@ -290,7 +302,7 @@ export function Idn01ToolUi({ initialToken, pasted = false }: { initialToken?: s
 
         <div className="button-row">
           <button type="submit" className="btn btn-primary">
-            Decode locally
+            Decode
           </button>
           <button type="button" className="btn" onClick={handleTrySample}>
             Try a sample
@@ -298,6 +310,7 @@ export function Idn01ToolUi({ initialToken, pasted = false }: { initialToken?: s
           <button type="button" className="btn" onClick={handleClear}>
             Clear
           </button>
+          <RunShortcut />
         </div>
         <ResultCue cue={cue} />
 

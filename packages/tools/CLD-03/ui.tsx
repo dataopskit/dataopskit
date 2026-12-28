@@ -2,7 +2,7 @@ import { useState, useEffect, useId } from 'react';
 import { decodeToolHash, encodeToolHash, sessionStore, takeHandoff, watchSharedLinks, type Diagnostic } from '@dataopskit/core';
 import { useLiveRun } from '@dataopskit/core/live';
 import { useShareConsent } from '@dataopskit/core/share-consent';
-import { CodeBlock, DiagnosticText, FieldError, LiveStatus, StaleNotice } from '@dataopskit/ui';
+import { CodeBlock, DiagnosticText, FieldError, LabelRow, LiveStatus, StaleNotice } from '@dataopskit/ui';
 import { replaceFieldText } from '@dataopskit/core/replace-field-text';
 import { blank, run, parts, partitions, type Input, type Options } from './logic.ts';
 import { cld03Tool } from './tool.ts';
@@ -16,6 +16,10 @@ const labels = {
   account: 'Account ID',
   resource: 'Resource',
 };
+/** The sample as Build shows it: the parts Parse reads from its ARN. */
+const parsedSample = run(tool.sample.input, { mode: 'parse' });
+const sampleFields: Input = parsedSample.ok ? { ...tool.sample.input, ...parsedSample.output } : tool.sample.input;
+
 export function Cld03ToolUi() {
   const id = useId();
   const [input, setInput] = useState(tool.sample.input);
@@ -109,6 +113,8 @@ export function Cld03ToolUi() {
       say('Clipboard unavailable.');
     }
   }
+  const shownFields = mode === 'parse' ? ['arn' as const] : parts;
+  const isSample = shownFields.every((k) => input[k] === sampleFields[k]);
   return (
     <div className="cld03 tool-stack">
       <form
@@ -142,7 +148,7 @@ export function Cld03ToolUi() {
           </select>
         </div>
         <div className="fields">
-          {(mode === 'parse' ? ['arn' as const] : parts).map((k) => {
+          {shownFields.map((k) => {
             const attrs = {
               id: id + k,
               value: input[k],
@@ -156,9 +162,11 @@ export function Cld03ToolUi() {
             };
             return (
               <div key={k} className="field-group">
-                <label className="field-label" htmlFor={id + k}>
-                  {labels[k]}
-                </label>
+                <LabelRow sample={isSample && k === shownFields[0]}>
+                  <label className="field-label" htmlFor={id + k}>
+                    {labels[k]}
+                  </label>
+                </LabelRow>
                 {k === 'partition' ? (
                   <select {...attrs}>
                     {partitions.map((p) => (

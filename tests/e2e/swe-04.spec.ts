@@ -26,20 +26,20 @@ test('SWE-04 hashes, generates and inspects with zero input-carrying requests', 
   const text = page.getByLabel('Text to hash', { exact: true });
   await text.fill(`${SECRET}\n`);
   await expect(field('sha256-hex')).toHaveCount(0);
-  await run('Hash locally');
+  await run('Hash');
   await expect(field('comparison')).toHaveText('No match');
   await expect(result.getByText('ends with a line break')).toBeVisible();
   await page.getByLabel('Expected hash (optional)', { exact: true }).fill('900150983cd24fb0d6963f7d28e17f72');
-  await run('Hash locally');
+  await run('Hash');
   await expect(field('comparisonDetail')).toContainText('MD5');
 
   // A local file is hashed byte for byte, without leaving the tab.
   await page.getByRole('radio', { name: 'A local file' }).check();
-  await run('Hash locally');
+  await run('Hash');
   await expect(page.getByRole('alert')).toContainText('NO_FILE');
   await dropFile(page, '.swe04 .file-picker', `${SECRET}.txt`, Buffer.from('abc'));
   await page.getByLabel('Expected hash (optional)', { exact: true }).fill(`sha256:${ABC_SHA256.toUpperCase()}`);
-  await run('Hash locally');
+  await run('Hash');
   await expect(field('comparison')).toHaveText('Matches SHA-256');
   await expect(field('bytes')).toHaveText('3');
 
@@ -122,7 +122,7 @@ test('SWE-04 compares Expected hash live, without clearing or hashing again', as
   const field = (name: string) => page.locator(`[data-field="${name}"]`);
   const expected = page.getByLabel('Expected hash (optional)', { exact: true });
   const status = page.getByRole('status').and(field('comparisonStatus'));
-  const run = () => page.getByRole('button', { name: 'Hash locally', exact: true }).click();
+  const run = () => page.getByRole('button', { name: 'Hash', exact: true }).click();
   const fileInput = page.locator('input[type=file]');
 
   // Hash a file once, with no expected hash yet.

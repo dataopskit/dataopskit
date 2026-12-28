@@ -1,7 +1,19 @@
 import { useEffect, useId, useMemo, useRef, useState, type FormEvent, type KeyboardEvent } from 'react';
 import type { Diagnostic, ToolResult } from '@dataopskit/core';
 import { useLiveRun } from '@dataopskit/core/live';
-import { DiagnosticText, FieldError, type FileDropOptions, FilePicker, LiveStatus, ResultCue, StaleNotice, useFileDrop, useResultCue } from '@dataopskit/ui';
+import {
+  DiagnosticText,
+  FieldError,
+  type FileDropOptions,
+  FilePicker,
+  LabelRow,
+  LiveStatus,
+  ResultCue,
+  RunShortcut,
+  StaleNotice,
+  useFileDrop,
+  useResultCue,
+} from '@dataopskit/ui';
 import { replaceFieldText } from '@dataopskit/core/replace-field-text';
 import {
   MAX_INPUT_BYTES,
@@ -139,7 +151,7 @@ export function Swe07ToolUi({ initialFile, initialPaste }: Swe07ToolUiProps) {
     }
     if (initialPaste) {
       live.pause();
-      setMessage('Loaded your paste. Select Convert locally to run.');
+      setMessage('Loaded your paste. Select Convert to run.');
       return;
     }
     const initial = convertConfig(swe07Tool.sample.input, swe07Tool.sample.options);
@@ -211,9 +223,11 @@ export function Swe07ToolUi({ initialFile, initialPaste }: Swe07ToolUiProps) {
     <div className="tool-workbench" data-tool-id="SWE-07">
       <form className="tool-panel" onSubmit={handleSubmit} {...dropProps} noValidate>
         <div className="field-group">
-          <label className="field-label" htmlFor={inputId}>
-            Config document (YAML, JSON, or TOML)
-          </label>
+          <LabelRow sample={!file && text === swe07Tool.sample.input.text}>
+            <label className="field-label" htmlFor={inputId}>
+              Config document (YAML, JSON, or TOML)
+            </label>
+          </LabelRow>
           <FilePicker {...picker} label="Configuration file" accept=".yml,.yaml,.json,.toml" selection={file ? [file] : []}
             hint="UTF-8 text up to 1 MiB."
             actions={
@@ -330,7 +344,7 @@ export function Swe07ToolUi({ initialFile, initialPaste }: Swe07ToolUiProps) {
 
         <div className="button-row">
           <button type="submit" disabled={reading} className="btn btn-primary">
-            Convert locally
+            Convert
           </button>
           <button
             type="button"
@@ -347,13 +361,14 @@ export function Swe07ToolUi({ initialFile, initialPaste }: Swe07ToolUiProps) {
           >
             Clear
           </button>
+          <RunShortcut />
         </div>
         <ResultCue cue={cue} />
 
         <p className="field-hint">
           {small
-            ? 'Converts as you type; Convert locally runs at once. Share links are disabled because configs often contain secrets.'
-            : 'Over 64 KiB: live conversion as you type is off. Select Convert locally to run.'}
+            ? 'Converts as you type; Convert runs at once. Share links are disabled because configs often contain secrets.'
+            : 'Over 64 KiB: live conversion as you type is off. Select Convert to run.'}
         </p>
       </form>
 
@@ -395,7 +410,7 @@ export function Swe07ToolUi({ initialFile, initialPaste }: Swe07ToolUiProps) {
 
         {!result && (
           <p className="muted-copy">
-            Paste YAML, JSON, or TOML: it validates and converts as you type, or select Convert locally.
+            Paste YAML, JSON, or TOML: it validates and converts as you type, or select Convert.
           </p>
         )}
 

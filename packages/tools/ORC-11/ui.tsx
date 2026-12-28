@@ -850,6 +850,7 @@ export function Orc11ToolUi({ initialFile }: { initialFile?: File }) {
             void open(list, kind);
           }}
           selection={f ? [f] : []}
+          sample={!!f && f.text === (kind === 'manifest' ? ORC11_SAMPLE_INPUT.manifest : ORC11_SAMPLE_INPUT.runResults)}
           actions={
             kind === 'manifest' ? (
               <button

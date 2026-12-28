@@ -18,7 +18,16 @@ import {
 } from '@dataopskit/core';
 import { useLiveRun } from '@dataopskit/core/live';
 import { useShareConsent } from '@dataopskit/core/share-consent';
-import { DiagnosticText, FieldError, LiveStatus, ResultCue, StaleNotice, useResultCue } from '@dataopskit/ui';
+import {
+  DiagnosticText,
+  FieldError,
+  LabelRow,
+  LiveStatus,
+  ResultCue,
+  RunShortcut,
+  StaleNotice,
+  useResultCue,
+} from '@dataopskit/ui';
 import {
   findSecretHints,
   liveSized,
@@ -289,9 +298,11 @@ export function Dat02ToolUi() {
         format(text, options);
       }} noValidate>
         <div className="field-group">
-          <label className="field-label" htmlFor={inputId}>
-            JSON document
-          </label>
+          <LabelRow sample={text === dat02Tool.sample.input.text}>
+            <label className="field-label" htmlFor={inputId}>
+              JSON document
+            </label>
+          </LabelRow>
           <textarea
             id={inputId}
             ref={consent.field}
@@ -424,6 +435,7 @@ export function Dat02ToolUi() {
           >
             Clear
           </button>
+          <RunShortcut />
         </div>
         <ResultCue cue={cue} />
         <p className="field-hint">

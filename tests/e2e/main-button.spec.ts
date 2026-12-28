@@ -13,8 +13,8 @@ const RUN: [slug: string, main: string][] = [
   ['json-flattener', 'Flatten'],
   ['file-manifest-checker', 'Check files'],
   ['text-json-yaml-diff', 'Compare'],
-  ['hash-uuid-workbench', 'Hash locally'],
-  ['yaml-json-toml-converter', 'Convert locally'],
+  ['hash-uuid-workbench', 'Hash'],
+  ['yaml-json-toml-converter', 'Convert'],
   ['api-response-inspector', 'Inspect responses'],
 ];
 
@@ -29,7 +29,7 @@ test('hash-uuid-workbench: choosing a file keeps one main button', async ({ page
   await page.goto('/tools/hash-uuid-workbench/', { waitUntil: 'networkidle' });
   await page.getByLabel('A local file').check();
   await expect(page.getByRole('button', { name: 'Choose a file for File to hash' })).toBeVisible();
-  await expect.poll(() => mainButtons(page)).toEqual(['Hash locally']);
+  await expect.poll(() => mainButtons(page)).toEqual(['Hash']);
 });
 
 test('duplicate-finder: the picker leads until a file is open, then the run button does', async ({ page }) => {

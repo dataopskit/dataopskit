@@ -6,7 +6,7 @@ import { useEffect, useId, useRef, useState, type FormEvent, type KeyboardEvent 
 import { decodeToolHash, watchSharedLinks, encodeToolHash, sessionStore, takeHandoff, type Diagnostic, type ToolResult } from '@dataopskit/core';
 import { useLiveRun } from '@dataopskit/core/live';
 import { useShareConsent } from '@dataopskit/core/share-consent';
-import { DiagnosticText, FieldError, LiveStatus, ResultCue, StaleNotice, useResultCue } from '@dataopskit/ui';
+import { DiagnosticText, FieldError, LabelRow, LiveStatus, ResultCue, StaleNotice, useResultCue } from '@dataopskit/ui';
 import { trustedWorker } from '@dataopskit/core/trusted-types';
 // Vite builds the worker and gives its hashed /_astro/ URL; new Worker goes through the Trusted
 // Types policy (#115), as in ORC-01.
@@ -452,9 +452,11 @@ export function Orc02ToolUi() {
         </div>
         <div className="orc02-form">
           <div className="field-group">
-            <label className="field-label" htmlFor={`${ids}-schedule`}>
-              Schedule (cron or preset)
-            </label>
+            <LabelRow sample={SCENARIOS.some((s) => s.input.schedule === input.schedule && s.input.startDate === input.startDate)}>
+              <label className="field-label" htmlFor={`${ids}-schedule`}>
+                Schedule (cron or preset)
+              </label>
+            </LabelRow>
             <input
               id={`${ids}-schedule`}
               ref={consent.field}

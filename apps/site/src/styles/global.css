@@ -1663,6 +1663,53 @@ main {
   font-size: 14px;
 }
 
+/* "Sample data" beside a label or file name while the built-in sample is loaded (packages/ui
+   sample-badge.tsx). No taller than the label's own line, so nothing moves when it goes. */
+.label-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 8px;
+}
+
+.sample-badge {
+  display: inline-block;
+  padding: 0 7px;
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  background: var(--surface-alt);
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 16px;
+  vertical-align: middle;
+  white-space: nowrap;
+}
+
+/* "Ctrl+Enter runs" at the end of a button row (packages/ui run-shortcut.tsx). */
+.run-shortcut {
+  align-self: center;
+  color: var(--muted);
+  font-size: 13px;
+  white-space: nowrap;
+}
+
+.run-shortcut kbd {
+  font: inherit;
+}
+
+.run-shortcut kbd:first-child {
+  display: inline-block;
+  min-width: 1.9em;
+  text-align: end;
+}
+
+@media (hover: none) and (pointer: coarse) {
+  .run-shortcut {
+    display: none;
+  }
+}
+
 /* Live results as you type (#6): errors under the field, and a quiet note on the result while it
    catches up. The result stays at full contrast; only the note and the panel's edge change. */
 .field-error {

@@ -16,7 +16,7 @@ const TOOLS = [
     field: 'IPv4 address / prefix',
     value: '172.20.4.0/22',
     state: { input: { cidr: '172.20.4.0/22' }, options: { includeBinary: true } },
-    run: 'Calculate locally',
+    run: 'Calculate',
     result: 'Calculation result',
     expected: '172.20.7.255',
   },
@@ -26,7 +26,7 @@ const TOOLS = [
     field: 'Date and time: an ISO 8601 instant, or a wall time',
     value: '2026-03-08T07:30:00Z',
     state: { input: { instant: '2026-03-08T07:30:00Z' }, options: { timezone: 'America/New_York' } },
-    run: 'Convert locally',
+    run: 'Convert',
     result: 'Timezone conversion result',
     expected: '2026-03-08T03:30:00-04:00',
   },
@@ -42,7 +42,7 @@ for (const tool of TOOLS) {
       await expect(page.getByRole('status').filter({ hasText: `Loaded from a shared link. Select ${tool.run} to run it.` })).toBeVisible();
       await expect(resultContent(page, tool.result)).toHaveCount(0);
 
-      await page.getByRole('button', { name: tool.run }).click();
+      await page.getByRole('button', { name: tool.run, exact: true }).click();
       await expect(resultContent(page, tool.result)).toContainText(tool.expected);
       await expect(page.getByText('Loaded from a shared link.')).toHaveCount(0);
     });
@@ -80,7 +80,7 @@ for (const tool of TOOLS) {
       await expect(field).toHaveValue('edited by hand');
 
       await field.fill(tool.value);
-      await page.getByRole('button', { name: tool.run }).click();
+      await page.getByRole('button', { name: tool.run, exact: true }).click();
       await expect(resultContent(page, tool.result)).toContainText(tool.expected);
     });
 

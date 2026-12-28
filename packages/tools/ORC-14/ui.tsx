@@ -8,7 +8,17 @@ import { decodeToolHash, encodeToolHash, executeTool, watchSharedLinks, type Dia
 import { useLiveRun } from '@dataopskit/core/live';
 import { useShareConsent } from '@dataopskit/core/share-consent';
 import { replaceFieldText } from '@dataopskit/core/replace-field-text';
-import { CodeBlock, DiagnosticText, FieldError, LiveStatus, ResultCue, StaleNotice, useResultCue } from '@dataopskit/ui';
+import {
+  CodeBlock,
+  DiagnosticText,
+  FieldError,
+  LabelRow,
+  LiveStatus,
+  ResultCue,
+  RunShortcut,
+  StaleNotice,
+  useResultCue,
+} from '@dataopskit/ui';
 import {
   DIALECT_LABELS,
   DIALECTS,
@@ -401,9 +411,11 @@ export function Orc14ToolUi() {
         </div>
         <div className="orc14-form">
           <div className="field-group">
-            <label className="field-label" htmlFor={`${ids}-rows`}>
-              Rows: id, updated_at, visible_at
-            </label>
+            <LabelRow sample={SCENARIOS.some((s) => s.input.rows === form.rows)}>
+              <label className="field-label" htmlFor={`${ids}-rows`}>
+                Rows: id, updated_at, visible_at
+              </label>
+            </LabelRow>
             <textarea
               id={`${ids}-rows`}
               ref={consent.field}
@@ -503,6 +515,7 @@ export function Orc14ToolUi() {
           <button type="button" className="btn" onClick={clear}>
             Clear
           </button>
+          <RunShortcut />
         </div>
         <ResultCue cue={cue} />
         <div className="share-box">

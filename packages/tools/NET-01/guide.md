@@ -2,10 +2,10 @@
 
 1. Enter an IPv4 address and prefix length in CIDR notation (for example `10.42.5.17/24`), or click **Try a sample**.
 2. Optionally toggle **Show binary netmask** to inspect the 32-bit mask boundary.
-3. The result updates once you stop typing; **Calculate locally** (or `Enter`) runs at once. The result leads with **Network**, **Usable hosts** (with the **Usable range** under the count) and **Full block range**, which also includes the network and broadcast addresses; the netmask, wildcard mask and broadcast address follow.
+3. The result updates once you stop typing; **Calculate** (or `Enter`) runs at once. The result leads with **Network**, **Usable hosts** (with the **Usable range** under the count) and **Full block range**, which also includes the network and broadcast addresses; the netmask, wildcard mask and broadcast address follow.
 4. Read **Address type**: **Public**, a special-purpose range such as **Private-Use (RFC 1918)**, or **Mixed** when the block covers both, with the special-purpose ranges inside it listed.
 5. Read **Address bits**: the network bits are filled, the host bits are not. Select a bit (or move with the arrow keys and press `Enter`) to end the prefix there and recalculate. The strip under it shows how many addresses are network, usable and broadcast.
-6. Copy the JSON summary or share the tool link (inputs are excluded from shared links by default). Opening a shared link fills the form; select **Calculate locally** to run it.
+6. Copy the JSON summary or share the tool link (inputs are excluded from shared links by default). Opening a shared link fills the form; select **Calculate** to run it.
 
 ## Worked examples
 

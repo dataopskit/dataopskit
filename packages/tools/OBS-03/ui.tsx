@@ -10,7 +10,7 @@ import {
 import { useLiveRun } from '@dataopskit/core/live';
 import { useShareConsent } from '@dataopskit/core/share-consent';
 import { BarChart, formatNumber, LineChart, useFrameWidth } from '@dataopskit/charts';
-import { DiagnosticText, FieldError, LiveStatus, ResultCue, StaleNotice, useResultCue } from '@dataopskit/ui';
+import { DiagnosticText, FieldError, LabelRow, LiveStatus, ResultCue, StaleNotice, useResultCue } from '@dataopskit/ui';
 import { burnCurves, ninesComparison, type SloInput, type SloOptions, type SloOutput } from './logic.ts';
 
 /**
@@ -206,13 +206,16 @@ export function Obs03ToolUi() {
   const stale = fieldErrors.length > 0 && !!out;
   const locked = live.pending || stale;
   const cue = useResultCue({ ready: !!out && !locked });
+  const isSample = (Object.keys(input) as (keyof SloInput)[]).every((k) => input[k] === obs03Tool.sample.input[k]);
   return (
     <div className="tool-workbench obs03-workbench" data-tool-id="OBS-03">
       <form className="tool-panel" onSubmit={run} noValidate>
         <div className="field-group">
-          <label className="field-label" htmlFor={targetId}>
-            SLO target percentage
-          </label>
+          <LabelRow sample={isSample}>
+            <label className="field-label" htmlFor={targetId}>
+              SLO target percentage
+            </label>
+          </LabelRow>
           <input
             id={targetId}
             ref={consent.field}
