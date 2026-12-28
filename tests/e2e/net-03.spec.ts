@@ -189,4 +189,105 @@ test.describe('NET-03 CIDR overlap and subnet planner', () => {
     expect(await cspViolations(page)).toEqual([]);
     expect(w.consoleErrors).toEqual([]);
   });
+
+  test('opt-in share links include only the active task inputs across all modes and preserve old links', async ({ page }) => {
+    const decodeCopiedHash = (url: string) => {
+      const hash = new URL(url).hash;
+      expect(hash.startsWith('#state=')).toBe(true);
+      return JSON.parse(Buffer.from(hash.slice('#state='.length), 'base64url').toString('utf8')) as {
+        v: number;
+        options?: Record<string, unknown>;
+        input?: Record<string, string>;
+      };
+    };
+
+    await page.addInitScript(() => {
+      const w = window as unknown as { __copiedLinks: string[] };
+      w.__copiedLinks = [];
+      Object.defineProperty(navigator, 'clipboard', {
+        configurable: true,
+        value: {
+          writeText: async (text: string) => {
+            w.__copiedLinks.push(text);
+          },
+        },
+      });
+    });
+
+    const copyLink = async () => {
+      const before = await page.evaluate(() => (window as unknown as { __copiedLinks: string[] }).__copiedLinks.length);
+      await page.getByRole('button', { name: 'Copy share link', exact: true }).click();
+      await expect
+        .poll(() => page.evaluate(() => (window as unknown as { __copiedLinks: string[] }).__copiedLinks.length))
+        .toBe(before + 1);
+      return page.evaluate(() => (window as unknown as { __copiedLinks: string[] }).__copiedLinks.at(-1)!);
+    };
+
+    const LIST_MARKER = '10.11.0.0/16 MARKER_LIST_PRIVATE';
+    const BLOCK_MARKER = '10.22.0.0/16';
+    const HOSTS_MARKER = 'MARKER_HOSTS_PRIVATE 500';
+
+    await page.goto(PAGE, { waitUntil: 'networkidle' });
+    // Fill all three fields across modes so hidden fields hold distinct synthetic markers.
+    await page.getByLabel('CIDR list', { exact: true }).fill(LIST_MARKER);
+    await task(page).selectOption('split');
+    await page.getByLabel('Block to split', { exact: true }).fill(BLOCK_MARKER);
+    await page.getByLabel('Split by', { exact: true }).selectOption('hosts');
+    await page.getByLabel('Hosts per subnet', { exact: true }).fill(HOSTS_MARKER);
+
+    // 1. Default opt-out omits all input.
+    await task(page).selectOption('overlap');
+    const optOutUrl = await copyLink();
+    const optOut = decodeCopiedHash(optOutUrl);
+    expect(optOut.input).toBeUndefined();
+    expect(optOutUrl).not.toContain('MARKER_LIST_PRIVATE');
+    expect(optOutUrl).not.toContain('10.22.0.0');
+    expect(optOutUrl).not.toContain('MARKER_HOSTS_PRIVATE');
+
+    // 2. Overlap (opt-in): only list is included; block and hosts are empty.
+    const includeBox = page.getByLabel('Include my input in link', { exact: true });
+    await includeBox.check();
+    const overlapUrl = await copyLink();
+    const overlap = decodeCopiedHash(overlapUrl);
+    expect(overlap.options?.mode).toBe('overlap');
+    expect(overlap.input).toEqual({ list: LIST_MARKER, block: '', hosts: '' });
+    expect(overlapUrl).not.toContain('10.22.0.0');
+    expect(overlapUrl).not.toContain('MARKER_HOSTS_PRIVATE');
+
+    // 3. Aggregate (opt-in): only list is included.
+    await task(page).selectOption('aggregate');
+    const aggUrl = await copyLink();
+    const agg = decodeCopiedHash(aggUrl);
+    expect(agg.options?.mode).toBe('aggregate');
+    expect(agg.input).toEqual({ list: LIST_MARKER, block: '', hosts: '' });
+
+    // 4. Split by hosts (opt-in): block and hosts included; list is empty.
+    await task(page).selectOption('split');
+    await page.getByLabel('Split by', { exact: true }).selectOption('hosts');
+    const splitHostsUrl = await copyLink();
+    const splitHosts = decodeCopiedHash(splitHostsUrl);
+    expect(splitHosts.options).toMatchObject({ mode: 'split', splitBy: 'hosts' });
+    expect(splitHosts.input).toEqual({ list: '', block: BLOCK_MARKER, hosts: HOSTS_MARKER });
+
+    // 5. Split by count (opt-in): only block included; list and hosts are empty.
+    await page.getByLabel('Split by', { exact: true }).selectOption('count');
+    const splitCountUrl = await copyLink();
+    const splitCount = decodeCopiedHash(splitCountUrl);
+    expect(splitCount.options).toMatchObject({ mode: 'split', splitBy: 'count' });
+    expect(splitCount.input).toEqual({ list: '', block: BLOCK_MARKER, hosts: '' });
+
+    // 6. Split by prefix (opt-in): only block included; list and hosts are empty.
+    await page.getByLabel('Split by', { exact: true }).selectOption('prefix');
+    const splitPrefixUrl = await copyLink();
+    const splitPrefix = decodeCopiedHash(splitPrefixUrl);
+    expect(splitPrefix.options).toMatchObject({ mode: 'split', splitBy: 'prefix' });
+    expect(splitPrefix.input).toEqual({ list: '', block: BLOCK_MARKER, hosts: '' });
+
+    // 7. Opening a copied opt-in link restores the active mode's input without running.
+    await page.goto(splitCountUrl, { waitUntil: 'networkidle' });
+    await expect(task(page)).toHaveValue('split');
+    await expect(page.getByLabel('Block to split', { exact: true })).toHaveValue(BLOCK_MARKER);
+    await expect(page.getByText('Loaded the input from the link.')).toBeVisible();
+    await expect(field(page, 'subnetCount')).toHaveCount(0);
+  });
 });

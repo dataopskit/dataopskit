@@ -144,3 +144,77 @@ test('OBS-03 works on a first offline visit with keyboard and mobile themes', as
     ).toBe(true);
   }
 });
+
+test('OBS-03 opt-in share links omit customDays on preset windows and retain it on custom windows', async ({ page }) => {
+  const decodeCopiedHash = (url: string) => {
+    const hash = new URL(url).hash;
+    expect(hash.startsWith('#state=')).toBe(true);
+    return JSON.parse(Buffer.from(hash.slice('#state='.length), 'base64url').toString('utf8')) as {
+      v: number;
+      options?: Record<string, unknown>;
+      input?: Record<string, string>;
+    };
+  };
+
+  await page.addInitScript(() => {
+    const w = window as unknown as { __copiedLinks: string[] };
+    w.__copiedLinks = [];
+    Object.defineProperty(navigator, 'clipboard', {
+      configurable: true,
+      value: {
+        writeText: async (text: string) => {
+          w.__copiedLinks.push(text);
+        },
+      },
+    });
+  });
+
+  const copyLink = async () => {
+    const before = await page.evaluate(() => (window as unknown as { __copiedLinks: string[] }).__copiedLinks.length);
+    await page.getByRole('button', { name: 'Copy share link', exact: true }).click();
+    await expect
+      .poll(() => page.evaluate(() => (window as unknown as { __copiedLinks: string[] }).__copiedLinks.length))
+      .toBe(before + 1);
+    return page.evaluate(() => (window as unknown as { __copiedLinks: string[] }).__copiedLinks.at(-1)!);
+  };
+
+  await page.goto(PATH, { waitUntil: 'networkidle' });
+  await page.getByLabel('SLO target percentage').fill('99.95');
+  await page.getByLabel('Compliance window').selectOption('custom');
+  await page.getByLabel('Custom days').fill('2718');
+  await page.getByLabel('Total events (optional)').fill('500000');
+  await page.getByLabel('Current burn rate (optional)').fill('3');
+
+  // Switch back to a preset window so customDays is hidden.
+  await page.getByLabel('Compliance window').selectOption('30d');
+
+  // Default opt-out omits input entirely.
+  const optOutUrl = await copyLink();
+  expect(decodeCopiedHash(optOutUrl).input).toBeUndefined();
+
+  // Opt-in on preset window empties hidden customDays.
+  const includeBox = page.getByLabel('Include inputs in link', { exact: true });
+  await includeBox.check();
+  const presetUrl = await copyLink();
+  const preset = decodeCopiedHash(presetUrl);
+  expect(preset.options?.window).toBe('30d');
+  expect(preset.input).toEqual({
+    target: '99.95',
+    customDays: '',
+    totalEvents: '500000',
+    burnRate: '3',
+  });
+  expect(JSON.stringify(preset)).not.toContain('2718');
+
+  // Switching back to custom retains customDays in the opt-in link.
+  await page.getByLabel('Compliance window').selectOption('custom');
+  const customUrl = await copyLink();
+  const custom = decodeCopiedHash(customUrl);
+  expect(custom.options?.window).toBe('custom');
+  expect(custom.input?.customDays).toBe('2718');
+
+  // Opening the custom link restores customDays without running.
+  await page.goto(customUrl, { waitUntil: 'networkidle' });
+  await expect(page.getByLabel('Compliance window')).toHaveValue('custom');
+  await expect(page.getByLabel('Custom days')).toHaveValue('2718');
+});
