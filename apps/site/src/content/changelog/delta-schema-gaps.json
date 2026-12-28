@@ -1,0 +1,7 @@
+{
+  "id": "delta-schema-gaps",
+  "published": "2026-12-28T23:55:00Z",
+  "title": "Delta Log Explorer explains gaps in schema history",
+  "detail": "When commits are missing or a schema cannot be read, compare the last known columns with the next readable version. The report separates these comparisons from changes tied to a specific commit and shows which version supplied the columns. You can still see partition changes when the column schema is unreadable.",
+  "tools": ["DBX-07"]
+}

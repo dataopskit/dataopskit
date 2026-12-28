@@ -75,6 +75,11 @@ export interface SchemaChange {
   partitionColumns: { from: string[]; to: string[] } | null;
 }
 
+export interface SchemaInterval extends SchemaChange {
+  fromVersion: number;
+  scope: 'columns' | 'partitions' | 'both';
+}
+
 export interface SizeBin {
   label: string;
   from: number;
@@ -101,7 +106,7 @@ export interface TableInfo {
   id: string | null;
   name: string | null;
   provider: string | null;
-  partitionColumns: string[];
+  partitionColumns: string[] | null;
   createdTime: string | null;
   configuration: Array<[string, string]>;
   columns: Column[];
@@ -118,6 +123,9 @@ export interface Dbx07Output {
   complete: boolean;
   table: TableInfo | null;
   commits: CommitRow[];
+  schemaComplete: boolean;
+  schemaVersion: number | null;
+  schemaIntervals: SchemaInterval[];
   schemaChanges: SchemaChange[];
   operations: Array<{ operation: string; count: number }>;
   files: FileHealth;
@@ -275,6 +283,75 @@ export function diffSchemas(before: Column[], after: Column[]): Omit<SchemaChang
   };
 }
 
+/** A missing action may hide both kinds of change. A bad schemaString hides only columns.
+ * Keep each last readable snapshot so a later comparison can describe the whole interval. */
+class SchemaHistory {
+  complete = true;
+  columns: Column[] | null = null;
+  columnVersion: number | null = null;
+  partitions: string[] | null = null;
+  readonly changes: SchemaChange[] = [];
+  readonly intervals: SchemaInterval[] = [];
+  private partitionVersion: number | null = null;
+  private columnGap = false;
+  private partitionGap = false;
+  private previous = -1;
+
+  observe(version: number, damaged: boolean, metadata: Json | null, columns: Column[] | null): boolean {
+    if (version !== this.previous + 1 || damaged || (version === 0 && !metadata)) {
+      this.complete = false;
+      this.columnGap = this.partitionGap = true;
+    }
+    this.previous = version;
+    if (!metadata) return false;
+
+    const list = metadata.partitionColumns;
+    const partitions = Array.isArray(list) && list.every((item) => typeof item === 'string') ? list : null;
+    const diff = columns && this.columns ? diffSchemas(this.columns, columns) : null;
+    const prior = this.partitions;
+    const partitionChange = partitions && prior &&
+      (prior.length !== partitions.length || prior.some((name, i) => name !== partitions[i]))
+      ? { from: prior, to: partitions } : null;
+
+    const columnStart = this.columnGap && columns ? this.columnVersion : null;
+    const partitionStart = this.partitionGap && partitions ? this.partitionVersion : null;
+    const empty = { added: [], removed: [], typeChanged: [], nullabilityChanged: [] };
+    // Even matching endpoints are informative. Don't count intervals as individual commits.
+    if (columnStart !== null && diff) {
+      const both = columnStart === partitionStart;
+      this.intervals.push({
+        version, fromVersion: columnStart, scope: both ? 'both' : 'columns',
+        ...diff, partitionColumns: both ? partitionChange : null,
+      });
+    }
+    if (partitionStart !== null && partitionStart !== columnStart) {
+      this.intervals.push({ version, fromVersion: partitionStart, scope: 'partitions', ...empty, partitionColumns: partitionChange });
+    }
+
+    if (columns) {
+      this.columns = columns;
+      this.columnVersion = version;
+    }
+    if (partitions) {
+      this.partitions = partitions;
+      this.partitionVersion = version;
+    }
+    this.columnGap = !columns;
+    this.partitionGap = !partitions;
+    if (!columns || !partitions) this.complete = false;
+
+    const exact = columnStart === null && diff ? diff : empty;
+    const exactPartitions = partitionStart === null ? partitionChange : null;
+    if (!exact.added.length && !exact.removed.length && !exact.typeChanged.length && !exact.nullabilityChanged.length && !exactPartitions) return false;
+    this.changes.push({ version, ...exact, partitionColumns: exactPartitions });
+    return true;
+  }
+
+  get currentPartitions() {
+    return this.partitionGap ? null : this.partitions;
+  }
+}
+
 /** The deletion vector part of a file's key: storageType + pathOrInlineDv, then "@offset" when set. */
 function dvId(dv: unknown): string {
   if (!isObject(dv)) return '';
@@ -396,9 +473,8 @@ export function exploreDeltaLog(input: Dbx07Input, options: Dbx07Options): ToolR
   let activeBytes = 0n;
   let protocol: ProtocolInfo | null = null;
   let metadata: Json | null = null;
-  let columns: Column[] | null = null;
+  const history = new SchemaHistory();
   const rows: CommitRow[] = [];
-  const schemaChanges: SchemaChange[] = [];
   const operations = new Map<string, number>();
   const problems: string[] = [];
   const incomplete: string[] = [];
@@ -429,6 +505,10 @@ export function exploreDeltaLog(input: Dbx07Input, options: Dbx07Options): ToolR
     };
     // Metadata-only commits are valid too. Mark an action readable only after its validation succeeds.
     let hasAction = false;
+    // A rejected add/remove affects file totals but cannot hide a schema update.
+    let possibleMetadataLoss = false;
+    let update: Json | null = null;
+    let schema: Column[] | null = null;
     // Delta protocol evolution allows readers to ignore unrecognized actions.
     const malformedBefore = malformed;
     let fileActions = 0;
@@ -441,12 +521,14 @@ export function exploreDeltaLog(input: Dbx07Input, options: Dbx07Options): ToolR
       try {
         parsed = parseLogJson(line);
       } catch {
+        possibleMetadataLoss = true;
         malformed++;
         if (problems.length < MAX_LISTED_PROBLEMS) problems.push(`${name} line ${index + 1}`);
         continue;
       }
       const actions = isObject(parsed) ? Object.entries(parsed) : [];
       if (!actions.length) {
+        possibleMetadataLoss = true;
         malformed++;
         if (problems.length < MAX_LISTED_PROBLEMS) problems.push(`${name} line ${index + 1}`);
         continue;
@@ -457,6 +539,7 @@ export function exploreDeltaLog(input: Dbx07Input, options: Dbx07Options): ToolR
           continue;
         }
         if (!isObject(body)) {
+          if (action === 'metaData') possibleMetadataLoss = true;
           malformed++;
           if (problems.length < MAX_LISTED_PROBLEMS) problems.push(`${name} line ${index + 1}`);
           continue;
@@ -516,21 +599,11 @@ export function exploreDeltaLog(input: Dbx07Input, options: Dbx07Options): ToolR
           };
           row.protocolChanged = true;
         } else if (action === 'metaData') {
-          const next = typeof body.schemaString === 'string' ? parseSchema(body.schemaString) : null;
-          if (!next) {
+          update = body;
+          schema = typeof body.schemaString === 'string' ? parseSchema(body.schemaString) : null;
+          if (!schema) {
             diagnostics.push(diag('warning', 'SCHEMA_UNREADABLE', `The schema in version ${version} could not be read.`, name));
-          } else if (columns) {
-            const partitionsBefore = Array.isArray(metadata?.partitionColumns) ? (metadata.partitionColumns as unknown[]).map(String) : [];
-            const partitionsAfter = Array.isArray(body.partitionColumns) ? body.partitionColumns.map(String) : [];
-            const diff = diffSchemas(columns, next);
-            const partitionChange =
-              partitionsBefore.join('\u0000') === partitionsAfter.join('\u0000') ? null : { from: partitionsBefore, to: partitionsAfter };
-            if (diff.added.length || diff.removed.length || diff.typeChanged.length || diff.nullabilityChanged.length || partitionChange) {
-              schemaChanges.push({ version, ...diff, partitionColumns: partitionChange });
-              row.schemaChanged = true;
-            }
           }
-          if (next) columns = next;
           metadata = body;
         } else if (action === 'commitInfo') {
           row.time = isoTime(num(body.inCommitTimestamp) ?? num(body.timestamp));
@@ -542,6 +615,7 @@ export function exploreDeltaLog(input: Dbx07Input, options: Dbx07Options): ToolR
       }
     }
     if (!hasAction || malformed > malformedBefore) incomplete.push(name);
+    row.schemaChanged = history.observe(version, possibleMetadataLoss || !file.text.trim(), update, schema);
     if (!hasAction) continue;
     row.rearrangeOnly = fileActions > 0 && dataChanges === 0;
     if (!row.operation) row.operation = 'No commitInfo';
@@ -596,12 +670,12 @@ export function exploreDeltaLog(input: Dbx07Input, options: Dbx07Options): ToolR
         id: str(metadata.id),
         name: str(metadata.name),
         provider: isObject(metadata.format) ? str(metadata.format.provider) : null,
-        partitionColumns: Array.isArray(metadata.partitionColumns) ? metadata.partitionColumns.map(String) : [],
+        partitionColumns: history.currentPartitions,
         createdTime: isoTime(num(metadata.createdTime)),
         configuration: isObject(metadata.configuration)
           ? Object.entries(metadata.configuration).map(([k, v]) => [k, String(v)] as [string, string]).sort(([a], [b]) => a.localeCompare(b))
           : [],
-        columns: columns ?? [],
+        columns: history.columns ?? [],
         protocol,
       }
     : null;
@@ -619,7 +693,10 @@ export function exploreDeltaLog(input: Dbx07Input, options: Dbx07Options): ToolR
       complete: firstVersion === 0 && missing.length === 0 && incomplete.length === 0,
       table,
       commits: rows,
-      schemaChanges,
+      schemaComplete: history.complete,
+      schemaVersion: history.columnVersion,
+      schemaIntervals: history.intervals,
+      schemaChanges: history.changes,
       operations: [...operations].map(([operation, count]) => ({ operation, count })).sort((a, b) => b.count - a.count || a.operation.localeCompare(b.operation)),
       files: {
         activeFiles: sizes.length,

@@ -395,6 +395,84 @@ describe('malformed lines', () => {
   });
 });
 
+describe('schema coverage', () => {
+  const before = schema(['id', 'long']);
+  const after = schema(['id', 'long'], ['amount', 'int']);
+  const baseline = commit(0, meta(before));
+
+  it.each([
+    ['missing', []],
+    ['empty', [commit(1)]],
+    ['broken metadata', [{ name: name(1), text: '{"metaData":\n' + commit(1, info('WRITE')).text }]],
+    ['invalid metadata action', [commit(1, { metaData: null }, info('WRITE'))]],
+    ['unreadable schema', [commit(1, meta('{'))]],
+  ] as const)('compares endpoints across a gap (%s) and resumes exact attribution', (_, gap) => {
+    const out = run([baseline, ...gap, commit(2, meta(after)), commit(3, meta(before))]).output;
+    expect(out.schemaChanges.map((c) => c.version)).toEqual([3]);
+    expect(out.schemaIntervals).toMatchObject([{ fromVersion: 0, version: 2, added: [{ path: 'amount' }] }]);
+    expect(out.commits.find((c) => c.version === 2)?.schemaChanged).toBe(false);
+    expect(out.commits.at(-1)?.schemaChanged).toBe(true);
+    expect(out.schemaComplete).toBe(false);
+    expect(out.schemaVersion).toBe(3);
+  });
+
+  it('retains matching endpoints without claiming there were no intermediate changes', () => {
+    const out = run([baseline, commit(2, meta(before))]).output;
+    expect(out.schemaChanges).toEqual([]);
+    expect(out.schemaIntervals).toEqual([{
+      fromVersion: 0, version: 2, scope: 'both', added: [], removed: [], typeChanged: [], nullabilityChanged: [], partitionColumns: null,
+    }]);
+  });
+
+  it('keeps exact schema attribution when only an identified file action is invalid', () => {
+    const out = run([baseline, commit(1, info('WRITE'), add('bad', -1)), commit(2, meta(after))]).output;
+    expect(out.complete).toBe(false);
+    expect(out.schemaComplete).toBe(true);
+    expect(out.schemaChanges.map((c) => c.version)).toEqual([2]);
+    expect(out.schemaIntervals).toEqual([]);
+  });
+
+  it('keeps separate baselines when partition and column gaps overlap', () => {
+    const out = run([baseline, commit(1, meta('{', ['id'])), commit(3, meta(after))]).output;
+    expect(out.schemaChanges.map((c) => c.version)).toEqual([1]);
+    expect(out.schemaIntervals).toMatchObject([
+      { scope: 'columns', fromVersion: 0, version: 3, added: [{ path: 'amount' }] },
+      { scope: 'partitions', fromVersion: 1, version: 3, partitionColumns: { from: ['id'], to: [] } },
+    ]);
+  });
+
+  it('keeps file coverage independent of an unreadable initial schema', () => {
+    const out = run([commit(0, meta('{'), add('a', 12))]).output;
+    expect(out.complete).toBe(true);
+    expect(out.schemaComplete).toBe(false);
+    expect(out.schemaVersion).toBeNull();
+    expect(out.files.activeFiles).toBe(1);
+    expect(run([baseline]).output.schemaComplete).toBe(true);
+    expect(run([commit(0, info('WRITE'))]).output.schemaComplete).toBe(false);
+  });
+
+  it('tracks readable partition changes even while the column schema is missing', () => {
+    const broken = commit(1, meta('{', ['id']));
+    const partial = run([baseline, broken]).output;
+    expect(partial.schemaChanges).toMatchObject([{ version: 1, partitionColumns: { from: [], to: ['id'] } }]);
+    expect(partial.schemaVersion).toBe(0);
+    expect(partial.table?.columns.map((c) => c.path)).toEqual(['id']);
+    const out = run([baseline, broken, commit(2, meta(after))]).output;
+    expect(out.schemaIntervals).toMatchObject([{ scope: 'columns', fromVersion: 0, version: 2, added: [{ path: 'amount' }] }]);
+    expect(out.schemaChanges[1]).toMatchObject({ version: 2, added: [], partitionColumns: { from: ['id'], to: [] } });
+  });
+
+  it('does not invent empty partitions when a list is missing or malformed', () => {
+    for (const partitionColumns of [undefined, null, [42]]) {
+      const broken = commit(1, { metaData: { schemaString: after, partitionColumns } });
+      const out = run([baseline, broken]).output;
+      expect(out.table?.partitionColumns).toBeNull();
+      expect(out.schemaChanges).toMatchObject([{ version: 1, added: [{ path: 'amount' }], partitionColumns: null }]);
+      expect(out.schemaComplete).toBe(false);
+    }
+  });
+});
+
 describe('schema', () => {
   it('names Spark types, nested and parameterised', () => {
     expect(typeName('long')).toBe('long');
@@ -500,7 +578,7 @@ describe('table details', () => {
 
   it('shows what a sparse protocol and metaData leave out as unknown or empty', () => {
     expect(run([commit(0, { protocol: {} }, { metaData: {} })]).output.table).toEqual({
-      id: null, name: null, provider: null, partitionColumns: [], createdTime: null, configuration: [], columns: [],
+      id: null, name: null, provider: null, partitionColumns: null, createdTime: null, configuration: [], columns: [],
       protocol: { minReaderVersion: null, minWriterVersion: null, readerFeatures: [], writerFeatures: [] },
     });
   });
@@ -511,8 +589,9 @@ describe('table details', () => {
     expect(r.output.schemaChanges.map((c) => c.partitionColumns)).toEqual([
       { from: ['a', 'b'], to: ['ab'] },
       { from: ['ab'], to: ['a', 'b'] },
-      { from: ['a', 'b'], to: [] },
-      { from: [], to: ['p'] },
+    ]);
+    expect(r.output.schemaIntervals).toMatchObject([
+      { fromVersion: 2, version: 4, scope: 'partitions', partitionColumns: { from: ['a', 'b'], to: ['p'] } },
     ]);
   });
 });
