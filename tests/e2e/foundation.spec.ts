@@ -267,7 +267,7 @@ test.describe('Network check on NET-01', () => {
     inputStarted = true;
 
     const input = page.getByLabel('IPv4 address / prefix');
-    const runBtn = page.getByRole('button', { name: 'Calculate' });
+    const runBtn = page.getByRole('button', { name: 'Calculate', exact: true });
 
     // 1. Sample run
     await page.getByRole('button', { name: 'Try a sample' }).click();
@@ -373,7 +373,7 @@ test.describe('Fresh-profile offline check and release safety (Issue #2)', () =>
     await expect(page.locator('[data-field="usableHosts"]')).toHaveText('254');
 
     await page.getByLabel('IPv4 address / prefix').fill('192.168.10.2/31');
-    await page.getByRole('button', { name: 'Calculate' }).click();
+    await page.getByRole('button', { name: 'Calculate', exact: true }).click();
     await expect(page.locator('[data-field="network"]')).toHaveText('192.168.10.2/31');
     await expect(page.locator('[data-field="usableHosts"]')).toHaveText('2');
 

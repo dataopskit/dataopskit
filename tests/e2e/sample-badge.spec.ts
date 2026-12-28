@@ -125,6 +125,19 @@ test('a label keeps its name, and removing the badge moves nothing', async ({ pa
   expect((await field.boundingBox())!.y).toBeCloseTo(before!.y, 0);
 });
 
+test('the badge adds no height to the line that names the open file', async ({ page }) => {
+  await open(page, 'sql-studio');
+  await press(page, 'Load sample data');
+  await expect(badge(page)).toBeVisible({ timeout: 30_000 });
+  const height = () => badge(page).locator('..').evaluate((line) => line.getBoundingClientRect().height);
+  const marked = await height();
+  await page.locator('main .studio-dropzone input[type="file"]').setInputFiles(csv);
+  await expect(badge(page)).toHaveCount(0);
+  const line = page.locator('.studio-panel:not([hidden]) > .field-hint').first();
+  await expect(line).toContainText('mine.csv', { timeout: 30_000 });
+  expect(await line.evaluate((element) => element.getBoundingClientRect().height)).toBe(marked);
+});
+
 const dir = new URL('../../packages/tools/', import.meta.url);
 const slugOf = (id: string) => /slug: '([^']+)'/.exec(readFileSync(new URL(`${id}/tool.ts`, dir), 'utf8'))![1]!;
 const SHORTCUT = readdirSync(dir)

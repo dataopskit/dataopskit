@@ -57,7 +57,7 @@ test.describe('NET-01 bit strip', () => {
 
     // /31: one point-to-point part.
     await page.getByLabel('IPv4 address / prefix').fill('192.0.2.7/31');
-    await page.getByRole('button', { name: 'Calculate' }).click();
+    await page.getByRole('button', { name: 'Calculate', exact: true }).click();
     await expect(page.locator('.net01-parts .dok-viz-legend li')).toHaveText(['Usable (point-to-point)']);
 
     expect(await cspViolations(page)).toEqual([]);

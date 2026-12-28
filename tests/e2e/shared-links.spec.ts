@@ -42,7 +42,7 @@ for (const tool of TOOLS) {
       await expect(page.getByRole('status').filter({ hasText: `Loaded from a shared link. Select ${tool.run} to run it.` })).toBeVisible();
       await expect(resultContent(page, tool.result)).toHaveCount(0);
 
-      await page.getByRole('button', { name: tool.run }).click();
+      await page.getByRole('button', { name: tool.run, exact: true }).click();
       await expect(resultContent(page, tool.result)).toContainText(tool.expected);
       await expect(page.getByText('Loaded from a shared link.')).toHaveCount(0);
     });
@@ -80,7 +80,7 @@ for (const tool of TOOLS) {
       await expect(field).toHaveValue('edited by hand');
 
       await field.fill(tool.value);
-      await page.getByRole('button', { name: tool.run }).click();
+      await page.getByRole('button', { name: tool.run, exact: true }).click();
       await expect(resultContent(page, tool.result)).toContainText(tool.expected);
     });
 

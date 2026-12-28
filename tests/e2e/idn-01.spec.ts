@@ -59,7 +59,7 @@ test.describe('IDN-01 JWT Inspector — privacy, headers, and offline checks', (
     inputStarted = true;
 
     const textarea = page.getByLabel(/JWT \/ JWS token/i);
-    const decodeBtn = page.getByRole('button', { name: 'Decode' });
+    const decodeBtn = page.getByRole('button', { name: 'Decode', exact: true });
 
     // 1. Sample run
     await page.getByRole('button', { name: 'Try a sample' }).click();
@@ -127,7 +127,7 @@ test.describe('IDN-01 JWT Inspector — privacy, headers, and offline checks', (
     await expect(page.getByRole('heading', { level: 1 })).toHaveText('JWT Inspector');
 
     await page.getByLabel(/JWT \/ JWS token/i).fill(SYNTHETIC_SENTINEL_JWT);
-    await page.getByRole('button', { name: 'Decode' }).click();
+    await page.getByRole('button', { name: 'Decode', exact: true }).click();
     await expect(page.locator('[data-field="claims"]')).toContainText('sentinel-user-98765');
 
     await context.close();
@@ -146,7 +146,7 @@ test.describe('IDN-01 JWT Inspector — privacy, headers, and offline checks', (
     const claims = page.locator('[data-field="claims"]');
 
     await field.fill(token('{"uid":9007199254740993,"big":1e400}'));
-    await page.getByRole('button', { name: 'Decode' }).click();
+    await page.getByRole('button', { name: 'Decode', exact: true }).click();
     await expect(claims).toContainText('"uid": 9007199254740993');
     await expect(claims).toContainText('"big": 1e400');
     await page.getByRole('button', { name: 'Copy claims JSON' }).click();
@@ -155,7 +155,7 @@ test.describe('IDN-01 JWT Inspector — privacy, headers, and offline checks', (
     await expect.poll(copied).toContain('    "uid": 9007199254740993,');
 
     await field.fill(token(`{"a":${'['.repeat(9_500)}${']'.repeat(9_500)}}`));
-    await page.getByRole('button', { name: 'Decode' }).click();
+    await page.getByRole('button', { name: 'Decode', exact: true }).click();
     await expect(page.getByRole('alert')).toContainText('nested more than 128 levels deep');
     await expect(page.getByRole('alert')).toContainText('NESTING_LIMIT');
   });

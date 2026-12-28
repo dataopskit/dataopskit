@@ -65,13 +65,13 @@ test('SWE-07 keeps every digit of a decimal, and a warning about a long one fits
   await page.goto(PAGE, { waitUntil: 'networkidle' });
   const input = page.getByLabel('Config document (YAML, JSON, or TOML)');
   await input.fill('n: 9007199254740993.0\nm: 1e-400\n');
-  await page.getByRole('button', { name: 'Convert' }).click();
+  await page.getByRole('button', { name: 'Convert', exact: true }).click();
   await expect(page.locator('.result-panel textarea')).toHaveValue('{\n  "n": 9007199254740993.0,\n  "m": 1e-400\n}\n');
   await expect(page.locator('[data-warning-code="LONG_DECIMAL"]')).toContainText('9007199254740993.0, 1e-400');
 
   const digits = '123456789'.repeat(12);
   await input.fill(`n: ${digits}\nm: 0.${digits}\n`);
-  await page.getByRole('button', { name: 'Convert' }).click();
+  await page.getByRole('button', { name: 'Convert', exact: true }).click();
   await expect(page.locator('[data-warning-code="LARGE_INTEGER_JSON"]')).toContainText(digits);
   await expect(page.locator('[data-warning-code="LONG_DECIMAL"]')).toContainText('…');
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
@@ -97,7 +97,7 @@ test('SWE-07 reads UTF-8 files, rejects invalid bytes and holds large input for 
   await choose(Buffer.from('n: 1\n#' + 'x'.repeat(65536)));
   await expect(page.locator('form')).toContainText('Over 64 KiB');
   await expect(page.locator('.result-panel textarea')).toHaveCount(0);
-  await page.getByRole('button', { name: 'Convert' }).click();
+  await page.getByRole('button', { name: 'Convert', exact: true }).click();
   await expect(page.locator('.result-panel textarea')).toHaveValue(/"n": 1/);
   await expectCleanNetwork(request, baseURL, network, ['PRIVATE_CONFIG', 'PRIVATE_VALUE']);
 });
