@@ -207,10 +207,19 @@ export function epochDayToIso(epochDay: number): string {
   return formatIsoDate(year, month, day);
 }
 
-/** Strict YYYY-MM-DD parser that rejects invalid calendar dates such as 2025-02-29. */
+/**
+ * True for a YYYY-MM-DD text whose year isn't supported. It reads the year as typed: `Date.UTC`,
+ * behind `daysInMonth` and `toEpochDay`, turns years 0 to 99 into 1900 to 1999.
+ */
+function yearOutOfRange(raw: string): boolean {
+  const m = DATE_RE.exec(raw.trim());
+  return !!m && (Number(m[1]) < MIN_YEAR || Number(m[1]) > MAX_YEAR);
+}
+
+/** Strict YYYY-MM-DD parser that rejects unsupported years and invalid calendar dates such as 2025-02-29. */
 export function parseIsoDate(raw: string): number | null {
   const m = DATE_RE.exec(raw.trim());
-  if (!m) return null;
+  if (!m || yearOutOfRange(raw)) return null;
   const year = Number(m[1]);
   const month = Number(m[2]);
   const day = Number(m[3]);
@@ -495,7 +504,16 @@ export function validateOptions(options: DimDateOptions): { ok: true; startEpoch
   const startEpoch = parseIsoDate(options.startDate);
   const endEpoch = parseIsoDate(options.endDate);
 
-  if (startEpoch === null) {
+  for (const [name, path] of [['Start', 'startDate'], ['End', 'endDate']] as const) {
+    if (!yearOutOfRange(options[path])) continue;
+    diagnostics.push({
+      level: 'error',
+      code: 'YEAR_OUT_OF_RANGE',
+      message: `${name} date "${options[path]}" must fall between ${MIN_YEAR}-01-01 and ${MAX_YEAR}-12-31.`,
+      path,
+    });
+  }
+  if (startEpoch === null && !yearOutOfRange(options.startDate)) {
     diagnostics.push({
       level: 'error',
       code: 'INVALID_START_DATE',
@@ -503,7 +521,7 @@ export function validateOptions(options: DimDateOptions): { ok: true; startEpoch
       path: 'startDate',
     });
   }
-  if (endEpoch === null) {
+  if (endEpoch === null && !yearOutOfRange(options.endDate)) {
     diagnostics.push({
       level: 'error',
       code: 'INVALID_END_DATE',
@@ -540,16 +558,7 @@ export function validateOptions(options: DimDateOptions): { ok: true; startEpoch
   }
 
   if (startEpoch !== null && endEpoch !== null) {
-    const startY = fromEpochDay(startEpoch).year;
-    const endY = fromEpochDay(endEpoch).year;
-    if (startY < MIN_YEAR || endY > MAX_YEAR || startY > MAX_YEAR || endY < MIN_YEAR) {
-      diagnostics.push({
-        level: 'error',
-        code: 'YEAR_OUT_OF_RANGE',
-        message: `Dates must fall between ${MIN_YEAR}-01-01 and ${MAX_YEAR}-12-31.`,
-        path: 'startDate',
-      });
-    } else if (endEpoch < startEpoch) {
+    if (endEpoch < startEpoch) {
       diagnostics.push({
         level: 'error',
         code: 'INVALID_RANGE',
