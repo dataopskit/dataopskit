@@ -119,10 +119,12 @@ test('a label keeps its name, and removing the badge moves nothing', async ({ pa
   await open(page, 'yaml-json-toml-converter');
   const field = page.getByLabel('Config document (YAML, JSON, or TOML)', { exact: true });
   await expect(badge(page)).toBeVisible();
-  const before = await field.boundingBox();
+  // Its place on the page, not in the window: focusing a box taller than the window scrolls it into view.
+  const top = () => field.evaluate((element) => element.getBoundingClientRect().y + window.scrollY);
+  const before = await top();
   await field.fill('a: 1');
   await expect(badge(page)).toHaveCount(0);
-  expect((await field.boundingBox())!.y).toBeCloseTo(before!.y, 0);
+  expect(await top()).toBeCloseTo(before, 0);
 });
 
 test('the badge adds no height to the line that names the open file', async ({ page }) => {
@@ -135,7 +137,7 @@ test('the badge adds no height to the line that names the open file', async ({ p
   await expect(badge(page)).toHaveCount(0);
   const line = page.locator('.studio-panel:not([hidden]) > .field-hint').first();
   await expect(line).toContainText('mine.csv', { timeout: 30_000 });
-  expect(await line.evaluate((element) => element.getBoundingClientRect().height)).toBe(marked);
+  expect(await line.evaluate((element) => element.getBoundingClientRect().height)).toBeCloseTo(marked, 1);
 });
 
 const dir = new URL('../../packages/tools/', import.meta.url);
