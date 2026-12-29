@@ -5,6 +5,7 @@ import { describe, expect, it } from 'vitest';
 import { decimalKey } from '@dataopskit/config-io/decimal';
 import { ConfigParseError } from '@dataopskit/config-io/types';
 import { parseYamlDocuments } from '@dataopskit/config-io/yaml-io';
+import { parse as parseYaml } from 'yaml';
 import { convertConfig, MAX_INPUT_BYTES, utf8Bytes } from './logic.ts';
 import { hasTomlComments } from './toml-io.ts';
 import { swe07Tool } from './tool.ts';
@@ -266,6 +267,58 @@ describe('SWE-07 YAML, JSON & TOML Converter', () => {
     if (!toYaml.ok) return;
     expect(toYaml.output.formatted).toContain('country: "NO"');
     expect(toYaml.output.formatted).toContain('enabled: "yes"');
+  });
+
+  describe('text that YAML 1.1 readers take for another type', () => {
+    const toYaml = (value: unknown) => {
+      const r = convertConfig({ text: JSON.stringify(value) }, { sourceFormat: 'json', targetFormat: 'yaml', indent: 2 });
+      if (!r.ok) throw new Error(r.diagnostics[0]?.message);
+      return r.output.formatted;
+    };
+
+    // Each was read back as a number, date or boolean, or refused, by PyYAML 6.0 or ruamel.yaml in 1.1 mode.
+    it.each([
+      '12:30:45', '10:30', '190:20:30.15', '-1:30', '10:11:22:33:44:55',
+      '1_000', '1_000.5', '+1_0', '0b101', '-0b1_0', '0x_1F', '1._5', '.5_0',
+      '2024-01-01', '2024-13-45', '2024-01-01T10:00:00Z', '2024-1-1 1:00:00.5 +05:30',
+      'y', 'N', '=',
+    ])('quotes %s as a value, a list item and a key', (text) => {
+      const out = toYaml({ value: text, list: [text], [text]: 'x' });
+      expect(out).toBe(`value: "${text}"\nlist:\n  - "${text}"\n"${text}": x\n`);
+      // The same file under 1.1 rules, then under this tool's own reader.
+      expect(parseYaml(out, { version: '1.1' })).toEqual({ value: text, list: [text], [text]: 'x' });
+      expect(parseYamlDocuments(out).documents[0]).toEqual(new Map<string, unknown>([['value', text], ['list', [text]], [text, 'x']]));
+    });
+
+    it('leaves ordinary text, numbers, booleans and null unquoted', () => {
+      const text = ['1.2.3', '10.0.0.1', 'v1_0', '1:60', '2024-01', '12:30 pm', 'us-east-1', 'yesterday', 'a_1', '_1'];
+      expect(toYaml(text)).toBe(text.map((t) => `- ${t}\n`).join(''));
+      expect(toYaml([1000, -5, 1.5, true, null])).toBe('- 1000\n- -5\n- 1.5\n- true\n- null\n');
+    });
+
+    it('keeps a merge key working and quotes the same characters as a value', () => {
+      expect(toYaml({ '<<': { a: 1 }, b: '<<' })).toBe('<<:\n  a: 1\nb: "<<"\n');
+    });
+
+    it('says when it quotes a value that was unquoted in the YAML input', () => {
+      const convert = (text: string, targetFormat: 'yaml' | 'json') => {
+        const r = convertConfig({ text }, { sourceFormat: 'yaml', targetFormat, indent: 2 });
+        return r.diagnostics.find((d) => d.code === 'YAML_11_TYPES')?.message;
+      };
+      const input = 'name: a\nstart: 2024-01-01\n10:30: open\nquoted: "2024-01-01"\n';
+      expect(convert(input, 'yaml')).toMatch(/^2 unquoted values .* are now quoted \(first on line 2\)/);
+      expect(convert('start: 2024-01-01\n', 'yaml')).toMatch(/^1 unquoted value .* is now quoted \(line 1\)/);
+      // JSON text has quotes anyway, and quoted input changes nothing.
+      expect(convert(input, 'json')).toBeUndefined();
+      expect(convert('start: "2024-01-01"\nsize: 1000\n', 'yaml')).toBeUndefined();
+    });
+
+    it('checks long text that almost matches without slowing down', () => {
+      const n = 900_000;
+      const started = performance.now();
+      for (const t of ['1'.repeat(n) + 'x', '_'.repeat(n), '1:1'.repeat(n / 3) + 'x', '2024-01-01' + ' '.repeat(n) + 'x']) toYaml([t]);
+      expect(performance.now() - started).toBeLessThan(5_000);
+    });
   });
 
   it('converts TOML datetimes and inline tables to JSON/YAML with explicit warnings', () => {

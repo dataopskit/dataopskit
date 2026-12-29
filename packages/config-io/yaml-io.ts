@@ -54,6 +54,18 @@ const CORE_TAGS = new Set([
 ]);
 
 const YAML_11_BOOL_WORDS = /^(?:yes|no|on|off)$/i;
+/** Text that is a number only in YAML 1.1: base 60 (12:30:45 is 45045), digit groups (1_000) and binary (0b101). */
+const YAML_11_NUMBER =
+  /^(?:[-+]_*)?(?:0b[01_]+|0x[\da-f_]+|\d[\d_,]*(?::[0-5]?\d)*(?:\.[\d_]*)?(?:e[-+]?\d+)?|\._*\d[\d_]*(?:e[-+]?\d+)?)$/i;
+const YAML_11_DATE =
+  /^\d{4}-\d\d?-\d\d?(?:(?:t|[ \t]+)\d\d?:\d\d:\d\d(?:\.\d*)?(?:[ \t]*(?:z|[-+]\d\d?(?::\d\d)?))?)?$/i;
+/** YAML 1.1 also gives y and n (booleans) and = (a default value) a meaning. */
+const YAML_11_OTHER = /^(?:[yn]|=)$/i;
+
+const isYaml11NumberOrDate = (text: string) => YAML_11_NUMBER.test(text) || YAML_11_DATE.test(text);
+/** True when a YAML 1.1 reader such as PyYAML would not read this unquoted text as text. */
+const needsYaml11Quotes = (text: string) =>
+  YAML_11_BOOL_WORDS.test(text) || YAML_11_OTHER.test(text) || isYaml11NumberOrDate(text);
 
 export interface YamlReadReport {
   documents: ConfigValue[];
@@ -62,6 +74,8 @@ export interface YamlReadReport {
   aliasExpansionCount: number;
   nonStringKeys: string[];
   yaml11Booleans: string[];
+  /** Unquoted text that YAML 1.1 readers take for a number or date. */
+  yaml11Types: { count: number; firstLine: number | null };
 }
 
 /** A number written digit for digit. The yaml library would print the 64-bit float instead. */
@@ -164,6 +178,7 @@ export function parseYamlDocuments(rawText: string): YamlReadReport {
   const nonStringKeys: string[] = [];
   const seenNonStringKeys = new Set<string>();
   const yaml11Booleans: string[] = [];
+  const yaml11Types: YamlReadReport['yaml11Types'] = { count: 0, firstLine: null };
   const seenYaml11 = new Set<string>();
 
   const recordNonStringKey = (sample: string) => {
@@ -278,11 +293,15 @@ export function parseYamlDocuments(rawText: string): YamlReadReport {
       if (isScalar(node)) {
         if (
           typeof node.value === 'string' &&
-          (node.type === Scalar.PLAIN || !node.type) &&
-          YAML_11_BOOL_WORDS.test(node.value)
+          (node.type === Scalar.PLAIN || !node.type)
         ) {
-          const { line } = posFromNode(node, lineCounter);
-          recordYaml11(node.value, line);
+          if (YAML_11_BOOL_WORDS.test(node.value)) {
+            const { line } = posFromNode(node, lineCounter);
+            recordYaml11(node.value, line);
+          } else if (isYaml11NumberOrDate(node.value)) {
+            yaml11Types.firstLine ??= posFromNode(node, lineCounter).line ?? null;
+            yaml11Types.count++;
+          }
         }
       } else if (isSeq(node)) {
         for (const item of node.items) bindAndScan(item, depth + 1);
@@ -430,13 +449,14 @@ export function parseYamlDocuments(rawText: string): YamlReadReport {
     aliasExpansionCount,
     nonStringKeys,
     yaml11Booleans,
+    yaml11Types,
   };
 }
 
 /**
  * Serialize one or more ConfigValue documents into YAML 1.2 text, preserving exact
- * BigInt integers and quoting YAML 1.1 boolean lookalikes (yes/no/on/off) so PyYAML
- * consumers read them safely as strings.
+ * BigInt integers and quoting text that YAML 1.1 reads as another type (yes, 12:30:45,
+ * 2024-01-01, 1_000) so PyYAML consumers read it as text.
  */
 export function stringifyYamlDocuments(documents: ConfigValue[], indent: 2 | 4): YamlWriteReport {
   let tomlDatesConverted = 0;
@@ -447,7 +467,8 @@ export function stringifyYamlDocuments(documents: ConfigValue[], indent: 2 | 4):
     }
     if (typeof value === 'string') {
       const scalar = new Scalar(value);
-      if (YAML_11_BOOL_WORDS.test(value)) {
+      // As a value, "<<" makes PyYAML refuse the file.
+      if (needsYaml11Quotes(value) || value === '<<') {
         scalar.type = Scalar.QUOTE_DOUBLE;
       }
       return scalar;
@@ -479,7 +500,8 @@ export function stringifyYamlDocuments(documents: ConfigValue[], indent: 2 | 4):
       const map = new YAMLMap();
       for (const [k, v] of value.entries()) {
         const keyScalar = new Scalar(k);
-        if (YAML_11_BOOL_WORDS.test(k)) {
+        // "<<" stays unquoted as a key, so a merge in the input is still a merge in the output.
+        if (needsYaml11Quotes(k)) {
           keyScalar.type = Scalar.QUOTE_DOUBLE;
         }
         map.items.push(new Pair(keyScalar, toNode(v)));
