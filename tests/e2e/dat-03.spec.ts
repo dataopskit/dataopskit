@@ -148,6 +148,7 @@ test.describe('DAT-03 Parquet, CSV and JSON viewer', () => {
     await page.getByRole('button', { name: 'Try a CSV sample', exact: true }).click();
     await expect(page.locator('.studio-status')).toContainText('orders.csv: 6 records, 7 columns.');
 
+    await expect(page.locator('.studio-download').getByText('Import untrusted CSV as text. Spreadsheet apps can interpret values as formulas.')).toBeVisible();
     const csv = await downloadFrom(page, 'CSV');
     expect(csv.fileName).toBe('orders.csv');
     const lines = csv.text.split('\n');

@@ -804,6 +804,9 @@ export function saveBytes(bytes: Uint8Array, mime: string, name: string): void {
   setTimeout(() => URL.revokeObjectURL(url), 60_000);
 }
 
+/** Shown beside every CSV download whose cells can hold text from a file. The file itself is never changed. */
+export const CSV_FORMULA_NOTE = 'Import untrusted CSV as text. Spreadsheet apps can interpret values as formulas.';
+
 const plural = (n: number, word: string) => `${n.toLocaleString('en-US')} ${word}${n === 1 ? '' : 's'}`;
 
 /** Download buttons for every format a source offers, plus "Copy as Markdown" for the rows on screen. */
@@ -813,6 +816,7 @@ export function DownloadBar({
   rows,
   valueTypes,
   markdownLabel: customMarkdownLabel,
+  csvNote = source.formats.includes('csv'),
 }: {
   source: DownloadSource;
   columns: readonly string[];
@@ -821,6 +825,8 @@ export function DownloadBar({
   valueTypes?: ValueTypes;
   /** Optional custom label when the Markdown table summarizes rather than mirrors the downloaded rows. */
   markdownLabel?: string;
+  /** False when CSV_FORMULA_NOTE, or the same words, already stand right below this bar. */
+  csvNote?: boolean;
 }) {
   const [busy, setBusy] = useState<ExportFormat | null>(null);
   const [message, setMessage] = useState('');
@@ -887,6 +893,7 @@ export function DownloadBar({
           {markdownLabel}
         </button>
       </div>
+      {csvNote ? <p className="field-hint">{CSV_FORMULA_NOTE}</p> : null}
       <p className="muted-copy studio-download-status" role="status" aria-live="polite">
         {message}
       </p>

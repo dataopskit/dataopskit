@@ -182,6 +182,7 @@ test.describe('DAT-07 data diff', () => {
     // Keys past 2^53 print exactly.
     await expect(page.getByRole('region', { name: 'Changed rows', exact: true })).toContainText('9007199254740994');
 
+    await expect(page.locator('.studio-download').getByText('Import untrusted CSV as text. Spreadsheet apps can interpret values as formulas.')).toBeVisible();
     const csv = await downloadFrom(page, 'CSV');
     expect(csv.fileName).toBe('orders_before-diff.csv');
     const lines = csv.text.trimEnd().split('\n');

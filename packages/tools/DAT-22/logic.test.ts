@@ -42,6 +42,16 @@ describe('DAT-22 Duplicate Finder (DuckDB)', () => {
     return res.report;
   }
 
+  it('exports formula-like names and values unchanged', async () => {
+    const report = await runOn('formulas.csv', new TextEncoder().encode('id,=note\n1,=1+1\n1,=1+1\n2,@x\n'), { keys: ['id'], keepRule: 'first' });
+    for (const [kind, text] of [['repeated', 'id,=note\n1,=1+1\n1,=1+1\n'], ['deduplicated', 'id,=note\n1,=1+1\n2,@x\n']] as const) {
+      const out = await exportDuplicateResult(engine, report, kind, 'csv');
+      if (!out.ok) throw new Error('export failed');
+      expect(new TextDecoder().decode(out.file.bytes), kind).toBe(text);
+    }
+    await releaseTable(engine, report.table);
+  });
+
   it('finds exact copies and exports both repeated and deduplicated CSV', async () => {
     const report = await runOn('exact-copies.csv', fixture('exact-copies.csv'), {
       keys: ['id'],

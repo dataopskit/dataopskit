@@ -287,6 +287,7 @@ function DictionaryBar({ cov }: { cov: Coverage }) {
           Copy dictionary as Markdown
         </button>
       </div>
+      <p className="field-hint">Import untrusted CSV as text. Spreadsheet apps can interpret values as formulas.</p>
       <p className="muted-copy" role="status" aria-live="polite">
         {message}
       </p>
