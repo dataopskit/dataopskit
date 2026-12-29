@@ -4,7 +4,7 @@
  */
 import { readFileSync } from 'node:fs';
 import { expect, type APIRequestContext, type BrowserContext, type Page } from '@playwright/test';
-import { classifyRequests, type RecordedRequest } from '../../packages/core/src/netcheck.ts';
+import { classifyRequests, type FailedRequest, type RecordedRequest } from '../../packages/core/src/netcheck.ts';
 
 const FIXTURES = new URL('../../packages/tools/DAT-03/fixtures/', import.meta.url);
 
@@ -14,37 +14,68 @@ export function fixture(name: string): Buffer {
 
 export interface Watch {
   requests: RecordedRequest[];
+  failed: FailedRequest[];
   consoleErrors: string[];
   /** Marks the moment input starts: later requests must be listed lazy assets. */
   inputStarted(): void;
 }
 
-/** Records every request, console error and CSP violation from now on. */
+/** Records every request, failed/blocked attempt, console error and CSP violation from now on. */
 export async function watch(page: Page, context: BrowserContext): Promise<Watch> {
   const requests: RecordedRequest[] = [];
+  const failed: FailedRequest[] = [];
   const consoleErrors: string[] = [];
   let afterInput = false;
   context.on('request', (r) =>
     requests.push({ url: r.url(), method: r.method(), type: r.resourceType(), hasBody: Boolean(r.postDataBuffer()), afterInput }),
+  );
+  context.on('requestfailed', (r) =>
+    failed.push({ url: r.url(), error: r.failure()?.errorText ?? 'failed' }),
   );
   page.on('console', (msg) => {
     if (msg.type() === 'error') consoleErrors.push(msg.text());
   });
   page.on('pageerror', (err) => consoleErrors.push(err.message));
   await trackCsp(page);
-  return { requests, consoleErrors, inputStarted: () => void (afterInput = true) };
+  return { requests, failed, consoleErrors, inputStarted: () => void (afterInput = true) };
+}
+
+/**
+ * Gives delayed timers and navigation-time beacons (visibilitychange / pagehide / unload) a chance
+ * to fire while the observer is still attached, then navigates away before running
+ * `expectCleanNetwork`. Uses a documented bounded negative-observation window because no event
+ * fires to signal the absence of a delayed timer.
+ */
+export async function flushNetworkObservation(
+  page: Page,
+  { delayMs = 400, navigate = true }: { delayMs?: number; navigate?: boolean } = {},
+): Promise<void> {
+  if (delayMs > 0) await page.waitForTimeout(delayMs);
+  if (navigate) {
+    // Dispatch pagehide while the renderer is still attached so Chromium's browser-process
+    // sendBeacon/keepalive requests are delivered to Playwright's request observer.
+    await page.evaluate(() => {
+      document.dispatchEvent(new Event('visibilitychange'));
+      window.dispatchEvent(new PageTransitionEvent('pagehide', { persisted: false }));
+    });
+    await page.waitForTimeout(50);
+    await page.goto('about:blank', { waitUntil: 'load' });
+  }
 }
 
 /** Install before navigation. Each document starts with its own empty log. */
 export async function trackCsp(target: Page | BrowserContext): Promise<void> {
   await target.addInitScript(() => {
-    const w = window as unknown as { __cspViolations?: string[] };
+    const w = window as unknown as { __cspViolations?: string[]; __cspBlockedUris?: string[] };
     if (w.__cspViolations) return;
     const log: string[] = [];
+    const blocked: string[] = [];
     document.addEventListener('securitypolicyviolation', (e) => {
       log.push(`${e.disposition} ${e.violatedDirective} ${e.blockedURI} ${e.sourceFile}:${e.lineNumber}:${e.columnNumber} ${e.sample}`);
+      if (e.blockedURI) blocked.push(e.blockedURI);
     });
     w.__cspViolations = log;
+    w.__cspBlockedUris = blocked;
   });
 }
 
@@ -52,6 +83,13 @@ export async function cspViolations(page: Page): Promise<string[]> {
   const log = await page.evaluate(() => (window as unknown as { __cspViolations?: string[] }).__cspViolations);
   if (!Array.isArray(log)) throw new Error('Missing CSP monitoring. Call trackCsp(page) or watch(page, context) before navigation.');
   return log;
+}
+
+/** Returns any URIs blocked by CSP on the current document as FailedRequest entries (`error: 'csp'`). */
+export async function cspBlockedRequests(page: Page): Promise<FailedRequest[]> {
+  const uris = await page.evaluate(() => (window as unknown as { __cspBlockedUris?: string[] }).__cspBlockedUris);
+  if (!Array.isArray(uris)) return [];
+  return uris.map((url) => ({ url, error: 'csp' }));
 }
 
 /**
@@ -70,6 +108,7 @@ export async function expectCleanNetwork(
   const audit = classifyRequests({
     origin: new URL(baseURL!).origin,
     requests: w.requests,
+    failed: w.failed,
     allowedPaths: paths,
     allowedLazyAssetPaths: paths.filter((p) => p.startsWith('/duckdb/') || p.startsWith('/_astro/')),
     disallowQueryStrings: true,

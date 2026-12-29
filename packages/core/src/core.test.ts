@@ -271,4 +271,44 @@ describe('netcheck (privacy model & Q-009)', () => {
     });
     expect(r7.passed).toBe(false);
   });
+
+  it('distinguishes blocked/failed attempts from sent requests and catches input tokens in failed URLs', () => {
+    const blockedUrl = 'https://blocked.invalid/?q=SYNTHETIC_SECRET_124';
+    // Even if a browser reports a CSP-blocked attempt only in `failed` (not `requests`), it must fail.
+    const failedOnly = classifyRequests({
+      origin,
+      requests: [get(`${origin}/`)],
+      failed: [{ url: blockedUrl, error: 'net::ERR_BLOCKED_BY_CSP' }],
+      allowedPaths: ['/'],
+      inputTokens: ['SYNTHETIC_SECRET_124'],
+    });
+    expect(failedOnly.passed).toBe(false);
+    expect(failedOnly.blockedAttempts).toEqual([{ url: blockedUrl, error: 'net::ERR_BLOCKED_BY_CSP' }]);
+    expect(failedOnly.inputDerivedFailedUrls).toEqual([{ url: blockedUrl, error: 'net::ERR_BLOCKED_BY_CSP' }]);
+    expect(failedOnly.sentRequests.map((r) => r.url)).toEqual([`${origin}/`]);
+
+    // When reported in both `requests` and `failed`, sentRequests excludes the CSP-blocked attempt.
+    const both = classifyRequests({
+      origin,
+      requests: [get(`${origin}/`), get(blockedUrl, { afterInput: true })],
+      failed: [{ url: blockedUrl, error: 'net::ERR_BLOCKED_BY_CSP' }],
+      allowedPaths: ['/'],
+      inputTokens: ['SYNTHETIC_SECRET_124'],
+    });
+    expect(both.passed).toBe(false);
+    expect(both.blockedAttempts).toHaveLength(1);
+    expect(both.sentRequests.map((r) => r.url)).toEqual([`${origin}/`]);
+
+    // A deliberate CSP probe that is blocked stays allowed.
+    const probe = classifyRequests({
+      origin,
+      requests: [get(`${origin}/`), get('https://probe.invalid/')],
+      failed: [{ url: 'https://probe.invalid/', error: 'net::ERR_BLOCKED_BY_CSP' }],
+      deliberateProbe: 'https://probe.invalid/',
+      allowedPaths: ['/'],
+    });
+    expect(probe.passed).toBe(true);
+    expect(probe.blockedAttempts).toEqual([]);
+    expect(probe.inputDerivedFailedUrls).toEqual([]);
+  });
 });

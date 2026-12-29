@@ -60,7 +60,19 @@ export interface NetworkAuditReport {
   unexpectedQueryStrings: RecordedRequest[];
   inputDerivedUrls: RecordedRequest[];
   unexpectedAfterInput: RecordedRequest[];
+  /** Requests that were actually sent (not blocked by browser policy/CSP). */
+  sentRequests: RecordedRequest[];
+  /** Non-probe attempts blocked by browser policy/CSP (recorded in `failed`). */
+  blockedAttempts: FailedRequest[];
+  /** Non-probe failed/blocked attempts whose URL carried an input token. */
+  inputDerivedFailedUrls: FailedRequest[];
   passed: boolean;
+}
+
+const POLICY_BLOCKED_RE = /csp|ERR_BLOCKED_BY_CSP|ERR_BLOCKED_BY_CLIENT|CONTENT_BLOCKED|blocked/i;
+
+function isPolicyBlocked(error?: string): boolean {
+  return Boolean(error && POLICY_BLOCKED_RE.test(error));
 }
 
 export function classifyRequests(opts: ClassifyOptions): NetworkAuditReport {
@@ -131,6 +143,20 @@ export function classifyRequests(opts: ClassifyOptions): NetworkAuditReport {
       ? []
       : requests.filter((r) => normalizedTokens.some((tok) => r.url.includes(tok)));
 
+  const blockedAttempts = failed.filter(
+    (f) => (!deliberateProbe || f.url !== deliberateProbe) && isPolicyBlocked(f.error),
+  );
+
+  const blockedUrls = new Set(failed.filter((f) => isPolicyBlocked(f.error)).map((f) => f.url));
+  const sentRequests = requests.filter((r) => !blockedUrls.has(r.url));
+
+  const inputDerivedFailedUrls =
+    normalizedTokens.length === 0
+      ? []
+      : failed.filter(
+          (f) => (!deliberateProbe || f.url !== deliberateProbe) && normalizedTokens.some((tok) => f.url.includes(tok)),
+        );
+
   const unexpectedAfterInput = requests.filter((r) => {
     if (!r.afterInput) return false;
     if (deliberateProbe && r.url === deliberateProbe) return false;
@@ -156,7 +182,9 @@ export function classifyRequests(opts: ClassifyOptions): NetworkAuditReport {
     unlistedPaths.length === 0 &&
     unexpectedQueryStrings.length === 0 &&
     inputDerivedUrls.length === 0 &&
-    unexpectedAfterInput.length === 0;
+    unexpectedAfterInput.length === 0 &&
+    blockedAttempts.length === 0 &&
+    inputDerivedFailedUrls.length === 0;
 
   return {
     crossOrigin,
@@ -168,6 +196,9 @@ export function classifyRequests(opts: ClassifyOptions): NetworkAuditReport {
     unexpectedQueryStrings,
     inputDerivedUrls,
     unexpectedAfterInput,
+    sentRequests,
+    blockedAttempts,
+    inputDerivedFailedUrls,
     passed,
   };
 }
