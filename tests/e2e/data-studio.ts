@@ -173,39 +173,31 @@ export async function watch(page: Page, context: BrowserContext): Promise<Watch>
       return;
     }
     if (ev.kind === 'beacon') {
-      const alreadyRecorded = requests.some(
-        (r) => r.url === ev.url && r.method.toUpperCase() === 'POST' && r.type === 'beacon',
-      );
-      if (!alreadyRecorded) {
-        const id = `b${nextId++}`;
-        requests.push({
-          id,
-          url: ev.url,
-          method: 'POST',
-          type: 'beacon',
-          hasBody: ev.hasBody,
-          afterInput,
-          outcome: ev.ok ? 'unknown' : 'failed',
-        });
-        if (!ev.ok) failed.push({ id, url: ev.url, error: 'beacon-rejected' });
-      }
+      // Preserve every distinct bridge attempt by evId; never suppress because an earlier
+      // request (e.g. before inputStarted) used the same URL.
+      const id = `b:${ev.evId}`;
+      requests.push({
+        id,
+        url: ev.url,
+        method: 'POST',
+        type: 'beacon',
+        hasBody: ev.hasBody,
+        afterInput,
+        outcome: ev.ok ? 'unknown' : 'failed',
+      });
+      if (!ev.ok) failed.push({ id, url: ev.url, error: 'beacon-rejected' });
       return;
     }
     if (ev.kind === 'keepalive-fetch') {
-      const alreadyRecorded = requests.some(
-        (r) => r.url === ev.url && r.method.toUpperCase() === ev.method && r.type === 'fetch',
-      );
-      if (!alreadyRecorded) {
-        requests.push({
-          id: `k${nextId++}`,
-          url: ev.url,
-          method: ev.method,
-          type: 'fetch',
-          hasBody: ev.hasBody,
-          afterInput,
-          outcome: 'unknown',
-        });
-      }
+      requests.push({
+        id: `k:${ev.evId}`,
+        url: ev.url,
+        method: ev.method,
+        type: 'fetch',
+        hasBody: ev.hasBody,
+        afterInput,
+        outcome: 'unknown',
+      });
     }
   };
 

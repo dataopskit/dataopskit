@@ -179,13 +179,11 @@ export function classifyRequests(opts: ClassifyOptions): NetworkAuditReport {
         continue;
       }
     }
-    // Prefer an unmatched request with the same URL that is not marked 'sent'.
-    let matchIdx = requests.findIndex(
+    // URL fallback is strictly limited to unconfirmed/non-sent requests so an independent
+    // ID-less block (e.g. a later CSP violation) never removes an earlier confirmed send.
+    const matchIdx = requests.findIndex(
       (r, idx) => !matchedFailedIndices.has(idx) && r.url === f.url && r.outcome !== 'sent',
     );
-    if (matchIdx === -1) {
-      matchIdx = requests.findIndex((r, idx) => !matchedFailedIndices.has(idx) && r.url === f.url);
-    }
     if (matchIdx !== -1) matchedFailedIndices.add(matchIdx);
   }
 

@@ -376,5 +376,18 @@ describe('netcheck (privacy model & Q-009)', () => {
     expect(unknownOnly.passed).toBe(true);
     expect(unknownOnly.sentRequests).toEqual([]);
     expect(unknownOnly.unconfirmedRequests).toHaveLength(1);
+
+    // An independent ID-less CSP block for a URL that previously succeeded must NOT remove the confirmed send.
+    const sentThenCspBlocked = classifyRequests({
+      origin,
+      requests: [get(`${origin}/about/`, { id: '1', outcome: 'sent' })],
+      failed: [{ url: `${origin}/about/`, error: 'csp' }],
+      allowedPaths: ['/', '/about/'],
+    });
+    expect(sentThenCspBlocked.passed).toBe(false);
+    expect(sentThenCspBlocked.sentRequests.map((r) => r.id)).toEqual(['1']);
+    expect(sentThenCspBlocked.blockedAttempts).toEqual([{ url: `${origin}/about/`, error: 'csp' }]);
+    expect(sentThenCspBlocked.failedRequests).toEqual([]);
+    expect(sentThenCspBlocked.unconfirmedRequests).toEqual([]);
   });
 });

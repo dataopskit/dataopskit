@@ -38,7 +38,13 @@ async function startGroundTruthServer(): Promise<{
     }
     if (url === '/offline-manifest.json') {
       res.writeHead(200, { 'Content-Type': 'application/json' });
-      res.end(JSON.stringify({ assets: [{ url: '/' }] }));
+      res.end(JSON.stringify({ assets: [{ url: '/' }, { url: '/about/' }] }));
+      return;
+    }
+    if (url === '/about/') {
+      received.push({ method, url });
+      res.writeHead(200, { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store' });
+      res.end('about');
       return;
     }
     received.push({ method, url });
@@ -186,6 +192,29 @@ test.describe('Network observer detection proofs (synthetic local attempts)', ()
 
           await expect.poll(() => server.received.some((r) => r.url === '/TOKEN_PAGEHIDE_124')).toBe(true);
           await expect(expectCleanNetwork(request, server.origin, w, ['TOKEN_PAGEHIDE_124'])).rejects.toThrow();
+        } finally {
+          await context.close();
+        }
+      }
+
+      // C. Repeated allowed URL during teardown: GET /about/ before inputStarted, then keepalive fetch('/about/') on trusted pagehide
+      {
+        const context = await browser.newContext();
+        const page = await context.newPage();
+        try {
+          const w = await watch(page, context);
+          await page.goto(`${server.origin}/`, { waitUntil: 'load' });
+          await page.evaluate(() => fetch('/about/', { cache: 'no-store' }).then((r) => r.text()));
+          w.inputStarted();
+          await page.evaluate(() => {
+            window.addEventListener('pagehide', (e) => {
+              if (e.isTrusted) void fetch('/about/', { keepalive: true, cache: 'no-store' });
+            });
+          });
+          await flushNetworkObservation(page, { delayMs: 50, navigate: true });
+
+          await expect.poll(() => server.received.filter((r) => r.url === '/about/').length).toBe(2);
+          await expect(expectCleanNetwork(request, server.origin, w, [])).rejects.toThrow();
         } finally {
           await context.close();
         }
