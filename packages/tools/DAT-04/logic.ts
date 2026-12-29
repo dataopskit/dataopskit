@@ -119,6 +119,7 @@ export function conversionNotes(table: Pick<ImportedTable, 'columns' | 'format' 
 
   if (format === 'csv') {
     notes.push('CSV holds no column types, so the next program to open the file works them out again.');
+    notes.push('Import untrusted CSV as text. Spreadsheet apps can interpret values as formulas.');
     if (!settings.header) notes.push('Without a header row, the column names are not in the file.');
     const nested = table.columns.filter((c) => isNested(c.type)).map((c) => c.name);
     if (nested.length > 0) {

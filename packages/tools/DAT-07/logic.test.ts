@@ -466,6 +466,14 @@ describe('DAT-07 exact numbers', () => {
     expect(lines.map((s) => s.split(',').slice(0, 3))).toEqual(changed.map((id) => ['changed', String(id), 'v']));
   });
 
+  it('exports formula-like names and values unchanged', async () => {
+    const outcome = await diff(csv('l.csv', 'id,=note\n1,=1+1\n'), csv('r.csv', 'id,=note\n1,@x\n'), { keys: ['id'] });
+    if (!outcome.ok) throw new Error('diff failed');
+    const file = await exportDiff(engine, outcome.plan, 'csv');
+    if (!file.ok) throw new Error('export failed');
+    expect(dec.decode(file.file.bytes)).toBe('diff_status,id,changed_columns,=note (left),=note (right)\nchanged,1,=note,=1+1,@x\n');
+  });
+
   it('applies an absolute tolerance to DOUBLE, and to DOUBLE against DECIMAL', async () => {
     for (const [l, r] of [['1.0e0', '1.05e0'], ['1.0e0', '1.05'], ['1.05', '1.0e0']] as const) {
       const changed = async (absTolerance: string) => (await diffText(`id,v\n1,${l}\n`, `id,v\n1,${r}\n`, { absTolerance })).summary.changed;

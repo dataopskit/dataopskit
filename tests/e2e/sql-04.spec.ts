@@ -197,6 +197,7 @@ test.describe('SQL-04 SQL Studio', () => {
     await page.getByRole('button', { name: 'Download JSON', exact: true }).click();
     await expect(page.getByRole('alert')).toContainText('JSON_NONFINITE');
     await expect(page.getByRole('alert')).toContainText('Column "ratio" holds NaN or Infinity');
+    await expect(page.locator('.studio-download').getByText('Import untrusted CSV as text. Spreadsheet apps can interpret values as formulas.')).toBeVisible();
     expect((await downloadFrom(page, 'CSV')).text).toMatch(/^ratio\n(-?nan\n){6}$/); // NaN's sign depends on the CPU
     await runSql(page, "COPY (SELECT 1) TO '/user/export-1.csv'");
     await expect(page.getByRole('alert')).toContainText('STATEMENT_BLOCKED');

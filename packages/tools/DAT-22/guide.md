@@ -16,6 +16,7 @@
 - **Conflicting duplicates are often versions, not copies:** Always check the highlighted differing columns before deduplicating. Removing rows arbitrarily can silently drop an order update or refund.
 - **Ties on largest/smallest value:** When two duplicate rows share the exact same maximum or minimum value in the chosen order column, the tool warns how many groups tied and breaks ties by keeping the row that appeared first in the file.
 - **Exact key matching:** Letter case and leading/trailing spaces matter by default so `"CUST-10"` and `"cust-10"` are not silently collapsed. Near-matches on text key columns are reported separately.
+- **CSV and spreadsheets:** A column name or value that starts with `=`, `+`, `-` or `@` is saved as it is, because changing it would change your data. A spreadsheet can run it as a formula, so import a CSV you don't trust as text.
 
 ## FAQ
 

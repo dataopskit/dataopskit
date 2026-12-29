@@ -584,6 +584,8 @@ describe('data dictionary (#14)', () => {
     expect(dictionaryCsv(rows)).toBe(
       'model,column,type,description,tests,tags\nm,id,bigint,"Line one\nline ""two"", with | pipe","not_null, unique",\nm,x_y,,<b>`code`</b>,,a*b\n',
     );
+    // Text that a spreadsheet would run is saved as it is. The page says to import the file as text.
+    expect(dictionaryCsv([['m', '=x', '', '=1+1', '', '@t']])).toContain('\nm,=x,,=1+1,,@t\n');
     expect(dictionaryMarkdown(rows).split('\n')).toEqual([
       '| model | column | type | description | tests | tags |',
       '| --- | --- | --- | --- | --- | --- |',
