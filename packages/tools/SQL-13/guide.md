@@ -9,6 +9,8 @@
    - **No equivalent:** the target has no such type. The tool proposes the usual stand-in.
 4. Copy the **column list** into your `CREATE TABLE`, or open the **reference matrix** below the result to compare one type on all six platforms.
 
+If two column names conflict, the mapper shows their positions in the output and disables **Copy column list**. Rename one in the input. For example, [PostgreSQL](https://www.postgresql.org/docs/current/sql-syntax-lexical.html) `id` and `"ID"` become `"id"` and `"ID"` in [Snowflake](https://docs.snowflake.com/en/sql-reference/identifiers-syntax) under its default settings. For Teradata, the check treats names differing only in case as a possible conflict. Quoted name behaviour there is unverified.
+
 Only types are read: the tool never sees your data, so it says what to check, not what the data holds.
 
 ## Worked examples

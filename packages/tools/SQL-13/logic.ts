@@ -1365,23 +1365,74 @@ const RESERVED = new Set(
 
 const PLAIN_NAME = /^[A-Za-z_][A-Za-z0-9_]*$/;
 
-/**
- * A column name as `target` needs it written. A name that was quoted in the source keeps its exact
- * case, so it is quoted when it has upper and lower case letters; any name that is not a plain
- * identifier, or is a reserved word, is quoted too. An unquoted reserved word takes the case the
- * target folds unquoted names to (upper in Snowflake, lower in PostgreSQL) so it still matches.
- */
-export function quoteColumn(name: string, sourceQuoted: boolean, target: Platform): string {
+function caseSensitive(platform: Platform): boolean {
+  return platform === 'postgres' || platform === 'snowflake';
+}
+
+function fold(name: string, platform: Platform): string {
+  if (platform === 'snowflake') return name.toUpperCase();
+  if (platform === 'postgres') return name.toLowerCase();
+  return name;
+}
+
+function doubleQuote(name: string): string {
+  return '"' + name.replace(/"/g, '""') + '"';
+}
+
+/** Quote explicit case that would be lost in the source, plus mixed and non-plain names. */
+export function quoteColumn(name: string, sourceQuoted: boolean, target: Platform, source?: Platform): string {
   const mixed = /[a-z]/.test(name) && /[A-Z]/.test(name);
-  if (PLAIN_NAME.test(name) && !RESERVED.has(name.toLowerCase()) && !(sourceQuoted && mixed)) return name;
-  let written = name;
-  if (!sourceQuoted) {
-    if (target === 'snowflake') written = name.toUpperCase();
-    else if (target === 'postgres') written = name.toLowerCase();
-  }
+  const significant = source && caseSensitive(target) && fold(name, source) !== name;
+  if (PLAIN_NAME.test(name) && !RESERVED.has(name.toLowerCase()) && !(sourceQuoted && (mixed || significant))) return name;
+  const written = sourceQuoted ? name : fold(name, target);
   if (target === 'bigquery') return `\`${written.replace(/[\\`]/g, '\\$&')}\``;
   if (target === 'delta') return `\`${written.replace(/`/g, '``')}\``;
-  return `"${written.replace(/"/g, '""')}"`;
+  return doubleQuote(written);
+}
+
+/** Resolve the whole list, including placeholders for bare types, before enabling Copy. */
+function renderColumns(lines: MappedLine[], quoted: Set<MappedLine>, source: Platform, target: Platform, diagnostics: Diagnostic[]): string {
+  const columns = lines.map((line, index) => {
+    const name = line.column || `column_${index + 1}`;
+    const explicit = quoted.has(line);
+    const written = quoteColumn(name, explicit, target, source);
+    const original = explicit ? name : fold(name, source);
+    // An unquoted reserved word is already quoted in the target's folded case.
+    const key = caseSensitive(target)
+      ? explicit && written !== name ? name : fold(name, target)
+      : name.toLowerCase();
+    return { original, written, key, sql: line.sql };
+  });
+
+  // Opposite folding rules can turn two distinct columns into one. Restore both
+  // source spellings only for colliding groups, then check the final names again.
+  if (caseSensitive(source) && caseSensitive(target) && source !== target) {
+    const keys = new Set<string>();
+    const clashes = new Set<string>();
+    for (const { key } of columns) {
+      if (keys.has(key)) clashes.add(key);
+      keys.add(key);
+    }
+    for (const column of columns) {
+      if (clashes.has(column.key)) {
+        column.written = doubleQuote(column.original);
+        column.key = column.original;
+      }
+    }
+  }
+
+  const first = new Map<string, number>();
+  const conflicts: string[] = [];
+  columns.forEach(({ key, written }, index) => {
+    const prior = first.get(key);
+    if (prior === undefined) first.set(key, index);
+    else conflicts.push(`${prior + 1} (${columns[prior]!.written}) and ${index + 1} (${written})`);
+  });
+  if (conflicts.length) diagnostics.push({
+    level: 'warning', code: 'COLUMN_NAME_COLLISION',
+    message: `Column names conflict for ${PLATFORM_NAMES[target]} at positions ${conflicts.join('; ')}. Rename one column in each pair before copying.`,
+  });
+  return columns.map(c => `${c.written} ${c.sql}`).join(',\n');
 }
 
 export function mapTypes(input: MapperInput, options: MapperOptions): ToolResult<MapperOutput> {
@@ -1391,7 +1442,7 @@ export function mapTypes(input: MapperInput, options: MapperOptions): ToolResult
     return { ok: false, diagnostics: [{ level: 'error', code: 'INPUT_TOO_LARGE', message: `The type list is over ${MAX_INPUT_BYTES / 1024} KiB.` }] };
   }
   const lines: MappedLine[] = [];
-  const names = new Map<MappedLine, string>();
+  const quotedNames = new Set<MappedLine>();
   let truncated = false;
   readEntries(input.types.replace(/\r\n?/g, '\n'), source).forEach(({ line: lineNumber, text: trimmed }) => {
     if (SKIP_LINE.test(trimmed)) return;
@@ -1408,7 +1459,7 @@ export function mapTypes(input: MapperInput, options: MapperOptions): ToolResult
     }
     const m = mapSpec(parsed.parsed, source, target);
     const line: MappedLine = { line: lineNumber, column, sourceType: type, ok: true, sql: m.sql, rating: m.rating, notes: m.notes, error: '' };
-    if (column) names.set(line, quoteColumn(column, quoted, target));
+    if (quoted) quotedNames.add(line);
     lines.push(line);
   });
   if (truncated) {
@@ -1425,9 +1476,7 @@ export function mapTypes(input: MapperInput, options: MapperOptions): ToolResult
   }
   if (failed) diagnostics.push({ level: 'warning', code: 'UNREADABLE_TYPES', message: `${failed} ${failed === 1 ? 'line was' : 'lines were'} not read as a ${PLATFORM_NAMES[source]} type.` });
   const named = lines.filter((l) => l.ok);
-  const columnList = named
-    .map((l, i) => `${names.get(l) ?? `column_${i + 1}`} ${l.sql}${i < named.length - 1 ? ',' : ''}`)
-    .join('\n');
+  const columnList = renderColumns(named, quotedNames, source, target, diagnostics);
   return { ok: true, output: { source, target, lines, counts, failed, columnList }, diagnostics };
 }
 
