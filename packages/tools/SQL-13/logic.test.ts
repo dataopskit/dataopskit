@@ -549,6 +549,52 @@ COMMENT ON COLUMN orders.id IS 'key';`;
     expect(r.diagnostics).toEqual([]);
   });
 
+  for (const source of PLATFORMS) {
+    for (const target of PLATFORMS) {
+      it(`checks column identity from ${source} to ${target}`, () => {
+        const q = source === 'bigquery' || source === 'delta' ? '`' : '"';
+        const type = source === 'bigquery' ? 'INT64' : 'INTEGER';
+        const columns = (...names: string[]) => {
+          const r = mapTypes({ types: names.map(n => n + ' ' + type).join(', ') }, { source, target });
+          if (!r.ok || r.output.failed) throw new Error(JSON.stringify(r.diagnostics));
+          return {
+            names: r.output.columnList.split('\n').map(row => row.split(' ')[0]),
+            collision: r.diagnostics.find(d => d.code === 'COLUMN_NAME_COLLISION'),
+          };
+        };
+        const sensitive = target === 'postgres' || target === 'snowflake';
+        const quote = target === 'bigquery' || target === 'delta' ? '`' : '"';
+        expect(columns(q + 'UPPER_ID' + q, q + 'lower_id' + q, q + 'Mixed' + q)).toEqual({
+          names: [
+            sensitive && source === 'postgres' ? '"UPPER_ID"' : 'UPPER_ID',
+            sensitive && source === 'snowflake' ? '"lower_id"' : 'lower_id',
+            quote + 'Mixed' + quote,
+          ],
+          collision: undefined,
+        });
+        const other = source === 'snowflake' ? 'id' : 'ID';
+        const pair = columns('id', 'middle', q + other + q);
+        if (sensitive && (source === 'postgres' || source === 'snowflake')) {
+          expect(pair.collision).toBeUndefined();
+          expect(pair.names).toEqual([source === target ? 'id' : source === 'postgres' ? '"id"' : '"ID"', 'middle', '"' + other + '"']);
+        } else {
+          expect(pair.names).toHaveLength(3);
+          expect(pair.collision?.message).toMatch(/rename/i);
+        }
+      });
+    }
+  }
+
+  it('checks generated names and repeated names even after resolving another pair', () => {
+    const r = mapTypes({ types: 'id int, "ID" int, int, column_3 int, repeated int, repeated int' },
+      { source: 'postgres', target: 'snowflake' });
+    if (!r.ok) throw new Error('failed');
+    expect(r.output.columnList.split('\n')).toHaveLength(6);
+    const messages = r.diagnostics.map(d => d.message).join(' ');
+    expect(messages).toContain('column_3');
+    expect(messages).toContain('repeated');
+  });
+
   it('quotes reserved, mixed-case and unusual names in the column list', () => {
     const ddl = '"Order Id" bigint,\n"CustomerName" text,\norder int,\n"date" date,\nuser_id int,\nMixedCase int';
     const names = (target: 'snowflake' | 'postgres' | 'bigquery' | 'delta') => {

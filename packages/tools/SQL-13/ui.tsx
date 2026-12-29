@@ -472,7 +472,7 @@ export function Sql13ToolUi() {
                 <button
                   type="button"
                   className="btn btn-subtle"
-                  disabled={locked}
+                  disabled={locked || result?.diagnostics.some(d => d.code === 'COLUMN_NAME_COLLISION')}
                   onClick={() => void copy(output.columnList, 'Column list copied.')}
                 >
                   Copy column list
