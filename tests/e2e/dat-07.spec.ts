@@ -208,6 +208,40 @@ test.describe('DAT-07 data diff', () => {
     expect(w.consoleErrors).toEqual([]);
   });
 
+  test('mixed numeric groups warn beside the split totals and clear on regrouping', async ({ page, context, request, baseURL }) => {
+    const network = await watch(page, context);
+    await page.setViewportSize({ width: 320, height: 700 });
+    await page.goto(PAGE, { waitUntil: 'networkidle' });
+    network.inputStarted();
+    const header = 'id,PRIVATE_BUCKET,amount\n';
+    await choose(page, 'left', 'before.csv', Buffer.from(header + '1,1e0,5\n'));
+    await choose(page, 'right', 'after.csv', Buffer.from(header + '1,1,6\n'));
+    const measure = page.getByLabel('Numeric measure', { exact: true });
+    await expect(measure).toBeVisible({ timeout: 30_000 });
+    await measure.selectOption('amount');
+    const group = page.getByLabel('Group by', { exact: true });
+    await group.selectOption('PRIVATE_BUCKET');
+    const compare = page.getByRole('button', { name: 'Compare', exact: true });
+    await compare.press('Enter');
+    const totals = page.getByRole('region', { name: 'Measure results' });
+    const warning = totals.locator('.diagnostic-warning');
+    await expect(warning).toContainText('"PRIVATE_BUCKET" is DOUBLE on the left and BIGINT on the right');
+    await expect(warning).toContainText('separate groups');
+    const groups = page.getByRole('region', { name: 'Group totals' });
+    await expect(groups.getByRole('row').filter({ hasText: '"1.0"' })).toContainText('-5');
+    await expect(groups.getByRole('row').filter({ hasText: '"1"' })).toContainText('+6');
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+
+    await group.selectOption('');
+    await expect(totals).toHaveCount(0);
+    await compare.press('Enter');
+    await expect(page.getByRole('region', { name: 'Overall totals' })).toContainText('+1');
+    await expect(warning).toHaveCount(0);
+    await expect(groups).toHaveCount(0);
+    await expectCleanNetwork(request, baseURL, network, ['PRIVATE_BUCKET', 'before.csv', 'after.csv']);
+    expect(await cspViolations(page)).toEqual([]);
+  });
+
   test('reconciles duplicate keys by group without sending data or losing the row warning @smoke', async ({ page, context, request, baseURL }) => {
     const network = await watch(page, context);
     await page.setViewportSize({ width: 320, height: 700 });

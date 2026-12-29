@@ -663,6 +663,7 @@ export interface MeasureRow {
 
 export interface MeasureResult extends MeasureChoice {
   approximate: boolean;
+  groupDiagnostics: DataDiagnostic[];
   overall: MeasureRow;
   groups: MeasureRow[];
   truncated: boolean;
@@ -680,6 +681,14 @@ export async function reconcileMeasure(
   const group = common.find((c) => c.name === choice.group);
   if (!measure || (choice.group && !group)) throw new Error('Choose a numeric measure and optional group present in both files.');
 
+  // Group keys use keyExpr's text matching even when row values compare as DOUBLE.
+  const groupDiagnostics: DataDiagnostic[] = [];
+  if (group?.comparison === 'double') {
+    groupDiagnostics.push(warning(
+      'GROUPED_AS_TEXT',
+      `"${group.name}" is ${group.left} on the left and ${group.right} on the right. Data Diff matches these groups as text, so equal numbers such as 1 and 1.0 can appear in separate groups. Use the same type in both files to compare them together.`,
+    ));
+  }
   const approximate = measure.comparison === 'double' || /^(FLOAT|REAL|DOUBLE)/.test(measure.left);
   const type = approximate ? 'DOUBLE' : measure.scale ? `DECIMAL(38,${measure.scale})` : 'HUGEINT';
   function aggregate(table: ImportedTable, alias: 'l' | 'r', column: string): string {
@@ -724,7 +733,7 @@ export async function reconcileMeasure(
     right: r.an == null ? null : { rows: Number(r.an), nonNull: Number(r.af), sum: text(r.after_sum) },
     delta: text(r.change_text),
   }));
-  return { ...choice, approximate, overall: rows[0]!, groups: rows.slice(1, DIFF_PREVIEW_ROWS + 1), truncated: rows.length > DIFF_PREVIEW_ROWS + 1 };
+  return { ...choice, approximate, groupDiagnostics, overall: rows[0]!, groups: rows.slice(1, DIFF_PREVIEW_ROWS + 1), truncated: rows.length > DIFF_PREVIEW_ROWS + 1 };
 }
 
 // ---------------------------------------------------------------------------

@@ -643,6 +643,7 @@ function MeasureView({ result, resultRef }: { result: MeasureResult; resultRef?:
       {group && (
         <>
           <h3>By {group}</h3>
+          <DiagnosticList diagnostics={result.groupDiagnostics} />
           <p className="muted-copy">
             {result.truncated ? `Showing the first ${DIFF_PREVIEW_ROWS} groups by absolute change. ` : 'Largest absolute changes first. '}
             Opposite changes can cancel out in the overall total. Absent groups contribute zero.

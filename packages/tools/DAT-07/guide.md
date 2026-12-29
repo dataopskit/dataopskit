@@ -13,6 +13,8 @@ Under **Measure reconciliation**, choose a numeric column present in both files 
 
 With the sample, choose **amount**, group by **customer** and compare. The overall change is +142.00. The two added orders account for +42.00 and +99.99, and one existing order changed by +0.01. Check the groups even when the overall change is zero, since increases and decreases can cancel out.
 
+If the group column has different numeric types and either uses floating point, Data Diff matches groups as text. For example, `1` and `1.0` can appear as separate groups even when the overall total is correct. Check the warning above the group table and align the column types before interpreting the changes. Integer and decimal groups still match by exact value.
+
 - **Absent** means the group has no records on that side. It contributes zero to the change.
 - **All NULL** means records exist but none has a measure value. The change is unknown.
 - A numeric zero means at least one number contributed. Compare non-NULL counts with row counts to spot missing measures.
