@@ -177,12 +177,17 @@ describe('URL hash state codec (D-012)', () => {
 
 describe('netcheck (privacy model & Q-009)', () => {
   const origin = 'https://dataopskit.com';
-  const get = (url: string, extra: Partial<{ hasBody: boolean; method: string; afterInput: boolean }> = {}) => ({
+  const get = (
+    url: string,
+    extra: Partial<{ id: string; hasBody: boolean; method: string; afterInput: boolean; outcome: 'sent' | 'failed' | 'blocked' | 'unknown' }> = {},
+  ) => ({
     url,
     method: extra.method ?? 'GET',
     type: 'fetch',
     hasBody: extra.hasBody ?? false,
     afterInput: extra.afterInput ?? false,
+    ...(extra.id !== undefined ? { id: extra.id } : {}),
+    ...(extra.outcome !== undefined ? { outcome: extra.outcome } : {}),
   });
 
   it('rejects look-alike host prefixes as cross-origin', () => {
@@ -277,7 +282,7 @@ describe('netcheck (privacy model & Q-009)', () => {
     // Even if a browser reports a CSP-blocked attempt only in `failed` (not `requests`), it must fail.
     const failedOnly = classifyRequests({
       origin,
-      requests: [get(`${origin}/`)],
+      requests: [get(`${origin}/`, { id: 'r1', outcome: 'sent' })],
       failed: [{ url: blockedUrl, error: 'net::ERR_BLOCKED_BY_CSP' }],
       allowedPaths: ['/'],
       inputTokens: ['SYNTHETIC_SECRET_124'],
@@ -290,8 +295,11 @@ describe('netcheck (privacy model & Q-009)', () => {
     // When reported in both `requests` and `failed`, sentRequests excludes the CSP-blocked attempt.
     const both = classifyRequests({
       origin,
-      requests: [get(`${origin}/`), get(blockedUrl, { afterInput: true })],
-      failed: [{ url: blockedUrl, error: 'net::ERR_BLOCKED_BY_CSP' }],
+      requests: [
+        get(`${origin}/`, { id: 'r1', outcome: 'sent' }),
+        get(blockedUrl, { id: 'r2', afterInput: true, outcome: 'blocked' }),
+      ],
+      failed: [{ id: 'r2', url: blockedUrl, error: 'net::ERR_BLOCKED_BY_CSP' }],
       allowedPaths: ['/'],
       inputTokens: ['SYNTHETIC_SECRET_124'],
     });
@@ -302,13 +310,71 @@ describe('netcheck (privacy model & Q-009)', () => {
     // A deliberate CSP probe that is blocked stays allowed.
     const probe = classifyRequests({
       origin,
-      requests: [get(`${origin}/`), get('https://probe.invalid/')],
-      failed: [{ url: 'https://probe.invalid/', error: 'net::ERR_BLOCKED_BY_CSP' }],
+      requests: [
+        get(`${origin}/`, { id: 'r1', outcome: 'sent' }),
+        get('https://probe.invalid/', { id: 'r2', outcome: 'blocked' }),
+      ],
+      failed: [{ id: 'r2', url: 'https://probe.invalid/', error: 'net::ERR_BLOCKED_BY_CSP' }],
       deliberateProbe: 'https://probe.invalid/',
       allowedPaths: ['/'],
     });
     expect(probe.passed).toBe(true);
     expect(probe.blockedAttempts).toEqual([]);
     expect(probe.inputDerivedFailedUrls).toEqual([]);
+  });
+
+  it('correlates failures per request without hiding same-URL sends or conflating failed/unknown with sent', () => {
+    const targetUrl = 'https://target.invalid/ping';
+
+    // Two requests to the same URL: one confirmed sent, one blocked by client.
+    const mixed = classifyRequests({
+      origin,
+      requests: [
+        get(targetUrl, { id: 'r1', outcome: 'sent' }),
+        get(targetUrl, { id: 'r2', outcome: 'blocked' }),
+      ],
+      failed: [{ id: 'r2', url: targetUrl, error: 'net::ERR_BLOCKED_BY_CLIENT' }],
+      allowedPaths: ['/'],
+    });
+    expect(mixed.passed).toBe(false);
+    expect(mixed.sentRequests.map((r) => r.id)).toEqual(['r1']);
+    expect(mixed.blockedAttempts).toHaveLength(1);
+    expect(mixed.failedRequests).toEqual([]);
+    expect(mixed.unconfirmedRequests).toEqual([]);
+
+    // Same-URL requests without IDs or confirmed outcomes: one blocked must not hide the other.
+    const noIdMixed = classifyRequests({
+      origin,
+      requests: [get(targetUrl), get(targetUrl)],
+      failed: [{ url: targetUrl, error: 'net::ERR_BLOCKED_BY_CLIENT' }],
+      allowedPaths: ['/'],
+    });
+    expect(noIdMixed.passed).toBe(false);
+    expect(noIdMixed.blockedAttempts).toHaveLength(1);
+    expect(noIdMixed.sentRequests).toEqual([]);
+    expect(noIdMixed.unconfirmedRequests).toHaveLength(1);
+
+    // Transport failure (ERR_CONNECTION_REFUSED) is classified as failed, not sent or blocked.
+    const refused = classifyRequests({
+      origin,
+      requests: [get('http://127.0.0.1:1/refused', { id: 'r3', outcome: 'failed' })],
+      failed: [{ id: 'r3', url: 'http://127.0.0.1:1/refused', error: 'net::ERR_CONNECTION_REFUSED' }],
+      allowedPaths: ['/'],
+    });
+    expect(refused.passed).toBe(false);
+    expect(refused.sentRequests).toEqual([]);
+    expect(refused.blockedAttempts).toEqual([]);
+    expect(refused.failedRequests).toHaveLength(1);
+    expect(refused.unconfirmedRequests).toEqual([]);
+
+    // An observed request with no confirmed response/completion stays unconfirmed, not sent.
+    const unknownOnly = classifyRequests({
+      origin,
+      requests: [get(`${origin}/`)],
+      allowedPaths: ['/'],
+    });
+    expect(unknownOnly.passed).toBe(true);
+    expect(unknownOnly.sentRequests).toEqual([]);
+    expect(unknownOnly.unconfirmedRequests).toHaveLength(1);
   });
 });

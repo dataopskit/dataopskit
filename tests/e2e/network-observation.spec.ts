@@ -1,24 +1,61 @@
 /**
  * Strengthened network observation checks:
- * 1. Proves the observer detects immediate, delayed, navigation-time (pagehide/sendBeacon), and
- *    CSP-blocked synthetic attempts (distinguishing blocked attempts from sent requests).
+ * 1. Proves the observer detects immediate, delayed (220 ms), real navigation-time teardown
+ *    (trusted visibilitychange with document.hidden and trusted pagehide with independent local
+ *    HTTP server ground truth), and delayed CSP-blocked attempts persisted across navigation.
  * 2. Audits the seven sample journeys that previously ran without a network audit
  *    (DAT-05, DAT-07, DAT-12, DAT-18, DAT-19, ORC-11, SWE-01).
  * 3. Runs final strengthened privacy checks (including delayed and navigation-time observation)
  *    for NET-03, OBS-03, and IDN-01.
  */
+import { createServer, type Server } from 'node:http';
+import type { AddressInfo } from 'node:net';
 import { expect, test, type APIRequestContext } from '@playwright/test';
 import { classifyRequests } from '../../packages/core/src/netcheck.ts';
-import { cspBlockedRequests, cspViolations, expectCleanNetwork, flushNetworkObservation, watch } from './data-studio.ts';
-import { settleFrames } from './harness/open-tool.ts';
+import { expectCleanNetwork, flushNetworkObservation, watch } from './data-studio.ts';
 
 async function manifestPaths(request: APIRequestContext): Promise<string[]> {
   const manifest = (await (await request.get('/offline-manifest.json')).json()) as { assets: Array<{ url: string }> };
   return manifest.assets.map((a) => a.url);
 }
 
+async function startGroundTruthServer(): Promise<{
+  origin: string;
+  received: Array<{ method: string; url: string }>;
+  close: () => Promise<void>;
+}> {
+  const received: Array<{ method: string; url: string }> = [];
+  const server: Server = createServer((req, res) => {
+    const url = req.url ?? '/';
+    const method = req.method ?? 'GET';
+    if (url === '/') {
+      res.writeHead(200, {
+        'Content-Type': 'text/html; charset=utf-8',
+        'Content-Security-Policy': "default-src 'self'; connect-src 'self'",
+      });
+      res.end('<!doctype html><title>Probe</title><main>ok</main>');
+      return;
+    }
+    if (url === '/offline-manifest.json') {
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ assets: [{ url: '/' }] }));
+      return;
+    }
+    received.push({ method, url });
+    res.writeHead(204);
+    res.end();
+  });
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', () => resolve()));
+  const { port } = server.address() as AddressInfo;
+  return {
+    origin: `http://127.0.0.1:${port}`,
+    received,
+    close: () => new Promise<void>((resolve, reject) => server.close((err) => (err ? reject(err) : resolve()))),
+  };
+}
+
 test.describe('Network observer detection proofs (synthetic local attempts)', () => {
-  test('detects immediate, delayed (250 ms), navigation-time (pagehide), and CSP-blocked attempts', async ({
+  test('detects immediate, delayed (220 ms), and delayed CSP-blocked attempts persisted across navigation', async ({
     page,
     context,
     request,
@@ -49,7 +86,7 @@ test.describe('Network observer detection proofs (synthetic local attempts)', ()
       expect(audit.blockedAttempts).toEqual([]);
     }
 
-    // 2. Delayed synthetic attempt (250 ms): settleFrames alone misses it; flushNetworkObservation catches it.
+    // 2. Delayed synthetic attempt (220 ms) caught by flushNetworkObservation
     {
       const w = await watch(page, context);
       await page.goto('/tools/base64-url-encoder/', { waitUntil: 'networkidle' });
@@ -57,11 +94,8 @@ test.describe('Network observer detection proofs (synthetic local attempts)', ()
       await page.evaluate(() => {
         window.setTimeout(() => {
           void fetch('/_dok-probe?q=SYNTHETIC_DELAYED_124').catch(() => {});
-        }, 250);
+        }, 220);
       });
-      await settleFrames(page);
-      expect(w.requests.some((r) => r.url.includes('SYNTHETIC_DELAYED_124'))).toBe(false);
-
       await flushNetworkObservation(page, { delayMs: 400, navigate: false });
       const audit = classifyRequests({
         origin,
@@ -77,20 +111,21 @@ test.describe('Network observer detection proofs (synthetic local attempts)', ()
       expect(audit.sentRequests.some((r) => r.url.includes('SYNTHETIC_DELAYED_124'))).toBe(true);
     }
 
-    // 3. Navigation-time synthetic attempt (pagehide + navigator.sendBeacon)
+    // 3. Delayed CSP-blocked cross-origin attempt (220 ms) persisted across navigation and caught by expectCleanNetwork
     {
       const w = await watch(page, context);
       await page.goto('/tools/base64-url-encoder/', { waitUntil: 'networkidle' });
       w.inputStarted();
       await page.evaluate(() => {
-        window.addEventListener('pagehide', () => {
-          navigator.sendBeacon('/_dok-probe?q=SYNTHETIC_UNLOAD_124', 'synthetic-body');
-        });
+        window.setTimeout(() => {
+          void fetch('http://127.0.0.1:1/SYNTHETIC_LATE_CSP_124').catch(() => {});
+        }, 220);
       });
-      // Still quiet before navigation.
-      expect(w.requests.some((r) => r.url.includes('SYNTHETIC_UNLOAD_124'))).toBe(false);
+      await flushNetworkObservation(page, { delayMs: 400, navigate: true });
 
-      await flushNetworkObservation(page, { delayMs: 50, navigate: true });
+      expect(w.cspViolations.length).toBeGreaterThan(0);
+      await expect(expectCleanNetwork(request, baseURL, w, ['SYNTHETIC_LATE_CSP_124'])).rejects.toThrow();
+
       const audit = classifyRequests({
         origin,
         requests: w.requests,
@@ -98,36 +133,65 @@ test.describe('Network observer detection proofs (synthetic local attempts)', ()
         allowedPaths: paths,
         allowedLazyAssetPaths: lazy,
         disallowQueryStrings: true,
-        inputTokens: ['SYNTHETIC_UNLOAD_124'],
+        inputTokens: ['SYNTHETIC_LATE_CSP_124'],
       });
       expect(audit.passed).toBe(false);
-      expect(audit.nonGetRequests.some((r) => r.url.includes('SYNTHETIC_UNLOAD_124'))).toBe(true);
-      expect(audit.inputDerivedUrls.some((r) => r.url.includes('SYNTHETIC_UNLOAD_124'))).toBe(true);
+      expect(audit.blockedAttempts.length).toBeGreaterThan(0);
+      expect(audit.sentRequests.some((r) => r.url.includes('127.0.0.1:1'))).toBe(false);
     }
+  });
 
-    // 4. CSP-blocked cross-origin attempt: distinguished as blockedAttempts, not sentRequests.
-    // Chrome blocks connect-src before requestfailed fires and reports blockedURI via securitypolicyviolation.
-    {
-      const w = await watch(page, context);
-      await page.goto('/tools/base64-url-encoder/', { waitUntil: 'networkidle' });
-      w.inputStarted();
-      await page.evaluate(() => fetch('https://blocked.invalid/?q=SYNTHETIC_BLOCKED_124').catch(() => {}));
-      await expect
-        .poll(async () => [...w.failed, ...(await cspBlockedRequests(page))].some((f) => f.url.includes('blocked.invalid')))
-        .toBe(true);
-      const allFailed = [...w.failed, ...(await cspBlockedRequests(page))];
-      const audit = classifyRequests({
-        origin,
-        requests: w.requests,
-        failed: allFailed,
-        allowedPaths: paths,
-        allowedLazyAssetPaths: lazy,
-        disallowQueryStrings: true,
-        inputTokens: ['SYNTHETIC_BLOCKED_124'],
-      });
-      expect(audit.passed).toBe(false);
-      expect(audit.blockedAttempts.some((f) => f.url.includes('blocked.invalid'))).toBe(true);
-      expect(audit.sentRequests.some((r) => r.url.includes('blocked.invalid'))).toBe(false);
+  test('detects real navigation-time beacons guarded by document.hidden and event.isTrusted against a local receiver', async ({
+    browser,
+    request,
+  }) => {
+    const server = await startGroundTruthServer();
+    try {
+      // A. visibilitychange guarded by document.hidden
+      {
+        const context = await browser.newContext();
+        const page = await context.newPage();
+        try {
+          const w = await watch(page, context);
+          await page.goto(`${server.origin}/`, { waitUntil: 'load' });
+          w.inputStarted();
+          await page.evaluate(() => {
+            document.addEventListener('visibilitychange', () => {
+              if (document.hidden) navigator.sendBeacon('/TOKEN_HIDDEN_124', 'secret');
+            });
+          });
+          await flushNetworkObservation(page, { delayMs: 50, navigate: true });
+
+          await expect.poll(() => server.received.some((r) => r.url === '/TOKEN_HIDDEN_124')).toBe(true);
+          await expect(expectCleanNetwork(request, server.origin, w, ['TOKEN_HIDDEN_124'])).rejects.toThrow();
+        } finally {
+          await context.close();
+        }
+      }
+
+      // B. pagehide guarded by event.isTrusted
+      {
+        const context = await browser.newContext();
+        const page = await context.newPage();
+        try {
+          const w = await watch(page, context);
+          await page.goto(`${server.origin}/`, { waitUntil: 'load' });
+          w.inputStarted();
+          await page.evaluate(() => {
+            window.addEventListener('pagehide', (e) => {
+              if (e.isTrusted) navigator.sendBeacon('/TOKEN_PAGEHIDE_124', 'secret');
+            });
+          });
+          await flushNetworkObservation(page, { delayMs: 50, navigate: true });
+
+          await expect.poll(() => server.received.some((r) => r.url === '/TOKEN_PAGEHIDE_124')).toBe(true);
+          await expect(expectCleanNetwork(request, server.origin, w, ['TOKEN_PAGEHIDE_124'])).rejects.toThrow();
+        } finally {
+          await context.close();
+        }
+      }
+    } finally {
+      await server.close();
     }
   });
 });
@@ -191,9 +255,9 @@ test.describe('Sample journey network audits (DAT-05, DAT-07, DAT-12, DAT-18, DA
       w.inputStarted();
       await page.getByRole('button', { name: tool.button, exact: true }).click();
       await tool.ready(page);
-      expect(await cspViolations(page)).toEqual([]);
-      expect(w.consoleErrors).toEqual([]);
       await flushNetworkObservation(page, { delayMs: 350, navigate: true });
+      expect(w.cspViolations).toEqual([]);
+      expect(w.consoleErrors).toEqual([]);
       await expectCleanNetwork(request, baseURL, w, []);
     });
   }
@@ -223,9 +287,9 @@ test.describe('Final strengthened privacy verification for NET-03, OBS-03, and I
     await page.getByLabel('Include my input in link', { exact: true }).check();
     await page.getByRole('button', { name: 'Copy share link', exact: true }).click();
 
-    expect(await cspViolations(page)).toEqual([]);
-    expect(w.consoleErrors).toEqual([]);
     await flushNetworkObservation(page, { delayMs: 350, navigate: true });
+    expect(w.cspViolations).toEqual([]);
+    expect(w.consoleErrors).toEqual([]);
     await expectCleanNetwork(request, baseURL, w, ['MARKER_NET03_LIST', 'MARKER_NET03_HOSTS', '10.22.0.0']);
   });
 
@@ -251,9 +315,9 @@ test.describe('Final strengthened privacy verification for NET-03, OBS-03, and I
     await page.getByLabel('Include inputs in link', { exact: true }).check();
     await page.getByRole('button', { name: 'Copy share link', exact: true }).click();
 
-    expect(await cspViolations(page)).toEqual([]);
-    expect(w.consoleErrors).toEqual([]);
     await flushNetworkObservation(page, { delayMs: 350, navigate: true });
+    expect(w.cspViolations).toEqual([]);
+    expect(w.consoleErrors).toEqual([]);
     await expectCleanNetwork(request, baseURL, w, ['2718']);
   });
 
@@ -279,9 +343,9 @@ test.describe('Final strengthened privacy verification for NET-03, OBS-03, and I
     await page.keyboard.press('ControlOrMeta+z');
     await expect(textarea).toHaveValue('');
 
-    expect(await cspViolations(page)).toEqual([]);
-    expect(w.consoleErrors).toEqual([]);
     await flushNetworkObservation(page, { delayMs: 350, navigate: true });
+    expect(w.cspViolations).toEqual([]);
+    expect(w.consoleErrors).toEqual([]);
     await expectCleanNetwork(request, baseURL, w, [
       TOKEN,
       'eyJzdWIiOiJzZW50aW5lbC11c2VyLTk4NzY1IiwiZXhwIjoxODkzNDU2MDAwfQ',
