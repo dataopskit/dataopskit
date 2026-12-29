@@ -424,6 +424,34 @@ describe('schema coverage', () => {
     }]);
   });
 
+  it.each(['before', 'after'])('attributes readable metadata despite a broken line %s it', (order) => {
+    const changed = commit(1, meta(after, ['id']));
+    const broken = '{"add":';
+    changed.text = order === 'before' ? broken + '\n' + changed.text : changed.text + broken;
+    const result = run([baseline, changed]);
+    const out = result.output;
+    expect(codes(result)).toContain('MALFORMED_LINE');
+    expect(out.complete).toBe(false);
+    expect(out.schemaComplete).toBe(true);
+    expect(out.schemaIntervals).toEqual([]);
+    expect(out.schemaChanges).toMatchObject([
+      { version: 1, added: [{ path: 'amount' }], partitionColumns: { from: [], to: ['id'] } },
+    ]);
+    expect(out.commits[1]?.schemaChanged).toBe(true);
+  });
+
+  it('still reports a missing version before readable metadata with a broken line', () => {
+    const changed = commit(2, meta(after, ['id']));
+    changed.text += '{"add":';
+    const out = run([baseline, changed]).output;
+    expect(out.schemaComplete).toBe(false);
+    expect(out.schemaChanges).toEqual([]);
+    expect(out.schemaIntervals).toMatchObject([
+      { fromVersion: 0, version: 2, scope: 'both', added: [{ path: 'amount' }], partitionColumns: { from: [], to: ['id'] } },
+    ]);
+    expect(out.commits[1]?.schemaChanged).toBe(false);
+  });
+
   it('keeps exact schema attribution when only an identified file action is invalid', () => {
     const out = run([baseline, commit(1, info('WRITE'), add('bad', -1)), commit(2, meta(after))]).output;
     expect(out.complete).toBe(false);

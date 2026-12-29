@@ -298,7 +298,9 @@ class SchemaHistory {
   private previous = -1;
 
   observe(version: number, damaged: boolean, metadata: Json | null, columns: Column[] | null): boolean {
-    if (version !== this.previous + 1 || damaged || (version === 0 && !metadata)) {
+    // A commit has at most one metaData action. Once found, another broken line
+    // cannot hide a second one, but a missing earlier version still leaves a gap.
+    if (version !== this.previous + 1 || (!metadata && (damaged || version === 0))) {
       this.complete = false;
       this.columnGap = this.partitionGap = true;
     }
