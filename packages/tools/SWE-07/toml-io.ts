@@ -276,6 +276,11 @@ export function parseTomlDocument(rawText: string): TomlReadReport {
   return { value: root, hasComments, dateCount, truncatedFractionalDates, roundedFloats };
 }
 
+/** The TOML would be longer than any text the browser can hold, which is far over the output limit. */
+export class OutputTooLong extends Error {}
+/** The whole message Chrome, Firefox and Safari give for that. */
+const TEXT_TOO_LONG = /^(?:invalid string length|allocation size overflow|out of memory)$/i;
+
 /**
  * Serialize a ConfigValue to TOML 1.0 text.
  * Rejects non-table roots, null values (TOML has no null type), and integers outside
@@ -396,6 +401,7 @@ export function stringifyTomlFromConfig(root: ConfigValue): string {
     return out;
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);
+    if (TEXT_TOO_LONG.test(msg)) throw new OutputTooLong();
     throw new ConfigParseError('TOML_SERIALIZE_ERROR', `Could not write TOML: ${msg}`);
   }
 }

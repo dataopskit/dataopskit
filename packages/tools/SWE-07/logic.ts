@@ -5,7 +5,7 @@
 import type { Diagnostic, ToolResult } from '@dataopskit/core';
 import { changesDecimal, floatText, isRounded } from '@dataopskit/config-io/decimal';
 import { parseExactJson, stringifyExactJson } from '@dataopskit/config-io/json-exact';
-import { parseTomlDocument, stringifyTomlFromConfig, tomlFloatText } from './toml-io.ts';
+import { OutputTooLong, parseTomlDocument, stringifyTomlFromConfig, tomlFloatText } from './toml-io.ts';
 import {
   ConfigParseError,
   isConfigFloat,
@@ -43,6 +43,9 @@ export interface ConverterOutput {
   formatted: string;
   sameFormat: boolean;
 }
+
+/** Indented nesting, TOML's repeated table paths and YAML aliases can all turn a small file into a huge one. */
+export const MAX_OUTPUT_BYTES = 8 * 1024 * 1024;
 
 const utf8Encoder = new TextEncoder();
 
@@ -249,6 +252,8 @@ function parseAuto(text: string): { parsed: ParsedSource; fallback: Diagnostic |
         jsonFirst && fmt === 'yaml' && primaryError instanceof ConfigParseError ? jsonReadAsYaml(text, primaryError) : null;
       return { parsed, fallback };
     } catch (err) {
+      // The text is valid YAML that is too large to expand, so an error about another format would mislead.
+      if (fmt === 'yaml' && err instanceof ConfigParseError && err.code === 'EXPANSION_LIMIT') throw err;
       if (i === 0) primaryError = err;
     }
   }
@@ -305,6 +310,18 @@ const shorten = (raw: string) => (raw.length > 60 ? `${raw.slice(0, 60)}…` : r
 function examples(items: ReadonlyMap<string, string>): string {
   const shown = [...items.values()].slice(0, 5);
   return shown.join(', ') + (items.size > shown.length ? ` and ${items.size - shown.length} more` : '');
+}
+
+function outputLimit(target: ConfigFormat): Diagnostic {
+  return {
+    level: 'error',
+    code: 'OUTPUT_LIMIT',
+    message: `The ${target.toUpperCase()} output is over the ${MAX_OUTPUT_BYTES / (1024 * 1024)} MiB limit. ${
+      target === 'toml'
+        ? 'TOML repeats the full path of every nested table, and aliases are written out in full'
+        : 'Every nested level indents its lines further, and aliases are written out in full'
+    }, so a small file can grow a lot. Convert a smaller part of it.`,
+  };
 }
 
 export function convertConfig(
@@ -468,6 +485,7 @@ export function convertConfig(
       }
     }
   } catch (err) {
+    if (err instanceof OutputTooLong) return { ok: false, diagnostics: [outputLimit(target)] };
     if (err instanceof ConfigParseError) {
       return {
         ok: false,
@@ -486,6 +504,10 @@ export function convertConfig(
     };
   }
 
+  // A text never has fewer UTF-8 bytes than characters, so the length alone rules out the largest ones.
+  const outputBytes = formatted.length > MAX_OUTPUT_BYTES ? Infinity : utf8Bytes(formatted);
+  if (outputBytes > MAX_OUTPUT_BYTES) return { ok: false, diagnostics: [outputLimit(target)] };
+
   return {
     ok: true,
     output: {
@@ -496,7 +518,7 @@ export function convertConfig(
       rootType: multiDoc && target === 'yaml' ? `${parsed.documents.length} YAML documents` : describeRootType(rootForStats),
       keyCount: countKeys(parsed.documents),
       inputBytes,
-      outputBytes: utf8Bytes(formatted),
+      outputBytes,
       formatted,
       sameFormat: parsed.format === target,
     },

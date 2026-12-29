@@ -1,0 +1,7 @@
+{
+  "id": "config-growth-limit",
+  "published": "2026-12-29T01:00:00Z",
+  "title": "Small config files that grow huge no longer freeze the page",
+  "detail": "Repeated YAML aliases, very deep nesting or long TOML table names could turn a file under 1 MiB into 90 MiB of output and freeze YAML, JSON & TOML Converter for seconds. It now stops at 8 MiB and says why. Text, JSON and YAML Diff has the same 8 MiB limit on the text that YAML aliases repeat.",
+  "tools": ["SWE-07", "SWE-03"]
+}

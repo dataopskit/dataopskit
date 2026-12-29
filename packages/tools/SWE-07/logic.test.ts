@@ -3,7 +3,9 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { decimalKey } from '@dataopskit/config-io/decimal';
-import { convertConfig, MAX_INPUT_BYTES } from './logic.ts';
+import { ConfigParseError } from '@dataopskit/config-io/types';
+import { parseYamlDocuments } from '@dataopskit/config-io/yaml-io';
+import { convertConfig, MAX_INPUT_BYTES, utf8Bytes } from './logic.ts';
 import { hasTomlComments } from './toml-io.ts';
 import { swe07Tool } from './tool.ts';
 
@@ -63,6 +65,94 @@ describe('SWE-07 YAML, JSON & TOML Converter', () => {
     expect(res.ok).toBe(false);
     if (res.ok) return;
     expect(res.diagnostics[0]?.code).toBe('ALIAS_LIMIT');
+  });
+
+  describe('bounds how much a small input can grow', () => {
+    const MIB = 1024 * 1024;
+    const aliases = (count: number, name = 'a') => Array.from({ length: count }, () => `- *${name}`).join('\n');
+    const convert = (text: string, targetFormat: 'yaml' | 'json' | 'toml', sourceFormat: 'auto' | 'yaml' | 'json' = 'auto') =>
+      convertConfig({ text }, { sourceFormat, targetFormat, indent: 4 });
+    const code = (res: ReturnType<typeof convertConfig>) => (res.ok ? 'ok' : res.diagnostics.map((d) => d.code).join());
+    const readCode = (text: string) => {
+      try {
+        parseYamlDocuments(text);
+        return 'ok';
+      } catch (err) {
+        return err instanceof ConfigParseError ? err.code : String(err);
+      }
+    };
+
+    it('stops when aliases add more than 8 MiB of text, wherever the text is', () => {
+      const big = 'x'.repeat(900 * 1024);
+      const inputs: Record<string, string> = {
+        value: `- &a ${big}\n${aliases(99)}`,
+        'mapping key': `- &a {${big}: 1}\n${aliases(99)}`,
+        'list used as a key': `- &a ${big}\n- ? [${Array(20).fill('*a').join(', ')}]\n  : 1`,
+        'aliases of aliases': `- &a ${'x'.repeat(200 * 1024)}\n- &b [${Array(9).fill('*a').join(', ')}]\n${aliases(8, 'b')}`,
+        'across documents': Array.from({ length: 10 }, () => `- &a ${'x'.repeat(90 * 1024)}\n${aliases(10)}`).join('\n---\n'),
+        'flow YAML that looks like JSON': `[&a "${big}", ${Array(20).fill('*a').join(', ')}]`,
+      };
+      for (const [name, text] of Object.entries(inputs)) {
+        expect(utf8Bytes(text), name).toBeLessThanOrEqual(MIB);
+        for (const target of ['json', 'yaml', 'toml'] as const) expect(code(convert(text, target)), `${name} to ${target}`).toBe('EXPANSION_LIMIT');
+      }
+      const res = convert(inputs.value!, 'json');
+      if (!res.ok) expect(res.diagnostics[0]?.message).toMatch(/^Line \d+, column 3: .*8 MiB/);
+    });
+
+    it('counts UTF-8 bytes: exactly 8 MiB of alias text is read, one byte more is not', () => {
+      // 64 aliases of 128 KiB. The anchor's own text is part of the input, so it doesn't count.
+      const list = (text: string) => `- &a "${text}"\n- &one y\n${aliases(64)}`;
+      for (const [char, bytes] of [['x', 1], ['é', 2], ['好', 3], ['😀', 4]] as const) {
+        const units = Math.floor((128 * 1024) / bytes);
+        const text = char.repeat(units) + 'x'.repeat(128 * 1024 - units * bytes);
+        expect(utf8Bytes(text)).toBe(128 * 1024);
+        expect(readCode(list(text)), char).toBe('ok');
+        expect(readCode(`${list(text)}\n- *one`), char).toBe('EXPANSION_LIMIT');
+      }
+      // Numbers count by their digits, like text.
+      expect(readCode(`- &a ${'7'.repeat(128 * 1024)}\n- &one 1\n${aliases(64)}\n- *one`)).toBe('EXPANSION_LIMIT');
+    });
+
+    it('refuses output over 8 MiB when no alias is involved', () => {
+      const deep = `${'['.repeat(120)}${Array(190_000).fill('1').join(',')}${']'.repeat(120)}`;
+      expect(code(convert(deep, 'json', 'json'))).toBe('OUTPUT_LIMIT');
+      expect(code(convert(deep, 'yaml', 'json'))).toBe('OUTPUT_LIMIT');
+      // TOML writes a table's whole path again for each table under it.
+      const tables = (count: number, key: number) =>
+        JSON.stringify({ ['k'.repeat(key)]: Object.fromEntries(Array.from({ length: count }, (_, i) => [`t${i}`, { a: 1 }])) });
+      expect(code(convert(tables(5000, 20_000), 'toml'))).toBe('OUTPUT_LIMIT');
+      // Too long for a string at all: the same answer, not the engine's own message.
+      expect(code(convert(tables(20_000, 400_000), 'toml'))).toBe('OUTPUT_LIMIT');
+      expect(code(convert(tables(5000, 20_000), 'json'))).toBe('ok');
+      // A key that reads like that message is not mistaken for it.
+      expect(code(convert('{"out of memory": null}', 'toml'))).toBe('TOML_NULL_UNSUPPORTED');
+    });
+
+    it('allows output of exactly 8 MiB, counted in UTF-8 bytes', () => {
+      // Each of 100 items is written on its own line, so padding the last one sets the size exactly.
+      const doc = (pad: number, char: string) => {
+        const item = char.repeat(Math.floor((80 * 1024) / utf8Bytes(char)));
+        return `- &a ${item}\n${aliases(98)}\n- ${'z'.repeat(pad)}`;
+      };
+      for (const char of ['x', '好']) {
+        const base = convert(doc(1, char), 'yaml');
+        if (!base.ok) throw new Error(code(base));
+        const pad = 1 + 8 * MIB - base.output.outputBytes;
+        const exact = convert(doc(pad, char), 'yaml');
+        expect(exact.ok && exact.output.outputBytes, char).toBe(8 * MIB);
+        expect(code(convert(doc(pad + 1, char), 'yaml')), char).toBe('OUTPUT_LIMIT');
+      }
+    });
+
+    it('still converts a full 1 MiB file, compact or with ordinary aliases', () => {
+      const rows = (count: number) => Array.from({ length: count }, (_, i) => ({ id: i, name: `row ${i}`, tags: ['a', 'b'], on: true }));
+      const compact = JSON.stringify({ spec: { items: rows(17_500) } });
+      expect(utf8Bytes(compact)).toBeGreaterThan(0.85 * MIB);
+      for (const target of ['json', 'yaml', 'toml'] as const) expect(code(convert(compact, target)), target).toBe('ok');
+      const shared = `base: &base\n${Array.from({ length: 200 }, (_, i) => `  key_${i}: value ${i}`).join('\n')}\nservices:\n${Array.from({ length: 100 }, (_, i) => `  s${i}: *base`).join('\n')}`;
+      for (const target of ['json', 'yaml', 'toml'] as const) expect(code(convert(shared, target)), target).toBe('ok');
+    });
   });
 
   it('wraps multi-document YAML into a JSON array with a warning, and rejects it for TOML', () => {
