@@ -7,7 +7,9 @@ import { pathToFileURL } from 'node:url';
 
 export const DOCS_ONLY_RE = /^([^/]+\.md|docs\/.*|LICENSE)$/;
 export const FAILED_JOB_CONCLUSIONS = new Set(['failure', 'timed_out']);
-export const MAX_CROSS_BROWSER_FAILURES = 2;
+export const NON_ATTEMPT_CONCLUSIONS = new Set(['skipped', 'neutral']);
+export const MAX_CROSS_BROWSER_ATTEMPTS = 2;
+export const MAX_JOB_LOOKUPS = 25;
 
 /**
  * @typedef {{ id: number; headSha: string; conclusion: string | null }} WorkflowRunSummary
@@ -17,6 +19,8 @@ export const MAX_CROSS_BROWSER_FAILURES = 2;
  *   runCrossBrowser: boolean;
  *   reason:
  *     | 'runs-fetch-failed'
+ *     | 'jobs-fetch-failed'
+ *     | 'history-truncated'
  *     | 'already-passed'
  *     | 'cross-browser-recovery'
  *     | 'cross-browser-exhausted'
@@ -40,24 +44,36 @@ export function isDocsOnlyFiles(files) {
  *
  * Rules:
  * - Fully green unchanged commit (`verify` passed + `cross-browser` passed on `sha`): skip both.
- * - Unchanged commit where `verify` passed on `sha` and `cross-browser` failed once: allow one
- *   `cross-browser`-only recovery attempt (`runVerify: false, runCrossBrowser: true`) without
- *   repeating `verify` / Chrome.
- * - Unchanged commit where `verify` passed on `sha` and `cross-browser` failed >= 2 times:
- *   surface a warning and stop automatic retries (`runVerify: false, runCrossBrowser: false`).
- * - Changed `main` (outside root `*.md`, `docs/**`, `LICENSE`), no prior passing `verify`, or
- *   API/compare failure: run normal `verify` (`runVerify: true, runCrossBrowser: false`; the
- *   workflow runs `cross-browser` normally when `verify` succeeds).
+ * - Unchanged commit where a same-SHA jobs lookup fails: surface a warning and defer without
+ *   authorizing browser-only recovery on partial history.
+ * - Unchanged commit where `verify` passed on `sha`, `cross-browser` failed once, and total
+ *   `cross-browser` attempts (including cancelled runs after start) are 1: allow one
+ *   `cross-browser`-only recovery attempt (`runVerify: false, runCrossBrowser: true`).
+ * - Unchanged commit where `cross-browser` was already attempted >= 2 times (failed, timed out,
+ *   or cancelled after start): surface a warning and stop automatic retries.
+ * - Unchanged commit whose same-SHA history exceeds the page or lookup cap (`MAX_JOB_LOOKUPS`):
+ *   surface a warning and skip rather than silently resetting the retry budget or rerunning Chrome.
+ * - Changed `main` (outside root `*.md`, `docs/**`, `LICENSE`), failed `verify`, no prior passing
+ *   `verify`, or runs/compare API failure: run normal `verify` (`runVerify: true, runCrossBrowser: false`).
  *
  * @param {{
  *   sha: string;
  *   runs: readonly WorkflowRunSummary[] | null;
  *   getJobs: (runId: number) => readonly JobSummary[] | null;
  *   compareFiles: (baseSha: string, headSha: string) => readonly string[] | null;
+ *   sameShaHistoryTruncated?: boolean;
+ *   maxJobLookups?: number;
  * }} opts
  * @returns {NightlyPlan}
  */
-export function decideNightlyPlan({ sha, runs, getJobs, compareFiles }) {
+export function decideNightlyPlan({
+  sha,
+  runs,
+  getJobs,
+  compareFiles,
+  sameShaHistoryTruncated = false,
+  maxJobLookups = MAX_JOB_LOOKUPS,
+}) {
   if (!runs) {
     return {
       runVerify: true,
@@ -70,16 +86,31 @@ export function decideNightlyPlan({ sha, runs, getJobs, compareFiles }) {
   let verifyPassedOnSha = false;
   let crossBrowserPassedOnSha = false;
   let crossBrowserFailedCountOnSha = 0;
+  let crossBrowserAttemptCountOnSha = 0;
+  let sameShaJobsUnavailable = false;
+  let sameShaWindowExhausted = false;
+  let sameShaLookups = 0;
 
   for (const run of runs) {
     if (run.headSha !== sha) continue;
+    if (sameShaLookups >= maxJobLookups) {
+      sameShaWindowExhausted = true;
+      break;
+    }
+    sameShaLookups += 1;
     const jobs = getJobs(run.id);
-    if (!jobs) continue;
+    if (!jobs) {
+      sameShaJobsUnavailable = true;
+      continue;
+    }
     if (jobs.some((j) => j.name === 'verify' && j.conclusion === 'success')) {
       verifyPassedOnSha = true;
     }
     if (jobs.some((j) => j.name === 'cross-browser' && j.conclusion === 'success')) {
       crossBrowserPassedOnSha = true;
+    }
+    if (jobs.some((j) => j.name === 'cross-browser' && j.conclusion !== null && !NON_ATTEMPT_CONCLUSIONS.has(j.conclusion))) {
+      crossBrowserAttemptCountOnSha += 1;
     }
     if (jobs.some((j) => j.name === 'cross-browser' && j.conclusion !== null && FAILED_JOB_CONCLUSIONS.has(j.conclusion))) {
       crossBrowserFailedCountOnSha += 1;
@@ -87,18 +118,50 @@ export function decideNightlyPlan({ sha, runs, getJobs, compareFiles }) {
     if (verifyPassedOnSha && crossBrowserPassedOnSha) break;
   }
 
+  if (verifyPassedOnSha && crossBrowserPassedOnSha) {
+    const message = `main (${sha}) already passed verify and cross-browser; skipping.`;
+    return {
+      runVerify: false,
+      runCrossBrowser: false,
+      reason: 'already-passed',
+      log: message,
+      annotation: { level: 'notice', message },
+    };
+  }
+
+  if (sameShaJobsUnavailable) {
+    const message = `Could not inspect all prior runs for main (${sha}); skipping automatic recovery until job history is readable.`;
+    return {
+      runVerify: false,
+      runCrossBrowser: false,
+      reason: 'jobs-fetch-failed',
+      log: message,
+      annotation: { level: 'warning', message },
+    };
+  }
+
   if (verifyPassedOnSha) {
-    if (crossBrowserPassedOnSha) {
-      const message = `main (${sha}) already passed verify and cross-browser; skipping.`;
+    if (crossBrowserAttemptCountOnSha >= MAX_CROSS_BROWSER_ATTEMPTS) {
+      const message = `main (${sha}) already ran cross-browser ${crossBrowserAttemptCountOnSha} times after verify passed; stopping automatic retries for this commit.`;
       return {
         runVerify: false,
         runCrossBrowser: false,
-        reason: 'already-passed',
+        reason: 'cross-browser-exhausted',
         log: message,
-        annotation: { level: 'notice', message },
+        annotation: { level: 'warning', message },
       };
     }
-    if (crossBrowserFailedCountOnSha === 1) {
+    if (sameShaHistoryTruncated || sameShaWindowExhausted) {
+      const message = `main (${sha}) has more completed runs than the inspection window; skipping automatic recovery to preserve the retry budget.`;
+      return {
+        runVerify: false,
+        runCrossBrowser: false,
+        reason: 'history-truncated',
+        log: message,
+        annotation: { level: 'warning', message },
+      };
+    }
+    if (crossBrowserFailedCountOnSha === 1 && crossBrowserAttemptCountOnSha === 1) {
       const message = `main (${sha}) passed verify, but cross-browser failed once; running one cross-browser recovery attempt.`;
       return {
         runVerify: false,
@@ -106,16 +169,6 @@ export function decideNightlyPlan({ sha, runs, getJobs, compareFiles }) {
         reason: 'cross-browser-recovery',
         log: message,
         annotation: { level: 'notice', message },
-      };
-    }
-    if (crossBrowserFailedCountOnSha >= MAX_CROSS_BROWSER_FAILURES) {
-      const message = `main (${sha}) failed cross-browser ${crossBrowserFailedCountOnSha} times after verify passed; stopping automatic retries for this commit.`;
-      return {
-        runVerify: false,
-        runCrossBrowser: false,
-        reason: 'cross-browser-exhausted',
-        log: message,
-        annotation: { level: 'warning', message },
       };
     }
     const message = `main (${sha}) already passed verify with no failed cross-browser job; skipping.`;
@@ -128,9 +181,23 @@ export function decideNightlyPlan({ sha, runs, getJobs, compareFiles }) {
     };
   }
 
+  if (sameShaHistoryTruncated || sameShaWindowExhausted) {
+    const message = `main (${sha}) has more completed runs than the inspection window; skipping automatic rerun to preserve the retry budget. Use "Run workflow" to re-verify manually.`;
+    return {
+      runVerify: false,
+      runCrossBrowser: false,
+      reason: 'history-truncated',
+      log: message,
+      annotation: { level: 'warning', message },
+    };
+  }
+
   let lastPassingSha = '';
+  let earlierLookups = 0;
   for (const run of runs) {
     if (run.headSha === sha) continue;
+    if (earlierLookups >= maxJobLookups) break;
+    earlierLookups += 1;
     const jobs = getJobs(run.id);
     if (!jobs) continue;
     if (jobs.some((j) => j.name === 'verify' && j.conclusion === 'success')) {
@@ -187,6 +254,21 @@ function ghApiJson(endpoint) {
   }
 }
 
+/** @param {unknown} payload @returns {WorkflowRunSummary[] | null} */
+function parseRuns(payload) {
+  if (!payload || typeof payload !== 'object' || !Array.isArray(/** @type {{ workflow_runs?: unknown }} */ (payload).workflow_runs)) {
+    return null;
+  }
+  const list = /** @type {Array<{ id: number; head_sha: string; conclusion: string | null }>} */ (
+    /** @type {{ workflow_runs: unknown[] }} */ (payload).workflow_runs
+  );
+  return list.map((r) => ({
+    id: r.id,
+    headSha: r.head_sha,
+    conclusion: r.conclusion ?? null,
+  }));
+}
+
 function main() {
   const repo = process.env.REPO;
   const sha = process.env.SHA;
@@ -194,15 +276,27 @@ function main() {
     throw new Error('REPO and SHA environment variables are required.');
   }
 
-  const runsPayload = ghApiJson(`repos/${repo}/actions/workflows/ci.yml/runs?branch=main&status=completed&per_page=100`);
+  const sameShaPayload = ghApiJson(
+    `repos/${repo}/actions/workflows/ci.yml/runs?branch=main&head_sha=${sha}&status=completed&per_page=100`,
+  );
+  const sameShaRuns = parseRuns(sameShaPayload);
+  const sameShaHistoryTruncated =
+    sameShaRuns !== null &&
+    typeof sameShaPayload?.total_count === 'number' &&
+    sameShaPayload.total_count > sameShaRuns.length;
+
   /** @type {WorkflowRunSummary[] | null} */
-  const runs = Array.isArray(runsPayload?.workflow_runs)
-    ? runsPayload.workflow_runs.map((/** @type {{ id: number; head_sha: string; conclusion: string | null }} */ r) => ({
-        id: r.id,
-        headSha: r.head_sha,
-        conclusion: r.conclusion ?? null,
-      }))
-    : null;
+  let runs = sameShaRuns;
+  if (sameShaRuns !== null && !sameShaHistoryTruncated) {
+    const mainPayload = ghApiJson(`repos/${repo}/actions/workflows/ci.yml/runs?branch=main&status=completed&per_page=100`);
+    const mainRuns = parseRuns(mainPayload);
+    if (mainRuns !== null) {
+      const seen = new Set(sameShaRuns.map((r) => r.id));
+      runs = [...sameShaRuns, ...mainRuns.filter((r) => !seen.has(r.id))];
+    } else if (sameShaRuns.length === 0) {
+      runs = null;
+    }
+  }
 
   /** @type {Map<number, readonly JobSummary[] | null>} */
   const jobsCache = new Map();
@@ -236,7 +330,7 @@ function main() {
     return paths;
   };
 
-  const plan = decideNightlyPlan({ sha, runs, getJobs, compareFiles });
+  const plan = decideNightlyPlan({ sha, runs, getJobs, compareFiles, sameShaHistoryTruncated });
 
   if (plan.annotation) {
     console.log(`::${plan.annotation.level}::${plan.annotation.message}`);

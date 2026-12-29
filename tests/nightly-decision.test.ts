@@ -167,6 +167,70 @@ describe('nightly CI recovery decision (scripts/nightly-decision.mjs)', () => {
     expect(noCompare.runCrossBrowser).toBe(false);
     expect(noCompare.reason).toBe('compare-failed');
   });
+
+  it('refuses browser-only recovery when a same-SHA run fails its jobs lookup', () => {
+    const plan = decideNightlyPlan({
+      sha: SHA_A,
+      runs: [
+        // Latest recovery run fails jobs lookup; older run had verify=success, cross-browser=failure.
+        { id: 72, headSha: SHA_A, conclusion: 'failure' },
+        { id: 71, headSha: SHA_A, conclusion: 'failure' },
+      ],
+      getJobs: (id) =>
+        id === 72 ? null : [job('changed', 'success'), job('verify', 'success'), job('cross-browser', 'failure')],
+      compareFiles: () => null,
+    });
+    expect(plan.runVerify).toBe(false);
+    expect(plan.runCrossBrowser).toBe(false);
+    expect(plan.reason).toBe('jobs-fetch-failed');
+    expect(plan.annotation?.level).toBe('warning');
+  });
+
+  it('counts a cancelled recovery attempt so it cannot retry indefinitely', () => {
+    const plan = decideNightlyPlan({
+      sha: SHA_A,
+      runs: [
+        { id: 82, headSha: SHA_A, conclusion: 'cancelled' },
+        { id: 81, headSha: SHA_A, conclusion: 'failure' },
+      ],
+      getJobs: (id) =>
+        id === 82
+          ? [job('changed', 'success'), job('verify', 'skipped'), job('cross-browser', 'cancelled')]
+          : [job('changed', 'success'), job('verify', 'success'), job('cross-browser', 'failure')],
+      compareFiles: () => null,
+    });
+    expect(plan.runVerify).toBe(false);
+    expect(plan.runCrossBrowser).toBe(false);
+    expect(plan.reason).toBe('cross-browser-exhausted');
+    expect(plan.annotation?.level).toBe('warning');
+  });
+
+  it('does not reset the retry budget or run full CI when old same-SHA history falls outside the lookup window', () => {
+    // 99 newer skipped nightlies + 1 failed recovery (original verify pushed off the 100-run page).
+    const runs = Array.from({ length: 100 }, (_, i) => ({
+      id: 200 - i,
+      headSha: SHA_A,
+      conclusion: i === 99 ? 'failure' : 'success',
+    }));
+    let jobLookups = 0;
+    const plan = decideNightlyPlan({
+      sha: SHA_A,
+      runs,
+      sameShaHistoryTruncated: true,
+      getJobs: (id) => {
+        jobLookups += 1;
+        return id === 101
+          ? [job('changed', 'success'), job('verify', 'skipped'), job('cross-browser', 'failure')]
+          : [job('changed', 'success'), job('verify', 'skipped'), job('cross-browser', 'skipped')];
+      },
+      compareFiles: () => null,
+    });
+    expect(plan.runVerify).toBe(false);
+    expect(plan.runCrossBrowser).toBe(false);
+    expect(plan.reason).toBe('history-truncated');
+    expect(plan.annotation?.level).toBe('warning');
+    expect(jobLookups).toBeLessThanOrEqual(25);
+  });
 });
 
 describe('.github/workflows/ci.yml nightly recovery wiring', () => {
@@ -226,6 +290,61 @@ if (endpoint.includes('/actions/workflows/ci.yml/runs')) {
       expect(stdout).toContain('::notice::');
       expect(readFileSync(ghOutput, 'utf8')).toBe(
         'run_verify=false\nrun_cross_browser=true\nreason=cross-browser-recovery\n',
+      );
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('defers with jobs-fetch-failed via CLI when a newer same-SHA recovery run errors on its jobs endpoint', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'dok-nightly-jobs-err-'));
+    try {
+      const fakeGh = join(dir, 'gh');
+      const ghOutput = join(dir, 'github-output.txt');
+      writeFileSync(
+        fakeGh,
+        `#!/usr/bin/env node
+const endpoint = process.argv[3] || '';
+if (endpoint.includes('/actions/workflows/ci.yml/runs')) {
+  console.log(JSON.stringify({
+    total_count: 2,
+    workflow_runs: [
+      { id: 202, head_sha: '${SHA_A}', conclusion: 'failure' },
+      { id: 201, head_sha: '${SHA_A}', conclusion: 'failure' },
+    ],
+  }));
+} else if (endpoint.includes('/actions/runs/201/jobs')) {
+  console.log(JSON.stringify({
+    jobs: [
+      { name: 'changed', conclusion: 'success' },
+      { name: 'verify', conclusion: 'success' },
+      { name: 'cross-browser', conclusion: 'failure' },
+    ],
+  }));
+} else {
+  process.exit(1);
+}
+`,
+        'utf8',
+      );
+      chmodSync(fakeGh, 0o755);
+      writeFileSync(ghOutput, '', 'utf8');
+
+      const scriptPath = fileURLToPath(new URL('../scripts/nightly-decision.mjs', import.meta.url));
+      const stdout = execFileSync(process.execPath, [scriptPath], {
+        encoding: 'utf8',
+        env: {
+          ...process.env,
+          PATH: `${dir}:${process.env.PATH ?? ''}`,
+          REPO: 'dataopskit/dataopskit',
+          SHA: SHA_A,
+          GITHUB_OUTPUT: ghOutput,
+        },
+      });
+
+      expect(stdout).toContain('::warning::');
+      expect(readFileSync(ghOutput, 'utf8')).toBe(
+        'run_verify=false\nrun_cross_browser=false\nreason=jobs-fetch-failed\n',
       );
     } finally {
       rmSync(dir, { recursive: true, force: true });
