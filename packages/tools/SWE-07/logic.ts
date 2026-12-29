@@ -148,6 +148,7 @@ interface ParsedSource {
   aliasExpansionCount: number;
   nonStringKeys: string[];
   yaml11Booleans: string[];
+  yaml11Types?: { count: number; firstLine: number | null };
   tomlDateCount: number;
   truncatedFractionalDates: string[];
   /** TOML source only: the decimals its 64-bit floats change. */
@@ -194,6 +195,7 @@ function parseAs(format: ConfigFormat, text: string): ParsedSource {
     aliasExpansionCount: report.aliasExpansionCount,
     nonStringKeys: report.nonStringKeys,
     yaml11Booleans: report.yaml11Booleans,
+    yaml11Types: report.yaml11Types,
     tomlDateCount: 0,
     truncatedFractionalDates: [],
     roundedTomlFloats: [],
@@ -416,6 +418,16 @@ export function convertConfig(
       level: 'warning',
       code: 'YAML_11_BOOLEANS',
       message: `Unquoted YAML 1.1 boolean-like word(s) ${parsed.yaml11Booleans.join(', ')} were kept as text under YAML 1.2 Core Schema. YAML 1.1 parsers such as PyYAML (used by Airflow and dbt) read them as true or false — quote them if text is intended.`,
+    });
+  }
+
+  if (target === 'yaml' && parsed.yaml11Types?.count) {
+    const { count, firstLine } = parsed.yaml11Types;
+    const many = count > 1;
+    diagnostics.push({
+      level: 'warning',
+      code: 'YAML_11_TYPES',
+      message: `${count.toLocaleString('en-US')} unquoted ${many ? 'values that YAML 1.1 reads as dates or numbers are' : 'value that YAML 1.1 reads as a date or number is'} now quoted (${many ? 'first on ' : ''}line ${firstLine}). YAML 1.2 reads ${many ? 'them' : 'it'} as text, but YAML 1.1 readers such as PyYAML turn 2024-01-01 into a date and 12:30:45 into 45045. Remove the quotes if your reader should do that.`,
     });
   }
 
