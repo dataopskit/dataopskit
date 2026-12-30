@@ -66,3 +66,10 @@ it('sees YAML decimals that a 64-bit float would make equal, and ignores how one
   ])
     expect(diff('n: ' + a, 'n: ' + b, 'yaml')).toMatchObject({ output: { total: 0 } });
 });
+it('refuses YAML whose aliases add more than 8 MiB of text, and compares smaller expansions', () => {
+  const doc = (text: string, count: number) => `- &a ${text}\n${Array.from({ length: count }, () => '- *a').join('\n')}`;
+  const big = 'x'.repeat(100 * 1024);
+  expect(diff(doc(big, 99), doc(big, 1), 'yaml')).toMatchObject({ ok: false, diagnostics: [{ code: 'EXPANSION_LIMIT' }] });
+  expect(diff(doc(big, 1), doc(big, 99), 'yaml')).toMatchObject({ ok: false, diagnostics: [{ code: 'EXPANSION_LIMIT' }] });
+  expect(diff(doc(big, 80), doc(big, 79), 'yaml')).toMatchObject({ ok: true, output: { total: 1 } });
+});

@@ -1,0 +1,7 @@
+{
+  "id": "share-links-active-inputs-only",
+  "published": "2026-12-28T22:40:00Z",
+  "title": "Opt-in share links include only the active mode's inputs",
+  "detail": "In CIDR Overlap and Subnet Planner and SLO & Error Budget Calculator, ticking the option to include your input in a share link now copies only the fields shown for the active task or window. Values left in hidden modes, such as another CIDR task or a custom day count when a preset window is selected, are no longer carried in the link. Opening a shared link in SLO & Error Budget Calculator or Unix Epoch Converter now says what was loaded and which button to select, instead of filling the form without a word.",
+  "tools": ["NET-03", "OBS-03", "ORC-04"]
+}

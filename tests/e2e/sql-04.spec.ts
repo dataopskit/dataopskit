@@ -197,6 +197,7 @@ test.describe('SQL-04 SQL Studio', () => {
     await page.getByRole('button', { name: 'Download JSON', exact: true }).click();
     await expect(page.getByRole('alert')).toContainText('JSON_NONFINITE');
     await expect(page.getByRole('alert')).toContainText('Column "ratio" holds NaN or Infinity');
+    await expect(page.locator('.studio-download').getByText('Import untrusted CSV as text. Spreadsheet apps can interpret values as formulas.')).toBeVisible();
     expect((await downloadFrom(page, 'CSV')).text).toMatch(/^ratio\n(-?nan\n){6}$/); // NaN's sign depends on the CPU
     await runSql(page, "COPY (SELECT 1) TO '/user/export-1.csv'");
     await expect(page.getByRole('alert')).toContainText('STATEMENT_BLOCKED');
@@ -321,6 +322,87 @@ async function countQueriesSent(page: Page, text: string): Promise<() => Promise
 }
 
 test.describe('SQL-04 empty state, #sample and SQL Crack (#25)', () => {
+  test('adding a table preserves the edited viewer sample and does not rerun it', async ({ page }) => {
+    const sent = await countQueriesSent(page, 'count(*) AS orders');
+    await page.goto('/tools/parquet-csv-json-viewer/', { waitUntil: 'networkidle' });
+    await page.getByRole('tab', { name: 'SQL', exact: true }).click();
+    const sample = page.getByRole('button', { name: 'Try a CSV sample' });
+    await sample.click();
+    await expect(results(page).getByRole('columnheader', { name: /orders/ })).toBeVisible({ timeout: 15_000 });
+    const first = await sent();
+    expect(first).toBeGreaterThan(0);
+
+    const draft = 'SELECT id FROM customers';
+    await enterSql(page, draft);
+    await expect(sqlEditor(page)).toHaveText(draft);
+    await page.locator('.sql04-table-input').setInputFiles({
+      name: 'customers.csv', mimeType: 'text/csv', buffer: Buffer.from('id,name\n42,Ana\n'),
+    });
+    await expect(page.locator('[data-field="sql-tables"] [role="status"]')).toContainText('Opened customers.csv');
+    await expect(page.getByRole('button', { name: 'Run', exact: true })).toBeEnabled();
+    expect.soft(await sent()).toBe(first);
+    await expect(sqlEditor(page)).toHaveText(draft);
+    // An automatic run could also start late. The user's own Run queues behind it, so check again after.
+    await page.getByRole('button', { name: 'Run', exact: true }).click();
+    await expect(results(page)).toContainText('42');
+    expect(await sent()).toBe(first);
+    await expect(sqlEditor(page)).toHaveText(draft);
+
+    // Only another explicit sample import should run the sample again.
+    await sample.click();
+    await expect.poll(sent).toBeGreaterThan(first);
+    await expect(results(page).getByRole('columnheader', { name: /orders/ })).toBeVisible();
+    await expect(sqlEditor(page)).toHaveText(SAMPLE_QUERY);
+    await enterSql(page, draft);
+    await chooseFile(page, 'other.csv', Buffer.from('x\n7\n'), 'text/csv');
+    await expect(page.locator('.studio-status')).toContainText('other.csv: 1 record');
+    await expect(sqlEditor(page)).toHaveText(draft);
+    await expect(results(page)).toHaveCount(0);
+    await page.getByRole('button', { name: 'Close file and clear results' }).click();
+    await expect(page.locator('.studio-status')).not.toContainText('other.csv');
+    await expect(sqlEditor(page)).toHaveText(draft);
+  });
+
+  for (const edited of [false, true]) {
+    test(`a sample opened while another table is still being read ${edited ? 'keeps an edit made meanwhile' : 'runs once that table is open'}`, async ({ page }) => {
+      // Holds the file check of slow.csv, so the sample always opens first.
+      await page.addInitScript(() => {
+        const w = window as unknown as { __release?: () => void };
+        const post = Worker.prototype.postMessage;
+        Worker.prototype.postMessage = function (this: Worker, ...args: unknown[]) {
+          const send = () => (post as (...a: unknown[]) => void).apply(this, args);
+          if ((args[0] as { file?: unknown } | null)?.file instanceof File && ((args[0] as { file: File }).file.name === 'slow.csv')) w.__release = send;
+          else send();
+        } as typeof Worker.prototype.postMessage;
+      });
+      const sent = await countQueriesSent(page, 'count(*) AS orders');
+      await page.goto('/tools/parquet-csv-json-viewer/', { waitUntil: 'networkidle' });
+      await chooseFile(page, 'first.csv', Buffer.from('x\n7\n'), 'text/csv');
+      await expect(page.locator('.studio-status')).toContainText('first.csv: 1 record');
+      await page.getByRole('tab', { name: 'SQL', exact: true }).click();
+      await page.locator('.sql04-table-input').setInputFiles({ name: 'slow.csv', mimeType: 'text/csv', buffer: Buffer.from('id\n42\n') });
+      await page.waitForFunction(() => Boolean((window as unknown as { __release?: () => void }).__release));
+
+      await page.getByRole('button', { name: 'Try a CSV sample' }).click();
+      await expect(page.locator('.studio-status')).toContainText('orders.csv: 6 records');
+      await expect(sqlEditor(page)).toHaveText(SAMPLE_QUERY);
+      expect(await sent()).toBe(0);
+      if (edited) await enterSql(page, 'SELECT id FROM slow');
+
+      await page.evaluate(() => (window as unknown as { __release: () => void }).__release());
+      await expect(page.locator('[data-field="sql-tables"] [role="status"]')).toContainText('Opened slow.csv');
+      if (edited) {
+        await expect(sqlEditor(page)).toHaveText('SELECT id FROM slow');
+        // The user's own Run comes after any automatic one would have, and its result is what shows.
+        await page.getByRole('button', { name: 'Run', exact: true }).click();
+        await expect(results(page)).toContainText('42');
+        expect(await sent()).toBe(0);
+      } else {
+        await expect(results(page).getByRole('columnheader', { name: /orders/ })).toBeVisible();
+      }
+    });
+  }
+
   test('#sample loads the sample and fills its query, and nothing runs until Run', { tag: '@smoke' }, async ({ page, context, request, baseURL }) => {
     const w = await watch(page, context);
     const sent = await countQueriesSent(page, 'count(*) AS orders');

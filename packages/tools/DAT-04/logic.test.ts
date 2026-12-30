@@ -59,7 +59,10 @@ describe('conversion notes (pure)', () => {
   it('says nothing that does not apply', () => {
     const plain = table('CSV', { a: 'VARCHAR', b: 'BOOLEAN' });
     expect(conversionNotes(plain, set({ format: 'json' }))).toEqual([]);
-    expect(conversionNotes(plain, set({ format: 'csv' }))).toHaveLength(1);
+    expect(conversionNotes(plain, set({ format: 'csv' }))).toEqual([
+      'CSV holds no column types, so the next program to open the file works them out again.',
+      'Import untrusted CSV as text. Spreadsheet apps can interpret values as formulas.',
+    ]);
     expect(notes(plain, { format: 'csv', header: false })).toContain('column names are not in the file');
     expect(notes(plain, { format: 'parquet' })).toContain('saved in the file');
     expect(notes(table('Parquet', { a: 'VARCHAR' }), { format: 'parquet' })).toContain('key/value metadata');

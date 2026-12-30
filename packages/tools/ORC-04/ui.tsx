@@ -31,6 +31,8 @@ export function Orc04ToolUi() {
   const [linkError, setLinkError] = useState('');
   /** Errors from a live run, shown under the field while the last valid result stays (#6). */
   const [fieldErrors, setFieldErrors] = useState<Diagnostic[]>([]);
+  /** A link or a handoff filled the form: live runs are off until the first run or Clear. */
+  const [waiting, setWaiting] = useState(false);
   const runId = useRef(0);
   // Live results (#6): convert once typing pauses. A blank field clears the result.
   const live = useLiveRun(() => {
@@ -43,38 +45,38 @@ export function Orc04ToolUi() {
   /** Fills the form without a live run: a link or a handoff waits for one explicit run (D-012, #6). */
   function holdForExplicitRun() {
     live.pause();
+    setWaiting(true);
     runId.current++;
     setFieldErrors([]);
   }
-  /** Fills the form from a #state= link and returns true, or returns false when there is none. Never runs. */
-  function restoreLink(hash: string, onValid?: () => void): boolean {
+  /**
+   * Fills the form from a #state= link, says which button runs it, and returns true, or returns
+   * false when there is none. Never runs.
+   */
+  function restoreLink(hash: string): boolean {
     const decoded = decodeToolHash(orc04Tool, hash);
-    // A link that can't be read changes nothing and says so in an alert; `onValid` runs only once
-    // the link has been read, so nothing announces "Loaded" before then.
+    // A link that can't be read leaves the form and result alone and says so in an alert. An
+    // earlier "Loaded" notice goes, so the two never show together.
     if (!decoded.ok) {
+      setMessage('');
       setLinkError(`${decoded.message} Nothing was loaded from it, and nothing ran.`);
       return true;
     }
     setLinkError('');
-    onValid?.();
-    if (decoded.input || decoded.options) {
-      holdForExplicitRun();
-      if (decoded.input) {
-        setValue(decoded.input.value);
-        consent.reset();
-      }
-      if (decoded.options) setOptions(decoded.options);
-    } else return false;
+    if (!decoded.input && !decoded.options) return false;
+    holdForExplicitRun();
+    setResult(null);
+    if (decoded.input) {
+      setValue(decoded.input.value);
+      consent.reset();
+    }
+    if (decoded.options) setOptions(decoded.options);
+    setMessage(`Loaded the ${decoded.input ? 'value' : 'settings'} from the link. Nothing ran: select Convert epoch to run it.`);
     return true;
   }
   useEffect(() => {
     // Another link pasted into this tab changes only the fragment, so the page doesn't reload (#172).
-    const unwatch = watchSharedLinks((hash) => {
-      restoreLink(hash, () => {
-        setResult(null);
-        setMessage('Loaded the new link. Nothing ran: select Convert epoch to run it.');
-      });
-    });
+    const unwatch = watchSharedLinks((hash) => void restoreLink(hash));
     // A value sent from another tool (#128) is read once and deleted; a #state= link wins over it.
     const handoff = takeHandoff(sessionStore(), orc04Tool);
     if (restoreLink(location.hash)) return unwatch;
@@ -97,6 +99,7 @@ export function Orc04ToolUi() {
   async function convert(next = value, opt = options, mode: 'manual' | 'live' = 'manual') {
     if (mode === 'manual') {
       live.handled([next, opt.direction, opt.unit]);
+      setWaiting(false);
       // Only here: a live run must not wipe "Link copied" when the copy comes right after an edit.
       setMessage('');
     }
@@ -252,11 +255,13 @@ export function Orc04ToolUi() {
             onClick={() => {
               replaceFieldText(inputId, '');
               live.handled(['', options.direction, options.unit]);
+              setWaiting(false);
               runId.current++;
               setFieldErrors([]);
               setValue('');
               setResult(null);
               setMessage('');
+              setLinkError('');
               consent.reset();
             }}
           >
@@ -300,7 +305,9 @@ export function Orc04ToolUi() {
         </div>
         {!result && (
           <p className="muted-copy">
-            Enter a value to convert it as you type, or select Convert epoch.
+            {waiting
+              ? 'Select Convert epoch to see the result.'
+              : 'Enter a value to convert it as you type, or select Convert epoch.'}{' '}
             All epoch columns are exact decimal strings.
           </p>
         )}

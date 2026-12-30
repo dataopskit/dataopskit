@@ -1,10 +1,11 @@
 import { expect, it } from 'vitest';
-import { executeTool } from '@dataopskit/core';
+import { decodeToolHash, encodeToolHash, executeTool } from '@dataopskit/core';
 import fixtures from './fixtures.json';
 import {
   burnCurves,
   calculateSlo,
   ninesComparison,
+  visibleShareInput,
   decimal,
   duration,
   type SloInput,
@@ -208,4 +209,25 @@ it('nines comparison marks the current target and adds an uncommon one', () => {
   // The strictest target it accepts: 0.0259 ms per 30 days, not 0.
   expect(ninesComparison('99.999999999').at(-1)).toMatchObject({ minutes: 0.000000432, current: true });
   expect(ninesComparison('99.9999995').at(-1)!.minutes).toBe(0.000216);
+});
+
+it('omits hidden customDays on preset windows in opt-in links and retains it on custom windows', () => {
+  const filled: SloInput = { target: '99.95', customDays: '2718', totalEvents: '500000', burnRate: '3' };
+  for (const window of ['7d', '28d', '30d', '90d', '365d'] as const) {
+    const visible = visibleShareInput(filled, { window });
+    expect(visible).toEqual({ target: '99.95', customDays: '', totalEvents: '500000', burnRate: '3' });
+    const encoded = encodeToolHash(obs03Tool, { input: visible, options: { window } }, { includeInput: true });
+    expect(encoded.ok).toBe(true);
+    if (encoded.ok) {
+      const decoded = decodeToolHash(obs03Tool, encoded.hash);
+      expect(decoded).toEqual({ ok: true, input: visible, options: { window } });
+    }
+  }
+  const customVisible = visibleShareInput(filled, { window: 'custom' });
+  expect(customVisible).toEqual(filled);
+  const defaultLink = encodeToolHash(obs03Tool, { input: filled, options: { window: '30d' } });
+  expect(defaultLink.ok).toBe(true);
+  if (defaultLink.ok) {
+    expect(decodeToolHash(obs03Tool, defaultLink.hash)).toEqual({ ok: true, input: undefined, options: { window: '30d' } });
+  }
 });

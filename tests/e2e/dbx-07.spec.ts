@@ -86,6 +86,39 @@ test('the sample replays 24 commits: history, schema change, protocol and small 
   expect(await cspViolations(page)).toEqual([]);
 });
 
+test('DBX-07 separates file coverage, readable columns and changes across a gap', async ({ page }) => {
+  const requests = await settle(page);
+  const picker = page.locator('input[type=file]:not([webkitdirectory])');
+  const r = report(page);
+  const metadata = (version: number, fields: string[] | null, partitionColumns: string[] = []) => {
+    const schemaString = fields ? JSON.stringify({ type: 'struct', fields: fields.map((name) => ({ name, type: 'long' })) }) : '{';
+    return {
+      name: String(version).padStart(20, '0') + '.json',
+      mimeType: 'application/json',
+      buffer: Buffer.from(JSON.stringify({ metaData: { schemaString, partitionColumns } })),
+    };
+  };
+  await picker.setInputFiles(metadata(0, null));
+  await expect(r).toContainText('File history complete from version 0');
+  await expect(r).toContainText('No readable column schema');
+  const start = metadata(0, ['id']);
+  const broken = metadata(1, null, ['id']);
+  await picker.setInputFiles([start, broken]);
+  await expect(r).toContainText('Last readable columns from version 0');
+  await expect(r).toContainText('Partition columns changed from none to id');
+  await picker.setInputFiles([start, broken, metadata(2, ['id', 'amount'], ['id'])]);
+  await expect(r.getByRole('heading', { name: 'Between versions 0 and 2' })).toBeVisible();
+  await expect(r).toContainText('Added amount');
+  await expect(r.locator('tr[data-version="2"]')).not.toContainText('Schema changed');
+  await expect(r.locator('[data-field="schemaChanges"]')).toHaveText('1');
+  await picker.setInputFiles([start, metadata(2, ['id'])]);
+  await expect(r).toContainText('No net change');
+  await expect(r).toContainText('Intermediate changes are unknown');
+  await expect(r.locator('[data-field="schemaChanges"]')).toHaveText('0');
+  expect(requests).toEqual([]);
+  expect(await cspViolations(page)).toEqual([]);
+});
+
 test('DBX-07 refuses an empty replay and names unreadable commits alongside readable ones', async ({ page }) => {
   const requests = await settle(page);
   const picker = page.locator('input[type=file]:not([webkitdirectory])');

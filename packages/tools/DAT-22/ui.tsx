@@ -25,6 +25,7 @@ import {
 } from '@dataopskit/tool-dat-03/export';
 import { workerScanner } from '@dataopskit/tool-dat-03/scan-client';
 import {
+  CSV_FORMULA_NOTE,
   DiagnosticList,
   EngineDownload,
   useEngineOwner,
@@ -770,6 +771,7 @@ export function Dat22ToolUi({ createEngine = defaultEngine, initialFile }: { cre
                     </div>
                   </div>
                 </div>
+                <p className="field-hint">{CSV_FORMULA_NOTE}</p>
 
                 <div className="dat22-section">
                   <h3>

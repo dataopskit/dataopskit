@@ -73,9 +73,41 @@ describe('measure reconciliation (#69)', () => {
     return reconcileMeasure(engine, files.left, files.right, { measure: 'amount', group });
   }
 
+  it('warns when DOUBLE and integer groups split the same number without changing the sum', async () => {
+    const r = await totals('1e0,5\n', '1,6\n');
+    expect(r.groups.map(g => [g.group, g.delta])).toEqual([['1', '6'], ['1.0', '-5']]);
+    expect(r.overall.delta).toBe('1');
+    expect(r.approximate).toBe(false);
+    expect(r.groupDiagnostics).toMatchObject([{
+      level: 'warning', code: 'GROUPED_AS_TEXT',
+      message: expect.stringMatching(/"region".*DOUBLE.*left.*BIGINT.*right.*text/),
+    }]);
+  });
+
+  it('warns for DECIMAL against DOUBLE even when some group labels match', async () => {
+    const r = await totals('1.00,5\n1.25,8\n', '1e0,6\n1.25e0,10\n');
+    expect(r.groups.map(g => [g.group, g.delta])).toEqual([['1.0', '6'], ['1.00', '-5'], ['1.25', '2']]);
+    expect(r.groupDiagnostics).toMatchObject([{ code: 'GROUPED_AS_TEXT', message: expect.stringMatching(/DECIMAL.*DOUBLE/) }]);
+  });
+
+  it('keeps adjacent large integer IDs distinct beside a floating-point group', async () => {
+    const r = await totals('9007199254740992,5\n9007199254740993,7\n', '1e0,6\n');
+    expect(r.groups.map(g => [g.group, g.delta])).toEqual([['9007199254740993', '-7'], ['1.0', '6'], ['9007199254740992', '-5']]);
+    expect(r.groupDiagnostics).toHaveLength(1);
+  });
+
+  it('does not warn for text IDs, matching DOUBLE types or ungrouped floating-point measures', async () => {
+    const ids = await totals('001,5\n', '1,6\n');
+    expect(ids.groups.map(g => g.group)).toEqual(['1', '001']);
+    expect(ids.groupDiagnostics).toEqual([]);
+    expect((await totals('1e0,5\n', '1e0,6\n')).groupDiagnostics).toEqual([]);
+    expect((await totals('1e0,5e0\n', '1,6\n', '')).groupDiagnostics).toEqual([]);
+  });
+
   it('matches whole and decimal groups at the same exact value', async () => {
     const result = await totals('1,5\n10,7\n', '1.00,6\n10.00,9\n');
     expect(result.groups.map((g) => g.delta)).toEqual(['2', '1']);
+    expect(result.groupDiagnostics).toEqual([]);
   });
 
   it('counts empty typed files as zero for the overall change', async () => {
@@ -432,6 +464,14 @@ describe('DAT-07 exact numbers', () => {
     if (!file.ok) throw new Error('export failed');
     const lines = dec.decode(file.file.bytes).trimEnd().split('\n').slice(1);
     expect(lines.map((s) => s.split(',').slice(0, 3))).toEqual(changed.map((id) => ['changed', String(id), 'v']));
+  });
+
+  it('exports formula-like names and values unchanged', async () => {
+    const outcome = await diff(csv('l.csv', 'id,=note\n1,=1+1\n'), csv('r.csv', 'id,=note\n1,@x\n'), { keys: ['id'] });
+    if (!outcome.ok) throw new Error('diff failed');
+    const file = await exportDiff(engine, outcome.plan, 'csv');
+    if (!file.ok) throw new Error('export failed');
+    expect(dec.decode(file.file.bytes)).toBe('diff_status,id,changed_columns,=note (left),=note (right)\nchanged,1,=note,=1+1,@x\n');
   });
 
   it('applies an absolute tolerance to DOUBLE, and to DOUBLE against DECIMAL', async () => {

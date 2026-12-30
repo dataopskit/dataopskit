@@ -5,7 +5,7 @@
 import type { Diagnostic, ToolResult } from '@dataopskit/core';
 import { changesDecimal, floatText, isRounded } from '@dataopskit/config-io/decimal';
 import { parseExactJson, stringifyExactJson } from '@dataopskit/config-io/json-exact';
-import { parseTomlDocument, stringifyTomlFromConfig, tomlFloatText } from './toml-io.ts';
+import { OutputTooLong, parseTomlDocument, stringifyTomlFromConfig, tomlFloatText } from './toml-io.ts';
 import {
   ConfigParseError,
   isConfigFloat,
@@ -43,6 +43,9 @@ export interface ConverterOutput {
   formatted: string;
   sameFormat: boolean;
 }
+
+/** Indented nesting, TOML's repeated table paths and YAML aliases can all turn a small file into a huge one. */
+export const MAX_OUTPUT_BYTES = 8 * 1024 * 1024;
 
 const utf8Encoder = new TextEncoder();
 
@@ -108,8 +111,22 @@ function hasTomlCues(text: string): boolean {
   return sawAssignment && !sawYamlDocOrMapping;
 }
 
+// Strings (the quote opens a token), YAML's own comments, then the start of a // or block comment. A
+// comment follows whitespace or punctuation, but not "key: ": a value such as //server/share is a path.
+const COMMENT_STARTS = /(?<![^\s,:[{])(?:"[^"\\]*(?:\\[\s\S][^"\\]*)*"?|'[^']*'?)|(?<!\S)#[^\r\n]*|(?=\/[/*])(?<![^\s,[\]{}])(?<!:[ \t]*)(\/\/|\/\*)/g;
+
+/** True when the text has a // or closed block comment outside strings, as JSONC and JavaScript do. */
+function hasJsonComments(text: string): boolean {
+  // One lookup for all of them: searching ahead from every unclosed one takes 40 seconds at 1 MB.
+  const lastClose = text.lastIndexOf('*/');
+  for (const match of text.matchAll(COMMENT_STARTS)) {
+    if (match[1] === '//' || (match[1] === '/*' && match.index + 2 <= lastClose)) return true;
+  }
+  return false;
+}
+
 function hasJsonCues(text: string): boolean {
-  const trimmed = text.replace(/^\uFEFF/, '').trim();
+  const trimmed = text.replace(/^\uFEFF/, '').replace(/^(?:\s+|\/\/[^\r\n]*|\/\*[\s\S]*?\*\/)+/, '').trimEnd();
   if (!trimmed) return false;
   if (trimmed.startsWith('{')) return true;
   if (trimmed.startsWith('[')) {
@@ -131,6 +148,7 @@ interface ParsedSource {
   aliasExpansionCount: number;
   nonStringKeys: string[];
   yaml11Booleans: string[];
+  yaml11Types?: { count: number; firstLine: number | null };
   tomlDateCount: number;
   truncatedFractionalDates: string[];
   /** TOML source only: the decimals its 64-bit floats change. */
@@ -177,13 +195,37 @@ function parseAs(format: ConfigFormat, text: string): ParsedSource {
     aliasExpansionCount: report.aliasExpansionCount,
     nonStringKeys: report.nonStringKeys,
     yaml11Booleans: report.yaml11Booleans,
+    yaml11Types: report.yaml11Types,
     tomlDateCount: 0,
     truncatedFractionalDates: [],
     roundedTomlFloats: [],
   };
 }
 
-function parseAuto(text: string): ParsedSource {
+/**
+ * YAML accepts most text that is nearly JSON, and can change its meaning: {"a": tru} becomes the text
+ * "tru", and a // comment becomes part of the next key. Warns when the text was probably meant as
+ * JSON: the reader got past a quoted string or a list item before it failed, or the text has // or
+ * block comments. YAML such as {a: 1} or [a, b] fails at its first word, so it gets no warning.
+ */
+function jsonReadAsYaml(text: string, error: ConfigParseError): Diagnostic | null {
+  const lines = text.replace(/^\uFEFF/, '').split(/\r\n|\r|\n/);
+  const line = (error.line ?? 1) - 1;
+  const read = [...lines.slice(0, line), (lines[line] ?? '').slice(0, (error.column ?? 1) - 1)];
+  const comments = hasJsonComments(text);
+  // JSON's reader stops at a # comment, so look past any that come before the first key or item.
+  const quotedStart = text.replace(/^(?:[\uFEFF\s[{]+|#[^\r\n]*)+/, '').startsWith('"');
+  if (!comments && !quotedStart && !read.some((part) => /[",]/.test(part))) return null;
+  return {
+    level: 'warning',
+    code: 'JSON_READ_AS_YAML',
+    message: `This looks like JSON but isn't valid JSON, so it was read as YAML. ${error.message}${
+      comments ? ' YAML reads // and /* */ comments as text, so they can end up inside keys and values.' : ''
+    } Check the output, or fix the JSON. If you meant YAML, set Source format to YAML.`,
+  };
+}
+
+function parseAuto(text: string): { parsed: ParsedSource; fallback: Diagnostic | null } {
   const jsonFirst = hasJsonCues(text);
   const tomlFirst = !jsonFirst && hasTomlCues(text);
   const order: ConfigFormat[] = jsonFirst
@@ -208,8 +250,12 @@ function parseAuto(text: string): ParsedSource {
       ) {
         throw primaryError;
       }
-      return parsed;
+      const fallback =
+        jsonFirst && fmt === 'yaml' && primaryError instanceof ConfigParseError ? jsonReadAsYaml(text, primaryError) : null;
+      return { parsed, fallback };
     } catch (err) {
+      // The text is valid YAML that is too large to expand, so an error about another format would mislead.
+      if (fmt === 'yaml' && err instanceof ConfigParseError && err.code === 'EXPANSION_LIMIT') throw err;
       if (i === 0) primaryError = err;
     }
   }
@@ -268,6 +314,18 @@ function examples(items: ReadonlyMap<string, string>): string {
   return shown.join(', ') + (items.size > shown.length ? ` and ${items.size - shown.length} more` : '');
 }
 
+function outputLimit(target: ConfigFormat): Diagnostic {
+  return {
+    level: 'error',
+    code: 'OUTPUT_LIMIT',
+    message: `The ${target.toUpperCase()} output is over the ${MAX_OUTPUT_BYTES / (1024 * 1024)} MiB limit. ${
+      target === 'toml'
+        ? 'TOML repeats the full path of every nested table, and aliases are written out in full'
+        : 'Every nested level indents its lines further, and aliases are written out in full'
+    }, so a small file can grow a lot. Convert a smaller part of it.`,
+  };
+}
+
 export function convertConfig(
   input: ConverterInput,
   options: ConverterOptions,
@@ -301,8 +359,10 @@ export function convertConfig(
   }
 
   let parsed: ParsedSource;
+  let fallback: Diagnostic | null = null;
   try {
-    parsed = options.sourceFormat === 'auto' ? parseAuto(text) : parseAs(options.sourceFormat, text);
+    if (options.sourceFormat === 'auto') ({ parsed, fallback } = parseAuto(text));
+    else parsed = parseAs(options.sourceFormat, text);
   } catch (err) {
     if (err instanceof ConfigParseError) {
       return {
@@ -322,7 +382,7 @@ export function convertConfig(
     };
   }
 
-  const diagnostics: Diagnostic[] = [];
+  const diagnostics: Diagnostic[] = fallback ? [fallback] : [];
   const target = options.targetFormat;
   const multiDoc = parsed.documents.length > 1;
 
@@ -358,6 +418,16 @@ export function convertConfig(
       level: 'warning',
       code: 'YAML_11_BOOLEANS',
       message: `Unquoted YAML 1.1 boolean-like word(s) ${parsed.yaml11Booleans.join(', ')} were kept as text under YAML 1.2 Core Schema. YAML 1.1 parsers such as PyYAML (used by Airflow and dbt) read them as true or false — quote them if text is intended.`,
+    });
+  }
+
+  if (target === 'yaml' && parsed.yaml11Types?.count) {
+    const { count, firstLine } = parsed.yaml11Types;
+    const many = count > 1;
+    diagnostics.push({
+      level: 'warning',
+      code: 'YAML_11_TYPES',
+      message: `${count.toLocaleString('en-US')} unquoted ${many ? 'values that YAML 1.1 reads as dates or numbers are' : 'value that YAML 1.1 reads as a date or number is'} now quoted (${many ? 'first on ' : ''}line ${firstLine}). YAML 1.2 reads ${many ? 'them' : 'it'} as text, but YAML 1.1 readers such as PyYAML turn 2024-01-01 into a date and 12:30:45 into 45045. Remove the quotes if your reader should do that.`,
     });
   }
 
@@ -427,6 +497,7 @@ export function convertConfig(
       }
     }
   } catch (err) {
+    if (err instanceof OutputTooLong) return { ok: false, diagnostics: [outputLimit(target)] };
     if (err instanceof ConfigParseError) {
       return {
         ok: false,
@@ -445,6 +516,10 @@ export function convertConfig(
     };
   }
 
+  // A text never has fewer UTF-8 bytes than characters, so the length alone rules out the largest ones.
+  const outputBytes = formatted.length > MAX_OUTPUT_BYTES ? Infinity : utf8Bytes(formatted);
+  if (outputBytes > MAX_OUTPUT_BYTES) return { ok: false, diagnostics: [outputLimit(target)] };
+
   return {
     ok: true,
     output: {
@@ -455,7 +530,7 @@ export function convertConfig(
       rootType: multiDoc && target === 'yaml' ? `${parsed.documents.length} YAML documents` : describeRootType(rootForStats),
       keyCount: countKeys(parsed.documents),
       inputBytes,
-      outputBytes: utf8Bytes(formatted),
+      outputBytes,
       formatted,
       sameFormat: parsed.format === target,
     },

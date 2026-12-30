@@ -13,6 +13,8 @@ Under **Measure reconciliation**, choose a numeric column present in both files 
 
 With the sample, choose **amount**, group by **customer** and compare. The overall change is +142.00. The two added orders account for +42.00 and +99.99, and one existing order changed by +0.01. Check the groups even when the overall change is zero, since increases and decreases can cancel out.
 
+If the group column has different numeric types and either uses floating point, Data Diff matches groups as text. For example, `1` and `1.0` can appear as separate groups even when the overall total is correct. Check the warning above the group table and align the column types before interpreting the changes. Integer and decimal groups still match by exact value.
+
 - **Absent** means the group has no records on that side. It contributes zero to the change.
 - **All NULL** means records exist but none has a measure value. The change is unknown.
 - A numeric zero means at least one number contributed. Compare non-NULL counts with row counts to spot missing measures.
@@ -41,6 +43,7 @@ With the sample, choose **amount**, group by **customer** and compare. The overa
 - **Different types are compared carefully.** Integer against DECIMAL is exact. FLOAT or DOUBLE against any number is compared as DOUBLE. Text against a number, or a date against a timestamp, is compared as text, so `2026-11-02` and `2026-11-02 00:00:00` differ. A number compared as text is written with every decimal place and a zero before the point, such as `0.25` or `1.50`: it matches text written that way, but not `.25` or `1.5`. The result lists the columns compared this way.
 - **Long numbers in JSON can be rounded.** A JSON column with any fraction is read as DOUBLE, so `9007199254740993` beside `1.25` becomes 9007199254740992, and two different values can count as the same. A `PRECISION_LOSS` warning names the column and the file. If only the comparison rounds, because one file has BIGINT and the other DOUBLE, the `COMPARED_AS_DOUBLE` warning counts the values. To compare every digit, export those columns as text or use CSV or Parquet for both files.
 - **CSV DECIMAL precision follows the data.** A CSV column holding up to `999.99` is read as DECIMAL(5,2), and one holding `1000.00` as DECIMAL(6,2). The schema section lists that as a type change; the values are still compared exactly.
+- **CSV and spreadsheets.** A column name or value that starts with `=`, `+`, `-` or `@` is saved as it is, because changing it would change your data. A spreadsheet can run it as a formula, so import a CSV you don't trust as text.
 - **Relative tolerance is approximate.** It is computed in DOUBLE, to about 15 significant digits. The absolute tolerance is exact for integer and DECIMAL columns. Tolerances apply only to finite values. NaN still matches NaN, and infinities match only when their signs agree.
 - **Two large files share one engine.** Together they may hold up to 256 MiB of data, counting Parquet by its data uncompressed. A larger pair is refused before it is compared; compare a sample or one partition.
 

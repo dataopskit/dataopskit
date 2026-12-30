@@ -20,6 +20,7 @@ test('DAT-22 finds repeated keys, highlights conflicts, exports deduplicated CSV
   await expect(page.locator('[data-field="conflictingGroups"]')).toHaveText('2');
   await expect(page.locator('[data-field="dedup-plan"]')).toContainText('Keeps 7 rows and removes 3 extra rows');
 
+  await expect(page.locator('.result-panel').getByText('Import untrusted CSV as text. Spreadsheet apps can interpret values as formulas.')).toBeVisible();
   // Download deduplicated CSV and verify latest row for order_id=1002 is kept.
   const dedup = await downloadFrom(page, 'deduplicated CSV');
   expect(dedup.text).toContain('1002,CUST-10,paid,18.00,2026-12-03');

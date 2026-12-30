@@ -30,6 +30,7 @@ A removed and an added column are listed as two facts. The tool doesn't guess th
 - **The graph draws the 60 nearest resources.** A bigger lineage says how many are left out; the Tree lists them all. A cycle draws as an edge that loops back below the nodes.
 - **Coverage** counts only the root project's models, not installed packages.
 - **Types in the data dictionary** are blank unless the project declares `data_type` in its YAML. dbt records warehouse types in `catalog.json` (from `dbt docs generate`), which this tool doesn't read.
+- **CSV and spreadsheets.** A name or description that starts with `=`, `+`, `-` or `@` is saved as it is, because changing it would change your data. A spreadsheet can run it as a formula, so import a CSV you don't trust as text.
 - **A column that leaves the YAML** may still be in the table. The comparison reads what the project declares, not the warehouse.
 - **A test with new arguments gets a new ID** from dbt, so it shows as removed and added. When the same test is on the same column in both, the note says so, and it isn't counted as lost.
 - **A disabled model** leaves the manifest's models, so it shows as removed, with a note that it was disabled.

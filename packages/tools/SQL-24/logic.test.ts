@@ -160,6 +160,50 @@ describe('SQL-24 logic', () => {
     expect(rows[1]).toMatchObject({ date_key: 20240229, day_of_year: 60, day_name: 'Thursday', is_weekend: false });
   });
 
+  describe('refuses a year outside 1900 to 2199, under the date it is in', () => {
+    const codes = (over: Parameters<typeof opts>[0]) => {
+      const res = generateDimDate(opts({ fiscalMode: 'none', ...over }));
+      return res.ok ? 'ok' : res.diagnostics.map((d) => `${d.path} ${d.code}`);
+    };
+    // Date.UTC reads 0 to 99 as 1900 to 1999, so 0096 used to build a calendar for 1996.
+    const early = Array.from({ length: 100 }, (_, y) => String(y).padStart(4, '0'));
+
+    it.each([...early, '0100', '1899', '2200', '9999'])('%s', (year) => {
+      expect(codes({ startDate: `${year}-01-01`, endDate: '1996-12-31' })).toEqual(['startDate YEAR_OUT_OF_RANGE']);
+      expect(codes({ startDate: '1996-01-01', endDate: `${year}-12-31` })).toEqual(['endDate YEAR_OUT_OF_RANGE']);
+      expect(codes({ startDate: `${year}-01-01`, endDate: `${year}-12-31` })).toEqual([
+        'startDate YEAR_OUT_OF_RANGE',
+        'endDate YEAR_OUT_OF_RANGE',
+      ]);
+      expect(generateRows(opts({ startDate: `${year}-01-01`, endDate: `${year}-01-02` }))).toEqual([]);
+    });
+
+    it('names the date and the supported range', () => {
+      const res = generateDimDate(opts({ startDate: '0096-02-29', endDate: '1996-03-01' }));
+      expect(res.ok).toBe(false);
+      if (!res.ok) for (const part of ['0096-02-29', '1900', '2199']) expect(res.diagnostics[0]?.message).toContain(part);
+    });
+
+    it('checks the year before the day, and still reports a bad day in the other date', () => {
+      // 1900 has no 29 February, though year 0 would: the answer is about the year either way.
+      expect(codes({ startDate: '0000-02-29', endDate: '2025-02-29' })).toEqual([
+        'startDate YEAR_OUT_OF_RANGE',
+        'endDate INVALID_END_DATE',
+      ]);
+      expect(codes({ startDate: '1900-02-29', endDate: '1900-03-01' })).toEqual(['startDate INVALID_START_DATE']);
+      expect(codes({ startDate: '96-01-01', endDate: '1996-03-01' })).toEqual(['startDate INVALID_START_DATE']);
+    });
+
+    it('accepts the first and last supported days, in every fiscal mode', () => {
+      for (const fiscalMode of ['none', 'calendar', '4-5-4'] as const) {
+        const first = generateRows(opts({ fiscalMode, startDate: '1900-01-01', endDate: '1900-12-31' }));
+        expect([first.length, first[0]?.full_date, first.at(-1)?.full_date]).toEqual([365, '1900-01-01', '1900-12-31']);
+        const last = generateRows(opts({ fiscalMode, startDate: '2199-01-01', endDate: '2199-12-31' }));
+        expect([last.length, last[0]?.full_date, last.at(-1)?.full_date]).toEqual([365, '2199-01-01', '2199-12-31']);
+      }
+    });
+  });
+
   it('rejects invalid dates, reversed ranges, century non-leap dates, huge ranges and bad table names', () => {
     expect(parseIsoDate('2025-02-29')).toBeNull();
     expect(parseIsoDate('2100-02-29')).toBeNull();

@@ -5,7 +5,7 @@ import { decodeToolHash, watchSharedLinks, encodeToolHash, executeTool, sessionS
 import { useLiveRun } from '@dataopskit/core/live';
 import { useShareConsent } from '@dataopskit/core/share-consent';
 import { replaceFieldText } from '@dataopskit/core/replace-field-text';
-import { belowScale, overlapMaps, splitMap, type AddressMap, type MapRegion } from './logic.ts';
+import { belowScale, overlapMaps, splitMap, visibleShareInput, type AddressMap, type MapRegion } from './logic.ts';
 import type {
   AggregateOutput,
   Cloud,
@@ -658,7 +658,14 @@ export function Net03ToolUi() {
   }
 
   async function share() {
-    const encoded = encodeToolHash(net03Tool, { input, options: toOptions(form) }, { includeInput: consent.included });
+    const options = toOptions(form);
+    // A task or split-mode switch can leave previous values in hidden fields. Only share the active inputs.
+    const visible = visibleShareInput(input, options);
+    const encoded = encodeToolHash(
+      net03Tool,
+      { input: consent.included ? visible : undefined, options },
+      { includeInput: consent.included },
+    );
     if (!encoded.ok) {
       setMessage(
         encoded.code === 'HASH_TOO_LARGE'

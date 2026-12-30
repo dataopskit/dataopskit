@@ -17,6 +17,7 @@ import {
   rangeToCidrs,
   runNet03,
   splitMap,
+  visibleShareInput,
   type Net03Input,
   type Net03Options,
 } from './logic.ts';
@@ -455,6 +456,44 @@ describe('tool contract', () => {
       input: undefined,
     });
     expect(decodeToolHash(net03Tool, withInput.hash)).toMatchObject({ ok: true, input: net03Tool.sample.input });
+  });
+
+  it('includes only the active task inputs in opt-in share links while keeping old links readable', () => {
+    const filled: Net03Input = {
+      list: '10.11.0.0/16 MARKER_LIST',
+      block: '10.22.0.0/16',
+      hosts: 'MARKER_HOSTS 500',
+    };
+    expect(visibleShareInput(filled, { mode: 'overlap', splitBy: 'hosts' })).toEqual({
+      list: filled.list,
+      block: '',
+      hosts: '',
+    });
+    expect(visibleShareInput(filled, { mode: 'aggregate', splitBy: 'hosts' })).toEqual({
+      list: filled.list,
+      block: '',
+      hosts: '',
+    });
+    expect(visibleShareInput(filled, { mode: 'split', splitBy: 'hosts' })).toEqual({
+      list: '',
+      block: filled.block,
+      hosts: filled.hosts,
+    });
+    expect(visibleShareInput(filled, { mode: 'split', splitBy: 'count' })).toEqual({
+      list: '',
+      block: filled.block,
+      hosts: '',
+    });
+    expect(visibleShareInput(filled, { mode: 'split', splitBy: 'prefix' })).toEqual({
+      list: '',
+      block: filled.block,
+      hosts: '',
+    });
+
+    // Older links that encoded all three fields still decode cleanly.
+    const legacy = encodeToolHash(net03Tool, { input: filled, options: opts({ mode: 'overlap' }) }, { includeInput: true });
+    expect(legacy.ok).toBe(true);
+    if (legacy.ok) expect(decodeToolHash(net03Tool, legacy.hash)).toMatchObject({ ok: true, input: filled });
   });
 
   it('copies no link for a blank count that the link could not restore (#179)', () => {

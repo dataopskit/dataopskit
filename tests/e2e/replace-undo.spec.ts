@@ -35,6 +35,8 @@ const FIELDS: Record<string, string[]> = {
 };
 /** Sample button name when a tool has two samples and uses a specific label. */
 const SAMPLE_BUTTON: Partial<Record<string, string>> = { 'SWE-08': 'Try a REST sample' };
+/** Tools where explicit Clear is final and must not be undone (covered in each tool's own spec). */
+const FINAL_CLEAR = new Set(['IDN-01']);
 /** Multi-line fields without such buttons (output, or DDL with its own reset). SQL-04 has sql-04-undo.spec.ts. */
 const NOT_REPLACED = ['DAT-12', 'SQL-07'];
 /** Also run in Firefox and WebKit on CI: one field, and two. */
@@ -94,11 +96,13 @@ for (const [id, labels] of Object.entries(FIELDS)) {
     };
 
     const sampleBtn = SAMPLE_BUTTON[id] ?? 'Try a sample';
-    const routes: Record<string, string[]> = {
-      'Try a sample': [sampleBtn],
-      Clear: ['Clear'],
-      'sample twice, then Clear': [sampleBtn, sampleBtn, 'Clear'],
-    };
+    const routes: Record<string, string[]> = FINAL_CLEAR.has(id)
+      ? { 'Try a sample': [sampleBtn] }
+      : {
+          'Try a sample': [sampleBtn],
+          Clear: ['Clear'],
+          'sample twice, then Clear': [sampleBtn, sampleBtn, 'Clear'],
+        };
     for (const [route, buttons] of Object.entries(routes)) {
       await test.step(route, async () => {
         await typeOwn();

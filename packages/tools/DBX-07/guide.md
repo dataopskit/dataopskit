@@ -3,10 +3,10 @@
 1. Open the `_delta_log` folder of a Delta table. Copy it down from storage first if it lives in S3, ADLS or GCS, for example with `aws s3 cp --recursive`, `azcopy` or `gsutil cp -r`.
 2. Drop its `.json` commit files on the tool, or choose them, or choose the whole folder. Checkpoints and other files are left out and named in the report.
 3. Read the report:
-   - **Versions:** the range of readable commits and whether the history is complete from version 0.
-   - **Table:** current columns, partition columns, properties and table features.
+   - **Versions:** the range of readable commits and whether the file history is complete from version 0. Schema coverage is reported separately.
+   - **Table:** the last readable columns and their version, partition columns, properties and table features.
    - **Commit history:** each commit's operation, files and bytes added and removed, and the active files after it.
-   - **Schema changes:** which columns were added, removed, retyped or made nullable, and in which version.
+   - **Schema changes:** which columns were added, removed, retyped or made nullable, and the version when known. Only changes with a known version count toward the total.
    - **Active file sizes:** the distribution of the files a reader would scan, with the share under your small-file line.
 4. Change the two size lines and select **Explore log** to recount.
 
@@ -21,7 +21,8 @@
 - **One action per line.** A commit file is newline-delimited JSON, named by its version zero-padded to 20 digits. A line that doesn't parse is skipped and named, by file and line number. ([Delta protocol: Delta Log Entries](https://github.com/delta-io/delta/blob/master/PROTOCOL.md#delta-log-entries))
 - **Files are keyed by path and deletion vector.** A remove cancels the add with the same `path` and deletion-vector id. Re-adding a file with a deletion vector replaces it rather than adding a second file. ([Delta protocol: Action Reconciliation](https://github.com/delta-io/delta/blob/master/PROTOCOL.md#action-reconciliation))
 - **`numRecords` counts physical records.** A file's statistics still include the rows its deletion vector removes. Live rows subtract each vector's `cardinality`, and are left out when a file has no `numRecords` or a vector has no `cardinality`. ([Delta protocol: Per-file Statistics](https://github.com/delta-io/delta/blob/master/PROTOCOL.md#per-file-statistics))
-- **The latest `metaData` and `protocol` win.** The schema shown is the last one in the commits you open. ([Delta protocol: Action Reconciliation](https://github.com/delta-io/delta/blob/master/PROTOCOL.md#action-reconciliation))
+- **The latest `metaData` and `protocol` win.** The columns shown come from the last readable schema. A partition change can still be visible when the column schema cannot be read. A missing partition list is unknown. An empty list means no partitions. ([Delta protocol: Action Reconciliation](https://github.com/delta-io/delta/blob/master/PROTOCOL.md#action-reconciliation))
+- **Gaps in schema history.** If version 0 has `id`, version 1 is missing and version 2 has `id` and `amount`, the explorer shows the addition between versions 0 and 2. Either commit could have added it. Matching endpoints mean no net change, but intermediate changes remain unknown. The next readable snapshot provides a new baseline.
 - **Unreadable commits.** Empty files and files with no recognized, readable actions are excluded from the commit count. If nothing can be read, the tool stops. Otherwise, malformed actions or unreadable commits make the history partial. Check the named files before relying on totals.
 - **Impossible file sizes.** An `add` must give the file's size as a whole number of bytes. One that is missing, negative, fractional or too large to read exactly is left out and named by file and line, and the history counts as partial. ([Delta protocol: Add File and Remove File](https://github.com/delta-io/delta/blob/master/PROTOCOL.md#add-file-and-remove-file))
 - **Unrecognized actions.** If a commit contains a readable action alongside an unrecognized one, the explorer reports the unknown action for information. It does not make the history partial on its own. See [Delta protocol evolution](https://github.com/delta-io/delta/blob/master/PROTOCOL.md#protocol-evolution).

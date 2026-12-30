@@ -31,7 +31,7 @@ This tool scales those lookbacks with the selected compliance window while prese
 
 Scaled integers preserve target percentages and event budgets without floating-point artifacts. Fixed-window downtime is exact. Repeating burn projections display an approximate value truncated at 0.000001 milliseconds; copied JSON retains the exact numerator and denominator. These projections are scenarios and do not create or send alerts.
 
-Inputs are never saved to browser storage or uploaded. Links omit target, custom days, counts and burn rate unless opted in. Anyone with an opted-in link can read them; opening it fills the form without running.
+Inputs are never saved to browser storage or uploaded. Links omit target, custom days, counts and burn rate unless opted in. Anyone with an opted-in link can read them; opening it fills the form without running. Select **Calculate budget** to see the result.
 
 ## FAQ
 

@@ -17,7 +17,7 @@ Issue #114.
 - Commits are replayed in ascending version order.
 - Each line is one action: `add`, `remove`, `metaData`, `protocol`, `commitInfo`, `txn`, `domainMetadata`, `cdc`, `checkpointMetadata` or `sidecar`. Unknown action names are counted under `UNKNOWN_ACTION`. Malformed lines are skipped and listed under `MALFORMED_LINE`, up to 20 file:line references.
 - Active files are the adds not later removed, keyed by `(path, deletion vector id)`. The deletion vector id is `storageType + pathOrInlineDv`, followed by `@offset` when an offset is set. A remove with no matching add counts under `UNMATCHED_REMOVE`.
-- The latest `metaData` and `protocol` win. Each `metaData` that changes the columns or partition columns becomes a schema change: added, removed, retyped and nullability-changed column paths. Nested struct fields are flattened to dotted paths; structs inside arrays and maps are not.
+- The latest `metaData` and `protocol` win. Compare column and partition snapshots independently. Gaps produce endpoint comparisons, including equal endpoints, outside the count of changes with a known version. Only changes attributable to a specific commit are marked in its row. Compare added, removed, retyped and nullability-changed column paths. Nested struct fields are flattened to dotted paths; structs inside arrays and maps are not.
 - A commit's time is `commitInfo.inCommitTimestamp`, else `commitInfo.timestamp`. Without either it is unknown (`NO_TIMESTAMP`).
 - A commit whose file actions all have `dataChange: false` is marked as a rearrangement.
 - Records come from `numRecords` in each add's `stats`. The protocol defines it as the records in the data file, not the valid records of the logical file, so every record count is labelled or documented as physical. The total for the active files is shown only when every one has it. A `numRecords` that isn't a whole number from 0 up counts as missing.
@@ -30,7 +30,7 @@ Issue #114.
 ## Output
 
 - The version range and whether the history is complete.
-- Table details: id, name, format, partition columns, created time, properties, current columns and protocol.
+- Table details: id, name, format, partition columns, created time, properties, last readable columns with their version and protocol.
 - One row per commit, with active files and bytes after it.
 - Schema changes, and operation counts.
 - File health for the active files: count, total bytes, smallest, median, 90th percentile and largest size, the share under each size line, physical records and live rows when known, and fixed size bins from under 1 MiB to 1 GiB and over.

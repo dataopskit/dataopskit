@@ -3,7 +3,10 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { decimalKey } from '@dataopskit/config-io/decimal';
-import { convertConfig, MAX_INPUT_BYTES } from './logic.ts';
+import { ConfigParseError } from '@dataopskit/config-io/types';
+import { parseYamlDocuments } from '@dataopskit/config-io/yaml-io';
+import { parse as parseYaml } from 'yaml';
+import { convertConfig, MAX_INPUT_BYTES, utf8Bytes } from './logic.ts';
 import { hasTomlComments } from './toml-io.ts';
 import { swe07Tool } from './tool.ts';
 
@@ -63,6 +66,94 @@ describe('SWE-07 YAML, JSON & TOML Converter', () => {
     expect(res.ok).toBe(false);
     if (res.ok) return;
     expect(res.diagnostics[0]?.code).toBe('ALIAS_LIMIT');
+  });
+
+  describe('bounds how much a small input can grow', () => {
+    const MIB = 1024 * 1024;
+    const aliases = (count: number, name = 'a') => Array.from({ length: count }, () => `- *${name}`).join('\n');
+    const convert = (text: string, targetFormat: 'yaml' | 'json' | 'toml', sourceFormat: 'auto' | 'yaml' | 'json' = 'auto') =>
+      convertConfig({ text }, { sourceFormat, targetFormat, indent: 4 });
+    const code = (res: ReturnType<typeof convertConfig>) => (res.ok ? 'ok' : res.diagnostics.map((d) => d.code).join());
+    const readCode = (text: string) => {
+      try {
+        parseYamlDocuments(text);
+        return 'ok';
+      } catch (err) {
+        return err instanceof ConfigParseError ? err.code : String(err);
+      }
+    };
+
+    it('stops when aliases add more than 8 MiB of text, wherever the text is', () => {
+      const big = 'x'.repeat(900 * 1024);
+      const inputs: Record<string, string> = {
+        value: `- &a ${big}\n${aliases(99)}`,
+        'mapping key': `- &a {${big}: 1}\n${aliases(99)}`,
+        'list used as a key': `- &a ${big}\n- ? [${Array(20).fill('*a').join(', ')}]\n  : 1`,
+        'aliases of aliases': `- &a ${'x'.repeat(200 * 1024)}\n- &b [${Array(9).fill('*a').join(', ')}]\n${aliases(8, 'b')}`,
+        'across documents': Array.from({ length: 10 }, () => `- &a ${'x'.repeat(90 * 1024)}\n${aliases(10)}`).join('\n---\n'),
+        'flow YAML that looks like JSON': `[&a "${big}", ${Array(20).fill('*a').join(', ')}]`,
+      };
+      for (const [name, text] of Object.entries(inputs)) {
+        expect(utf8Bytes(text), name).toBeLessThanOrEqual(MIB);
+        for (const target of ['json', 'yaml', 'toml'] as const) expect(code(convert(text, target)), `${name} to ${target}`).toBe('EXPANSION_LIMIT');
+      }
+      const res = convert(inputs.value!, 'json');
+      if (!res.ok) expect(res.diagnostics[0]?.message).toMatch(/^Line \d+, column 3: .*8 MiB/);
+    });
+
+    it('counts UTF-8 bytes: exactly 8 MiB of alias text is read, one byte more is not', () => {
+      // 64 aliases of 128 KiB. The anchor's own text is part of the input, so it doesn't count.
+      const list = (text: string) => `- &a "${text}"\n- &one y\n${aliases(64)}`;
+      for (const [char, bytes] of [['x', 1], ['é', 2], ['好', 3], ['😀', 4]] as const) {
+        const units = Math.floor((128 * 1024) / bytes);
+        const text = char.repeat(units) + 'x'.repeat(128 * 1024 - units * bytes);
+        expect(utf8Bytes(text)).toBe(128 * 1024);
+        expect(readCode(list(text)), char).toBe('ok');
+        expect(readCode(`${list(text)}\n- *one`), char).toBe('EXPANSION_LIMIT');
+      }
+      // Numbers count by their digits, like text.
+      expect(readCode(`- &a ${'7'.repeat(128 * 1024)}\n- &one 1\n${aliases(64)}\n- *one`)).toBe('EXPANSION_LIMIT');
+    });
+
+    it('refuses output over 8 MiB when no alias is involved', () => {
+      const deep = `${'['.repeat(120)}${Array(190_000).fill('1').join(',')}${']'.repeat(120)}`;
+      expect(code(convert(deep, 'json', 'json'))).toBe('OUTPUT_LIMIT');
+      expect(code(convert(deep, 'yaml', 'json'))).toBe('OUTPUT_LIMIT');
+      // TOML writes a table's whole path again for each table under it.
+      const tables = (count: number, key: number) =>
+        JSON.stringify({ ['k'.repeat(key)]: Object.fromEntries(Array.from({ length: count }, (_, i) => [`t${i}`, { a: 1 }])) });
+      expect(code(convert(tables(5000, 20_000), 'toml'))).toBe('OUTPUT_LIMIT');
+      // Too long for a string at all: the same answer, not the engine's own message.
+      expect(code(convert(tables(20_000, 400_000), 'toml'))).toBe('OUTPUT_LIMIT');
+      expect(code(convert(tables(5000, 20_000), 'json'))).toBe('ok');
+      // A key that reads like that message is not mistaken for it.
+      expect(code(convert('{"out of memory": null}', 'toml'))).toBe('TOML_NULL_UNSUPPORTED');
+    });
+
+    it('allows output of exactly 8 MiB, counted in UTF-8 bytes', () => {
+      // Each of 100 items is written on its own line, so padding the last one sets the size exactly.
+      const doc = (pad: number, char: string) => {
+        const item = char.repeat(Math.floor((80 * 1024) / utf8Bytes(char)));
+        return `- &a ${item}\n${aliases(98)}\n- ${'z'.repeat(pad)}`;
+      };
+      for (const char of ['x', '好']) {
+        const base = convert(doc(1, char), 'yaml');
+        if (!base.ok) throw new Error(code(base));
+        const pad = 1 + 8 * MIB - base.output.outputBytes;
+        const exact = convert(doc(pad, char), 'yaml');
+        expect(exact.ok && exact.output.outputBytes, char).toBe(8 * MIB);
+        expect(code(convert(doc(pad + 1, char), 'yaml')), char).toBe('OUTPUT_LIMIT');
+      }
+    });
+
+    it('still converts a full 1 MiB file, compact or with ordinary aliases', () => {
+      const rows = (count: number) => Array.from({ length: count }, (_, i) => ({ id: i, name: `row ${i}`, tags: ['a', 'b'], on: true }));
+      const compact = JSON.stringify({ spec: { items: rows(17_500) } });
+      expect(utf8Bytes(compact)).toBeGreaterThan(0.85 * MIB);
+      for (const target of ['json', 'yaml', 'toml'] as const) expect(code(convert(compact, target)), target).toBe('ok');
+      const shared = `base: &base\n${Array.from({ length: 200 }, (_, i) => `  key_${i}: value ${i}`).join('\n')}\nservices:\n${Array.from({ length: 100 }, (_, i) => `  s${i}: *base`).join('\n')}`;
+      for (const target of ['json', 'yaml', 'toml'] as const) expect(code(convert(shared, target)), target).toBe('ok');
+    });
   });
 
   it('wraps multi-document YAML into a JSON array with a warning, and rejects it for TOML', () => {
@@ -176,6 +267,58 @@ describe('SWE-07 YAML, JSON & TOML Converter', () => {
     if (!toYaml.ok) return;
     expect(toYaml.output.formatted).toContain('country: "NO"');
     expect(toYaml.output.formatted).toContain('enabled: "yes"');
+  });
+
+  describe('text that YAML 1.1 readers take for another type', () => {
+    const toYaml = (value: unknown) => {
+      const r = convertConfig({ text: JSON.stringify(value) }, { sourceFormat: 'json', targetFormat: 'yaml', indent: 2 });
+      if (!r.ok) throw new Error(r.diagnostics[0]?.message);
+      return r.output.formatted;
+    };
+
+    // Each was read back as a number, date or boolean, or refused, by PyYAML 6.0 or ruamel.yaml in 1.1 mode.
+    it.each([
+      '12:30:45', '10:30', '190:20:30.15', '-1:30', '10:11:22:33:44:55',
+      '1_000', '1_000.5', '+1_0', '0b101', '-0b1_0', '0x_1F', '1._5', '.5_0',
+      '2024-01-01', '2024-13-45', '2024-01-01T10:00:00Z', '2024-1-1 1:00:00.5 +05:30',
+      'y', 'N', '=',
+    ])('quotes %s as a value, a list item and a key', (text) => {
+      const out = toYaml({ value: text, list: [text], [text]: 'x' });
+      expect(out).toBe(`value: "${text}"\nlist:\n  - "${text}"\n"${text}": x\n`);
+      // The same file under 1.1 rules, then under this tool's own reader.
+      expect(parseYaml(out, { version: '1.1' })).toEqual({ value: text, list: [text], [text]: 'x' });
+      expect(parseYamlDocuments(out).documents[0]).toEqual(new Map<string, unknown>([['value', text], ['list', [text]], [text, 'x']]));
+    });
+
+    it('leaves ordinary text, numbers, booleans and null unquoted', () => {
+      const text = ['1.2.3', '10.0.0.1', 'v1_0', '1:60', '2024-01', '12:30 pm', 'us-east-1', 'yesterday', 'a_1', '_1'];
+      expect(toYaml(text)).toBe(text.map((t) => `- ${t}\n`).join(''));
+      expect(toYaml([1000, -5, 1.5, true, null])).toBe('- 1000\n- -5\n- 1.5\n- true\n- null\n');
+    });
+
+    it('keeps a merge key working and quotes the same characters as a value', () => {
+      expect(toYaml({ '<<': { a: 1 }, b: '<<' })).toBe('<<:\n  a: 1\nb: "<<"\n');
+    });
+
+    it('says when it quotes a value that was unquoted in the YAML input', () => {
+      const convert = (text: string, targetFormat: 'yaml' | 'json') => {
+        const r = convertConfig({ text }, { sourceFormat: 'yaml', targetFormat, indent: 2 });
+        return r.diagnostics.find((d) => d.code === 'YAML_11_TYPES')?.message;
+      };
+      const input = 'name: a\nstart: 2024-01-01\n10:30: open\nquoted: "2024-01-01"\n';
+      expect(convert(input, 'yaml')).toMatch(/^2 unquoted values .* are now quoted \(first on line 2\)/);
+      expect(convert('start: 2024-01-01\n', 'yaml')).toMatch(/^1 unquoted value .* is now quoted \(line 1\)/);
+      // JSON text has quotes anyway, and quoted input changes nothing.
+      expect(convert(input, 'json')).toBeUndefined();
+      expect(convert('start: "2024-01-01"\nsize: 1000\n', 'yaml')).toBeUndefined();
+    });
+
+    it('checks long text that almost matches without slowing down', () => {
+      const n = 900_000;
+      const started = performance.now();
+      for (const t of ['1'.repeat(n) + 'x', '_'.repeat(n), '1:1'.repeat(n / 3) + 'x', '2024-01-01' + ' '.repeat(n) + 'x']) toYaml([t]);
+      expect(performance.now() - started).toBeLessThan(5_000);
+    });
   });
 
   it('converts TOML datetimes and inline tables to JSON/YAML with explicit warnings', () => {
@@ -453,6 +596,124 @@ describe('SWE-07 YAML, JSON & TOML Converter', () => {
     expect(jsonToToml.output.formatted).toContain('f = 1.0');
     expect(jsonToToml.output.formatted).toContain('z = 0.0');
     expect(jsonToToml.output.formatted).toMatch(/^i = 1$/m);
+  });
+
+  describe('auto-detect on text that is nearly JSON', () => {
+    const auto = (text: string, targetFormat: 'json' | 'yaml' | 'toml' = 'json') =>
+      convertConfig({ text }, { sourceFormat: 'auto', targetFormat, indent: 2 });
+    const warning = (text: string) => {
+      const res = auto(text);
+      expect(res.ok, text).toBe(true);
+      return res.diagnostics.find((d) => d.code === 'JSON_READ_AS_YAML');
+    };
+
+    // What YAML makes of each one, worked out by hand. The value is why the warning matters.
+    it.each([
+      ['a misspelt word', '{"a": tru}', { a: 'tru' }, 'Line 1, column 7'],
+      ['a line comment before a key', '{\n  // note\n  "a": 1\n}', { '// note "a"': 1 }, 'Line 2, column 3'],
+      ['a line comment after a value', '{\r\n  "a": 1, // note\r\n  "b": 2\r\n}', { a: 1, '// note "b"': 2 }, 'Line 2, column 11'],
+      ['a block comment', '{ /* note */ "a": 1 }', { '/* note */ "a"': 1 }, 'Line 1, column 3'],
+      ['a comment before the document', '/* note */ {"a": 1}', { '/* note */ {"a"': '1}' }, 'Line 1, column 1'],
+      ['a comment after unquoted keys', '{a: 1, // note\n b: 2}', { a: 1, '// note b': 2 }, 'Line 1, column 2'],
+      ['a # comment before the first key', '{ # note\n  "a": tru\n}', { a: 'tru' }, 'Line 1, column 3'],
+      ['a leading zero', '{"zip": 007}', { zip: 7 }, 'Line 1, column 9'],
+      ['Python words', '{"a": True, "b": None}', { a: true, b: 'None' }, 'Line 1, column 7'],
+      ['a trailing comma', '[1, 2,]', [1, 2], 'Line 1, column 7'],
+      ['a byte order mark first', '\uFEFF{"a": tru}', { a: 'tru' }, 'Line 1, column 7'],
+    ])('warns about %s, with the JSON error and the format it used', (_name, text, value, where) => {
+      const res = auto(text);
+      expect(res.ok).toBe(true);
+      if (!res.ok) return;
+      expect(res.output.sourceFormat).toBe('yaml');
+      expect(JSON.parse(res.output.formatted)).toEqual(value);
+      const found = res.diagnostics.filter((d) => d.code === 'JSON_READ_AS_YAML');
+      expect(found).toHaveLength(1);
+      expect(found[0]!.level).toBe('warning');
+      expect(found[0]!.message).toContain(where);
+      expect(found[0]!.message).toContain('YAML');
+    });
+
+    it('explains comments only when the text has them', () => {
+      const comments = (text: string) => warning(text)!.message.includes('/* */');
+      expect(comments('{\n  // note\n  "a": 1\n}')).toBe(true);
+      expect(comments('{"a": tru}')).toBe(false);
+      // Markers inside strings, URLs and YAML's own comments are not JSON comments.
+      expect(comments('{"a": "x // y /* z */", "b": tru}')).toBe(false);
+      expect(comments('{"a": "quote \\" // y", "b": tru}')).toBe(false);
+      expect(comments('{"a": http://example.com/x}')).toBe(false);
+      expect(comments('{"a": tru} # see // y')).toBe(false);
+    });
+
+    it.each([
+      '{a: 1}',
+      '{a: b, c: "d"}',
+      '{a: http://example.com/x, b: [1, two]}',
+      '{a: "x // y", b: \'/* z */\'}',
+      "{a: it's fine, b: 1}",
+      '{path: //server/share}',
+      '{glob: /*, other: b}',
+      '[/*, /api]',
+      '{a: 1} # see // y',
+      '{ # "quoted"\n a: 1}',
+      '[a, b]',
+      '[2026-12-01, 2026-12-02]',
+      '[{a: 1}, {b: 2}]',
+      'a: {"b": tru}',
+      'url: http://example.com // y',
+    ])('stays quiet for ordinary YAML: %s', (text) => {
+      expect(warning(text)).toBeUndefined();
+    });
+
+    it('stays quiet for valid JSON and for TOML tables with quoted names', () => {
+      for (const text of ['{"a": "http://x.com/*b*/ // c"}', '["//", "/* */"]', '\uFEFF{"a": 1}']) {
+        const res = auto(text);
+        expect(res.ok && res.output.sourceFormat, text).toBe('json');
+        expect(res.diagnostics, text).toEqual([]);
+      }
+      for (const text of ['["a"]\nb = 1', '["a b"]\nb = 1', '[tool."x"]\nb = 1']) {
+        const res = auto(text);
+        expect(res.ok && res.output.sourceFormat, text).toBe('toml');
+        expect(res.diagnostics, text).toEqual([]);
+      }
+    });
+
+    it('respects an explicit choice: YAML converts without the warning, JSON is refused', () => {
+      const text = '{"a": tru}';
+      const yaml = convertConfig({ text }, { sourceFormat: 'yaml', targetFormat: 'json', indent: 2 });
+      expect(yaml.ok && JSON.parse(yaml.output.formatted)).toEqual({ a: 'tru' });
+      expect(yaml.diagnostics).toEqual([]);
+      const json = convertConfig({ text }, { sourceFormat: 'json', targetFormat: 'yaml', indent: 2 });
+      expect(json.ok).toBe(false);
+      expect(json.diagnostics.map((d) => d.code)).toEqual(['INVALID_JSON']);
+    });
+
+    it('warns for every target format', () => {
+      for (const target of ['json', 'yaml', 'toml'] as const) {
+        const res = auto('{"a": tru}', target);
+        expect(res.ok, target).toBe(true);
+        expect(res.diagnostics.map((d) => d.code), target).toEqual(['JSON_READ_AS_YAML']);
+      }
+    });
+
+    it('stays quick on 1 MB of text that never closes a comment, a string or a run of spaces', () => {
+      const n = MAX_INPUT_BYTES - 100;
+      const started = performance.now();
+      for (const text of [
+        `{a: 1, b: ${'/* '.repeat(n / 3)}}`,
+        `{a: x"${'\\"'.repeat(n / 2)}}`,
+        `{a: ${' '.repeat(n)}//}`,
+        '/*'.repeat(n / 2),
+      ]) auto(text);
+      // Well under a second in practice; searching ahead from each "/*" took 40 seconds.
+      expect(performance.now() - started).toBeLessThan(5_000);
+    });
+
+    it('reports the JSON error when a leading comment leaves nothing that parses', () => {
+      const res = auto('// note\n{\n  "a": 1\n}');
+      expect(res.ok).toBe(false);
+      expect(res.diagnostics.map((d) => d.code)).toEqual(['INVALID_JSON']);
+      expect(res.diagnostics[0]!.message).toContain('Line 1, column 1');
+    });
   });
 
   describe('decimals that a 64-bit float changes', () => {
