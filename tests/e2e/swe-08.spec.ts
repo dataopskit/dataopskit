@@ -4,6 +4,7 @@
  */
 import { readFileSync } from 'node:fs';
 import { expect, test, type Page } from '@playwright/test';
+import { settleFrames } from './harness/open-tool.ts';
 import { cspViolations, downloadFrom, dropFile, expectCleanNetwork, watch } from './data-studio.ts';
 
 const path = '/tools/api-response-inspector/';
@@ -239,10 +240,14 @@ test('SWE-08 still shows Result ready after a manual run interrupts an in-flight
   // Hold File.prototype.arrayBuffer open until we explicitly release it after interrupting with a sample run.
   await page.evaluate(() => {
     const orig = File.prototype.arrayBuffer;
-    const w = window as unknown as { __releaseRead?: () => void };
+    const w = window as unknown as { __releaseRead?: () => Promise<ArrayBuffer> };
     File.prototype.arrayBuffer = function (...args) {
       return new Promise((resolve, reject) => {
-        w.__releaseRead = () => orig.apply(this, args).then(resolve, reject);
+        w.__releaseRead = () => {
+          const p = orig.apply(this, args);
+          p.then(resolve, reject);
+          return p;
+        };
       });
     };
   });
@@ -256,9 +261,9 @@ test('SWE-08 still shows Result ready after a manual run interrupts an in-flight
   // Interrupt the in-flight read with Try a GraphQL sample.
   await button(page, 'Try a GraphQL sample').click();
   await expect(cue).toBeVisible();
-  // Release the superseded read, then run Try a sample again and confirm the cue still appears.
-  await page.evaluate(() => (window as unknown as { __releaseRead?: () => void }).__releaseRead?.());
-  await page.waitForTimeout(100);
+  // Release the superseded read and wait for its promise + effects to settle, then confirm the cue still appears.
+  await page.evaluate(() => (window as unknown as { __releaseRead?: () => Promise<ArrayBuffer> }).__releaseRead?.());
+  await settleFrames(page);
   await sample.click();
   await expect(cue).toBeVisible();
 });

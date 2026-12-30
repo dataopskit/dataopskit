@@ -291,6 +291,7 @@ test.describe('ORC-11 dbt artifact analyzer', () => {
     await manifestInput(page).setInputFiles(json('manifest.json', JSON.parse(MANIFEST.toString())));
     const bar = page.getByRole('group', { name: 'Data dictionary' });
     const status = bar.locator('xpath=following-sibling::p[@role="status"][1]');
+    await expect(page.getByText('Import untrusted CSV as text. Spreadsheet apps can interpret values as formulas.')).toBeVisible();
     const csv = await downloadFrom(page, 'the data dictionary as CSV');
     expect(csv.fileName).toBe('lakeside_analytics-data-dictionary.csv');
     expect(csv.text.split(/\r?\n/)[0]).toBe('model,column,type,description,tests,tags');

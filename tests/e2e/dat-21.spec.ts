@@ -96,6 +96,7 @@ test('DAT-21 never leaves stale SQL copyable after option edits on large (>128 K
 
 test('DAT-21 pauses live comparison above 128 KiB of UTF-8, not 128 Ki characters', async ({ page }) => {
   await page.goto(PAGE, { waitUntil: 'networkidle' });
+  await page.clock.install();
   const paused = page.getByText('Input is over 128 KiB');
   // About 48,000 characters, but 144,000 bytes. Few, long lines: fill() types thousands of short ones slowly.
   const line = (i: number) => 'ありがとう'.repeat(80) + i;
@@ -105,8 +106,8 @@ test('DAT-21 pauses live comparison above 128 KiB of UTF-8, not 128 Ki character
   await page.getByLabel('List A (one value per line)').fill(list);
   await page.getByLabel('List B (one value per line)').fill(line(3));
   await expect(paused).toBeVisible();
-  // Well past the pause in typing after which a live run would have started: nothing ran.
-  await page.waitForTimeout(1_000);
+  // Advance past the live-run debounce without sleeping: nothing ran.
+  await page.clock.runFor(1_000);
   await expect(page.locator('[data-field="both"]')).toHaveCount(0);
 
   await page.getByRole('button', { name: 'Compare lists', exact: true }).click();
@@ -115,5 +116,6 @@ test('DAT-21 pauses live comparison above 128 KiB of UTF-8, not 128 Ki character
   // Under the limit again, it compares as you type.
   await page.getByLabel('List A (one value per line)').fill(`${line(3)}\n${line(4)}`);
   await expect(paused).toBeHidden();
+  await page.clock.runFor(1_000);
   await expect(page.locator('[data-field="onlyA"]')).toHaveText('1');
 });

@@ -77,6 +77,41 @@ test('SWE-07 keeps every digit of a decimal, and a warning about a long one fits
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
 });
 
+test('SWE-07 says when Auto-detect read broken JSON as YAML, and either format settles it', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 640 });
+  await page.goto(PAGE, { waitUntil: 'networkidle' });
+  const input = page.getByLabel('Config document (YAML, JSON, or TOML)', { exact: true });
+  const source = page.getByLabel('Source format', { exact: true });
+  const output = page.getByLabel('Converted JSON', { exact: true });
+  const warning = page.locator('[data-warning-code="JSON_READ_AS_YAML"]');
+  const convert = page.getByRole('button', { name: 'Convert', exact: true });
+
+  await input.fill('{\n  // note\n  "a": tru\n}');
+  await convert.click();
+  await expect(output).toHaveValue('{\n  "// note \\"a\\"": "tru"\n}\n');
+  await expect(warning).toContainText('Line 2, column 3');
+  await expect(page.locator('[data-field="sourceFormat"]')).toHaveText('YAML');
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
+
+  // Strict JSON refuses it, and leaves nothing to copy.
+  await source.selectOption('json');
+  await convert.click();
+  await expect(page.locator('.result-panel').getByRole('alert')).toContainText('INVALID_JSON');
+  await expect(page.getByRole('button', { name: 'Copy output' })).toBeDisabled();
+
+  // Asking for YAML converts it with no warning. So does fixing the JSON.
+  await source.selectOption('yaml');
+  await convert.click();
+  await expect(output).toHaveValue(/tru/);
+  await expect(warning).toHaveCount(0);
+  await source.selectOption('auto');
+  await expect(warning).toBeVisible();
+  await input.fill('{"a": true}');
+  await convert.click();
+  await expect(page.locator('[data-field="sourceFormat"]')).toHaveText('JSON');
+  await expect(warning).toHaveCount(0);
+});
+
 test('SWE-07 reads UTF-8 files, rejects invalid bytes and holds large input for Convert', async ({ page, context, request, baseURL }) => {
   const network = await watch(page, context);
   await page.goto(PAGE, { waitUntil: 'networkidle' });
@@ -146,4 +181,21 @@ test('SWE-07 runs immediately on Ctrl/Cmd+Enter in the config text box', async (
   await input.fill('shortcut: true\n');
   await input.press('ControlOrMeta+Enter');
   await expect(page.getByLabel('Converted JSON', { exact: true })).toHaveValue(/"shortcut": true/);
+});
+
+test('SWE-07 refuses a small file that would grow past 8 MiB, and converts the next one', async ({ page }) => {
+  await page.goto(PAGE, { waitUntil: 'networkidle' });
+  const input = page.getByLabel('Config document (YAML, JSON, or TOML)', { exact: true });
+  const convert = page.getByRole('button', { name: 'Convert', exact: true });
+  const aliases = `- &a ${'x'.repeat(900 * 1024)}\n${Array(99).fill('- *a').join('\n')}`;
+  const nested = '['.repeat(120) + Array(190_000).fill('1').join(',') + ']'.repeat(120);
+  for (const [text, code] of [[aliases, 'EXPANSION_LIMIT'], [nested, 'OUTPUT_LIMIT']] as const) {
+    await input.fill(text);
+    await convert.click();
+    await expect(page.getByRole('alert').first()).toContainText(code);
+    await expect(page.getByLabel('Converted JSON', { exact: true })).toHaveCount(0);
+  }
+  await input.fill('a: &a hello\nb: *a\n');
+  await convert.click();
+  await expect(page.getByLabel('Converted JSON', { exact: true })).toHaveValue(/"b": "hello"/);
 });

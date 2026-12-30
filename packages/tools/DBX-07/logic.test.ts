@@ -92,6 +92,42 @@ describe('replay', () => {
     expect(codes(r)).not.toContain('UNMATCHED_REMOVE');
   });
 
+  it('keeps the new version of a file when its add comes before the remove of the old one', () => {
+    const dv = { storageType: 'u', pathOrInlineDv: 'xyz', offset: 4, cardinality: 1 };
+    const r = run([commit(0, add('a', 100)), commit(1, add('a', 100, { deletionVector: dv }), remove('a', { size: 100 }))]);
+    expect(r.output.files).toMatchObject({ activeFiles: 1, totalBytes: 100n });
+  });
+
+  it.each([{ storageType: 'i' }, { pathOrInlineDv: 'other' }, { offset: 9 }, { offset: undefined }])(
+    'takes a deletion vector that differs in %j for another version of the file',
+    (part) => {
+      const dv = { storageType: 'u', pathOrInlineDv: 'xyz', offset: 4, cardinality: 1 };
+      const r = run([commit(0, add('a', 100, { deletionVector: dv })), commit(1, remove('a', { deletionVector: { ...dv, ...part } }))]);
+      expect(r.output.files.activeFiles).toBe(1);
+      expect(codes(r)).toContain('UNMATCHED_REMOVE');
+    },
+  );
+
+  it('counts a file added twice once, at its latest size', () => {
+    const r = run([commit(0, add('a', 100)), commit(1, add('a', 250))]);
+    expect(r.output.commits.map((c) => c.activeBytes)).toEqual([100n, 250n]);
+    expect(r.output.files).toMatchObject({ activeFiles: 1, totalBytes: 250n });
+  });
+
+  it('leaves removed bytes unknown when an earlier remove in the commit had no size', () => {
+    expect(run([commit(0, remove('a'), remove('b', { size: 5 }))]).output.commits[0]!.removedBytes).toBeNull();
+  });
+
+  it('tells a delete, a rearrangement and a protocol change apart', () => {
+    const r = run([commit(0, { protocol: { minReaderVersion: 1 } }, add('a', 1)), commit(1, remove('a')), commit(2, add('b', 1, { dataChange: false }))]);
+    expect(r.output.commits.map((c) => [c.rearrangeOnly, c.protocolChanged])).toEqual([[false, true], [false, false], [true, false]]);
+  });
+
+  it('reads the operation, time and engine from commitInfo, whatever action follows it', () => {
+    const r = run([commit(0, info('STREAMING UPDATE', 0), { txn: { appId: 'job', version: 1 } })]);
+    expect(r.output.commits[0]).toMatchObject({ operation: 'STREAMING UPDATE', time: '1970-01-01T00:00:00.000Z', engine: 'test' });
+  });
+
   it('marks a commit whose file actions all have dataChange false as a rearrangement', () => {
     const r = run([
       commit(0, info('WRITE'), add('a', 1), add('b', 1)),
@@ -112,11 +148,13 @@ describe('replay', () => {
     expect(codes(r)).toContain('NO_TIMESTAMP');
   });
 
-  it('counts operations, most frequent first', () => {
-    const r = run([commit(0, info('WRITE')), commit(1, info('MERGE')), commit(2, info('WRITE'))]);
+  it('counts operations, most frequent first, then by name', () => {
+    const r = run(['MERGE', 'DELETE', 'OPTIMIZE', 'WRITE', 'WRITE'].map((operation, i) => commit(i, info(operation))));
     expect(r.output.operations).toEqual([
       { operation: 'WRITE', count: 2 },
+      { operation: 'DELETE', count: 1 },
       { operation: 'MERGE', count: 1 },
+      { operation: 'OPTIMIZE', count: 1 },
     ]);
   });
 });
@@ -126,7 +164,10 @@ describe('history that is not complete', () => {
     const r = run([commit(5, info('DELETE'), remove('old')), commit(6, info('WRITE'), add('n', 1))]);
     expect(r.output.complete).toBe(false);
     expect(codes(r)).toEqual(expect.arrayContaining(['PARTIAL_HISTORY', 'UNMATCHED_REMOVE', 'NO_METADATA']));
-    expect(r.diagnostics.find((d) => d.code === 'UNMATCHED_REMOVE')!.message).toContain('expected without the earlier history');
+    const unmatched = (files: LogFile[]) => run(files).diagnostics.find((d) => d.code === 'UNMATCHED_REMOVE')!.message;
+    expect(unmatched([commit(5, remove('old'))])).toContain('expected without the earlier history');
+    expect(unmatched([commit(0, info('WRITE')), commit(2, remove('old'))])).toContain('expected without the earlier history');
+    expect(unmatched([commit(0, remove('old'))])).not.toContain('expected');
   });
 
   it('lists missing versions as ranges', () => {
@@ -142,7 +183,7 @@ describe('history that is not complete', () => {
     expect(r.output).toMatchObject({ complete: false, firstVersion: 0, lastVersion: 9_000_000_000 });
   });
 
-  it.each(['1.5', '1.0000000000000001', '1e-400', '4503599627370496.5', '-1e-400'])(
+  it.each(['1.5', '1.0000000000000001', '1.0000000000000001e0', '1e-400', '4503599627370496.5', '-1e-400'])(
     'never rounds %s to a whole file size, row count or deletion count',
     (raw) => {
       const log = commit(0, info('WRITE'));
@@ -157,7 +198,7 @@ describe('history that is not complete', () => {
       expect(counts.files.totalRecords).toBeNull();
       expect(counts.commits[0]!.addedRecords).toBeNull();
       const dv = `{"add":{"path":"b","size":5,"stats":"{\\"numRecords\\":10}","deletionVector":{"cardinality":${raw}}}}`;
-      expect(run([{ name: name(0), text: dv }]).output.files.liveRecords).toBeNull();
+      expect(run([{ name: name(0), text: dv }]).output.files).toMatchObject({ activeFiles: 1, totalRecords: 10n, liveRecords: null });
     },
   );
 
@@ -169,6 +210,24 @@ describe('history that is not complete', () => {
       complete: true, files: { activeFiles: 3, totalBytes: 2n, totalRecords: 1123n },
     });
     expect(run([{ name: name(0), text: log.replace('100e-2', '1e-400') }]).output.complete).toBe(false);
+  });
+
+  it('sees a hidden fraction with spaces round the colon, or an exponent without a sign', () => {
+    for (const size of ['"size" : 1e-400', '"size":1.0000000000000001e0']) {
+      const log = { name: name(0), text: `${JSON.stringify(info('WRITE'))}\n{"add":{"path":"a",${size}}}` };
+      expect(run([log]).output, size).toMatchObject({ complete: false, files: { activeFiles: 0 } });
+    }
+    // Only counts must be whole. A time may be rounded.
+    const time = { name: name(0), text: '{"commitInfo":{"timestamp":1e-400},"add":{"path":"a","size":1.0}}' };
+    expect(run([time]).output.commits[0]).toMatchObject({ time: '1970-01-01T00:00:00.000Z', addedBytes: 1n });
+    // JSON.parse reads 1e999 as Infinity, which is no time at all.
+    const endless = { name: name(0), text: '{"commitInfo":{"inCommitTimestamp":1e999,"timestamp":0}}' };
+    expect(run([endless]).output.commits[0]!.time).toBe('1970-01-01T00:00:00.000Z');
+  });
+
+  it('skips escaped quotes in text, and counts zeros on both sides of the point', () => {
+    const log = String.raw`{"add":{"path":"a\"\"size\":1e-400","size":100.0e-2}}`;
+    expect(run([{ name: name(0), text: log }]).output).toMatchObject({ complete: true, files: { activeFiles: 1, totalBytes: 1n } });
   });
 
   it('leaves out a file whose size is impossible, and says the history is partial', () => {
@@ -219,6 +278,24 @@ describe('files that are not plain commits', () => {
     expect(r.output.commitCount).toBe(1);
   });
 
+  it.each([
+    ['x00000000000000000001.json', 'NOT_A_COMMIT_FILE'],
+    ['00000000000000000001.json.tmp', 'NOT_A_COMMIT_FILE'],
+    // 20 digits, but too large to tell from its neighbours.
+    ['99999999999999999999.json', 'NOT_A_COMMIT_FILE'],
+    ['00000000000000000001.checkpoint.80a083e8-7026-4e79-81be-64bd76c43a11.json', 'CHECKPOINT_SKIPPED'],
+    ['x00000000000000000001.checkpoint.parquet', 'NOT_A_COMMIT_FILE'],
+    ['00000000000000000001.checkpoint.parquet.tmp', 'NOT_A_COMMIT_FILE'],
+    ['00000000000000000001.crc', 'OTHER_LOG_FILES'],
+    ['00000000000000000001.crc.tmp', 'NOT_A_COMMIT_FILE'],
+    ['x_last_checkpoint', 'NOT_A_COMMIT_FILE'],
+    ['00000000000000000001.00000000000000000003.compacted.json', 'OTHER_LOG_FILES'],
+  ])('leaves out %s as %s', (file, code) => {
+    const r = run([commit(0, info('WRITE')), { name: file, text: JSON.stringify(info('OTHER')) }]);
+    expect(codes(r)).toEqual([code, 'NO_METADATA']);
+    expect(r.output.commits.map((c) => c.operation)).toEqual(['WRITE']);
+  });
+
   it('reads only the first of two files with the same version', () => {
     const r = run([commit(0, info('FIRST')), commit(0, info('SECOND'))]);
     expect(r.output.commits.map((c) => c.operation)).toEqual(['FIRST']);
@@ -234,8 +311,11 @@ describe('files that are not plain commits', () => {
   it('fails past the file count and size limits', () => {
     const many = Array.from({ length: MAX_FILES + 1 }, (_, i) => commit(i, info('W')));
     expect(codes(exploreDeltaLog({ files: many }, OPTS))).toEqual(['TOO_MANY_FILES']);
+    expect(run(many.slice(1)).output.commitCount).toBe(MAX_FILES);
     const big = [{ name: name(0), text: 'x'.repeat(64 * MIB + 1) }];
     expect(codes(exploreDeltaLog({ files: big }, OPTS))).toEqual(['INPUT_TOO_LARGE']);
+    // Exactly at the limit it is read, and has nothing in it.
+    expect(codes(exploreDeltaLog({ files: [{ name: name(0), text: ' '.repeat(64 * MIB) }] }, OPTS))).toEqual(['NO_READABLE_ACTIONS']);
   });
 });
 
@@ -280,9 +360,10 @@ describe('readable Delta actions (#219)', () => {
   });
 
   it('counts known actions even when they do not add or remove files', () => {
-    const r = run([commit(0, { txn: { appId: 'job', version: 1 } }), commit(1, info('SET TBLPROPERTIES'))]);
-    expect(r.output.complete).toBe(true);
-    expect(r.output.commitCount).toBe(2);
+    const actions = ['txn', 'commitInfo', 'domainMetadata', 'cdc', 'checkpointMetadata', 'sidecar'];
+    const r = run(actions.map((action, i) => commit(i, { [action]: {} })));
+    expect(r.output).toMatchObject({ complete: true, commitCount: actions.length });
+    expect(codes(r)).not.toContain('UNKNOWN_ACTION');
   });
 });
 
@@ -291,11 +372,11 @@ describe('malformed lines', () => {
     const good = commit(0, info('WRITE'), add('a', 5));
     const r = run([
       { name: good.name, text: good.text + '{"add":{"path":"b","size":\n' },
-      { name: name(1), text: '[1]\n{"add":{"size":3}}\n{"remove":{}}\n"text"\n{"mystery":{}}\n{"commitInfo":"nope"}\n' },
+      { name: name(1), text: '[1]\n{"add":{"size":3}}\n{"remove":{}}\n"text"\n{"mystery":{}}\n{"commitInfo":"nope"}\n{"add":{"path":"","size":3}}\n' },
     ]);
     expect(r.output.files.activeFiles).toBe(1);
     const message = r.diagnostics.find((d) => d.code === 'MALFORMED_LINE')!.message;
-    expect(message).toMatch(/^6 lines were not a valid action/);
+    expect(message).toMatch(/^7 lines were not a valid action/);
     expect(message).toContain(`${name(0)} line 3`);
     expect(message).toContain(`${name(1)} line 2 (add without a path or a valid size)`);
     expect(codes(r)).toContain('UNKNOWN_ACTION');
@@ -309,8 +390,114 @@ describe('malformed lines', () => {
 
   it('warns about an unreadable schema and keeps the last good one', () => {
     const r = run([commit(0, meta(schema(['id', 'long']))), commit(1, { metaData: { id: 't1', schemaString: '{oops', partitionColumns: [], configuration: {}, format: {} } })]);
-    expect(codes(r)).toContain('SCHEMA_UNREADABLE');
+    expect(r.diagnostics).toContainEqual(expect.objectContaining({ level: 'warning', code: 'SCHEMA_UNREADABLE', message: expect.stringContaining('version 1'), path: name(1) }));
     expect(r.output.table?.columns.map((c) => c.path)).toEqual(['id']);
+  });
+});
+
+describe('schema coverage', () => {
+  const before = schema(['id', 'long']);
+  const after = schema(['id', 'long'], ['amount', 'int']);
+  const baseline = commit(0, meta(before));
+
+  it.each([
+    ['missing', []],
+    ['empty', [commit(1)]],
+    ['broken metadata', [{ name: name(1), text: '{"metaData":\n' + commit(1, info('WRITE')).text }]],
+    ['invalid metadata action', [commit(1, { metaData: null }, info('WRITE'))]],
+    ['unreadable schema', [commit(1, meta('{'))]],
+  ] as const)('compares endpoints across a gap (%s) and resumes exact attribution', (_, gap) => {
+    const out = run([baseline, ...gap, commit(2, meta(after)), commit(3, meta(before))]).output;
+    expect(out.schemaChanges.map((c) => c.version)).toEqual([3]);
+    expect(out.schemaIntervals).toMatchObject([{ fromVersion: 0, version: 2, added: [{ path: 'amount' }] }]);
+    expect(out.commits.find((c) => c.version === 2)?.schemaChanged).toBe(false);
+    expect(out.commits.at(-1)?.schemaChanged).toBe(true);
+    expect(out.schemaComplete).toBe(false);
+    expect(out.schemaVersion).toBe(3);
+  });
+
+  it('retains matching endpoints without claiming there were no intermediate changes', () => {
+    const out = run([baseline, commit(2, meta(before))]).output;
+    expect(out.schemaChanges).toEqual([]);
+    expect(out.schemaIntervals).toEqual([{
+      fromVersion: 0, version: 2, scope: 'both', added: [], removed: [], typeChanged: [], nullabilityChanged: [], partitionColumns: null,
+    }]);
+  });
+
+  it.each(['before', 'after'])('attributes readable metadata despite a broken line %s it', (order) => {
+    const changed = commit(1, meta(after, ['id']));
+    const broken = '{"add":';
+    changed.text = order === 'before' ? broken + '\n' + changed.text : changed.text + broken;
+    const result = run([baseline, changed]);
+    const out = result.output;
+    expect(codes(result)).toContain('MALFORMED_LINE');
+    expect(out.complete).toBe(false);
+    expect(out.schemaComplete).toBe(true);
+    expect(out.schemaIntervals).toEqual([]);
+    expect(out.schemaChanges).toMatchObject([
+      { version: 1, added: [{ path: 'amount' }], partitionColumns: { from: [], to: ['id'] } },
+    ]);
+    expect(out.commits[1]?.schemaChanged).toBe(true);
+  });
+
+  it('still reports a missing version before readable metadata with a broken line', () => {
+    const changed = commit(2, meta(after, ['id']));
+    changed.text += '{"add":';
+    const out = run([baseline, changed]).output;
+    expect(out.schemaComplete).toBe(false);
+    expect(out.schemaChanges).toEqual([]);
+    expect(out.schemaIntervals).toMatchObject([
+      { fromVersion: 0, version: 2, scope: 'both', added: [{ path: 'amount' }], partitionColumns: { from: [], to: ['id'] } },
+    ]);
+    expect(out.commits[1]?.schemaChanged).toBe(false);
+  });
+
+  it('keeps exact schema attribution when only an identified file action is invalid', () => {
+    const out = run([baseline, commit(1, info('WRITE'), add('bad', -1)), commit(2, meta(after))]).output;
+    expect(out.complete).toBe(false);
+    expect(out.schemaComplete).toBe(true);
+    expect(out.schemaChanges.map((c) => c.version)).toEqual([2]);
+    expect(out.schemaIntervals).toEqual([]);
+  });
+
+  it('keeps separate baselines when partition and column gaps overlap', () => {
+    const out = run([baseline, commit(1, meta('{', ['id'])), commit(3, meta(after))]).output;
+    expect(out.schemaChanges.map((c) => c.version)).toEqual([1]);
+    expect(out.schemaIntervals).toMatchObject([
+      { scope: 'columns', fromVersion: 0, version: 3, added: [{ path: 'amount' }] },
+      { scope: 'partitions', fromVersion: 1, version: 3, partitionColumns: { from: ['id'], to: [] } },
+    ]);
+  });
+
+  it('keeps file coverage independent of an unreadable initial schema', () => {
+    const out = run([commit(0, meta('{'), add('a', 12))]).output;
+    expect(out.complete).toBe(true);
+    expect(out.schemaComplete).toBe(false);
+    expect(out.schemaVersion).toBeNull();
+    expect(out.files.activeFiles).toBe(1);
+    expect(run([baseline]).output.schemaComplete).toBe(true);
+    expect(run([commit(0, info('WRITE'))]).output.schemaComplete).toBe(false);
+  });
+
+  it('tracks readable partition changes even while the column schema is missing', () => {
+    const broken = commit(1, meta('{', ['id']));
+    const partial = run([baseline, broken]).output;
+    expect(partial.schemaChanges).toMatchObject([{ version: 1, partitionColumns: { from: [], to: ['id'] } }]);
+    expect(partial.schemaVersion).toBe(0);
+    expect(partial.table?.columns.map((c) => c.path)).toEqual(['id']);
+    const out = run([baseline, broken, commit(2, meta(after))]).output;
+    expect(out.schemaIntervals).toMatchObject([{ scope: 'columns', fromVersion: 0, version: 2, added: [{ path: 'amount' }] }]);
+    expect(out.schemaChanges[1]).toMatchObject({ version: 2, added: [], partitionColumns: { from: ['id'], to: [] } });
+  });
+
+  it('does not invent empty partitions when a list is missing or malformed', () => {
+    for (const partitionColumns of [undefined, null, [42]]) {
+      const broken = commit(1, { metaData: { schemaString: after, partitionColumns } });
+      const out = run([baseline, broken]).output;
+      expect(out.table?.partitionColumns).toBeNull();
+      expect(out.schemaChanges).toMatchObject([{ version: 1, added: [{ path: 'amount' }], partitionColumns: null }]);
+      expect(out.schemaComplete).toBe(false);
+    }
   });
 });
 
@@ -358,6 +545,20 @@ describe('schema', () => {
     expect(cols!.at(-1)!.path.split('.')).toHaveLength(41);
   });
 
+  it('measures how deep a schema goes, not how many columns it has', () => {
+    const fields = Array.from({ length: MAX_SCHEMA_DEPTH + 1 }, (_, i) => ({ name: `c${i}`, type: { type: 'array', elementType: 'int' } }));
+    expect(parseSchema(JSON.stringify({ type: 'struct', fields }))).toHaveLength(MAX_SCHEMA_DEPTH + 1);
+    expect(nestsDeeperThan('[[],[],{},{}]', 2)).toBe(false);
+  });
+
+  it('skips fields it cannot name, and refuses a root that is not a struct', () => {
+    const fields = [null, { type: 'int' }, { name: 'm', type: { type: 'map', fields: [{ name: 'x', type: 'int' }] } }];
+    expect(parseSchema(JSON.stringify({ type: 'struct', fields }))!.map((c) => c.path)).toEqual(['m']);
+    expect(parseSchema('{"type":"array","fields":[]}')).toBeNull();
+    expect(parseSchema('{"type":"struct"}')).toBeNull();
+    expect([typeName({ type: 'udt' }), typeName({ type: 5 })]).toEqual(['udt', 'unknown']);
+  });
+
   it('counts nesting outside strings only', () => {
     expect(nestsDeeperThan('[[1]]', 2)).toBe(false);
     expect(nestsDeeperThan('[[[1]]]', 2)).toBe(true);
@@ -390,6 +591,36 @@ describe('schema', () => {
     const r = run([commit(0, meta(schema(['id', 'long']))), commit(1, meta(schema(['id', 'long']), ['id'])), commit(2, meta(schema(['id', 'long']), ['id']))]);
     expect(r.output.schemaChanges).toEqual([{ version: 1, added: [], removed: [], typeChanged: [], nullabilityChanged: [], partitionColumns: { from: [], to: ['id'] } }]);
     expect(r.output.commits.map((c) => c.schemaChanged)).toEqual([false, true, false]);
+  });
+});
+
+describe('table details', () => {
+  it('reads the latest protocol and metaData in full', () => {
+    const protocol = { minReaderVersion: 3, minWriterVersion: 7, readerFeatures: ['r', 1], writerFeatures: ['w', null] };
+    const metaData = { id: 't', name: 'n', format: { provider: 'parquet' }, schemaString: schema(), partitionColumns: ['p'], configuration: { b: '2', a: 1 }, createdTime: 0 };
+    expect(run([commit(0, { protocol }, { metaData })]).output.table).toEqual({
+      id: 't', name: 'n', provider: 'parquet', partitionColumns: ['p'], createdTime: '1970-01-01T00:00:00.000Z', configuration: [['a', '1'], ['b', '2']], columns: [],
+      protocol: { minReaderVersion: 3, minWriterVersion: 7, readerFeatures: ['r'], writerFeatures: ['w'] },
+    });
+  });
+
+  it('shows what a sparse protocol and metaData leave out as unknown or empty', () => {
+    expect(run([commit(0, { protocol: {} }, { metaData: {} })]).output.table).toEqual({
+      id: null, name: null, provider: null, partitionColumns: null, createdTime: null, configuration: [], columns: [],
+      protocol: { minReaderVersion: null, minWriterVersion: null, readerFeatures: [], writerFeatures: [] },
+    });
+  });
+
+  it('compares partition columns one by one, not by their joined text', () => {
+    const lists = [['a', 'b'], ['ab'], ['a', 'b'], undefined, ['p']];
+    const r = run(lists.map((partitionColumns, i) => commit(i, { metaData: { schemaString: schema(), partitionColumns } })));
+    expect(r.output.schemaChanges.map((c) => c.partitionColumns)).toEqual([
+      { from: ['a', 'b'], to: ['ab'] },
+      { from: ['ab'], to: ['a', 'b'] },
+    ]);
+    expect(r.output.schemaIntervals).toMatchObject([
+      { fromVersion: 2, version: 4, scope: 'partitions', partitionColumns: { from: ['a', 'b'], to: ['p'] } },
+    ]);
   });
 });
 
@@ -431,6 +662,7 @@ describe('physical records and live rows', () => {
 
   it('are both left out when any active file has no numRecords', () => {
     expect(totals(add('a', 1, stats(5)), add('b', 1, dv({ cardinality: 2 })))).toEqual([null, null]);
+    expect(totals(add('a', 1, stats(5)), add('b', 1, { stats: '{"numRecords":5' }))).toEqual([null, null]);
   });
 
   it('treat a numRecords that is not a whole number from 0 up as missing', () => {
@@ -455,16 +687,24 @@ describe('physical records and live rows', () => {
 
 describe('file health', () => {
   it('computes percentiles, shares under both lines and size bins', () => {
-    const sizes = [0.5, 2, 3, 10, 20, 70, 200, 300, 2048].map((m) => Math.round(m * MIB));
+    // Not in order of size, as in a real log.
+    const sizes = [70, 0.5, 2048, 3, 300, 2, 20, 200, 10].map((m) => m * MIB);
     const r = run([commit(0, ...sizes.map((s, i) => add(`f${i}`, s)))], { smallMiB: 16, mediumMiB: 64 });
     const f = r.output.files;
-    expect(f.medianBytes).toBe(20 * MIB);
-    expect(f.p90Bytes).toBe(2048 * MIB);
+    expect(f).toMatchObject({ minBytes: 0.5 * MIB, medianBytes: 20 * MIB, p90Bytes: 2048 * MIB, maxBytes: 2048 * MIB });
     expect(f.under).toEqual([
       { mib: 16, count: 4, share: 4 / 9 },
       { mib: 64, count: 5, share: 5 / 9 },
     ]);
-    expect(f.bins.map((b) => b.count)).toEqual([1, 2, 1, 1, 1, 1, 1, 1]);
+    expect(f.bins.map((b) => [b.label, b.count])).toEqual([
+      ['under 1 MiB', 1], ['1–4 MiB', 2], ['4–16 MiB', 1], ['16–64 MiB', 1], ['64–128 MiB', 1], ['128–256 MiB', 1], ['256 MiB–1 GiB', 1], ['1 GiB and over', 1],
+    ]);
+  });
+
+  it('puts a file exactly on a line in the upper group', () => {
+    const f = run([commit(0, add('a', MIB), add('b', 16 * MIB))], { smallMiB: 1, mediumMiB: 16 }).output.files;
+    expect(f.under.map((u) => u.count)).toEqual([0, 1]);
+    expect(f.bins.filter((b) => b.count).map((b) => [b.label, b.count])).toEqual([['1–4 MiB', 1], ['16–64 MiB', 1]]);
   });
 
   it('handles a table with no active files', () => {
@@ -488,5 +728,91 @@ describe('file health', () => {
       '3.0 GiB',
       '1.5 KiB',
     ]);
+    // Each unit from its first value on, no decimals from 100, and nothing above PiB.
+    expect([1023, 1024, MIB, 99.9 * MIB, 100 * MIB, 1024 ** 4, 1024 ** 5, 1024 ** 6].map(formatBytes)).toEqual([
+      '1023 B', '1.0 KiB', '1.0 MiB', '99.9 MiB', '100 MiB', '1.0 TiB', '1.0 PiB', '1024 PiB',
+    ]);
+  });
+});
+
+describe('notes', () => {
+  /** Each note's level, code, and the numbers and one-letter file names in it, with "…" for a list cut short: what it says, without its wording. */
+  const facts = (r: { diagnostics: Array<{ level: string; code: string; message: string }> }) =>
+    r.diagnostics.map((d) => [d.level, d.code, ...(d.message.match(/-?\d[\d,]*\d|-?\d|\b[a-z]\.txt|…/g) ?? [])].join(' '));
+  const file = (n: string): LogFile => ({ name: n, text: '{}' });
+  const digits = (version: number) => name(version).slice(0, 20);
+
+  it('counts one of each', () => {
+    const r = run([
+      { name: name(3), text: '{"commitInfo":{}}\n{"remove":{"path":"z"}}\n{bad\n{"new":{}}' },
+      commit(3, info('X')),
+      commit(5, info('W')),
+      file(`${digits(0)}.checkpoint.parquet`), file('_last_checkpoint'), file('a.txt'),
+    ]);
+    expect(facts(r)).toEqual([
+      'warning DUPLICATE_VERSION 3',
+      'info CHECKPOINT_SKIPPED 1',
+      'info OTHER_LOG_FILES 1',
+      'warning NOT_A_COMMIT_FILE 1 20 a.txt', // a commit's name has 20 digits
+      'warning PARTIAL_HISTORY 3 0 2',
+      'warning VERSION_GAP 4',
+      `warning INCOMPLETE_COMMITS ${digits(3)}`,
+      `warning MALFORMED_LINE 1 ${digits(3)} 3`,
+      'info UNKNOWN_ACTION 1',
+      'info UNMATCHED_REMOVE 1',
+      'info NO_TIMESTAMP 1',
+      'info NO_METADATA 0', // add version 0
+    ]);
+  });
+
+  it('counts all of many, and lists the first few', () => {
+    const even = Array.from({ length: 11 }, (_, i) => i * 2);
+    const empty = Array.from({ length: 21 }, (_, i) => 100 + i);
+    const r = run([
+      ...even.map((v) => ({ name: name(v), text: '{"remove":{"path":"z"}}\n{}\n{bad\n{"add":[]}\n{"add":{}}\n{"remove":{}}\n{"new":{}}' })),
+      ...empty.map((v) => file(name(v))),
+      file(`${digits(1)}.checkpoint.parquet`), file(`${digits(2)}.checkpoint.parquet`), file('_last_checkpoint'), file(`${digits(1)}.crc`),
+      ...[...'abcdef'].map((c) => file(`${c}.txt`)),
+    ]);
+    expect(facts(r)).toEqual([
+      'info CHECKPOINT_SKIPPED 2',
+      'info OTHER_LOG_FILES 2',
+      'warning NOT_A_COMMIT_FILE 6 20 a.txt b.txt c.txt d.txt e.txt …',
+      'warning VERSION_GAP 1 3 5 7 9 11 13 15 …',
+      ['warning INCOMPLETE_COMMITS', ...[...even, ...empty].slice(0, 20).map(digits), 12].join(' '),
+      // Five bad lines in each of the 11, and one in each of the 21.
+      ['warning MALFORMED_LINE 76', ...even.slice(0, 4).flatMap((v) => [2, 3, 4, 5, 6].map((line) => `${digits(v)} ${line}`)), '…'].join(' '),
+      'info UNKNOWN_ACTION 11',
+      'info UNMATCHED_REMOVE 11',
+      'info NO_TIMESTAMP 11',
+      'info NO_METADATA 0',
+    ]);
+  });
+
+  it('does not say there are more when a list is just full', () => {
+    const r = run([
+      ...Array.from({ length: 9 }, (_, i) => commit(i * 2, info('W'))),
+      ...Array.from({ length: 20 }, (_, i) => file(name(17 + i))),
+      ...[...'abcde'].map((c) => file(`${c}.txt`)),
+    ]);
+    const lists = Object.fromEntries(facts(r).map((fact) => [fact.split(' ')[1], fact]));
+    expect(lists).toMatchObject({
+      NOT_A_COMMIT_FILE: 'warning NOT_A_COMMIT_FILE 5 20 a.txt b.txt c.txt d.txt e.txt',
+      VERSION_GAP: 'warning VERSION_GAP 1 3 5 7 9 11 13 15',
+      INCOMPLETE_COMMITS: ['warning INCOMPLETE_COMMITS', ...Array.from({ length: 20 }, (_, i) => digits(17 + i))].join(' '),
+    });
+    expect(lists.MALFORMED_LINE).not.toContain('…');
+  });
+
+  it('says why it cannot read a log at all', () => {
+    const refused = (files: LogFile[], options = OPTS) => {
+      const r = exploreDeltaLog({ files }, options);
+      expect(r.ok).toBe(false);
+      return facts(r);
+    };
+    expect(refused(Array<LogFile>(MAX_FILES + 1).fill(file('x')))).toEqual(['error TOO_MANY_FILES 2,000 2,001']);
+    expect(refused([file('a.txt')])).toEqual(['warning NOT_A_COMMIT_FILE 1 20 a.txt', `error NO_COMMITS ${digits(0)}`]);
+    expect(refused([{ name: name(0), text: ' '.repeat(64 * MIB + 1) }])).toEqual(['error INPUT_TOO_LARGE 64 0 64 0']); // 64.0 MiB, twice
+    expect(refused([commit(0, info('W'))], { smallMiB: 0, mediumMiB: 1 })).toEqual(['error INVALID_THRESHOLDS 0']);
   });
 });

@@ -4,15 +4,27 @@
  * query-string checks, input-leak checks, and post-input checks.
  */
 
+export type RequestOutcome = 'sent' | 'failed' | 'blocked' | 'unknown';
+
 export interface RecordedRequest {
+  id?: string;
   url: string;
   method: string;
   type: string;
   hasBody: boolean;
   afterInput?: boolean;
+  /**
+   * Outcome of the request attempt:
+   * - `'sent'`: confirmed completed / received response on the network
+   * - `'failed'`: transport/network failure (e.g. ERR_CONNECTION_REFUSED)
+   * - `'blocked'`: blocked by browser policy / CSP / client
+   * - `'unknown'` (or omitted): observed attempt without confirmation of delivery
+   */
+  outcome?: RequestOutcome;
 }
 
 export interface FailedRequest {
+  id?: string;
   url: string;
   error?: string;
 }
@@ -60,7 +72,23 @@ export interface NetworkAuditReport {
   unexpectedQueryStrings: RecordedRequest[];
   inputDerivedUrls: RecordedRequest[];
   unexpectedAfterInput: RecordedRequest[];
+  /** Requests confirmed sent (outcome === 'sent' and not correlated with a failure). */
+  sentRequests: RecordedRequest[];
+  /** Non-probe attempts blocked by browser policy/CSP. */
+  blockedAttempts: FailedRequest[];
+  /** Non-probe attempts that failed with a non-policy error (e.g. ERR_CONNECTION_REFUSED). */
+  failedRequests: FailedRequest[];
+  /** Observed requests whose delivery was neither confirmed ('sent') nor correlated with a failure. */
+  unconfirmedRequests: RecordedRequest[];
+  /** Non-probe failed/blocked attempts whose URL carried an input token. */
+  inputDerivedFailedUrls: FailedRequest[];
   passed: boolean;
+}
+
+const POLICY_BLOCKED_RE = /csp|ERR_BLOCKED_BY_CSP|ERR_BLOCKED_BY_CLIENT|CONTENT_BLOCKED|blocked/i;
+
+export function isPolicyBlockedError(error?: string): boolean {
+  return Boolean(error && POLICY_BLOCKED_RE.test(error));
 }
 
 export function classifyRequests(opts: ClassifyOptions): NetworkAuditReport {
@@ -131,6 +159,61 @@ export function classifyRequests(opts: ClassifyOptions): NetworkAuditReport {
       ? []
       : requests.filter((r) => normalizedTokens.some((tok) => r.url.includes(tok)));
 
+  const nonProbeFailed = failed.filter((f) => !deliberateProbe || f.url !== deliberateProbe);
+  const blockedAttempts = nonProbeFailed.filter((f) => isPolicyBlockedError(f.error));
+  const failedRequests = nonProbeFailed.filter((f) => !isPolicyBlockedError(f.error));
+
+  // Correlate each failure to at most one request (by id first, then 1-to-1 by URL),
+  // so one blocked/failed attempt never hides another request to the same URL.
+  const indexById = new Map<string, number>();
+  for (let i = 0; i < requests.length; i++) {
+    const id = requests[i]!.id;
+    if (id !== undefined && !indexById.has(id)) indexById.set(id, i);
+  }
+  const matchedFailedIndices = new Set<number>();
+  for (const f of failed) {
+    if (f.id !== undefined) {
+      const idx = indexById.get(f.id);
+      if (idx !== undefined && !matchedFailedIndices.has(idx)) {
+        matchedFailedIndices.add(idx);
+        continue;
+      }
+    }
+    // URL fallback is strictly limited to unconfirmed/non-sent requests so an independent
+    // ID-less block (e.g. a later CSP violation) never removes an earlier confirmed send.
+    const matchIdx = requests.findIndex(
+      (r, idx) => !matchedFailedIndices.has(idx) && r.url === f.url && r.outcome !== 'sent',
+    );
+    if (matchIdx !== -1) matchedFailedIndices.add(matchIdx);
+  }
+
+  const sentRequests: RecordedRequest[] = [];
+  const unconfirmedRequests: RecordedRequest[] = [];
+  for (let i = 0; i < requests.length; i++) {
+    const r = requests[i]!;
+    if (matchedFailedIndices.has(i) || r.outcome === 'blocked' || r.outcome === 'failed') continue;
+    if (r.outcome === 'sent') sentRequests.push(r);
+    else unconfirmedRequests.push(r);
+  }
+
+  const unexpectedFailed = failedRequests.filter((f) => {
+    try {
+      const parsed = new URL(f.url);
+      if (parsed.protocol === 'data:' || parsed.protocol === 'blob:') return false;
+      if (parsed.origin !== origin) return true;
+      if (disallowQueryStrings && parsed.search !== '') return true;
+      if (allowedSet && !allowedSet.has(parsed.pathname) && !lazySet.has(parsed.pathname)) return true;
+      return false;
+    } catch {
+      return true;
+    }
+  });
+
+  const inputDerivedFailedUrls =
+    normalizedTokens.length === 0
+      ? []
+      : nonProbeFailed.filter((f) => normalizedTokens.some((tok) => f.url.includes(tok)));
+
   const unexpectedAfterInput = requests.filter((r) => {
     if (!r.afterInput) return false;
     if (deliberateProbe && r.url === deliberateProbe) return false;
@@ -156,7 +239,10 @@ export function classifyRequests(opts: ClassifyOptions): NetworkAuditReport {
     unlistedPaths.length === 0 &&
     unexpectedQueryStrings.length === 0 &&
     inputDerivedUrls.length === 0 &&
-    unexpectedAfterInput.length === 0;
+    unexpectedAfterInput.length === 0 &&
+    blockedAttempts.length === 0 &&
+    unexpectedFailed.length === 0 &&
+    inputDerivedFailedUrls.length === 0;
 
   return {
     crossOrigin,
@@ -168,6 +254,11 @@ export function classifyRequests(opts: ClassifyOptions): NetworkAuditReport {
     unexpectedQueryStrings,
     inputDerivedUrls,
     unexpectedAfterInput,
+    sentRequests,
+    blockedAttempts,
+    failedRequests,
+    unconfirmedRequests,
+    inputDerivedFailedUrls,
     passed,
   };
 }

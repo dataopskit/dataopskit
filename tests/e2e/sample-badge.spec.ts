@@ -106,7 +106,10 @@ for (const [slug, { inputs, file }] of Object.entries(FILE)) {
     const count = slug === 'dbt-artifact-analyzer' ? 2 : inputs.length;
     await expect(badge(page)).toHaveCount(count, { timeout: 30_000 });
     for (const [index, input] of inputs.entries()) {
-      await page.locator('main').locator(input).first().setInputFiles(file);
+      const fileInput = page.locator('main').locator(input).first();
+      // A tool whose picker disables while checking the sample ignores files until it finishes.
+      await expect(fileInput).toBeEnabled({ timeout: 30_000 });
+      await fileInput.setInputFiles(file);
       await expect(badge(page)).toHaveCount(count - index - 1, { timeout: 30_000 });
     }
     if (slug === 'dbt-artifact-analyzer') return; // Its run_results.json is still the sample.

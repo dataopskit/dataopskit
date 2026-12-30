@@ -1,9 +1,9 @@
 import { readFileSync } from 'node:fs';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
-import { executeTool } from '@dataopskit/core';
+import { executeTool, type QueryEngine } from '@dataopskit/core';
 import { NodeDuckDBEngine } from '@dataopskit/engines/node';
-import { cellText, importFile, releaseTable, type ImportedTable } from '@dataopskit/tool-dat-03/logic';
-import { displayType } from '@dataopskit/tool-dat-03/types';
+import { cellText, importFile, inputSize, releaseTable, type ImportedTable } from '@dataopskit/tool-dat-03/logic';
+import { displayType, parseDuckType } from '@dataopskit/tool-dat-03/types';
 import { DAT07_LIMITS, dat07Tool, SAMPLE_OPTIONS, SAMPLE_PAIR, type DiffInput } from './tool.ts';
 import {
   checkOptions,
@@ -58,6 +58,13 @@ async function diff(left: { name: string; bytes: Uint8Array }, right: { name: st
   return runDiff(engine, t.left, t.right, { ...DEFAULT_OPTIONS, ...options });
 }
 
+/** The result for two CSV texts keyed by "id". Throws with the reason when the diff is refused. */
+async function diffText(left: string, right: string, options: Partial<DiffOptions> = {}) {
+  const outcome = await diff(csv('l.csv', left), csv('r.csv', right), { keys: ['id'], ...options });
+  if (!outcome.ok) throw new Error(outcome.diagnostics[0]!.message);
+  return { ...outcome.result, plan: outcome.plan };
+}
+
 const run = (input: DiffInput, options: DiffOptions = SAMPLE_OPTIONS) => executeTool(dat07Tool, input, options, { engine });
 
 describe('measure reconciliation (#69)', () => {
@@ -66,9 +73,41 @@ describe('measure reconciliation (#69)', () => {
     return reconcileMeasure(engine, files.left, files.right, { measure: 'amount', group });
   }
 
+  it('warns when DOUBLE and integer groups split the same number without changing the sum', async () => {
+    const r = await totals('1e0,5\n', '1,6\n');
+    expect(r.groups.map(g => [g.group, g.delta])).toEqual([['1', '6'], ['1.0', '-5']]);
+    expect(r.overall.delta).toBe('1');
+    expect(r.approximate).toBe(false);
+    expect(r.groupDiagnostics).toMatchObject([{
+      level: 'warning', code: 'GROUPED_AS_TEXT',
+      message: expect.stringMatching(/"region".*DOUBLE.*left.*BIGINT.*right.*text/),
+    }]);
+  });
+
+  it('warns for DECIMAL against DOUBLE even when some group labels match', async () => {
+    const r = await totals('1.00,5\n1.25,8\n', '1e0,6\n1.25e0,10\n');
+    expect(r.groups.map(g => [g.group, g.delta])).toEqual([['1.0', '6'], ['1.00', '-5'], ['1.25', '2']]);
+    expect(r.groupDiagnostics).toMatchObject([{ code: 'GROUPED_AS_TEXT', message: expect.stringMatching(/DECIMAL.*DOUBLE/) }]);
+  });
+
+  it('keeps adjacent large integer IDs distinct beside a floating-point group', async () => {
+    const r = await totals('9007199254740992,5\n9007199254740993,7\n', '1e0,6\n');
+    expect(r.groups.map(g => [g.group, g.delta])).toEqual([['9007199254740993', '-7'], ['1.0', '6'], ['9007199254740992', '-5']]);
+    expect(r.groupDiagnostics).toHaveLength(1);
+  });
+
+  it('does not warn for text IDs, matching DOUBLE types or ungrouped floating-point measures', async () => {
+    const ids = await totals('001,5\n', '1,6\n');
+    expect(ids.groups.map(g => g.group)).toEqual(['1', '001']);
+    expect(ids.groupDiagnostics).toEqual([]);
+    expect((await totals('1e0,5\n', '1e0,6\n')).groupDiagnostics).toEqual([]);
+    expect((await totals('1e0,5e0\n', '1,6\n', '')).groupDiagnostics).toEqual([]);
+  });
+
   it('matches whole and decimal groups at the same exact value', async () => {
     const result = await totals('1,5\n10,7\n', '1.00,6\n10.00,9\n');
     expect(result.groups.map((g) => g.delta)).toEqual(['2', '1']);
+    expect(result.groupDiagnostics).toEqual([]);
   });
 
   it('counts empty typed files as zero for the overall change', async () => {
@@ -136,6 +175,18 @@ describe('measure reconciliation (#69)', () => {
     const r = await totals('A,1e2\n', 'A,90\n');
     expect(r.approximate).toBe(true);
     expect(r.overall.delta).toBe('-10.0');
+    expect((await totals('A,90\n', 'A,1e2\n')).approximate).toBe(true);
+  });
+
+  it('refuses a group column that is missing from either file', async () => {
+    await expect(totals('A,1\n', 'A,1\n', 'nope')).rejects.toThrow('optional group');
+  });
+
+  it('says the list is cut only when it is', async () => {
+    const rows = (n: number) => Array.from({ length: n }, (_, i) => `r${i},1\n`).join('');
+    for (const [n, truncated] of [[1, false], [50, false], [51, true]] as const) {
+      expect(await totals(rows(n), rows(n)), `${n} groups`).toMatchObject({ truncated, groups: { length: Math.min(n, 50) } });
+    }
   });
 
   it('bounds the preview after sorting while retaining every group in the total', async () => {
@@ -224,7 +275,7 @@ describe('DAT-07 schemas and keys', () => {
     if (!outcome.ok) return;
     const { summary, diagnostics } = outcome.result;
     expect(summary).toMatchObject({ removed: 1, added: 1, changed: 1, unchanged: 1 });
-    expect(diagnostics.map((d) => d.code)).toEqual(['COMPARED_AS_TEXT']);
+    expect(diagnostics).toMatchObject([{ level: 'warning', code: 'COMPARED_AS_TEXT', message: expect.stringContaining('"qty" is BIGINT on the left and VARCHAR on the right') }]);
     expect(outcome.result.changed.before![0]).toEqual(['2', '7']);
     expect(outcome.result.changed.rows[0]).toEqual(['2', 'seven']);
   });
@@ -249,6 +300,28 @@ describe('DAT-07 schemas and keys', () => {
       'BAD_TOLERANCE',
     ]);
     expect(checkOptions(both, { ...DEFAULT_OPTIONS, keys: ['a'], absTolerance: ' 0.5 ' })).toEqual([]);
+  });
+
+  it('accepts eight keys, and says what is wrong with the ones it refuses', () => {
+    const names = Array.from({ length: 9 }, (_, i) => `c${i}`);
+    const table = (...columns: string[]) => ({ columns: columns.map((name) => ({ name, type: parseDuckType('VARCHAR'), required: false })) });
+    const schema = compareSchemas(table(...names, 'l'), table(...names, 'r'));
+    const check = (options: Partial<DiffOptions>) => checkOptions(schema, { ...DEFAULT_OPTIONS, keys: ['c0'], ...options });
+    const problem = (code: string, part: string) => ({ level: 'error', code, message: expect.stringContaining(part) });
+    expect(check({ keys: names.slice(0, 8) })).toEqual([]);
+    expect(check({ keys: names })).toEqual([problem('NO_KEY', 'at most 8')]);
+    expect(check({ keys: [] })).toEqual([problem('NO_KEY', 'at least one')]);
+    expect(check({ keys: ['c0', 'c0'] })).toEqual([problem('NO_KEY', 'twice')]);
+    expect(check({ keys: ['l', 'r', 'z'] })).toEqual([
+      problem('KEY_MISSING', '"l" is only in the left file'),
+      problem('KEY_MISSING', '"r" is only in the right file'),
+      problem('KEY_MISSING', '"z" is in neither file'),
+    ]);
+    expect(check({ nulls: 'x' as never, absTolerance: 'x', relTolerance: 'x' })).toEqual([
+      problem('BAD_TOLERANCE', 'absolute'),
+      problem('BAD_TOLERANCE', 'relative'),
+      problem('BAD_OPTION', 'NULLs'),
+    ]);
   });
 
   it('parses tolerances as decimal text, never as floats', () => {
@@ -285,6 +358,13 @@ describe('DAT-07 duplicate keys', () => {
     expect(outcome.diagnostics[0]!.message).not.toContain('right file');
   });
 
+  it('names repeated keys on either side, also when the two key types differ', async () => {
+    await expect(diffText('id\n0.50\n0.50\n', 'id\nx\n')).rejects.toThrow('the left file has 1 key value on 2 records (for example "0.50" ×2)');
+    await expect(diffText('id\n0.50\n', 'id\nx\nx\n')).rejects.toThrow('the right file has 1 key value on 2 records (for example "x" ×2)');
+    const both = diffText('id,k\n1,1\n1,1\n', 'id,k\n2,2\n2,2\n', { keys: ['id', 'k'] });
+    await expect(both).rejects.toThrow(/"id", "k".*the left file has 1 key value on 2 records \(for example "1", "1" ×2\), and the right file has 1 key value on 2 records \(for example "2", "2" ×2\)/);
+  });
+
   it('counts NULL keys as duplicates only when NULL = NULL', async () => {
     const left = csv('l.csv', 'id,v\n,a\n,b\n1,c\n');
     const right = csv('r.csv', 'id,v\n1,c\n');
@@ -293,6 +373,15 @@ describe('DAT-07 duplicate keys', () => {
     const distinct = await diff(left, right, { keys: ['id'], nulls: 'distinct' });
     expect(distinct.ok && distinct.result.summary).toMatchObject({ removed: 2, added: 0, unchanged: 1 });
     expect(distinct.ok && distinct.result.diagnostics.map((d) => d.code)).toEqual(['NULL_KEYS']);
+  });
+
+  it('notes NULL keys only when they stop a match', async () => {
+    const withNull = 'id,v\n,a\n1,b\n';
+    expect((await diffText(withNull, withNull, { nulls: 'distinct' })).diagnostics).toEqual([
+      { level: 'warning', code: 'NULL_KEYS', message: expect.stringContaining('1 left record and 1 right record') },
+    ]);
+    expect((await diffText(withNull, withNull)).diagnostics).toEqual([]);
+    expect((await diffText('id,v\n1,b\n', 'id,v\n1,b\n', { nulls: 'distinct' })).diagnostics).toEqual([]);
   });
 
   it('matches NULL keys to each other when NULL = NULL', async () => {
@@ -377,6 +466,35 @@ describe('DAT-07 exact numbers', () => {
     expect(lines.map((s) => s.split(',').slice(0, 3))).toEqual(changed.map((id) => ['changed', String(id), 'v']));
   });
 
+  it('exports formula-like names and values unchanged', async () => {
+    const outcome = await diff(csv('l.csv', 'id,=note\n1,=1+1\n'), csv('r.csv', 'id,=note\n1,@x\n'), { keys: ['id'] });
+    if (!outcome.ok) throw new Error('diff failed');
+    const file = await exportDiff(engine, outcome.plan, 'csv');
+    if (!file.ok) throw new Error('export failed');
+    expect(dec.decode(file.file.bytes)).toBe('diff_status,id,changed_columns,=note (left),=note (right)\nchanged,1,=note,=1+1,@x\n');
+  });
+
+  it('applies an absolute tolerance to DOUBLE, and to DOUBLE against DECIMAL', async () => {
+    for (const [l, r] of [['1.0e0', '1.05e0'], ['1.0e0', '1.05'], ['1.05', '1.0e0']] as const) {
+      const changed = async (absTolerance: string) => (await diffText(`id,v\n1,${l}\n`, `id,v\n1,${r}\n`, { absTolerance })).summary.changed;
+      expect([await changed('0.1'), await changed('0.01')], `${l} ${r}`).toEqual([0, 1]);
+    }
+  });
+
+  it('does not round a DOUBLE to the other column before applying the tolerance', async () => {
+    const changed = async (absTolerance: string) => (await diffText('id,v\n1,1\n', 'id,v\n1,1.4e0\n', { absTolerance })).summary.changed;
+    expect([await changed('0.1'), await changed('0.5')]).toEqual([1, 0]);
+  });
+
+  it('accepts a value within either tolerance when both are set', async () => {
+    const r = await diffText('id,v\n1,1.00\n2,1000.00\n3,10.00\n', 'id,v\n1,1.05\n2,1005.00\n3,11.00\n', { absTolerance: '0.1', relTolerance: '0.01' });
+    expect(r.changed.rows.map((row) => cellText(row[0]))).toEqual(['3']);
+  });
+
+  it('never reads text that looks like a number as a number', async () => {
+    expect((await diffText('id,v\n1,1.20\n2,x\n', 'id,v\n1,1.2\n2,x\n')).summary).toMatchObject({ changed: 1, unchanged: 1 });
+  });
+
   it('applies a relative tolerance', async () => {
     const outcome = await diff(fixture('decimals_before.csv'), fixture('decimals_after.csv'), { keys: ['sku'], relTolerance: '0.0004' });
     // A 0.004/10.004 = 0.0004 (within), B 0.0005, C 0.00037 (within), E tiny (within).
@@ -434,6 +552,14 @@ describe('DAT-07 exact numbers', () => {
       expect(outcome.ok && outcome.result.diagnostics).toMatchObject([{ level: 'warning', code: 'COMPARED_AS_DOUBLE' }]);
       expect(outcome.ok && outcome.result.diagnostics[0]!.message).toContain(`1 value on the ${side} has more digits than that and is rounded first`);
     }
+  });
+
+  it('warns about the column that was rounded, and only that one', async () => {
+    const r = await diffText('id,a,b\n1,1,9007199254740993\n2,2,9007199254740995\n', 'id,a,b\n1,1.0e0,1.0e0\n2,2.0e0,2.0e0\n');
+    expect(r.diagnostics).toEqual([
+      { level: 'info', code: 'COMPARED_AS_DOUBLE', message: expect.stringContaining('"a" is BIGINT on the left and DOUBLE on the right') },
+      { level: 'warning', code: 'COMPARED_AS_DOUBLE', message: expect.stringMatching(/"b" is BIGINT on the left and DOUBLE on the right.* 2 values on the left have/) },
+    ]);
   });
 
   it('checks DECIMAL the same way, and stays a note when every value survives', async () => {
@@ -636,6 +762,37 @@ describe('DAT-07 downloads', () => {
     ]);
   });
 
+  it('uses the left names once in the previews when the files differ in case', async () => {
+    const r = await diffText('ID,Amount,Gone\n1,5,a\n2,5,b\n', 'New,amount,id\nn,6,1\nm,7,3\n', { keys: ['ID'] });
+    expect([r.changed.columns, r.removed.columns, r.added.columns]).toEqual([['ID', 'Amount'], ['ID', 'Amount', 'Gone'], ['ID', 'New', 'amount']]);
+    expect([r.removed.rows, r.added.rows]).toEqual([[['2', '5', 'b']], [['3', 'm', '7']]]);
+    const bigint = parseDuckType('BIGINT');
+    expect([r.changed.types, r.changed.beforeTypes]).toEqual([[bigint, bigint], [bigint, bigint]]);
+  });
+
+  it('shows removed and added rows in the order of their own file', async () => {
+    const ids = (from: number) => Array.from({ length: 5_000 }, (_, i) => from + ((i * 7_919) % 5_000));
+    const text = (list: number[]) => 'id\n' + list.join('\n') + '\n';
+    const [left, right] = [ids(0), ids(10_000)];
+    const r = await diffText(text(left), text(right));
+    const shown = (rows: unknown[][]) => rows.map((row) => Number(row[0]));
+    expect(shown(r.removed.rows)).toEqual(left.slice(0, 50));
+    expect(shown(r.added.rows)).toEqual(right.slice(0, 50));
+  });
+
+  it('downloads columns only one file has, also when no value column is shared', async () => {
+    const download = async (l: string, r: string) => {
+      const file = await exportDiff(engine, (await diffText(l, r)).plan, 'csv');
+      if (!file.ok) throw new Error('export failed');
+      return dec.decode(file.file.bytes).trimEnd().split('\n');
+    };
+    expect(await download('id,v,old\n1,a,x\n', 'id,v,new\n1,b,y\n')).toEqual([
+      'diff_status,id,changed_columns,v (left),v (right),old (left),new (right)',
+      'changed,1,v,a,b,x,y',
+    ]);
+    expect(await download('id,old\n1,x\n2,z\n', 'id\n1\n')).toEqual(['diff_status,id,changed_columns,old (left)', 'removed,2,,z']);
+  });
+
   it('bounds all three previews but counts and exports differences beyond both limits', async () => {
     const names = Array.from({ length: 40 }, (_, i) => 'v' + i);
     const input = (right: boolean) => {
@@ -731,6 +888,7 @@ describe('DAT-07 downloads', () => {
   });
 
   it('keeps output names unique, as DuckDB compares them', () => {
+    expect(uniqueNames(['a', 'A', 'a'])).toEqual(['a', 'A 2', 'a 3']);
     expect(uniqueNames(['diff_status', 'DIFF_STATUS', 'x (left)', 'x (left)', 'x (left) 2'])).toEqual([
       'diff_status',
       'DIFF_STATUS 2',
@@ -776,6 +934,20 @@ it('summarizes 1,500 columns within the engine memory limit and counts only matc
   expect(changed.rows.map((row) => String(row[0]))).toEqual(['0', '1']);
 }, 30_000);
 
+it('gives every query the cancel signal, a time limit and a row limit', async () => {
+  const { left, right } = await load(csv('l.csv', 'id,v,w\n1,1,9007199254740993\n1,2,1\n,3,2\n'), csv('r.csv', 'id,v,w\n1,2,1.5e0\n2,2,1.5e0\n'));
+  const seen: unknown[] = [];
+  const spy = { query: (sql: string, options?: object) => { seen.push(options); return engine.query(sql, options); } } as unknown as QueryEngine;
+  const { signal } = new AbortController();
+  const nulls = 'distinct';
+  const refused = await runDiff(spy, left, right, { ...DEFAULT_OPTIONS, keys: ['id'], nulls }, signal);
+  const done = await runDiff(spy, left, right, { ...DEFAULT_OPTIONS, keys: ['id', 'v'], nulls }, signal);
+  expect([refused.ok, done.ok]).toEqual([false, true]);
+  await reconcileMeasure(spy, left, right, { measure: 'v', group: '' }, signal);
+  expect(seen.length).toBeGreaterThan(10);
+  for (const options of seen) expect(options).toEqual({ signal, timeoutMs: 300_000, maxRows: expect.any(Number) });
+});
+
 describe('DAT-07 combined size limit', () => {
   it('refuses a pair over the combined limit before reading', async () => {
     const outcome = await prepareSide(csv('small.csv', 'a\n1\n'), DIFF_COMBINED_LIMIT);
@@ -786,15 +958,54 @@ describe('DAT-07 combined size limit', () => {
   it('refuses a Parquet side whose data uncompressed leaves no room, from its footer', async () => {
     const parquet = { name: 'orders.parquet', bytes: new Uint8Array(readFileSync(new URL('../DAT-03/fixtures/orders-zstd.parquet', import.meta.url))) };
     const outcome = await importSide(engine, 'right', parquet, DIFF_COMBINED_LIMIT - 10);
-    expect(!outcome.ok && outcome.diagnostics.map((d) => d.code)).toEqual(['FILE_LIMIT']);
-    expect(!outcome.ok && outcome.diagnostics[0]!.message).toContain('The two files together hold');
+    expect(!outcome.ok && outcome.diagnostics).toEqual([
+      { level: 'error', code: 'FILE_LIMIT', message: expect.stringContaining('The two files together hold more than 256 MiB of data') },
+    ]);
     await expect(engine.query('SELECT * FROM "right"')).rejects.toThrow();
+  });
+
+  const refusal = (outcome: { ok: boolean; diagnostics?: unknown }) => (outcome.ok ? 'accepted' : outcome.diagnostics);
+  const together = (size: string) => [{ level: 'error', code: 'FILE_LIMIT', message: expect.stringContaining(`The two files together hold ${size} of data`) }];
+
+  it('accepts a pair exactly at the combined limit and refuses one byte more, before and after import', async () => {
+    const small = csv('small.csv', 'id\n1\n');
+    const room = DIFF_COMBINED_LIMIT - inputSize(small);
+    expect(refusal(await prepareSide(small, room))).toBe('accepted');
+    const exact = await importSide(engine, 'left', small, room);
+    expect(refusal(exact)).toBe('accepted');
+    if (exact.ok) open.push(exact.table);
+    expect(refusal(await prepareSide(small, room + 1))).toEqual(together('256.0 MiB'));
+    expect(refusal(await importSide(engine, 'right', small, room + 1))).toEqual(together('256.0 MiB'));
+    await expect(engine.query('SELECT * FROM "right"')).rejects.toThrow();
+  });
+
+  it('passes on an import error that is not about size', async () => {
+    expect(refusal(await importSide(engine, 'left', csv('empty.csv', ''), DIFF_COMBINED_LIMIT - 10))).toMatchObject([{ code: 'INVALID_FORMAT' }]);
+  });
+
+  it('stops reading a file when it is cancelled', async () => {
+    await expect(prepareSide(csv('small.csv', 'id\n1\n'), 0, { signal: AbortSignal.abort() })).rejects.toThrow();
+  });
+
+  it('finds the delimiter itself, or uses the one it is given', async () => {
+    const columns = async (text: string, options?: { delimiter: ';' }) => {
+      const prepared = await prepareSide(csv('f.csv', text), 0, options);
+      if (!prepared.ok) throw new Error('refused');
+      const side = await importSide(engine, 'left', csv('f.csv', text), 0, { prepared: prepared.prepared });
+      if (!side.ok) throw new Error('import failed');
+      const names = side.table.columns.map((c) => c.name);
+      await releaseTable(engine, side.table);
+      return names;
+    };
+    expect(await columns('a;b\n1;2\n')).toEqual(['a', 'b']);
+    expect(await columns('a;b,c\n1;2,3\n', { delimiter: ';' })).toEqual(['a', 'b,c']);
   });
 });
 
 describe('DAT-07 Limits box', () => {
   it('is quoted verbatim in spec.md', () => {
     const spec = readFileSync(new URL('./spec.md', import.meta.url), 'utf8');
+    expect(DAT07_LIMITS.every((note) => note !== '')).toBe(true);
     for (const note of DAT07_LIMITS) expect(spec).toContain(note);
   });
 });

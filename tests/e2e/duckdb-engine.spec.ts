@@ -15,6 +15,7 @@ import { build } from 'esbuild';
 import { expect, test, type APIResponse, type BrowserContext, type Page } from '@playwright/test';
 import { trackCsp, cspViolations } from './data-studio.ts';
 import { startOfflineCopy } from './harness/offline.ts';
+import { settleFrames } from './harness/open-tool.ts';
 import { classifyRequests, type RecordedRequest } from '../../packages/core/src/netcheck.ts';
 import { DUCKDB_PINS, DUCKDB_WORKER_PATH, engineAssetPaths, extensionPath } from '../../packages/engines/src/duckdb/pins.ts';
 import { SECURITY_HEADERS } from '../../apps/site/worker/security-headers.js';
@@ -476,7 +477,8 @@ test.describe('DuckDB engine in the browser (system Chrome locally)', () => {
 
     // 5. Cancel: enforced from outside the worker. A new worker boots, locks, and gets the files back.
     const cancelled = query(page, LONG_QUERY, { abortId: 'long' });
-    await page.waitForTimeout(400);
+    await expect.poll(() => dok(page, 'hasAbort', 'long')).toBe(true);
+    await settleFrames(page);
     await dok(page, 'abort', 'long');
     const cancelResult = await cancelled;
     expect(cancelResult).toMatchObject({ ok: false, code: 'CANCELLED' });

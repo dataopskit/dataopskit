@@ -137,3 +137,40 @@ test('SQL-13 runs immediately on Ctrl/Cmd+Enter in the types text box', async ({
   await expect(result(page).locator('[data-field="count-exact"]')).toHaveText('1');
   await expect(mapped(page).locator('tbody tr')).toHaveCount(1);
 });
+
+test('Copy uses the resolved names and stays disabled for conflicting columns', async ({ page }) => {
+  const requests = await settle(page);
+  const copies: string[] = [];
+  await page.exposeFunction('recordCopy', (text: string) => { copies.push(text); });
+  await page.evaluate(() => {
+    Object.defineProperty(navigator, 'clipboard', {
+      value: { writeText: Reflect.get(window, 'recordCopy') },
+    });
+  });
+  const from = page.getByLabel('From', { exact: true });
+  const to = page.getByLabel('To', { exact: true });
+  const input = page.getByLabel('Types or a column list');
+  const preview = result(page).locator('[data-field="columnList"]');
+  const copy = page.getByRole('button', { name: 'Copy column list' });
+  const warning = result(page).locator('[data-code="COLUMN_NAME_COLLISION"]');
+  await from.selectOption('postgres');
+  await input.fill('id int, "ID" int');
+  for (const target of ['bigquery', 'delta']) {
+    await to.selectOption(target);
+    await expect(warning).toContainText(target === 'bigquery' ? 'BigQuery' : 'Databricks Delta');
+    await expect(warning).toHaveText(/1 \(id\) and 2 \(ID\).*Rename/);
+    await expect(copy).toBeDisabled();
+    await expect(mapped(page).locator('tbody tr')).toHaveCount(2);
+  }
+  await to.selectOption('snowflake');
+  await expect(preview).toHaveText('"id" NUMBER(10,0),\n"ID" NUMBER(10,0)');
+  await expect(warning).toHaveCount(0);
+  await copy.click();
+  await expect.poll(() => copies).toEqual(['"id" NUMBER(10,0),\n"ID" NUMBER(10,0)']);
+  await to.selectOption('postgres');
+  await expect(preview).toHaveText('id INTEGER,\n"ID" INTEGER');
+  await copy.click();
+  await expect.poll(() => copies[1]).toBe('id INTEGER,\n"ID" INTEGER');
+  expect(requests).toEqual([]);
+  expect(await cspViolations(page)).toEqual([]);
+});

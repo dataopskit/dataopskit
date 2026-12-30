@@ -59,6 +59,29 @@ test('SQL-24 shows the NRF 4-5-4 sample on load, exports CSV and SQL, handles er
   expect(network.consoleErrors).toEqual([]);
 });
 
+test('SQL-24 refuses a year before 1900 under the date it is in, and offers no download', async ({ page }) => {
+  await page.goto(PAGE, { waitUntil: 'networkidle' });
+  const start = page.getByLabel('Start date');
+  const end = page.getByLabel('End date');
+  // Both dates used to read as 1996 and build a calendar for it.
+  await start.fill('0096-01-01');
+  await end.fill('0096-12-31');
+  await expect(start).toHaveAccessibleDescription(/0096-01-01.*1900-01-01 and 2199-12-31.*YEAR_OUT_OF_RANGE/);
+  await expect(end).toHaveAccessibleDescription(/0096-12-31.*YEAR_OUT_OF_RANGE/);
+  await expect(page.getByRole('button', { name: /Download CSV/ })).toBeDisabled();
+
+  await page.getByRole('button', { name: 'Generate calendar', exact: true }).click();
+  await expect(page.getByRole('alert')).toContainText('YEAR_OUT_OF_RANGE');
+  await expect(page.locator('[data-field="totalDays"]')).toHaveCount(0);
+
+  // Only the end date is wrong now, so only it is named. With no result to keep, the panel says so.
+  await start.fill('1996-01-01');
+  await expect(page.getByRole('alert')).not.toContainText('Start date');
+  await expect(page.getByRole('alert')).toContainText('End date "0096-12-31"');
+  await end.fill('1996-12-31');
+  await expect(page.locator('[data-field="totalDays"]')).toContainText('366');
+});
+
 test('SQL-24 clears stale output instead of re-enabling downloads when both date fields are emptied', async ({ page }) => {
   await page.goto(PAGE, { waitUntil: 'networkidle' });
   await expect(page.locator('[data-field="totalDays"]')).toHaveText('2,557');

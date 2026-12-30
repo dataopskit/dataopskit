@@ -1263,3 +1263,12 @@ export function overlapMaps(
   });
   return { maps, omittedMaps: clusters.length - maps.length };
 }
+
+/**
+ * Only the input fields shown for the active task and split mode, so values left in hidden tabs
+ * are never serialized into an opted-in share link.
+ */
+export function visibleShareInput(input: Net03Input, options: Pick<Net03Options, 'mode' | 'splitBy'>): Net03Input {
+  if (options.mode !== 'split') return { list: input.list, block: '', hosts: '' };
+  return { list: '', block: input.block, hosts: options.splitBy === 'hosts' ? input.hosts : '' };
+}

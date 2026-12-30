@@ -143,3 +143,142 @@ test.describe('links that cannot be read', () => {
     });
   }
 });
+
+/**
+ * ORC-04 and OBS-03 used to fill the form from a link and say nothing on load. The notice names the
+ * button to press, goes once the form is edited, cleared or run, and never stands beside an error.
+ * After an edit, live runs stay off until that button is pressed, so the empty result still names it.
+ */
+const NOTICE_TOOLS = [
+  {
+    id: 'ORC-04',
+    path: '/tools/unix-epoch-converter/',
+    field: 'Epoch integer or ISO instant',
+    value: '1700000000',
+    edited: '1700000001',
+    input: { value: '1700000000' },
+    options: { direction: 'epoch-to-iso', unit: 'seconds' },
+    what: 'value',
+    run: 'Convert epoch',
+    region: 'Epoch conversion result',
+    output: 'isoUtc',
+    expected: '2023-11-14T22:13:20.000Z',
+    select: ['Epoch input unit', 'milliseconds'],
+  },
+  {
+    id: 'OBS-03',
+    path: '/tools/slo-error-budget-calculator/',
+    field: 'SLO target percentage',
+    value: '99.5',
+    edited: '99.7',
+    input: { target: '99.5', customDays: '', totalEvents: '', burnRate: '' },
+    options: { window: '7d' },
+    what: 'inputs',
+    run: 'Calculate budget',
+    region: 'SLO budget result',
+    output: 'budgetPercent',
+    expected: '0.5%',
+    select: ['Compliance window', '90d'],
+  },
+] as const;
+
+for (const tool of NOTICE_TOOLS) {
+  test.describe(`${tool.id} says what to do after a link opens`, () => {
+    const full = link({ v: 1, tool: tool.id, input: tool.input, options: tool.options });
+    const settings = link({ v: 1, tool: tool.id, options: tool.options });
+    const parts = (page: Page) => {
+      const region = page.getByRole('region', { name: tool.region, exact: true });
+      return {
+        region,
+        field: page.getByLabel(tool.field, { exact: true }),
+        notice: region.getByRole('status').filter({ hasText: /^Loaded/ }),
+        output: region.locator(`[data-field="${tool.output}"]`),
+        run: page.getByRole('button', { name: tool.run, exact: true }),
+      };
+    };
+    const text = (what: string) => `Loaded the ${what} from the link. Nothing ran: select ${tool.run} to run it.`;
+    const paste = (page: Page, hash: string) =>
+      page.evaluate((next) => {
+        window.location.hash = next;
+      }, hash);
+
+    test('on page load, until the button is pressed', async ({ page }) => {
+      await page.clock.install();
+      await page.goto(tool.path + full, { waitUntil: 'networkidle' });
+      const { field, notice, output, run } = parts(page);
+      await expect(field).toHaveValue(tool.value);
+      await expect(notice).toHaveText(text(tool.what));
+      // Past the live-run delay, so a late run would show.
+      await page.clock.runFor(2_000);
+      await expect(output).toHaveCount(0);
+      await run.click();
+      await expect(output).toHaveText(tool.expected);
+      await expect(notice).toHaveCount(0);
+    });
+
+    test('for a link that holds only settings', async ({ page }) => {
+      await page.goto(tool.path + settings, { waitUntil: 'networkidle' });
+      const { notice, output } = parts(page);
+      await expect(notice).toHaveText(text('settings'));
+      await expect(output).toHaveCount(0);
+    });
+
+    test('for a link pasted into the open tab, which replaces the old result', async ({ page }) => {
+      await page.clock.install();
+      await page.goto(tool.path, { waitUntil: 'networkidle' });
+      const { field, notice, output } = parts(page);
+      await expect(output).toBeVisible();
+      await expect(notice).toHaveCount(0);
+      // An edit still waiting for its live run must not run after the link arrives.
+      await field.fill(tool.edited);
+      await paste(page, full);
+      await expect(notice).toHaveText(text(tool.what));
+      await expect(field).toHaveValue(tool.value);
+      await page.clock.runFor(2_000);
+      await expect(output).toHaveCount(0);
+    });
+
+    test('and the notice goes after an edit, while the next step stays on the page', async ({ page }) => {
+      await page.clock.install();
+      await page.goto(tool.path + full, { waitUntil: 'networkidle' });
+      const { region, field, notice, output, run } = parts(page);
+      await expect(notice).toHaveCount(1);
+      await page.getByLabel(tool.select[0], { exact: true }).selectOption(tool.select[1]);
+      await expect(notice).toHaveCount(0);
+      await paste(page, settings);
+      await expect(notice).toHaveCount(1);
+      await field.fill(tool.edited);
+      await expect(notice).toHaveCount(0);
+      await page.clock.runFor(2_000);
+      await expect(output).toHaveCount(0);
+      await expect(region).toContainText(`Select ${tool.run} to see the result.`);
+      await expect(region).not.toContainText('as you type');
+      // One run turns live results back on.
+      await run.click();
+      await expect(output).toBeVisible();
+      const before = await output.textContent();
+      await field.fill(tool.value);
+      await page.clock.runFor(2_000);
+      await expect(output).not.toHaveText(before!);
+    });
+
+    test('and Clear removes the notice, or the error from a link that cannot be read', async ({ page }) => {
+      await page.goto(tool.path + full, { waitUntil: 'networkidle' });
+      const { region, field, notice } = parts(page);
+      const clear = page.getByRole('button', { name: 'Clear', exact: true });
+      await expect(notice).toHaveCount(1);
+      await clear.click();
+      await expect(field).toHaveValue('');
+      await expect(notice).toHaveCount(0);
+      await expect(region).not.toContainText(`Select ${tool.run} to see the result.`);
+
+      await paste(page, settings);
+      await expect(notice).toHaveCount(1);
+      await paste(page, '#state=not-base64-json');
+      await expect(region.getByRole('alert')).toContainText('INVALID_HASH');
+      await expect(notice).toHaveCount(0);
+      await clear.click();
+      await expect(region.getByRole('alert')).toHaveCount(0);
+    });
+  });
+}

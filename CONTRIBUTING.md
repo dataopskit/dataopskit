@@ -41,6 +41,8 @@ The first build or engine test needs network access to download DuckDB extension
 | Check one tool | `npm run verify:tool -- DAT-21` | Typecheck, tool and contract tests, a fresh build, selected browser journeys, registration, markup, light and dark reflow, network and security checks |
 | Check everything | `npm run check` | Typecheck, unit tests, build and Playwright, including network and offline checks |
 
+GitHub Actions adds a timing report to the run summary for each Vitest and Playwright invocation. To collect the same report locally, set `DOK_TEST_SUMMARY` to a writable file, for example `DOK_TEST_SUMMARY=/tmp/dataopskit-timing.md npm run check` on macOS or Linux. Each run appends the ten slowest tests, totals by file and the first error for each retried test. Totals include all attempts and can exceed elapsed time when workers run in parallel. Local runs keep their usual retry settings.
+
 ### Local troubleshooting
 
 - **Missing DuckDB files or headers.** Use the Worker preview. The build generates engine assets and the offline manifest. Seeing `@vite/client` in Network means you're on the dev server.
@@ -72,6 +74,16 @@ Start with [NET-01](packages/tools/NET-01/) and the [architecture overview](docs
 
 You don't need to repeat a run that already passed on the same code.
 
+For what to test and how to show that a test can fail, see the [testing guide](docs/testing-guide.md).
+
+### Checking what the tests catch
+
+`npm run mutate -- DBX-07` makes about a thousand small deliberate bugs in a tool's logic, one at a time, and lists those that no unit test notices. It covers DAT-07, DAT-18 and DBX-07, takes from half a minute to five minutes, and isn't part of CI. It keeps most of the processor busy, so don't run it beside a full check. Install its packages once with `npm ci --prefix scripts/mutation`.
+
+It measures your last commit in a temporary copy, so commit first. After adding tests, `npm run mutate -- DBX-07 --survivors` tries only the bugs that got through last time. That can't show whether you lost a test, so do a full run if you changed or removed one. Results go to `tmp/mutation/<ID>/`, which Git ignores: `summary.json`, `survivors.txt` and the full `mutation.json`.
+
+Use the list to find behaviour that no test covers. Don't aim for 100%: some of these bugs can't change a result.
+
 ### Continuous integration
 
 Push when your branch is ready. Draft PRs and changes confined to root Markdown or `docs/` skip CI. Ready PRs run typecheck, unit tests, the build and Chrome smoke and security checks, plus the browser tests of each tool you changed and of the tools that import it. A PR that reaches more than 10 tools runs only the shared checks for them. The nightly run checks changed `main` revisions with the full Chrome suite and smoke tests in Firefox and WebKit.
@@ -100,6 +112,16 @@ A tool is `stable` only when it has all of the following:
 - [ ] Safe output rendering, and size and time limits
 - [ ] Licenses of dependencies reviewed
 - [ ] A static HTML title, H1 and guide for search engines, and a sitemap entry
+
+Ticking a box needs evidence, not only a passing run. For each of these that applies to the tool, say what you checked and on which commit:
+
+- **Accuracy:** results compared with values worked out independently of the tool's code.
+- **Interaction:** sequences such as editing a sample and then adding a file, or cancelling and retrying.
+- **Privacy:** what copied links, browser storage, downloads and requests actually contain, hidden inputs included.
+- **Resource limits:** input at the limit and just over it, and small input that expands into a lot of work.
+- **Known limitations:** anything unchecked or unsupported, stated in the "Limits" box if it affects a visitor.
+
+A later change to a `stable` tool, or to code it shares, means checking the affected points again for that tool. The owner decides when a tool's status changes.
 
 `beta` means the tool works and has tests, but some of these are still open.
 

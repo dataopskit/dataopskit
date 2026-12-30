@@ -8,6 +8,7 @@ import { sample as meteringSample } from '../../packages/tools/SNF-01/sample.ts'
 import { MAX_BYTES as FLATTEN_MAX_BYTES } from '../../packages/tools/DAT-05/logic.ts';
 import { chooseSizedFile, cspViolations, dropFile, expectCleanNetwork, fixture, watch } from './data-studio.ts';
 import { gotoHome, pasteText } from './paste.ts';
+import { settleFrames } from './harness/open-tool.ts';
 
 const b64url = (s: string) => Buffer.from(s).toString('base64url');
 const JWT = `${b64url('{"alg":"HS256","typ":"JWT"}')}.${b64url('{"sub":"PRIVATE_JWT_SUBJECT","iat":1700000000}')}.c2lnbmF0dXJl`;
@@ -424,10 +425,11 @@ test.describe('Home drop zone (issue #62)', () => {
       });
       return {
         release,
-        /** Resolves once the stylesheet has arrived and the held mount has had time to finish. */
+        /** Resolves once the stylesheet has arrived and any uncancelled mount work has settled. */
         settled: async () => {
           await done;
-          await page.waitForTimeout(1500);
+          await page.waitForLoadState('networkidle');
+          await settleFrames(page);
         },
       };
     }

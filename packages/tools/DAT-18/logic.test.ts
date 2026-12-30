@@ -1,13 +1,14 @@
 import { readFileSync } from 'node:fs';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
-import { executeTool } from '@dataopskit/core';
+import { executeTool, type QueryEngine } from '@dataopskit/core';
 import { NodeDuckDBEngine } from '@dataopskit/engines/node';
-import { importFile, releaseTable, rowsSql, type ImportedTable } from '@dataopskit/tool-dat-03/logic';
+import { importFile, inputSize, releaseTable, rowsSql, type ImportedTable } from '@dataopskit/tool-dat-03/logic';
 import { joinCondition, keyTypeDiagnostics, pairColumns } from '@dataopskit/tool-dat-07/keys';
 import { JOIN_CHECKER_PATH } from '@dataopskit/tool-dat-07/logic';
 import { scalar } from '@dataopskit/tool-dat-03/types';
 import { DAT18_LIMITS, dat18Tool, SAMPLE_OPTIONS, SAMPLE_PAIR, type JoinInput } from './tool.ts';
 import {
+  CARDINALITY_TEXT,
   cardinalityOf,
   checkJoin,
   checkOptions,
@@ -16,8 +17,11 @@ import {
   DEFAULT_OPTIONS,
   extraLeftRows,
   growth,
+  HYGIENE_LABELS,
+  importSide,
   leftJoinSummary,
   JOIN_COMBINED_LIMIT,
+  keysText,
   keyText,
   normalizeSql,
   planJoin,
@@ -89,6 +93,7 @@ async function realCounts(left: File, right: File, options: JoinOptions) {
 
 const run = (input: JoinInput, options: JoinOptions = SAMPLE_OPTIONS) => executeTool(dat18Tool, input, options, { engine });
 const one = (left: string, right = left): KeyChoice[] => [{ left, right }];
+const same = (...names: string[]): KeyChoice[] => names.map((name) => ({ left: name, right: name }));
 
 describe('DAT-18 sample (orders.csv joined to customers.csv)', () => {
   it('reports N:M, the exact counts, orphans, NULL keys, fan-out and hygiene', async () => {
@@ -161,6 +166,7 @@ describe('DAT-18 sample (orders.csv joined to customers.csv)', () => {
     expect(dat18Tool.status).toBe('stable');
     expect(dat18Tool.limits.notes).toBe(DAT18_LIMITS);
     expect(DAT18_LIMITS.join(' ')).toContain('never run');
+    expect(DAT18_LIMITS.join(' ')).toContain('the two together may hold up to 256 MiB');
   });
 });
 
@@ -256,6 +262,14 @@ describe('NULL keys', () => {
     expect(equal.diagnostics.find((d) => d.code === 'NULL_KEYS')?.message).toContain('IS NOT DISTINCT FROM');
   });
 
+  it('are noted with how many each file has, and only when there are some', async () => {
+    const notes = async (l: string, r: string, nulls: JoinOptions['nulls']) => (await check(csv('l.csv', l), csv('r.csv', r), { keys: one('id'), nulls })).diagnostics;
+    const note = (...parts: string[]) => [{ level: 'warning', code: 'NULL_KEYS', message: expect.stringMatching(new RegExp(parts.join('.*'))) }];
+    expect(await notes('id,v\n1,a\n2,a\n', 'id,v\n1,a\n', 'distinct')).toEqual([]);
+    expect(await notes('id,v\n,a\n1,a\n', 'id,v\n,b\n1,a\n', 'distinct')).toEqual(note('^1 left record and 1 right record', 'never matches'));
+    expect(await notes('id,v\n,a\n,b\n1,a\n', 'id,v\n,b\n,c\n1,a\n', 'equal')).toEqual(note('^2 left records and 2 right records', 'IS NOT DISTINCT FROM'));
+  });
+
   it('treats a composite key with any NULL part as a NULL key', async () => {
     const report = await check(fixture('composite_left.csv'), fixture('composite_right.csv'), {
       keys: [{ left: 'region', right: 'area' }, { left: 'id', right: 'ref' }],
@@ -286,6 +300,16 @@ describe('key types and hygiene', () => {
     expect(found['leading-zeros/left']).toEqual([{ key: ['42'], other: ['042'] }]);
     expect(found['leading-zeros/right']).toEqual([{ key: ['042'], other: ['42'] }]);
     expect(found['whitespace/left']).toEqual([{ key: ['1001'], other: ['1001 '] }]);
+  });
+
+  it('finds a near miss on a composite key, and matches its NULL part only when NULL matches NULL', async () => {
+    const found = async (nulls: JoinOptions['nulls']) => {
+      const report = await check(csv('l.csv', 'a,b\nEU,x\n,y\n'), csv('r.csv', 'a,b\nEU,x \n,y \n'), { keys: same('a', 'b'), nulls });
+      return report.hygiene.filter((h) => h.side === 'left').map((h) => [h.check, h.keys, h.rows, h.examples]);
+    };
+    const eu = { key: ['EU', 'x'], other: ['EU', 'x '] };
+    expect(await found('distinct')).toEqual([['whitespace', 1, 1, [eu]]]);
+    expect(await found('equal')).toEqual([['whitespace', 2, 2, [eu, { key: [null, 'y'], other: [null, 'y '] }]]]);
   });
 
   it('matches two integer types exactly, with no warning', async () => {
@@ -357,6 +381,8 @@ describe('decimals between -1 and 1', () => {
 });
 
 describe('options and limits', () => {
+  const cols = (...names: string[]) => ({ columns: names.map((name) => ({ name, type: scalar('VARCHAR'), required: false })) });
+
   it('refuses no key, a missing column and a key chosen twice', async () => {
     const t = await load(SAMPLE_PAIR.left(), SAMPLE_PAIR.right());
     expect(checkOptions(t.left, t.right, DEFAULT_OPTIONS).map((d) => d.code)).toEqual(['NO_KEY']);
@@ -369,8 +395,21 @@ describe('options and limits', () => {
     expect(!outcome.ok && outcome.diagnostics.map((d) => d.code)).toEqual(['KEY_MISSING']);
   });
 
+  it('accepts eight keys, and says what is wrong with the ones it refuses', () => {
+    const names = Array.from({ length: 9 }, (_, i) => `c${i}`);
+    const table = cols(...names);
+    const problems = (keys: KeyChoice[], nulls = 'equal') => checkOptions(table, table, { keys, nulls: nulls as 'equal' });
+    const problem = (code: string, part: string) => ({ level: 'error', code, message: expect.stringContaining(part) });
+    expect(problems(same(...names.slice(0, 8)))).toEqual([]);
+    expect(problems(same(...names))).toEqual([problem('NO_KEY', 'at most 8')]);
+    expect(problems([])).toEqual([problem('NO_KEY', 'at least one')]);
+    expect(problems(same('c0', 'c0'))).toEqual([problem('NO_KEY', '"c0" = "c0" is chosen twice')]);
+    expect(problems(same('z'))).toEqual([problem('KEY_MISSING', 'left file has no column "z"'), problem('KEY_MISSING', 'right file has no column "z"')]);
+    expect(problems(same('c0'), 'x')).toEqual([problem('BAD_OPTION', 'NULL keys')]);
+  });
+
   it('suggests only shared names and prefers identifiers', () => {
-    const cols = (...names: string[]) => ({ columns: names.map((name) => ({ name, type: scalar('VARCHAR'), required: false })) });
+    expect(suggestKeyChoices(cols('name', 'customer_id'), cols('name', 'customer_id'))).toEqual(one('customer_id'));
     expect(suggestKeyChoices(cols('name', 'customer_id'), cols('CUSTOMER_ID', 'x'))).toEqual([{ left: 'customer_id', right: 'CUSTOMER_ID' }]);
     expect(suggestKeyChoices(cols('a', 'b'), cols('c'))).toEqual([]);
     expect(suggestKeyChoices(cols('a', 'b'), cols('b'))).toEqual([{ left: 'b', right: 'b' }]);
@@ -385,6 +424,44 @@ describe('options and limits', () => {
     expect(combinedLimitDiagnostic(null).message).toContain('Join Checker reads up to 256 MiB');
   });
 
+  const refusal = (outcome: { ok: boolean; diagnostics?: unknown }) => (outcome.ok ? 'accepted' : outcome.diagnostics);
+  const together = (size: string) => [{ level: 'error', code: 'FILE_LIMIT', message: expect.stringContaining(`The two files together hold ${size} of data`) }];
+
+  it('accepts a pair exactly at the combined limit and refuses one byte more, before and after import', async () => {
+    const small = csv('small.csv', 'id\n1\n');
+    const room = JOIN_COMBINED_LIMIT - inputSize(small);
+    expect(refusal(await prepareSide(small, room))).toBe('accepted');
+    const exact = await importSide(engine, 'left', small, room);
+    expect(refusal(exact)).toBe('accepted');
+    if (exact.ok) open.push(exact.table);
+    expect(refusal(await prepareSide(small, room + 1))).toEqual(together('256.0 MiB'));
+    expect(refusal(await importSide(engine, 'right', small, room + 1))).toEqual(together('256.0 MiB'));
+    await expect(engine.query('SELECT * FROM "right"')).rejects.toThrow();
+  });
+
+  it('refuses Parquet from its footer when its data leaves no room, and passes on other import errors', async () => {
+    const { bytes } = await engine.exportQuery("SELECT range AS id, repeat('x', 100) AS v FROM range(1000)", 'parquet');
+    expect(refusal(await importSide(engine, 'left', { name: 'o.parquet', bytes }, JOIN_COMBINED_LIMIT - 10))).toEqual(together('more than 256 MiB'));
+    expect(refusal(await importSide(engine, 'left', csv('empty.csv', ''), JOIN_COMBINED_LIMIT - 10))).toMatchObject([{ code: 'INVALID_FORMAT' }]);
+  });
+
+  it('stops reading a file when it is cancelled', async () => {
+    await expect(prepareSide(csv('small.csv', 'id\n1\n'), 0, { signal: AbortSignal.abort() })).rejects.toThrow();
+  });
+
+  it('gives every query of a check the cancel signal, a time limit and a row limit', async () => {
+    const t = await load(csv('l.csv', 'id\n1\n1\nx \n'), csv('r.csv', 'id\n1\nx\n'));
+    const seen: Array<[string, unknown]> = [];
+    const spy = { query: (sql: string, options?: object) => { seen.push([sql, options]); return engine.query(sql, options); } } as unknown as QueryEngine;
+    const { signal } = new AbortController();
+    const outcome = await checkJoin(spy, t.left, t.right, { keys: one('id'), nulls: 'distinct' }, signal);
+    expect(outcome.ok && outcome.report.hygiene).not.toEqual([]);
+    // The clean-up runs even after a cancel, so it takes no signal.
+    const checked = seen.filter(([sql]) => !sql.startsWith('DROP'));
+    expect(checked.length).toBeGreaterThan(10);
+    for (const [sql, options] of checked) expect(options, sql).toEqual({ signal, timeoutMs: 300_000, maxRows: expect.any(Number) });
+  });
+
   it('refuses an empty file with DAT-03’s diagnostic, naming the side', async () => {
     const result = await run({ left: csv('empty.csv', ''), right: SAMPLE_PAIR.right() });
     expect(result.ok).toBe(false);
@@ -392,8 +469,10 @@ describe('options and limits', () => {
   });
 
   it('keeps exact LEFT JOIN counts alongside small, large and zero changes', () => {
-    expect(leftJoinSummary(0n, 0)).toContain('0 rows');
-    expect(leftJoinSummary(10n, 10)).toContain('No key adds extra rows');
+    expect(leftJoinSummary(0n, 0)).toBe('LEFT JOIN returns 0 rows because the left file is empty.');
+    expect(leftJoinSummary(1n, 1)).toBe('LEFT JOIN keeps all 1 row. No key adds extra rows.');
+    expect(leftJoinSummary(2n, 1)).toBe('LEFT JOIN turns 1 left record into 2 rows (+1 extra row, 2× the original count).');
+    expect(leftJoinSummary(4n, 3)).toContain('+33.3%');
     expect(leftJoinSummary(13n, 10)).toContain('+3 extra rows, +30%');
     expect(leftJoinSummary(10000003n, 10000000)).toContain('less than 0.1%');
     expect(leftJoinSummary(1001n, 1000)).toContain('+1 extra row, +0.1%');
@@ -405,6 +484,13 @@ describe('options and limits', () => {
 
   it('describes cardinality and growth', () => {
     expect([cardinalityOf(false, false), cardinalityOf(false, true), cardinalityOf(true, false), cardinalityOf(true, true)]).toEqual(['1:1', '1:N', 'N:1', 'N:M']);
+    for (const [cardinality, left, right] of [['1:1', 'one', 'one'], ['1:N', 'one', 'many'], ['N:1', 'many', 'one'], ['N:M', 'many', 'many']] as const) {
+      expect(CARDINALITY_TEXT[cardinality]).toMatch(new RegExp(`^${left} to ${right}: `));
+    }
+    expect(HYGIENE_LABELS).toEqual({ whitespace: 'Leading or trailing whitespace', case: 'Case-only difference', 'leading-zeros': 'Leading zeros' });
+    expect(keysText([pairColumns({ name: 'a', type: scalar('DATE') }, { name: 'a', type: scalar('DATE') }), pairColumns({ name: 'b', type: scalar('DATE') }, { name: 'c', type: scalar('DATE') })])).toBe('"a", "b" = "c"');
+    expect(growth(11n, 10, 'left')).toBe('+1 row vs 10 left records');
+    expect(growth(0n, 1, 'right')).toBe('−1 row vs 1 right record');
     expect(growth(13n, 10, 'left')).toBe('+3 rows vs 10 left records');
     expect(growth(10n, 10, 'left')).toBe('same as the 10 left records');
     expect(growth(9n, 10, 'left')).toBe('−1 row vs 10 left records');

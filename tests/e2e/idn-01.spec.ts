@@ -9,6 +9,22 @@ interface OfflineManifest {
 
 const SYNTHETIC_SENTINEL_JWT =
   'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiJzZW50aW5lbC11c2VyLTk4NzY1IiwiZXhwIjoxODkzNDU2MDAwfQ.synthetic_sentinel_sig_98765';
+const SYNTHETIC_SENTINEL_PAYLOAD = 'eyJzdWIiOiJzZW50aW5lbC11c2VyLTk4NzY1IiwiZXhwIjoxODkzNDU2MDAwfQ';
+const SYNTHETIC_SENTINEL_SIG = 'synthetic_sentinel_sig_98765';
+const SYNTHETIC_SENTINEL_CLAIM = 'sentinel-user-98765';
+
+async function assertNoTokenPersisted(page: import('@playwright/test').Page, stage: string) {
+  const storageCheck = await page.evaluate(() => ({
+    hash: window.location.hash,
+    local: JSON.stringify(window.localStorage),
+    session: JSON.stringify(window.sessionStorage),
+  }));
+  expect(storageCheck.hash, `${stage}: URL hash`).toBe('');
+  for (const marker of [SYNTHETIC_SENTINEL_JWT, SYNTHETIC_SENTINEL_PAYLOAD, SYNTHETIC_SENTINEL_SIG, SYNTHETIC_SENTINEL_CLAIM]) {
+    expect(storageCheck.local, `${stage}: localStorage`).not.toContain(marker);
+    expect(storageCheck.session, `${stage}: sessionStorage`).not.toContain(marker);
+  }
+}
 
 test.describe('IDN-01 JWT Inspector — privacy, headers, and offline checks', () => {
   test('only exact allowlisted same-origin assets load and token never leaves or persists', { tag: '@smoke' }, async ({
@@ -76,24 +92,22 @@ test.describe('IDN-01 JWT Inspector — privacy, headers, and offline checks', (
     // 2. Sentinel synthetic JWT
     await textarea.fill(SYNTHETIC_SENTINEL_JWT);
     await decodeBtn.click();
-    await expect(page.locator('[data-field="claims"]')).toContainText('sentinel-user-98765');
+    await expect(page.locator('[data-field="claims"]')).toContainText(SYNTHETIC_SENTINEL_CLAIM);
     await expect(page.locator('[data-field="expiry"]')).toHaveText('2030-01-01T00:00:00.000Z');
+    await assertNoTokenPersisted(page, 'after decode');
 
-    // 3. 5-part JWE rejected cleanly
+    // 3. 5-part JWE rejected cleanly (replacement)
     await textarea.fill('eyJhbGciOiJSU0EtT0FFUCJ9.k.i.c.t');
     await decodeBtn.click();
     await expect(page.getByRole('alert')).toContainText('JWE_NOT_SUPPORTED');
+    await assertNoTokenPersisted(page, 'after replacement');
 
-    // Verify token never touched URL hash or browser storage
-    const storageCheck = await page.evaluate(() => ({
-      hash: window.location.hash,
-      local: JSON.stringify(window.localStorage),
-      session: JSON.stringify(window.sessionStorage),
-    }));
+    // 4. Explicit Clear
+    await page.getByRole('button', { name: 'Clear', exact: true }).click();
+    await expect(textarea).toHaveValue('');
+    await expect(page.locator('[data-field="claims"]')).toHaveCount(0);
+    await assertNoTokenPersisted(page, 'after Clear');
 
-    expect(storageCheck.hash).toBe('');
-    expect(storageCheck.local).not.toContain('sentinel-user-98765');
-    expect(storageCheck.session).not.toContain('sentinel-user-98765');
     expect(await cspViolations(page)).toEqual([]);
     expect(consoleErrors).toEqual([]);
 
@@ -103,11 +117,52 @@ test.describe('IDN-01 JWT Inspector — privacy, headers, and offline checks', (
       allowedPaths,
       allowedLazyAssetPaths: [],
       disallowQueryStrings: true,
-      inputTokens: ['sentinel-user-98765', 'synthetic_sentinel_sig_98765'],
+      inputTokens: [SYNTHETIC_SENTINEL_JWT, SYNTHETIC_SENTINEL_PAYLOAD, SYNTHETIC_SENTINEL_SIG, SYNTHETIC_SENTINEL_CLAIM],
     });
     expect(audit.passed, JSON.stringify(audit, null, 2)).toBe(true);
 
     await context.close();
+  });
+
+  test('Clear is final: repeated Undo never restores the cleared token, while Undo still works for new typing', { tag: '@smoke' }, async ({
+    page,
+  }) => {
+    await page.goto('/tools/jwt-inspector/', { waitUntil: 'networkidle' });
+    const textarea = page.getByLabel(/JWT \/ JWS token/i);
+
+    await textarea.click();
+    await textarea.press('ControlOrMeta+a');
+    await textarea.fill(SYNTHETIC_SENTINEL_JWT);
+    await page.getByRole('button', { name: 'Decode', exact: true }).click();
+    await expect(page.locator('[data-field="claims"]')).toContainText(SYNTHETIC_SENTINEL_CLAIM);
+    await assertNoTokenPersisted(page, 'after decode');
+
+    await page.getByRole('button', { name: 'Clear', exact: true }).click();
+    await expect(textarea).toHaveValue('');
+    await expect(page.locator('[data-field="claims"]')).toHaveCount(0);
+    await assertNoTokenPersisted(page, 'after Clear');
+
+    // Repeated Undo must not bring back the cleared token or sample in Chrome, Firefox, or WebKit.
+    await textarea.click();
+    for (let i = 0; i < 5; i++) {
+      await page.keyboard.press('ControlOrMeta+z');
+      await expect(textarea).toHaveValue('');
+    }
+    await expect(page.locator('[data-field="claims"]')).toHaveCount(0);
+
+    // Ordinary typing after Clear still supports Undo and never restores the cleared token.
+    await textarea.click();
+    await page.keyboard.type('first');
+    await expect(textarea).toHaveValue('first');
+    // Click outside and back to end the browser's typing group cleanly across engines.
+    await page.getByRole('heading', { level: 1 }).click();
+    await textarea.click();
+    await page.keyboard.type('second');
+    await expect(textarea).toHaveValue('firstsecond');
+    await page.keyboard.press('ControlOrMeta+z');
+    await expect(textarea).not.toHaveValue('firstsecond');
+    expect(await textarea.inputValue()).not.toContain(SYNTHETIC_SENTINEL_PAYLOAD);
+    expect(await textarea.inputValue()).not.toContain(SYNTHETIC_SENTINEL_SIG);
   });
 
   test('works offline in a fresh profile after Make available offline on homepage', async ({

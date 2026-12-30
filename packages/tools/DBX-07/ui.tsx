@@ -3,7 +3,7 @@ import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } fr
 import { useFrameWidth } from '@dataopskit/charts';
 import type { Diagnostic, ToolResult } from '@dataopskit/core';
 import { trustedWorker } from '@dataopskit/core/trusted-types';
-import { formatBytes, MAX_FILES, MAX_TOTAL_BYTES, MIB, type CommitRow, type Dbx07Options, type Dbx07Output, type LogFile, type SizeBin } from './logic.ts';
+import { formatBytes, MAX_FILES, MAX_TOTAL_BYTES, MIB, type CommitRow, type Dbx07Options, type Dbx07Output, type LogFile, type SchemaChange, type SizeBin } from './logic.ts';
 import { dbx07Tool, DBX07_DEFAULT_OPTIONS } from './tool.ts';
 // Vite builds the worker and gives its hashed /_astro/ URL; new Worker goes through the Trusted
 // Types policy (#115), as in ORC-01 and ORC-02.
@@ -52,7 +52,7 @@ function Summary({ out, options }: { out: Dbx07Output; options: Dbx07Options }) 
         <dd className="kpi-value" data-field="versions">
           {out.firstVersion === out.lastVersion ? out.firstVersion : `${out.firstVersion}–${out.lastVersion}`}
         </dd>
-        <dd className="kpi-sub">{plural(out.commitCount, 'commit')}{out.complete ? ', complete from version 0' : ', partial history'}</dd>
+        <dd className="kpi-sub">{plural(out.commitCount, 'commit')}{out.complete ? ' · File history complete from version 0' : ', partial history'}</dd>
       </div>
       <div className="kpi-card">
         <dt className="kpi-label">{out.complete ? 'Active files' : 'Active files in partial history'}</dt>
@@ -70,9 +70,9 @@ function Summary({ out, options }: { out: Dbx07Output; options: Dbx07Options }) 
         <dd className="kpi-sub">{plural(small.count, 'file')} under {count(options.smallMiB)} MiB</dd>
       </div>
       <div className="kpi-card">
-        <dt className="kpi-label">Schema changes</dt>
+        <dt className="kpi-label">Schema changes with a known version</dt>
         <dd className="kpi-value" data-field="schemaChanges">{count(out.schemaChanges.length)}</dd>
-        <dd className="kpi-sub">{out.table ? plural(out.table.columns.length, 'column') + ' now' : 'No metaData read'}</dd>
+        <dd className="kpi-sub">{out.schemaComplete ? 'Complete schema history' : 'Partial schema history'}</dd>
       </div>
       <div className="kpi-card">
         <dt className="kpi-label">Protocol</dt>
@@ -103,7 +103,7 @@ function TableDetails({ out }: { out: Dbx07Output }) {
         </div>
         <div className="kv-item">
           <dt>Partition columns</dt>
-          <dd className="mono" data-field="partitionColumns">{t.partitionColumns.length ? t.partitionColumns.join(', ') : 'None'}</dd>
+          <dd className="mono" data-field="partitionColumns">{t.partitionColumns === null ? 'Unknown' : t.partitionColumns.join(', ') || 'None'}</dd>
         </div>
         <div className="kv-item">
           <dt>Created</dt>
@@ -114,25 +114,29 @@ function TableDetails({ out }: { out: Dbx07Output }) {
           <dd className="mono" data-field="features">{features.length ? features.join(', ') : 'None (legacy protocol versions)'}</dd>
         </div>
       </dl>
-      <h3 className="dbx07-subheading">Columns</h3>
-      <TableWrap label="Current columns">
-        <thead>
-          <tr>
-            <th scope="col">Column</th>
-            <th scope="col">Type</th>
-            <th scope="col">Nullable</th>
-          </tr>
-        </thead>
-        <tbody>
-          {t.columns.map((c) => (
-            <tr key={c.path}>
-              <td className="mono">{c.path}</td>
-              <td className="mono">{c.type}</td>
-              <td>{c.nullable ? 'Yes' : 'No'}</td>
+      <h3 className="dbx07-subheading">
+        {out.schemaVersion === null ? 'No readable column schema' : `Last readable columns from version ${out.schemaVersion}`}
+      </h3>
+      {out.schemaVersion !== null && (
+        <TableWrap label="Last readable columns">
+          <thead>
+            <tr>
+              <th scope="col">Column</th>
+              <th scope="col">Type</th>
+              <th scope="col">Nullable</th>
             </tr>
-          ))}
-        </tbody>
-      </TableWrap>
+          </thead>
+          <tbody>
+            {t.columns.map((c) => (
+              <tr key={c.path}>
+                <td className="mono">{c.path}</td>
+                <td className="mono">{c.type}</td>
+                <td>{c.nullable ? 'Yes' : 'No'}</td>
+              </tr>
+            ))}
+          </tbody>
+        </TableWrap>
+      )}
       {t.configuration.length > 0 && (
         <>
           <h3 className="dbx07-subheading">Table properties</h3>
@@ -221,42 +225,61 @@ function History({ out }: { out: Dbx07Output }) {
   );
 }
 
+function ChangeList({ change: s }: { change: SchemaChange }) {
+  if (!s.added.length && !s.removed.length && !s.typeChanged.length && !s.nullabilityChanged.length && !s.partitionColumns) {
+    return <p>No net change.</p>;
+  }
+  return (
+    <ul className="dbx07-change-list">
+      {s.added.map((c) => (
+        <li key={`a-${c.path}`}>
+          Added <span className="mono">{c.path}</span> <span className="mono">{c.type}</span>
+        </li>
+      ))}
+      {s.removed.map((c) => (
+        <li key={`r-${c.path}`}>
+          Removed <span className="mono">{c.path}</span>
+        </li>
+      ))}
+      {s.typeChanged.map((c) => (
+        <li key={`t-${c.path}`}>
+          <span className="mono">{c.path}</span> changed from <span className="mono">{c.from}</span> to <span className="mono">{c.to}</span>
+        </li>
+      ))}
+      {s.nullabilityChanged.map((c) => (
+        <li key={`n-${c.path}`}>
+          <span className="mono">{c.path}</span> is now {c.nullable ? 'nullable' : 'not nullable'}
+        </li>
+      ))}
+      {s.partitionColumns && (
+        <li>
+          Partition columns changed from <span className="mono">{s.partitionColumns.from.join(', ') || 'none'}</span> to{' '}
+          <span className="mono">{s.partitionColumns.to.join(', ') || 'none'}</span>
+        </li>
+      )}
+    </ul>
+  );
+}
+
 function SchemaHistory({ out }: { out: Dbx07Output }) {
-  if (!out.schemaChanges.length) return null;
+  if (!out.schemaChanges.length && !out.schemaIntervals.length) return null;
   return (
     <section className="dbx07-section" aria-labelledby="dbx07-schema-heading">
       <h2 id="dbx07-schema-heading" className="dbx07-heading">Schema changes</h2>
       {out.schemaChanges.map((s) => (
         <div key={s.version} className="dbx07-change" data-version={s.version}>
           <h3 className="dbx07-subheading">Version {s.version}</h3>
-          <ul className="dbx07-change-list">
-            {s.added.map((c) => (
-              <li key={`a-${c.path}`}>
-                Added <span className="mono">{c.path}</span> <span className="mono">{c.type}</span>
-              </li>
-            ))}
-            {s.removed.map((c) => (
-              <li key={`r-${c.path}`}>
-                Removed <span className="mono">{c.path}</span>
-              </li>
-            ))}
-            {s.typeChanged.map((c) => (
-              <li key={`t-${c.path}`}>
-                <span className="mono">{c.path}</span> changed from <span className="mono">{c.from}</span> to <span className="mono">{c.to}</span>
-              </li>
-            ))}
-            {s.nullabilityChanged.map((c) => (
-              <li key={`n-${c.path}`}>
-                <span className="mono">{c.path}</span> is now {c.nullable ? 'nullable' : 'not nullable'}
-              </li>
-            ))}
-            {s.partitionColumns && (
-              <li>
-                Partition columns changed from <span className="mono">{s.partitionColumns.from.join(', ') || 'none'}</span> to{' '}
-                <span className="mono">{s.partitionColumns.to.join(', ') || 'none'}</span>
-              </li>
-            )}
-          </ul>
+          <ChangeList change={s} />
+        </div>
+      ))}
+      {out.schemaIntervals.map((s) => (
+        <div key={`${s.scope}-${s.version}`} className="dbx07-change">
+          <h3 className="dbx07-subheading">Between versions {s.fromVersion} and {s.version}</h3>
+          <p className="muted-copy">
+            {s.scope === 'both' ? 'Columns and partitioning' : s.scope === 'columns' ? 'Columns only' : 'Partitioning only'}.
+            {' '}Intermediate changes are unknown.
+          </p>
+          <ChangeList change={s} />
         </div>
       ))}
     </section>

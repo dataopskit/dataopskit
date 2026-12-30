@@ -1,0 +1,10 @@
+{
+  "id": "sql-draft-tables",
+  "published": "2026-12-30T06:35:00Z",
+  "title": "Adding a table keeps your SQL, and downloads match the result",
+  "detail": "After trying a CSV sample in the viewer's SQL tab, you can add a table without losing your edits or running the sample again. Renaming or removing a table now clears the last result. Before, if another file took the old name, a download could hold that file's rows instead of the ones on screen. Your query stays in the editor.",
+  "tools": [
+    "SQL-04",
+    "DAT-03"
+  ]
+}

@@ -1,5 +1,6 @@
 import { expect, test, type BrowserContext, type Page } from '@playwright/test';
 import { offlineToggle, openOfflinePanel, startOfflineCopy } from './harness/offline.ts';
+import { settleFrames } from './harness/open-tool.ts';
 
 /**
  * The header's offline control (an "Offline" toggle and its panel) across a refresh, its undo, its
@@ -86,8 +87,10 @@ test.describe('Offline control: refresh and remove', () => {
       await page.reload({ waitUntil: 'domcontentloaded' });
       await expect(page.locator(READY), `offline=${offline}`).toHaveText('Ready', { timeout: 10_000 });
       await expect(page.locator('.offline-meta')).toContainText('on disk');
-      // Give a late status answer time to flip the control, then check it never showed the wrong one.
-      await page.waitForTimeout(500);
+      // Wait for load and the service worker startup check to settle, then confirm the control never flipped.
+      await page.waitForLoadState('load');
+      await page.evaluate(() => navigator.serviceWorker.ready);
+      await settleFrames(page);
       await expect(page.locator(READY)).toHaveText('Ready');
       const trace = await readTrace(page);
       // The toggle only (the panel stays closed), and the control never passes through another state.
@@ -122,7 +125,8 @@ test.describe('Offline control: refresh and remove', () => {
       // Before any offline copy.
       await page.goto('/tools/column-profiler/', { waitUntil: 'load' });
       await expect(page.locator('#offline-control')).toHaveAttribute('data-offline-state', 'idle');
-      await page.waitForTimeout(300);
+      await page.evaluate(() => document.fonts.ready);
+      await settleFrames(page);
       expect(await page.evaluate(() => (window as unknown as { __headerShift: number }).__headerShift), 'first visit').toBe(0);
 
       await makeOffline(page);
@@ -131,7 +135,11 @@ test.describe('Offline control: refresh and remove', () => {
         for (const path of ['/', '/tools/column-profiler/']) {
           await page.goto(path, { waitUntil: 'load' });
           await expect(page.locator(READY)).toHaveText('Ready');
-          await page.waitForTimeout(300);
+          await page.evaluate(async () => {
+            await document.fonts.ready;
+            await navigator.serviceWorker.ready;
+          });
+          await settleFrames(page);
           const shift = await page.evaluate(() => (window as unknown as { __headerShift: number }).__headerShift);
           expect(shift, `offline=${offline} ${path}`).toBe(0);
         }
@@ -210,10 +218,19 @@ test.describe('Offline control: refresh and remove', () => {
       const held = new Promise<void>((resolve) => (releaseManifest = resolve));
       let manifestRequested!: () => void;
       const requested = new Promise<void>((resolve) => (manifestRequested = resolve));
+      let manifestFinished!: () => void;
+      const finished = new Promise<void>((resolve) => (manifestFinished = resolve));
       await context.route('**/offline-manifest.json', async (route) => {
         manifestRequested();
         await held;
-        await route.continue().catch(() => {});
+        try {
+          const response = await route.fetch();
+          await route.fulfill({ response });
+        } catch {
+          // Request may be aborted when the service worker unregisters during Remove.
+        } finally {
+          manifestFinished();
+        }
       });
 
       await page.reload({ waitUntil: 'domcontentloaded' });
@@ -226,7 +243,8 @@ test.describe('Offline control: refresh and remove', () => {
       await expect(page.getByRole('button', { name: 'Make available offline' })).toBeVisible();
 
       releaseManifest();
-      await page.waitForTimeout(500);
+      await finished;
+      await settleFrames(page);
       await context.unroute('**/offline-manifest.json');
 
       await expect(page.getByRole('button', { name: 'Make available offline' })).toBeVisible();

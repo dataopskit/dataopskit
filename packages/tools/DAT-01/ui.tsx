@@ -185,6 +185,8 @@ export function ProfilePanel(props: StudioPanelProps) {
         columns={PROFILE_COLUMNS}
         rows={rows}
         valueTypes={types}
+        // The dictionary's note, right below, covers both downloads.
+        csvNote={false}
         source={{
           scope: 'Save the profile as',
           formats: PAGE_FORMATS,

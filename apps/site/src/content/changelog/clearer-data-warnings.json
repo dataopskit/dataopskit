@@ -1,0 +1,12 @@
+{
+  "id": "clearer-data-warnings",
+  "published": "2026-12-30T06:37:00Z",
+  "title": "Clearer warnings in Data Diff, Delta Log Explorer and two SQL tools",
+  "detail": "Data Diff warns when a group column has different number types and one is floating point, because 1 and 1.0 can then form separate groups. Delta Log Explorer shows where commits are missing or a schema can't be read, and keeps those comparisons apart from changes tied to one commit. Warehouse Data Type Mapper adds quotes between PostgreSQL and Snowflake to keep names such as id and ID distinct, and shows which columns to rename if two still conflict. dim_date & Fiscal Calendar Generator refuses years 0000 to 0099, which it used to read as 1900 to 1999.",
+  "tools": [
+    "DAT-07",
+    "DBX-07",
+    "SQL-13",
+    "SQL-24"
+  ]
+}
