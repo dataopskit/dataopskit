@@ -1,9 +1,0 @@
-{
-  "id": "yaml-portable-text",
-  "published": "2026-12-29T02:00:00Z",
-  "title": "Times, dates and IDs stay text in the converter's YAML",
-  "detail": "YAML, JSON & TOML Converter now puts quotes around text such as 12:30:45, 2024-01-01 and 1_000 when it writes YAML. Without them, readers such as PyYAML, which Airflow and dbt use, turned 12:30:45 into 45045 and 2024-01-01 into a date. If your own YAML had them without quotes, a warning shows the first line.",
-  "tools": [
-    "SWE-07"
-  ]
-}

@@ -1,0 +1,10 @@
+{
+  "id": "converter-silent-mistakes",
+  "published": "2026-12-30T06:38:00Z",
+  "title": "YAML, JSON & TOML Converter no longer hides surprises",
+  "detail": "With Auto-detect, the converter now tells you when it read broken JSON as YAML, and shows where the JSON is invalid. When it writes YAML, it puts quotes around text such as 12:30:45, 2024-01-01 and 1_000, because readers such as PyYAML, which Airflow and dbt use, would turn it into numbers or dates. Small files that would grow huge, for example through repeated YAML aliases, now stop at 8 MiB with a reason instead of freezing the page. Text, JSON and YAML Diff has the same limit on the text that YAML aliases repeat.",
+  "tools": [
+    "SWE-07",
+    "SWE-03"
+  ]
+}

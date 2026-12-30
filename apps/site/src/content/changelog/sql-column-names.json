@@ -1,7 +1,0 @@
-{
-  "id": "sql-column-names",
-  "published": "2026-12-29T00:34:00Z",
-  "title": "Data Type Mapper checks column names before copying",
-  "detail": "When mapping between PostgreSQL and Snowflake, the mapper adds quotes where needed to keep names such as id and ID distinct. If two names still conflict, you can see both columns and which ones to rename before copying the list.",
-  "tools": ["SQL-13"]
-}

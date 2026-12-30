@@ -1,0 +1,12 @@
+{
+  "id": "sharing-and-clearing",
+  "published": "2026-12-30T06:36:00Z",
+  "title": "Share links and Clear leave less behind",
+  "detail": "If you choose to include your input in a share link, CIDR Overlap and Subnet Planner and SLO & Error Budget Calculator now copy only the fields shown for the active task or window, not values left in a hidden one. Clear in JWT Inspector is final: Undo no longer brings the token back, but still works for new typing. When you open a shared link, SLO & Error Budget Calculator and Unix Epoch Converter now say what was loaded and which button to select.",
+  "tools": [
+    "NET-03",
+    "OBS-03",
+    "IDN-01",
+    "ORC-04"
+  ]
+}

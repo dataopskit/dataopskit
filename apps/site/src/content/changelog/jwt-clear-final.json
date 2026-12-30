@@ -1,7 +1,0 @@
-{
-  "id": "jwt-clear-final",
-  "published": "2026-12-28T23:05:00Z",
-  "title": "Clear in JWT Inspector is now final",
-  "detail": "Clicking Clear in JWT Inspector removes the token and decoded claims from the page without leaving the cleared token in the input's Undo history. Pressing Ctrl+Z or Cmd+Z after Clear no longer brings the token back, while Undo still works normally for new typing.",
-  "tools": ["IDN-01"]
-}

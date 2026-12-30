@@ -1,9 +1,0 @@
-{
-  "id": "calendar-year-range",
-  "published": "2026-12-28T23:30:00Z",
-  "title": "dim_date tool refuses years before 1900",
-  "detail": "dim_date & Fiscal Calendar Generator supports 1900 to 2199, but it read years 0000 to 0099 as 1900 to 1999, so 0096-01-01 gave you a calendar for 1996. It now refuses those years and says which date to fix.",
-  "tools": [
-    "SQL-24"
-  ]
-}

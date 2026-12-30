@@ -1,9 +1,0 @@
-{
-  "id": "json-read-as-yaml",
-  "published": "2026-12-28T22:35:00Z",
-  "title": "The converter tells you when broken JSON was read as YAML",
-  "detail": "With Auto-detect, YAML, JSON & TOML Converter used to read JSON with a typo or // comments as YAML without saying so, which could turn tru into text or put a comment inside a key. It now shows where the JSON is invalid and says that it used YAML. Choose JSON to refuse such input, or YAML if that's what you meant.",
-  "tools": [
-    "SWE-07"
-  ]
-}

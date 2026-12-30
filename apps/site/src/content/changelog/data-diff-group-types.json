@@ -1,7 +1,0 @@
-{
-  "id": "data-diff-group-types",
-  "published": "2026-12-29T00:51:00Z",
-  "title": "Data Diff warns when equal numbers can form separate groups",
-  "detail": "If the group column has different numeric types and one uses floating point, Data Diff shows both types above the group totals. Values such as 1 and 1.0 can appear separately because the groups are matched as text.",
-  "tools": ["DAT-07"]
-}
