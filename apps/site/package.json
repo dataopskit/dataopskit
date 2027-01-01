@@ -32,7 +32,7 @@
     "@dataopskit/tool-snf-01": "*",
     "@dataopskit/tool-sql-04": "*",
     "@dataopskit/tool-sql-07": "*",
-    "astro": "7.5.3",
+    "astro": "7.5.4",
     "react": "19.3.1",
     "react-dom": "19.3.1",
     "@dataopskit/tool-orc-01": "*",
